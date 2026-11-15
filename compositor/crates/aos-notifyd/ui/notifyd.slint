@@ -1,0 +1,110 @@
+// AOS 通知卡片
+//
+// 全屏透明 overlay，右上角纵向排列；窗口本身不接收指针输入，
+// 点击穿透由合成器按 wl_surface 输入区域处理。
+
+import { Theme } from "../../aos-shell-kit/ui/theme.slint";
+
+export struct Notice {
+    id: int,
+    app: string,
+    summary: string,
+    body: string,
+}
+
+component Card inherits Rectangle {
+    in property <Notice> notice;
+
+    width: Theme.notice-width;
+    height: notice.body == "" ? 66px : 102px;
+    background: Theme.panel;
+    border-width: Theme.hairline;
+    border-color: Theme.muted;
+
+    // 左侧强调条
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 2px;
+        height: parent.height;
+        background: Theme.accent;
+        opacity: 0.8;
+    }
+
+    VerticalLayout {
+        x: 2px;
+        padding-left: Theme.notice-pad;
+        padding-right: Theme.notice-pad;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 4px;
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            Text {
+                text: notice.app == "" ? "NOTIFICATION" : notice.app;
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 10px;
+                letter-spacing: 1px;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+
+            Text {
+                text: "#\{notice.id}";
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 10px;
+                vertical-alignment: center;
+            }
+        }
+
+        Text {
+            text: notice.summary;
+            color: Theme.accent-strong;
+            font-family: Theme.mono;
+            font-size: 13px;
+            vertical-alignment: center;
+            overflow: elide;
+            height: 20px;
+        }
+
+        Text {
+            visible: notice.body != "";
+            text: notice.body;
+            color: Theme.fg;
+            font-family: Theme.mono;
+            font-size: 11px;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-stretch: 1;
+        }
+    }
+}
+
+export component Notifyd inherits Window {
+    in property <[Notice]> notices: [];
+
+    background: transparent;
+
+    // 右上角栈；顶部让开 40px 顶栏
+    Rectangle {
+        x: root.width - self.width - Theme.notice-margin;
+        y: Theme.bar-height + 12px;
+        width: Theme.notice-width + 2px;
+        height: cards.preferred-height;
+        background: transparent;
+
+        cards := VerticalLayout {
+            spacing: Theme.notice-spacing;
+            alignment: start;
+
+            for entry in root.notices : Card {
+                notice: entry;
+            }
+        }
+    }
+}

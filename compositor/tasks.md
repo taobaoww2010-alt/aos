@@ -188,9 +188,10 @@
 
 ## C2：启动器与通知
 
-- [ ] `aos-launcher`：`.desktop` 扫描、搜索、键盘导航、Esc 释放键盘
-- [ ] `aos-notifyd`：`zbus` 实现 `org.freedesktop.Notifications`、弹窗栈、历史、`CloseNotification`
-- [ ] 通知卡片样式进 `aos-shell-kit::theme`
+- [x] `aos-launcher`：`.desktop` 扫描、搜索、键盘导航、Esc 释放键盘
+- [x] `aos-notifyd`：`zbus` 实现 `org.freedesktop.Notifications`、弹窗栈、历史、`CloseNotification`
+- [x] 通知卡片样式进 `aos-shell-kit::theme`
+- [x] 单次 commit
 
 ## C3：锁屏、Agent 面板、截图
 

@@ -10,6 +10,7 @@ mod handlers;
 mod input;
 mod ipc_bridge;
 mod keybindings;
+mod launch;
 mod render;
 mod state;
 mod workspace;
@@ -48,6 +49,10 @@ fn main() -> anyhow::Result<()> {
     };
     let socket = ListeningSocket::bind(socket_name)?;
     info!(socket = socket_name, "Wayland socket 就绪");
+
+    // 之后 spawn 的子进程需要连回本合成器；只在子进程环境里设置，
+    // 不能改自身环境，否则 winit 后端会改去连接自己的 socket。
+    launch::set_wayland_display(socket_name);
 
     let ipc = IpcServer::bind(aos_ipc::default_socket_path())?;
     let state = AosState::new(&dh, ipc)?;

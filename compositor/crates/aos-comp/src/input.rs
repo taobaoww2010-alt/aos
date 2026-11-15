@@ -12,9 +12,11 @@ use smithay::input::pointer::{AxisFrame, ButtonEvent, MotionEvent};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, Rectangle};
+use smithay::wayland::compositor::{with_states, SurfaceAttributes};
 
 use crate::ipc_bridge;
 use crate::keybindings::{self, Action};
+use crate::launch;
 use crate::state::AosState;
 use crate::workspace::{Window, TOP_BAR_HEIGHT, WORKSPACE_COUNT};
 
@@ -157,7 +159,7 @@ pub fn apply_action(state: &mut AosState, action: Action) {
             tracing::info!(?split, "切换分屏方向");
             relayout(state);
         }
-        Action::ToggleLauncher => ipc_bridge::broadcast_launcher(state, true),
+        Action::ToggleLauncher => launch::toggle_launcher(state),
         Action::SpawnTerminal => spawn_terminal(),
         Action::Lock => ipc_bridge::broadcast_locked(state),
     }
@@ -199,16 +201,38 @@ pub fn on_pointer_motion(state: &mut AosState, location: Point<f64, Logical>) {
 }
 
 /// 找出该坐标下的 layer surface；C0 的 layer 都从 (0,0) 开始
+///
+/// 全屏透明 overlay（通知层）把输入区域设成空，这里据此实现点击穿透。
 fn layer_at(state: &AosState, location: Point<f64, Logical>) -> Option<WlSurface> {
     state
         .layer_surfaces
         .iter()
+        .rev()
         .find(|layer| {
             let size = layer.current_state().size.unwrap_or_default();
-            location.x >= 0.0
-                && location.y >= 0.0
-                && location.x < size.w as f64
-                && location.y < size.h as f64
+            if location.x < 0.0
+                || location.y < 0.0
+                || location.x >= size.w as f64
+                || location.y >= size.h as f64
+            {
+                return false;
+            }
+
+            let region = with_states(layer.wl_surface(), |states| {
+                states
+                    .cached_state
+                    .get::<SurfaceAttributes>()
+                    .current()
+                    .input_region
+                    .clone()
+            });
+            match region {
+                None => true,
+                Some(region) => {
+                    let point = Point::<i32, Logical>::from((location.x as i32, location.y as i32));
+                    region.contains(point)
+                }
+            }
         })
         .map(|layer| layer.wl_surface().clone())
 }

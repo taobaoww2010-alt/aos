@@ -8,5 +8,5 @@ pub mod platform;
 pub mod run;
 pub mod theme;
 
-pub use app::{ShellApp, ShellEvent};
+pub use app::{ShellAction, ShellApp, ShellEvent};
 pub use run::{run, AosPixel};

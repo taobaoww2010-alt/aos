@@ -1,0 +1,206 @@
+// AOS 启动器
+//
+// 全屏半透明遮罩 + 居中面板。视觉延续顶栏的 eDEX-UI tron 风格：
+// 近黑蓝底、淡青前景、等宽字、方括号与细线。
+
+import { Theme } from "../../aos-shell-kit/ui/theme.slint";
+
+export struct AppItem {
+    name: string,
+    detail: string,
+}
+
+export component Launcher inherits Window {
+    in property <string> query: "";
+    in property <[AppItem]> items: [];
+    in property <int> selected: 0;
+
+    background: transparent;
+
+    // 全屏遮罩
+    Rectangle {
+        width: root.width;
+        height: root.height;
+        background: Theme.bg;
+        opacity: 0.78;
+    }
+
+    // 居中面板
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: Math.max(Theme.bar-height + 48px, (root.height - self.height) / 3);
+        width: 620px;
+        height: 432px;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.muted;
+
+        VerticalLayout {
+            padding: 0px;
+
+            // 标题行
+            Rectangle {
+                height: 36px;
+                background: transparent;
+
+                HorizontalLayout {
+                    padding-left: Theme.padding;
+                    padding-right: Theme.padding;
+                    spacing: 8px;
+
+                    Text {
+                        text: "// LAUNCHER";
+                        color: Theme.accent-strong;
+                        font-family: Theme.mono;
+                        font-size: 12px;
+                        font-weight: 700;
+                        letter-spacing: 2px;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: "::\{root.items.length} APPS";
+                        color: Theme.muted;
+                        font-family: Theme.mono;
+                        font-size: 10px;
+                        letter-spacing: 1px;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        horizontal-alignment: right;
+                    }
+                }
+            }
+
+            Rectangle {
+                height: Theme.hairline;
+                background: Theme.accent;
+                opacity: 0.35;
+            }
+
+            // 搜索行
+            Rectangle {
+                height: 56px;
+                background: transparent;
+
+                HorizontalLayout {
+                    padding-left: Theme.padding;
+                    padding-right: Theme.padding;
+                    spacing: 10px;
+
+                    Text {
+                        text: ">";
+                        color: Theme.accent-strong;
+                        font-family: Theme.mono;
+                        font-size: 16px;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: root.query == "" ? "输入应用名称" : root.query;
+                        color: root.query == "" ? Theme.muted : Theme.accent-strong;
+                        font-family: Theme.mono;
+                        font-size: 16px;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: "▌";
+                        color: Theme.accent;
+                        font-family: Theme.mono;
+                        font-size: 16px;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            Rectangle {
+                height: Theme.hairline;
+                background: Theme.muted;
+                opacity: 0.6;
+            }
+
+            // 结果列表
+            Rectangle {
+                background: transparent;
+                vertical-stretch: 1;
+                clip: true;
+
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 0px;
+
+                    for item[index] in root.items : Rectangle {
+                        height: 34px;
+                        background: index == root.selected ? Theme.accent.with-alpha(0.16) : transparent;
+
+                        HorizontalLayout {
+                            padding-left: Theme.padding;
+                            padding-right: Theme.padding;
+                            spacing: 10px;
+
+                            Text {
+                                text: index == root.selected ? "[>]" : "[\{index + 1}]";
+                                color: index == root.selected ? Theme.accent-strong : Theme.muted;
+                                font-family: Theme.mono;
+                                font-size: 10px;
+                                letter-spacing: 1px;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: item.name;
+                                color: index == root.selected ? Theme.accent-strong : Theme.fg;
+                                font-family: Theme.mono;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                            }
+
+                            Text {
+                                text: item.detail;
+                                color: Theme.muted;
+                                font-family: Theme.mono;
+                                font-size: 10px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
+
+                    if root.items.length == 0 : Text {
+                        text: ":: 无匹配应用";
+                        color: Theme.muted;
+                        font-family: Theme.mono;
+                        font-size: 12px;
+                        letter-spacing: 1px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        height: 120px;
+                        vertical-stretch: 1;
+                    }
+                }
+            }
+
+            Rectangle {
+                height: Theme.hairline;
+                background: Theme.muted;
+                opacity: 0.6;
+            }
+
+            // 底部提示
+            Text {
+                text: "↑↓ 选择   ENTER 启动   ESC 关闭";
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 10px;
+                letter-spacing: 1px;
+                height: 32px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

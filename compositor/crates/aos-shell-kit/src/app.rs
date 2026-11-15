@@ -3,6 +3,7 @@
 //! 每个 Shell 组件实现 [`ShellApp`]，由 [`run`](crate::run) 接管 Wayland 连接、
 //! layer surface、shm 缓冲与 Slint 渲染。
 
+use smithay_client_toolkit::seat::keyboard::{Keysym, Modifiers};
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};
 
 /// Wayland 层
@@ -17,8 +18,26 @@ pub enum ShellEvent {
     Ipc(aos_ipc::Event),
     /// 周期心跳（约 500ms），用于时钟与 IPC 轮询
     Tick,
+    /// 键盘按下（只上报按下，重复输入由组件自行过滤）
+    Key {
+        keysym: Keysym,
+        /// 可打印文本；修饰键或功能键为 `None`
+        text: Option<String>,
+        modifiers: Modifiers,
+    },
+    /// 键盘焦点变化
+    KeyboardFocus(bool),
     /// 退出
     Quit,
+}
+
+/// 事件处理结果
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShellAction {
+    /// 继续运行
+    Continue,
+    /// 结束进程（启动器等一次性组件用）
+    Exit,
 }
 
 /// 一个 Shell 组件
@@ -45,5 +64,13 @@ pub trait ShellApp {
         KeyboardInteractivity::None
     }
 
-    fn on_event(&mut self, ui: &Self::Ui, event: ShellEvent);
+    /// 是否接收指针输入
+    ///
+    /// 全屏透明的通知层返回 `false`，由 `run` 设置空输入区域实现点击穿透。
+    fn accept_pointer() -> bool {
+        true
+    }
+
+    /// 处理一个事件；返回 [`ShellAction::Exit`] 时进程退出
+    fn on_event(&mut self, ui: &Self::Ui, event: ShellEvent) -> ShellAction;
 }

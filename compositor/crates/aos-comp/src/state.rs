@@ -7,7 +7,9 @@ use smithay::input::keyboard::KeyboardHandle;
 use smithay::input::pointer::PointerHandle;
 use smithay::input::{Seat, SeatState};
 use smithay::output::Output;
-use smithay::reexports::wayland_server::backend::{ClientData, ClientId, DisconnectReason};
+use smithay::reexports::wayland_server::backend::{
+    ClientData, ClientId, DisconnectReason, ObjectId,
+};
 use smithay::reexports::wayland_server::DisplayHandle;
 use smithay::utils::{Logical, Physical, Point, Serial, Size};
 use smithay::wayland::compositor::{CompositorClientState, CompositorState};
@@ -70,10 +72,12 @@ pub struct AosState {
 
     pub workspace: Workspace,
     pub layer_surfaces: Vec<LayerSurface>,
-    /// 已经下发过 configure 的 layer surface（按 protocol id 记录）
-    pub configured_layers: std::collections::HashSet<u32>,
-    /// 绑定过 wp_fractional_scale_v1 的 surface（按 protocol id 记录）
-    pub configured_scales: std::collections::HashSet<u32>,
+    /// 已经下发过 configure 的 layer surface
+    ///
+    /// 用 `ObjectId` 而不是 protocol id：不同客户端的 protocol id 会重复。
+    pub configured_layers: std::collections::HashSet<ObjectId>,
+    /// 绑定过 wp_fractional_scale_v1 的 surface
+    pub configured_scales: std::collections::HashSet<ObjectId>,
     /// 已登记输出；第一个视为主输出
     pub outputs: Vec<OutputEntry>,
     pub output_size: Size<i32, Physical>,
@@ -81,6 +85,10 @@ pub struct AosState {
     pub pointer_location: Point<f64, Logical>,
     pub start_time: Instant,
     pub ipc: IpcServer,
+    /// 按需拉起的一次性组件（启动器），再次唤起时作为关闭信号
+    pub launcher: Option<std::process::Child>,
+    /// 当前持有键盘的独占 layer surface
+    pub exclusive_layer: Option<ObjectId>,
 
     serial: u32,
 }
@@ -123,6 +131,8 @@ impl AosState {
             pointer_location: Point::from((0.0, 0.0)),
             start_time: Instant::now(),
             ipc,
+            launcher: None,
+            exclusive_layer: None,
             serial: 0,
         })
     }

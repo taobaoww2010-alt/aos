@@ -13,6 +13,8 @@ use slint::platform::software_renderer::{PremultipliedRgbaColor, TargetPixel};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
+use smithay_client_toolkit::seat::keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers};
+use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
 use smithay_client_toolkit::shell::wlr_layer::{
     LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
 };
@@ -20,16 +22,19 @@ use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shm::slot::SlotPool;
 use smithay_client_toolkit::shm::{Shm, ShmHandler};
 use smithay_client_toolkit::{
-    delegate_compositor, delegate_layer, delegate_output, delegate_registry, delegate_shm,
-    registry_handlers,
+    delegate_compositor, delegate_keyboard, delegate_layer, delegate_output, delegate_registry,
+    delegate_seat, delegate_shm, registry_handlers,
 };
 use wayland_client::globals::{registry_queue_init, GlobalListContents};
+use wayland_client::protocol::wl_keyboard::{self, WlKeyboard};
 use wayland_client::protocol::wl_output::{self, WlOutput};
+use wayland_client::protocol::wl_region::WlRegion;
+use wayland_client::protocol::wl_seat;
 use wayland_client::protocol::wl_shm::Format;
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Connection, Dispatch, QueueHandle};
 
-use crate::app::{ShellApp, ShellEvent};
+use crate::app::{ShellAction, ShellApp, ShellEvent};
 use crate::platform::AosPlatform;
 
 /// 写入 wl_shm 的像素
@@ -65,9 +70,13 @@ struct State {
     registry_state: RegistryState,
     compositor_state: CompositorState,
     output_state: OutputState,
+    seat_state: SeatState,
     shm: Shm,
     layer: LayerSurface,
     surface: WlSurface,
+    keyboard: Option<WlKeyboard>,
+    modifiers: Modifiers,
+    keyboard_focus: bool,
     configured: bool,
     width: u32,
     height: u32,
@@ -88,6 +97,7 @@ pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
 
     let compositor_state = CompositorState::bind(&globals, &qh)?;
     let output_state = OutputState::new(&globals, &qh);
+    let seat_state = SeatState::new(&globals, &qh);
     let shm = Shm::bind(&globals, &qh)?;
     let layer_shell = LayerShell::bind(&globals, &qh)?;
     let registry_state = RegistryState::new(&globals);
@@ -109,15 +119,27 @@ pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
     layer.set_size(width, height);
     layer.set_exclusive_zone(A::exclusive_zone());
     layer.set_keyboard_interactivity(A::keyboard_interactivity());
+
+    // 不接收指针的组件（通知层）设置空输入区域，实现点击穿透
+    if !A::accept_pointer() {
+        let region: WlRegion = compositor_state.wl_compositor().create_region(&qh, ());
+        surface.set_input_region(Some(&region));
+        region.destroy();
+    }
+
     layer.commit();
 
     let mut state = State {
         registry_state,
         compositor_state,
         output_state,
+        seat_state,
         shm,
         layer,
         surface,
+        keyboard: None,
+        modifiers: Modifiers::default(),
+        keyboard_focus: false,
         configured: false,
         width: width.max(1),
         height: height.max(1),
@@ -159,7 +181,8 @@ pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
                 )
             };
 
-            // NewBuffer 模式下 Slint 会覆盖全部像素，这里无需预填充
+            // NewBuffer 模式下缓冲内容是未定义的；先清零，透明 overlay 才能正确叠加
+            canvas.fill(0);
 
             let mut dirty = false;
             window.draw_if_needed(|renderer| {
@@ -183,7 +206,9 @@ pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
             if matches!(event, ShellEvent::Quit) {
                 return Ok(());
             }
-            app.on_event(&ui, event);
+            if app.on_event(&ui, event) == ShellAction::Exit {
+                return Ok(());
+            }
         }
     }
 }
@@ -193,7 +218,7 @@ impl ProvidesRegistryState for State {
         &mut self.registry_state
     }
 
-    registry_handlers!(OutputState);
+    registry_handlers!(OutputState, SeatState);
 }
 
 impl CompositorHandler for State {
@@ -291,9 +316,136 @@ impl LayerShellHandler for State {
     }
 }
 
+impl SeatHandler for State {
+    fn seat_state(&mut self) -> &mut SeatState {
+        &mut self.seat_state
+    }
+
+    fn new_seat(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _seat: wl_seat::WlSeat) {}
+
+    fn new_capability(
+        &mut self,
+        _conn: &Connection,
+        qh: &QueueHandle<Self>,
+        seat: wl_seat::WlSeat,
+        capability: Capability,
+    ) {
+        if capability == Capability::Keyboard && self.keyboard.is_none() {
+            match self.seat_state.get_keyboard(qh, &seat, None) {
+                Ok(keyboard) => self.keyboard = Some(keyboard),
+                Err(error) => tracing::warn!(%error, "无法创建键盘对象"),
+            }
+        }
+    }
+
+    fn remove_capability(
+        &mut self,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+        _seat: wl_seat::WlSeat,
+        capability: Capability,
+    ) {
+        if capability == Capability::Keyboard {
+            if let Some(keyboard) = self.keyboard.take() {
+                keyboard.release();
+            }
+            if self.keyboard_focus {
+                self.keyboard_focus = false;
+                self.events.push(ShellEvent::KeyboardFocus(false));
+            }
+        }
+    }
+
+    fn remove_seat(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _seat: wl_seat::WlSeat) {
+    }
+}
+
+impl KeyboardHandler for State {
+    fn enter(
+        &mut self,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+        _keyboard: &wl_keyboard::WlKeyboard,
+        _surface: &WlSurface,
+        _serial: u32,
+        _raw: &[u32],
+        _keysyms: &[Keysym],
+    ) {
+        if !self.keyboard_focus {
+            self.keyboard_focus = true;
+            self.events.push(ShellEvent::KeyboardFocus(true));
+        }
+    }
+
+    fn leave(
+        &mut self,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+        _keyboard: &wl_keyboard::WlKeyboard,
+        _surface: &WlSurface,
+        _serial: u32,
+    ) {
+        if self.keyboard_focus {
+            self.keyboard_focus = false;
+            self.events.push(ShellEvent::KeyboardFocus(false));
+        }
+    }
+
+    fn press_key(
+        &mut self,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+        _keyboard: &wl_keyboard::WlKeyboard,
+        _serial: u32,
+        event: KeyEvent,
+    ) {
+        self.events.push(ShellEvent::Key {
+            keysym: event.keysym,
+            text: event.utf8,
+            modifiers: self.modifiers,
+        });
+    }
+
+    fn release_key(
+        &mut self,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+        _keyboard: &wl_keyboard::WlKeyboard,
+        _serial: u32,
+        _event: KeyEvent,
+    ) {
+    }
+
+    fn update_modifiers(
+        &mut self,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+        _keyboard: &wl_keyboard::WlKeyboard,
+        _serial: u32,
+        modifiers: Modifiers,
+        _layout: u32,
+    ) {
+        self.modifiers = modifiers;
+    }
+}
+
+impl Dispatch<WlRegion, ()> for State {
+    fn event(
+        _state: &mut Self,
+        _proxy: &WlRegion,
+        _event: <WlRegion as wayland_client::Proxy>::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
 delegate_registry!(State);
 delegate_compositor!(State);
 delegate_output!(State);
+delegate_seat!(State);
+delegate_keyboard!(State);
 delegate_shm!(State);
 delegate_layer!(State);
 

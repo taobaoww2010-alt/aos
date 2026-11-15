@@ -6,6 +6,7 @@ use aos_ipc::{Event, Request, SurfaceInfo};
 
 use crate::input;
 use crate::keybindings::Action;
+use crate::launch;
 use crate::state::AosState;
 use crate::workspace::{Window, WORKSPACE_COUNT};
 
@@ -66,6 +67,8 @@ pub fn broadcast_surface_list(state: &mut AosState) {
 
 /// 处理本轮的 IPC 请求
 pub fn poll(state: &mut AosState) {
+    launch::reap_launcher(state);
+
     let requests = state.ipc.poll();
     for request in requests {
         match request {
@@ -82,15 +85,16 @@ pub fn poll(state: &mut AosState) {
                     input::focus_surface(state, Some(window.wl_surface().clone()));
                 }
             }
-            Request::ToggleLauncher => input::apply_action(state, Action::ToggleLauncher),
+            Request::ToggleLauncher => launch::toggle_launcher(state),
             Request::Lock => input::apply_action(state, Action::Lock),
+            Request::Launch { command } => launch::launch_command(&command),
             Request::Subscribe { name } => {
                 tracing::info!(name, "Shell 进程订阅状态");
                 // 新订阅者补发一次完整状态
                 broadcast_workspace(state);
                 broadcast_surface_list(state);
             }
-            // Launch / AgentPrompt 属于 C2/C3，协议已定义但暂不处理
+            // AgentPrompt 属于 C3，协议已定义但暂不处理
             _ => {}
         }
     }

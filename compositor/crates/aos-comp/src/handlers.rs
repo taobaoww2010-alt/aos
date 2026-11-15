@@ -38,7 +38,8 @@ use smithay::wayland::session_lock::{
     LockSurface, SessionLockHandler, SessionLockManagerState, SessionLocker,
 };
 use smithay::wayland::shell::wlr_layer::{
-    Layer, LayerSurface, LayerSurfaceCachedState, WlrLayerShellHandler, WlrLayerShellState,
+    KeyboardInteractivity, Layer, LayerSurface, LayerSurfaceCachedState, WlrLayerShellHandler,
+    WlrLayerShellState,
 };
 use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
@@ -140,10 +141,15 @@ impl WlrLayerShellHandler for AosState {
     }
 
     fn layer_destroyed(&mut self, surface: LayerSurface) {
-        self.configured_layers
-            .remove(&surface.wl_surface().id().protocol_id());
+        let id = surface.wl_surface().id();
+        self.configured_layers.remove(&id);
         self.layer_surfaces
             .retain(|known| known.wl_surface() != surface.wl_surface());
+        // 独占键盘的 overlay（启动器）消失后把焦点还给窗口
+        if self.exclusive_layer == Some(id) {
+            self.exclusive_layer = None;
+            crate::input::focus_visible_window(self);
+        }
     }
 }
 
@@ -153,7 +159,7 @@ impl AosState {
     /// 客户端在 `get_layer_surface` 之后才调用 `set_size`，因此只能在 commit 时
     /// 读取尺寸请求，不能放在 `new_layer_surface` 里。
     fn configure_new_layer(&mut self, surface: &WlSurface) {
-        let id = surface.id().protocol_id();
+        let id = surface.id();
         let Some(layer) = self
             .layer_surfaces
             .iter()
@@ -162,7 +168,7 @@ impl AosState {
         else {
             return;
         };
-        if !self.configured_layers.insert(id) {
+        if !self.configured_layers.insert(id.clone()) {
             return;
         }
 
@@ -172,6 +178,20 @@ impl AosState {
         });
         layer.send_configure();
         info!(width = size.w, height = size.h, "下发 layer configure");
+
+        // 独占键盘的 layer（启动器）在首次 configure 时接管焦点
+        let interactivity = with_states(surface, |states| {
+            states
+                .cached_state
+                .get::<LayerSurfaceCachedState>()
+                .pending()
+                .keyboard_interactivity
+        });
+        if interactivity == KeyboardInteractivity::Exclusive {
+            self.exclusive_layer = Some(id.clone());
+            info!(?id, "独占 layer 接管键盘");
+            crate::input::focus_surface(self, Some(surface.clone()));
+        }
     }
     /// 按客户端的尺寸请求补全 layer surface 的 configure 尺寸
     ///
@@ -203,7 +223,7 @@ impl AosState {
     ///
     /// C1 不做实际分数缩放渲染，只保证协议可用，客户端据此选择整数倍缓冲。
     fn configure_fractional_scale(&self, surface: &WlSurface) {
-        if !self.configured_scales.contains(&surface.id().protocol_id()) {
+        if !self.configured_scales.contains(&surface.id()) {
             return;
         }
         with_states(surface, |states| {
@@ -270,7 +290,7 @@ impl OutputHandler for AosState {}
 
 impl FractionalScaleHandler for AosState {
     fn new_fractional_scale(&mut self, surface: WlSurface) {
-        self.configured_scales.insert(surface.id().protocol_id());
+        self.configured_scales.insert(surface.id());
     }
 }
 

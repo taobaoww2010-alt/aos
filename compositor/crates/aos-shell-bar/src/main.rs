@@ -6,7 +6,7 @@
 slint::include_modules!();
 
 use aos_ipc::{Event, IpcClient, Request};
-use aos_shell_kit::app::{ShellApp, ShellEvent};
+use aos_shell_kit::app::{ShellAction, ShellApp, ShellEvent};
 use aos_shell_kit::theme::BAR_HEIGHT;
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};
 
@@ -107,13 +107,13 @@ impl ShellApp for BarApp {
         KeyboardInteractivity::None
     }
 
-    fn on_event(&mut self, ui: &Bar, event: ShellEvent) {
+    fn on_event(&mut self, ui: &Bar, event: ShellEvent) -> ShellAction {
         match event {
             ShellEvent::Tick => {
                 if self.ipc.is_none() {
                     self.ensure_ipc();
                     self.update_clock(ui);
-                    return;
+                    return ShellAction::Continue;
                 }
                 self.poll_ipc(ui);
                 self.update_clock(ui);
@@ -125,8 +125,9 @@ impl ShellApp for BarApp {
                 // 目前事件通过 poll_ipc 拉取，这里只记录
                 tracing::debug!(?event, "IPC 事件");
             }
-            ShellEvent::Quit => {}
+            _ => {}
         }
+        ShellAction::Continue
     }
 }
 
