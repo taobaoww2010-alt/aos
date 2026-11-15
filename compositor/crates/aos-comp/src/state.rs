@@ -101,6 +101,8 @@ pub struct AosState {
     pub launcher: Option<std::process::Child>,
     /// 当前持有键盘的独占 layer surface
     pub exclusive_layer: Option<ObjectId>,
+    /// 等待首个 buffer 提交后再给焦点的窗口
+    pub pending_focus: Option<ObjectId>,
 
     /// 会话是否已锁定
     pub locked: bool,
@@ -163,6 +165,7 @@ impl AosState {
             ipc,
             launcher: None,
             exclusive_layer: None,
+            pending_focus: None,
             locked: false,
             lock_surfaces: Vec::new(),
             lock_child: None,

@@ -5,7 +5,7 @@
 
 use std::os::unix::io::OwnedFd;
 
-use smithay::backend::renderer::utils::on_commit_buffer_handler;
+use smithay::backend::renderer::utils::{on_commit_buffer_handler, with_renderer_surface_state};
 use smithay::delegate_compositor;
 use smithay::delegate_data_device;
 use smithay::delegate_fractional_scale;
@@ -54,6 +54,11 @@ impl BufferHandler for AosState {
     fn buffer_destroyed(&mut self, _buffer: &wl_buffer::WlBuffer) {}
 }
 
+/// surface 是否已提交过内容（用于判断窗口是否已映射）
+fn surface_has_buffer(surface: &WlSurface) -> bool {
+    with_renderer_surface_state(surface, |state| state.buffer().is_some()).unwrap_or(false)
+}
+
 impl CompositorHandler for AosState {
     fn compositor_state(&mut self) -> &mut CompositorState {
         &mut self.compositor_state
@@ -67,6 +72,17 @@ impl CompositorHandler for AosState {
         on_commit_buffer_handler::<Self>(surface);
         self.configure_new_layer(surface);
         self.configure_fractional_scale(surface);
+
+        // 窗口有首个 buffer 之后才给键盘焦点：
+        // 未映射就发 keyboard.enter 会让 wl-copy 这类客户端在 roundtrip
+        // 中提前销毁 popup surface，触发其 use-after-free。
+        // 锁定或独占 layer 持有键盘时不抢焦点。
+        if self.pending_focus.as_ref() == Some(&surface.id()) && surface_has_buffer(surface) {
+            self.pending_focus = None;
+            if !self.locked && self.exclusive_layer.is_none() {
+                crate::input::focus_surface(self, Some(surface.clone()));
+            }
+        }
     }
 }
 
@@ -87,7 +103,8 @@ impl XdgShellHandler for AosState {
         info!(id, "新窗口");
 
         ipc_bridge::broadcast_surface_list(self);
-        crate::input::focus_surface(self, Some(surface.wl_surface().clone()));
+        // 焦点等首个 buffer 提交后再给（见 CompositorHandler::commit）
+        self.pending_focus = Some(surface.wl_surface().id());
         crate::input::relayout(self);
     }
 
@@ -106,6 +123,9 @@ impl XdgShellHandler for AosState {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        if self.pending_focus.as_ref() == Some(&surface.wl_surface().id()) {
+            self.pending_focus = None;
+        }
         if let Some(window) = self.workspace.remove(surface.wl_surface()) {
             info!(id = window.id, "窗口关闭");
         }
