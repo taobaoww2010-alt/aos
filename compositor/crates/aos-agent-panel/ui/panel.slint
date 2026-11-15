@@ -1,8 +1,9 @@
 // AOS Agent 面板
 //
-// 右侧滑出面板：输入提示词、查看 Agent 状态。视觉与顶栏/启动器一致。
+// 右侧滑出面板：输入提示词、查看 Agent 状态。视觉与顶栏/启动器一致：
+// 双层描边、四角角标、网格底纹、方括号分段。
 
-import { Theme } from "../../aos-shell-kit/ui/theme.slint";
+import { Theme, CornerBrackets, GridBackdrop } from "../../aos-shell-kit/ui/theme.slint";
 // 供 Rust 侧通过 `ui.global::<Theme>()` 切换明暗主题
 export { Theme }
 
@@ -26,7 +27,28 @@ export component Panel inherits Window {
         height: root.height;
         background: Theme.bg;
         border-width: 1px;
-        border-color: Theme.muted;
+        border-color: Theme.accent-dim;
+
+        // 左侧边缘的亮线，强调面板是从右侧滑出的
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: 2px;
+            height: parent.height;
+            background: Theme.accent;
+            opacity: 0.6;
+        }
+
+        // 内缩 6px 的第二道细线
+        Rectangle {
+            x: 6px;
+            y: 6px;
+            width: parent.width - 12px;
+            height: parent.height - 12px;
+            background: transparent;
+            border-width: 1px;
+            border-color: Theme.faint;
+        }
 
         VerticalLayout {
             padding: 0px;
@@ -39,20 +61,30 @@ export component Panel inherits Window {
                 HorizontalLayout {
                     padding-left: Theme.padding;
                     padding-right: Theme.padding;
-                    spacing: 8px;
+                    spacing: 10px;
+
+                    VerticalLayout {
+                        alignment: center;
+
+                        Rectangle {
+                            width: 6px;
+                            height: 6px;
+                            background: Theme.accent;
+                        }
+                    }
 
                     Text {
-                        text: "// AGENT";
+                        text: "AGENT";
                         color: Theme.accent-strong;
                         font-family: Theme.mono;
                         font-size: 12px;
                         font-weight: 700;
-                        letter-spacing: 2px;
+                        letter-spacing: 3px;
                         vertical-alignment: center;
                     }
 
                     Text {
-                        text: "::" + root.status;
+                        text: "[" + root.status + "]";
                         color: root.status == "OFFLINE" ? Theme.muted : Theme.accent;
                         font-family: Theme.mono;
                         font-size: 10px;
@@ -66,8 +98,14 @@ export component Panel inherits Window {
 
             Rectangle {
                 height: Theme.hairline;
-                background: Theme.accent;
-                opacity: 0.35;
+                background: Theme.faint;
+
+                Rectangle {
+                    x: Theme.padding;
+                    width: 48px;
+                    height: Theme.hairline;
+                    background: Theme.accent;
+                }
             }
 
             // 状态明细
@@ -94,8 +132,7 @@ export component Panel inherits Window {
 
             Rectangle {
                 height: Theme.hairline;
-                background: Theme.muted;
-                opacity: 0.6;
+                background: Theme.faint;
             }
 
             // 对话记录
@@ -103,6 +140,15 @@ export component Panel inherits Window {
                 vertical-stretch: 1;
                 background: transparent;
                 clip: true;
+
+                GridBackdrop {
+                    width: parent.width;
+                    height: parent.height;
+                    columns: 10;
+                    rows: 18;
+                    cell: 40px;
+                    line-color: Theme.grid.with-alpha(0.45);
+                }
 
                 VerticalLayout {
                     alignment: end;
@@ -126,6 +172,7 @@ export component Panel inherits Window {
                         color: Theme.muted;
                         font-family: Theme.mono;
                         font-size: 12px;
+                        letter-spacing: 1px;
                         horizontal-alignment: center;
                     }
                 }
@@ -133,8 +180,7 @@ export component Panel inherits Window {
 
             Rectangle {
                 height: Theme.hairline;
-                background: Theme.muted;
-                opacity: 0.6;
+                background: Theme.faint;
             }
 
             // 输入行
@@ -152,6 +198,7 @@ export component Panel inherits Window {
                         color: Theme.accent-strong;
                         font-family: Theme.mono;
                         font-size: 16px;
+                        font-weight: 700;
                         vertical-alignment: center;
                     }
 
@@ -160,6 +207,7 @@ export component Panel inherits Window {
                         color: root.query == "" ? Theme.muted : Theme.accent-strong;
                         font-family: Theme.mono;
                         font-size: 14px;
+                        letter-spacing: 1px;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                         overflow: elide;
@@ -175,17 +223,33 @@ export component Panel inherits Window {
                 }
             }
 
-            // 底部提示
-            Text {
-                text: "ENTER 发送   ESC 关闭";
-                color: Theme.muted;
-                font-family: Theme.mono;
-                font-size: 10px;
-                letter-spacing: 1px;
-                height: 28px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+            Rectangle {
+                height: Theme.hairline;
+                background: Theme.faint;
             }
+
+            // 底部提示
+            Rectangle {
+                height: 28px;
+                background: Theme.panel;
+
+                Text {
+                    text: "[ENTER] SEND    [ESC] CLOSE";
+                    color: Theme.muted;
+                    font-family: Theme.mono;
+                    font-size: 10px;
+                    letter-spacing: 1px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // 最上层角标
+        CornerBrackets {
+            width: parent.width;
+            height: parent.height;
+            arm: 16px;
         }
     }
 }

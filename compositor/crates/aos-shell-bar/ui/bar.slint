@@ -1,11 +1,22 @@
 // AOS 顶栏
 //
-// 视觉：eDEX-UI tron 风格，近黑蓝底 + 淡青等宽字 + 方括号分段。
+// 视觉：eDEX-UI tron 风格，近黑蓝底 + 淡青等宽字 + 方括号分段 + 角落角标。
 // 高度 40px 与合成器的 exclusive zone 对应，宽度由 layer configure 下发。
 
-import { Theme } from "../../aos-shell-kit/ui/theme.slint";
+import { Theme, CornerBrackets } from "../../aos-shell-kit/ui/theme.slint";
 // 供 Rust 侧通过 `ui.global::<Theme>()` 切换明暗主题
 export { Theme }
+
+// 顶栏内的竖分隔线；外层布局负责让它垂直居中
+component Separator inherits VerticalLayout {
+    alignment: center;
+
+    Rectangle {
+        width: Theme.hairline;
+        height: 18px;
+        background: Theme.faint;
+    }
+}
 
 export component Bar inherits Window {
     in property <int> workspace: 0;
@@ -17,14 +28,14 @@ export component Bar inherits Window {
 
     background: Theme.bg;
 
-    // 顶部强调线与底部细线，eDEX 的面板描边感
+    // 顶部霓虹线与底部双线，eDEX 的描边感
     Rectangle {
         x: 0;
         y: 0;
         width: root.width;
         height: Theme.hairline;
         background: Theme.accent;
-        opacity: 0.35;
+        opacity: 0.55;
     }
 
     Rectangle {
@@ -32,70 +43,99 @@ export component Bar inherits Window {
         y: root.height - Theme.hairline;
         width: root.width;
         height: Theme.hairline;
-        background: Theme.muted;
-        opacity: 0.6;
+        background: Theme.accent-dim;
+        opacity: 0.5;
+    }
+
+    Rectangle {
+        x: 0;
+        y: root.height - 3px;
+        width: root.width;
+        height: Theme.hairline;
+        background: Theme.faint;
+    }
+
+    CornerBrackets {
+        x: 0;
+        y: 0;
+        width: 18px;
+        height: root.height;
+        arm: 7px;
+        line-color: Theme.accent;
     }
 
     HorizontalLayout {
         padding-left: Theme.padding;
         padding-right: Theme.padding;
-        spacing: 12px;
+        spacing: 10px;
 
-        // 左侧：标识
+        // 左侧：标识块
+        VerticalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: 3px;
+                height: 20px;
+                background: Theme.accent;
+            }
+        }
+
         Text {
-            text: "//AOS";
+            text: "AOS";
             color: Theme.accent-strong;
             font-family: Theme.mono;
             font-size: 13px;
             font-weight: 700;
+            letter-spacing: 3px;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: "TRON";
+            color: Theme.muted;
+            font-family: Theme.mono;
+            font-size: 9px;
             letter-spacing: 2px;
             vertical-alignment: center;
         }
 
-        Rectangle {
-            width: Theme.hairline;
-            height: 18px;
-            background: Theme.muted;
-            opacity: 0.7;
-        }
+        Separator {}
 
-        // 工作区指示：01..10，选中反色填充
-        HorizontalLayout {
-            spacing: 4px;
-            alignment: start;
+        // 工作区指示：01..10，分段格子，选中整块点亮
+        VerticalLayout {
+            alignment: center;
 
-            for index in workspaces : Rectangle {
-                width: Theme.chip-width;
-                height: Theme.chip-height;
-                border-width: 1px;
-                border-color: index == root.workspace ? Theme.accent : Theme.muted;
-                background: index == root.workspace ? Theme.accent : transparent;
+            HorizontalLayout {
+                spacing: 1px;
+                alignment: start;
 
-                Text {
-                    text: index < 9 ? "0\{index + 1}" : "\{index + 1}";
-                    color: index == root.workspace ? Theme.inverse : Theme.muted;
-                    font-family: Theme.mono;
-                    font-size: 10px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
+                for index in workspaces : Rectangle {
+                    width: Theme.chip-width;
+                    height: 18px;
+                    background: index == root.workspace ? Theme.accent : Theme.panel-raised;
 
-                TouchArea {
-                    clicked => { root.switch-workspace(index); }
+                    Text {
+                        text: index < 9 ? "0\{index + 1}" : "\{index + 1}";
+                        color: index == root.workspace ? Theme.inverse : Theme.muted;
+                        font-family: Theme.mono;
+                        font-size: 10px;
+                        font-weight: index == root.workspace ? 700 : 400;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    TouchArea {
+                        clicked => { root.switch-workspace(index); }
+                    }
                 }
             }
         }
 
-        Rectangle {
-            width: Theme.hairline;
-            height: 18px;
-            background: Theme.muted;
-            opacity: 0.7;
-        }
+        Separator {}
 
         // 中间：焦点窗口标题
         Text {
-            text: root.window-title == "" ? "::" : ":: \{root.window-title}";
+            text: root.window-title == "" ? ":: NO FOCUS" : ":: " + root.window-title;
             color: Theme.fg;
             font-family: Theme.mono;
             font-size: Theme.font-size;
@@ -111,25 +151,33 @@ export component Bar inherits Window {
             text: "VOL --  NET --  BAT --";
             color: Theme.muted;
             font-family: Theme.mono;
-            font-size: 10px;
+            font-size: 9px;
             letter-spacing: 1px;
             vertical-alignment: center;
         }
 
-        Rectangle {
-            width: Theme.hairline;
-            height: 18px;
-            background: Theme.muted;
-            opacity: 0.7;
-        }
+        Separator {}
 
-        Text {
-            text: "[ \{root.clock} ]";
-            color: Theme.accent-strong;
-            font-family: Theme.mono;
-            font-size: Theme.font-size;
-            letter-spacing: 1px;
-            vertical-alignment: center;
+        VerticalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: 84px;
+                height: 20px;
+                background: Theme.panel-raised;
+                border-width: 1px;
+                border-color: Theme.accent-dim;
+
+                Text {
+                    text: "[ " + root.clock + " ]";
+                    color: Theme.accent-strong;
+                    font-family: Theme.mono;
+                    font-size: Theme.font-size;
+                    letter-spacing: 2px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
         }
     }
 }

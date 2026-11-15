@@ -1,8 +1,8 @@
 // AOS 共享主题
 //
 // 视觉参照 eDEX-UI 的 tron 主题：近黑蓝底、淡青前景、等宽字体、细线分隔、
-// 方括号标签。所有 Shell 进程共用这一份色板，不在各自 .slint 里另写颜色。
-// `dark` 由合成器经 IPC 下发（Super+Shift+D 切换），色板随之作明暗变化。
+// 四角 L 形角标、网格与扫描线。色板与装饰组件都集中在这里，各 Shell 进程
+// 只引用、不另写颜色。`dark` 由合成器经 IPC 下发（Super+Shift+D 切换）。
 
 export global Theme {
     // true 为深色（默认），false 为浅色
@@ -11,11 +11,18 @@ export global Theme {
     // 底色与面板
     out property <color> bg: dark ? #05080d : #eef2f4;
     out property <color> panel: dark ? #0a1016 : #ffffff;
+    out property <color> panel-raised: dark ? #0d151d : #f6fafb;
     out property <color> fg: dark ? #aacfd1 : #16262a;
-    out property <color> muted: dark ? #4f6769 : #6b8285;
-    out property <color> accent: dark ? #aacfd1 : #1f6f74;
-    out property <color> accent-strong: dark ? #e6fbfd : #08282b;
+    out property <color> muted: dark ? #5b7478 : #6b8285;
+    // 极淡的装饰线：行分隔、内框
+    out property <color> faint: dark ? #1d2f36 : #ccdadd;
+    out property <color> accent: dark ? #7fe3f0 : #1f6f74;
+    out property <color> accent-strong: dark ? #e2fdff : #08282b;
+    // 次级青色：细边框、提示前缀
+    out property <color> accent-dim: dark ? #33646d : #8bb9bd;
+    out property <color> grid: dark ? #123039 : #dbe7e9;
     out property <color> inverse: dark ? #05080d : #ffffff;
+    out property <color> danger: dark ? #ff6b6b : #b3261e;
 
     // 字体：Fira Mono 与 eDEX-UI 终端一致，缺字体时退回系统等宽
     out property <string> mono: "Fira Mono";
@@ -28,10 +35,84 @@ export global Theme {
     out property <length> chip-width: 24px;
     out property <length> chip-height: 20px;
     out property <length> hairline: 1px;
+    // 面板四角 L 形角标的臂长
+    out property <length> bracket-arm: 12px;
+    // 网格单元尺寸
+    out property <length> grid-cell: 40px;
+    out property <length> gap: 8px;
 
     // 通知卡片（与 aos-shell-kit::theme 的 NOTICE_* 保持一致）
     out property <length> notice-width: 320px;
     out property <length> notice-margin: 20px;
     out property <length> notice-spacing: 8px;
     out property <length> notice-pad: 10px;
+}
+
+// 四角 L 形角标：eDEX 面板的标志性描边。
+// 直接铺在面板最上层，尺寸由使用方设为面板大小。
+export component CornerBrackets inherits Rectangle {
+    in property <length> arm: Theme.bracket-arm;
+    in property <length> thickness: Theme.hairline;
+    in property <color> line-color: Theme.accent;
+
+    background: transparent;
+
+    // 左上
+    Rectangle { x: 0; y: 0; width: arm; height: thickness; background: line-color; }
+    Rectangle { x: 0; y: 0; width: thickness; height: arm; background: line-color; }
+    // 右上
+    Rectangle { x: parent.width - thickness; y: 0; width: thickness; height: arm; background: line-color; }
+    Rectangle { x: parent.width - arm; y: 0; width: arm; height: thickness; background: line-color; }
+    // 左下
+    Rectangle { x: 0; y: parent.height - thickness; width: arm; height: thickness; background: line-color; }
+    Rectangle { x: 0; y: parent.height - arm; width: thickness; height: arm; background: line-color; }
+    // 右下
+    Rectangle { x: parent.width - thickness; y: parent.height - arm; width: thickness; height: arm; background: line-color; }
+    Rectangle { x: parent.width - arm; y: parent.height - thickness; width: arm; height: thickness; background: line-color; }
+}
+
+// 网格背景：按 cell 间隔铺竖线与横线，超出边界的部分裁掉。
+export component GridBackdrop inherits Rectangle {
+    in property <int> columns: 16;
+    in property <int> rows: 12;
+    in property <length> cell: Theme.grid-cell;
+    in property <color> line-color: Theme.grid;
+
+    background: transparent;
+    clip: true;
+
+    for column in columns : Rectangle {
+        x: column * cell;
+        y: 0;
+        width: 1px;
+        height: parent.height;
+        background: line-color;
+    }
+
+    for row in rows : Rectangle {
+        x: 0;
+        y: row * cell;
+        width: parent.width;
+        height: 1px;
+        background: line-color;
+    }
+}
+
+// 扫描线：水平细线阵列，给面板压一层 CRT 质感。
+export component Scanlines inherits Rectangle {
+    in property <int> count: 120;
+    in property <length> step: 4px;
+    in property <float> strength: 0.05;
+    in property <color> line-color: Theme.accent;
+
+    background: transparent;
+    clip: true;
+
+    for line in count : Rectangle {
+        x: 0;
+        y: line * step;
+        width: parent.width;
+        height: 1px;
+        background: line-color.with-alpha(strength);
+    }
 }

@@ -1,9 +1,9 @@
 // AOS 启动器
 //
 // 全屏半透明遮罩 + 居中面板。视觉延续顶栏的 eDEX-UI tron 风格：
-// 近黑蓝底、淡青前景、等宽字、方括号与细线。
+// 双层描边、四角角标、网格底纹、分段标题与方括号标签。
 
-import { Theme } from "../../aos-shell-kit/ui/theme.slint";
+import { Theme, CornerBrackets, GridBackdrop, Scanlines } from "../../aos-shell-kit/ui/theme.slint";
 // 供 Rust 侧通过 `ui.global::<Theme>()` 切换明暗主题
 export { Theme }
 
@@ -19,12 +19,11 @@ export component Launcher inherits Window {
 
     background: transparent;
 
-    // 全屏遮罩
+    // 全屏遮罩：上下略深，中间略透，突出面板
     Rectangle {
         width: root.width;
         height: root.height;
-        background: Theme.bg;
-        opacity: 0.78;
+        background: @linear-gradient(180deg, Theme.bg.with-alpha(0.88) 0%, Theme.bg.with-alpha(0.72) 55%, Theme.bg.with-alpha(0.9) 100%);
     }
 
     // 居中面板
@@ -33,35 +32,101 @@ export component Launcher inherits Window {
         y: Math.max(Theme.bar-height + 48px, (root.height - self.height) / 3);
         width: 620px;
         height: 432px;
-        background: Theme.panel;
+        background: Theme.bg;
         border-width: 1px;
-        border-color: Theme.muted;
+        border-color: Theme.accent-dim;
+
+        // 内缩 6px 的第二道细线，eDEX 的双层描边
+        Rectangle {
+            x: 6px;
+            y: 6px;
+            width: parent.width - 12px;
+            height: parent.height - 12px;
+            background: transparent;
+            border-width: 1px;
+            border-color: Theme.faint;
+        }
+
+        // 网格底纹与扫描线
+        GridBackdrop {
+            width: parent.width;
+            height: parent.height;
+            columns: 16;
+            rows: 11;
+            cell: 40px;
+            line-color: Theme.grid.with-alpha(0.5);
+        }
+
+        Scanlines {
+            width: parent.width;
+            height: parent.height;
+            count: 108;
+            step: 4px;
+            strength: 0.03;
+            line-color: Theme.accent;
+        }
+
+        // 左右两侧的竖向强调线
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: 1px;
+            height: parent.height;
+            background: Theme.accent-dim;
+        }
+
+        Rectangle {
+            x: parent.width - 1px;
+            y: 0;
+            width: 1px;
+            height: parent.height;
+            background: Theme.accent-dim;
+        }
 
         VerticalLayout {
             padding: 0px;
 
             // 标题行
             Rectangle {
-                height: 36px;
-                background: transparent;
+                height: 38px;
+                background: Theme.panel;
 
                 HorizontalLayout {
                     padding-left: Theme.padding;
                     padding-right: Theme.padding;
-                    spacing: 8px;
+                    spacing: 10px;
+
+                    VerticalLayout {
+                        alignment: center;
+
+                        Rectangle {
+                            width: 6px;
+                            height: 6px;
+                            background: Theme.accent;
+                        }
+                    }
 
                     Text {
-                        text: "// LAUNCHER";
+                        text: "LAUNCHER";
                         color: Theme.accent-strong;
                         font-family: Theme.mono;
                         font-size: 12px;
                         font-weight: 700;
-                        letter-spacing: 2px;
+                        letter-spacing: 3px;
                         vertical-alignment: center;
                     }
 
                     Text {
-                        text: "::\{root.items.length} APPS";
+                        text: ":: SYS_MENU";
+                        color: Theme.accent-dim;
+                        font-family: Theme.mono;
+                        font-size: 10px;
+                        letter-spacing: 1px;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: "[ \{root.items.length} ENTRIES ]";
                         color: Theme.muted;
                         font-family: Theme.mono;
                         font-size: 10px;
@@ -73,15 +138,22 @@ export component Launcher inherits Window {
                 }
             }
 
+            // 分隔线：一条暗淡底线 + 左侧一小段亮线
             Rectangle {
                 height: Theme.hairline;
-                background: Theme.accent;
-                opacity: 0.35;
+                background: Theme.faint;
+
+                Rectangle {
+                    x: Theme.padding;
+                    width: 56px;
+                    height: Theme.hairline;
+                    background: Theme.accent;
+                }
             }
 
             // 搜索行
             Rectangle {
-                height: 56px;
+                height: 58px;
                 background: transparent;
 
                 HorizontalLayout {
@@ -94,6 +166,7 @@ export component Launcher inherits Window {
                         color: Theme.accent-strong;
                         font-family: Theme.mono;
                         font-size: 16px;
+                        font-weight: 700;
                         vertical-alignment: center;
                     }
 
@@ -102,11 +175,13 @@ export component Launcher inherits Window {
                         color: root.query == "" ? Theme.muted : Theme.accent-strong;
                         font-family: Theme.mono;
                         font-size: 16px;
+                        letter-spacing: 1px;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                         overflow: elide;
                     }
 
+                    // 光标
                     Text {
                         text: "▌";
                         color: Theme.accent;
@@ -114,13 +189,21 @@ export component Launcher inherits Window {
                         font-size: 16px;
                         vertical-alignment: center;
                     }
+
+                    Text {
+                        text: "[FILTER]";
+                        color: Theme.muted;
+                        font-family: Theme.mono;
+                        font-size: 9px;
+                        letter-spacing: 1px;
+                        vertical-alignment: center;
+                    }
                 }
             }
 
             Rectangle {
                 height: Theme.hairline;
-                background: Theme.muted;
-                opacity: 0.6;
+                background: Theme.faint;
             }
 
             // 结果列表
@@ -135,7 +218,17 @@ export component Launcher inherits Window {
 
                     for item[index] in root.items : Rectangle {
                         height: 34px;
-                        background: index == root.selected ? Theme.accent.with-alpha(0.16) : transparent;
+                        background: index == root.selected ? Theme.accent.with-alpha(0.12) : transparent;
+
+                        // 选中项的左侧亮条
+                        Rectangle {
+                            visible: index == root.selected;
+                            x: 0;
+                            y: 0;
+                            width: 2px;
+                            height: parent.height;
+                            background: Theme.accent;
+                        }
 
                         HorizontalLayout {
                             padding-left: Theme.padding;
@@ -144,7 +237,7 @@ export component Launcher inherits Window {
 
                             Text {
                                 text: index == root.selected ? "[>]" : "[\{index + 1}]";
-                                color: index == root.selected ? Theme.accent-strong : Theme.muted;
+                                color: index == root.selected ? Theme.accent : Theme.muted;
                                 font-family: Theme.mono;
                                 font-size: 10px;
                                 letter-spacing: 1px;
@@ -156,6 +249,7 @@ export component Launcher inherits Window {
                                 color: index == root.selected ? Theme.accent-strong : Theme.fg;
                                 font-family: Theme.mono;
                                 font-size: 13px;
+                                letter-spacing: 1px;
                                 vertical-alignment: center;
                                 horizontal-stretch: 1;
                                 overflow: elide;
@@ -170,14 +264,24 @@ export component Launcher inherits Window {
                                 overflow: elide;
                             }
                         }
+
+                        // 行分隔线
+                        Rectangle {
+                            x: Theme.padding;
+                            y: parent.height - 1px;
+                            width: parent.width - Theme.padding * 2;
+                            height: 1px;
+                            background: Theme.faint;
+                            opacity: 0.6;
+                        }
                     }
 
                     if root.items.length == 0 : Text {
-                        text: ":: 无匹配应用";
+                        text: ":: NO MATCH";
                         color: Theme.muted;
                         font-family: Theme.mono;
                         font-size: 12px;
-                        letter-spacing: 1px;
+                        letter-spacing: 2px;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                         height: 120px;
@@ -188,21 +292,31 @@ export component Launcher inherits Window {
 
             Rectangle {
                 height: Theme.hairline;
-                background: Theme.muted;
-                opacity: 0.6;
+                background: Theme.faint;
             }
 
             // 底部提示
-            Text {
-                text: "↑↓ 选择   ENTER 启动   ESC 关闭";
-                color: Theme.muted;
-                font-family: Theme.mono;
-                font-size: 10px;
-                letter-spacing: 1px;
+            Rectangle {
                 height: 32px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+                background: Theme.panel;
+
+                Text {
+                    text: "[↑↓] SELECT    [ENTER] LAUNCH    [ESC] CLOSE";
+                    color: Theme.muted;
+                    font-family: Theme.mono;
+                    font-size: 10px;
+                    letter-spacing: 1px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
             }
+        }
+
+        // 最上层角标
+        CornerBrackets {
+            width: parent.width;
+            height: parent.height;
+            arm: 16px;
         }
     }
 }

@@ -1,8 +1,9 @@
 // AOS 锁屏界面
 //
-// 全屏深色底 + 居中认证面板，沿用顶栏与启动器的 eDEX-UI tron 风格。
+// 全屏 eDEX-UI tron 场景：网格、扫描线、上下装饰线，
+// 居中认证面板用双层描边与四角角标收束视线。
 
-import { Theme } from "../../aos-shell-kit/ui/theme.slint";
+import { Theme, CornerBrackets, GridBackdrop, Scanlines } from "../../aos-shell-kit/ui/theme.slint";
 
 export component Lock inherits Window {
     in property <string> masked: "";
@@ -17,35 +18,98 @@ export component Lock inherits Window {
         height: root.height;
         background: Theme.bg;
 
+        // 全屏网格与扫描线
+        GridBackdrop {
+            width: parent.width;
+            height: parent.height;
+            columns: 26;
+            rows: 16;
+            cell: 80px;
+            line-color: Theme.grid.with-alpha(0.55);
+        }
+
+        Scanlines {
+            width: parent.width;
+            height: parent.height;
+            count: 200;
+            step: 6px;
+            strength: 0.035;
+            line-color: Theme.accent;
+        }
+
+        // 顶部状态条
+        Rectangle {
+            y: 18px;
+            width: parent.width;
+            height: 20px;
+            background: transparent;
+
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+
+                Text {
+                    text: "AOS :: SECURE SESSION";
+                    color: Theme.muted;
+                    font-family: Theme.mono;
+                    font-size: 10px;
+                    letter-spacing: 2px;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    horizontal-alignment: left;
+                }
+
+                Text {
+                    text: "TRON // LOCK";
+                    color: Theme.accent-dim;
+                    font-family: Theme.mono;
+                    font-size: 10px;
+                    letter-spacing: 2px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
         // 两条水平装饰线，呼应 eDEX-UI 的分区感
         Rectangle {
             y: root.height / 3;
             width: root.width;
             height: 1px;
-            background: Theme.muted;
-            opacity: 0.25;
+            background: Theme.accent-dim;
+            opacity: 0.3;
         }
         Rectangle {
             y: root.height * 2 / 3;
             width: root.width;
             height: 1px;
-            background: Theme.muted;
-            opacity: 0.25;
+            background: Theme.accent-dim;
+            opacity: 0.3;
         }
 
         // 认证面板
         Rectangle {
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
-            width: 460px;
-            height: 236px;
+            width: 480px;
+            height: 268px;
             background: Theme.panel;
             border-width: 1px;
-            border-color: Theme.muted;
+            border-color: Theme.accent-dim;
+
+            // 内缩 6px 的第二道细线
+            Rectangle {
+                x: 6px;
+                y: 6px;
+                width: parent.width - 12px;
+                height: parent.height - 12px;
+                background: transparent;
+                border-width: 1px;
+                border-color: Theme.faint;
+            }
 
             VerticalLayout {
-                padding: 24px;
-                spacing: 14px;
+                padding: 28px;
+                spacing: 12px;
 
                 Text {
                     text: "// AOS LOCKED";
@@ -53,11 +117,11 @@ export component Lock inherits Window {
                     font-family: Theme.mono;
                     font-size: 13px;
                     font-weight: 700;
-                    letter-spacing: 3px;
+                    letter-spacing: 4px;
                 }
 
                 Text {
-                    text: root.user;
+                    text: ":: " + root.user;
                     color: Theme.fg;
                     font-family: Theme.mono;
                     font-size: 11px;
@@ -66,35 +130,46 @@ export component Lock inherits Window {
 
                 Rectangle {
                     height: Theme.hairline;
-                    background: Theme.accent;
-                    opacity: 0.35;
+                    background: Theme.faint;
+
+                    Rectangle {
+                        width: 56px;
+                        height: Theme.hairline;
+                        background: Theme.accent;
+                    }
                 }
 
                 Text {
-                    text: "> " + root.masked;
+                    text: "> " + root.masked + "▌";
                     color: Theme.accent-strong;
                     font-family: Theme.mono;
-                    font-size: 18px;
-                    letter-spacing: 2px;
-                    height: 32px;
+                    font-size: 20px;
+                    letter-spacing: 3px;
+                    height: 34px;
                     vertical-alignment: center;
                 }
 
                 Text {
-                    text: root.status;
-                    color: root.error ? #ff6b6b : Theme.muted;
+                    text: root.error ? "[!] " + root.status : ":: " + root.status;
+                    color: root.error ? Theme.danger : Theme.muted;
                     font-family: Theme.mono;
                     font-size: 11px;
                     letter-spacing: 1px;
                 }
 
                 Text {
-                    text: "ENTER 解锁   BACKSPACE 删除";
+                    text: "[ENTER] UNLOCK    [BACKSPACE] DELETE";
                     color: Theme.muted;
                     font-family: Theme.mono;
                     font-size: 10px;
                     letter-spacing: 1px;
                 }
+            }
+
+            CornerBrackets {
+                width: parent.width;
+                height: parent.height;
+                arm: 18px;
             }
         }
     }

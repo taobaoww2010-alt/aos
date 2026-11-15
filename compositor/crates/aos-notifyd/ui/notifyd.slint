@@ -3,7 +3,7 @@
 // 全屏透明 overlay，右上角纵向排列；窗口本身不接收指针输入，
 // 点击穿透由合成器按 wl_surface 输入区域处理。
 
-import { Theme } from "../../aos-shell-kit/ui/theme.slint";
+import { Theme, CornerBrackets } from "../../aos-shell-kit/ui/theme.slint";
 // 供 Rust 侧通过 `ui.global::<Theme>()` 切换明暗主题
 export { Theme }
 
@@ -21,7 +21,7 @@ component Card inherits Rectangle {
     height: notice.body == "" ? 66px : 102px;
     background: Theme.panel;
     border-width: Theme.hairline;
-    border-color: Theme.muted;
+    border-color: Theme.accent-dim;
 
     // 左侧强调条
     Rectangle {
@@ -30,13 +30,23 @@ component Card inherits Rectangle {
         width: 2px;
         height: parent.height;
         background: Theme.accent;
-        opacity: 0.8;
+    }
+
+    // 内缩 4px 的第二道细线
+    Rectangle {
+        x: 4px;
+        y: 4px;
+        width: parent.width - 8px;
+        height: parent.height - 8px;
+        background: transparent;
+        border-width: 1px;
+        border-color: Theme.faint;
     }
 
     VerticalLayout {
         x: 2px;
-        padding-left: Theme.notice-pad;
-        padding-right: Theme.notice-pad;
+        padding-left: Theme.notice-pad + 4px;
+        padding-right: Theme.notice-pad + 4px;
         padding-top: 8px;
         padding-bottom: 8px;
         spacing: 4px;
@@ -45,8 +55,8 @@ component Card inherits Rectangle {
             spacing: 8px;
 
             Text {
-                text: notice.app == "" ? "NOTIFICATION" : notice.app;
-                color: Theme.muted;
+                text: "[" + (notice.app == "" ? "NOTIFY" : notice.app) + "]";
+                color: Theme.accent;
                 font-family: Theme.mono;
                 font-size: 10px;
                 letter-spacing: 1px;
@@ -65,10 +75,11 @@ component Card inherits Rectangle {
         }
 
         Text {
-            text: notice.summary;
+            text: "> " + notice.summary;
             color: Theme.accent-strong;
             font-family: Theme.mono;
             font-size: 13px;
+            letter-spacing: 1px;
             vertical-alignment: center;
             overflow: elide;
             height: 20px;
@@ -84,6 +95,13 @@ component Card inherits Rectangle {
             overflow: elide;
             vertical-stretch: 1;
         }
+    }
+
+    CornerBrackets {
+        width: parent.width;
+        height: parent.height;
+        arm: 8px;
+        line-color: Theme.accent;
     }
 }
 

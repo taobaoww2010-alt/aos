@@ -290,8 +290,9 @@ C0 只实现：`WorkspaceChanged`、`SurfaceFocused`、`OutputResized`、`Switch
 - 中：焦点窗口标题（`SurfaceFocused` 更新，前缀 `::`）
 - 右：`VOL / NET / BAT` 状态占位 + `[ HH:MM ]` 时钟
 - 点击工作区方框 → IPC `SwitchWorkspace`
-- 视觉参照 eDEX-UI tron 主题：`#05080d` 底、`#aacfd1` 淡青前景、Fira Mono 等宽、
-  1px 细线与方括号分段。主题常量集中在 `aos-shell-kit/ui/theme.slint`，
+- 视觉参照 eDEX-UI tron 主题：`#05080d` 底、`#aacfd1` 淡青前景、`#7fe3f0` 青色强调、
+  Fira Mono 等宽、1px 细线、四角 L 形角标与网格底纹。色板与装饰组件
+  （`CornerBrackets` / `GridBackdrop` / `Scanlines`）集中在 `aos-shell-kit/ui/theme.slint`，
   Rust 侧只用 `aos-shell-kit::theme` 的尺寸与背景色常量
 
 ### 8.2 `aos-launcher`（C2）
@@ -595,13 +596,19 @@ exec dbus-run-session -- sway --config /etc/sway/config
 决策：**桌面主题全部按 eDEX-UI 实现，保留自研顶栏；操作语义按 Omarchy。**
 不引入 Electron 运行时，不复用 eDEX-UI 源码（GPL-3.0），只复刻视觉语言与键位语义。
 
-- 主题：`aos-shell-kit/ui/theme.slint` 为唯一色板，参照 eDEX-UI tron 主题
-  （`#05080d` 底、`#aacfd1` 前景、Fira Mono、1px 细线、方括号分段），
-  并提供派生的浅色色板（`Theme.dark = false`）。
+- 主题：`aos-shell-kit/ui/theme.slint` 为唯一色板与装饰组件来源，复刻 eDEX-UI tron
+  的视觉语言：`#05080d` 底、`#aacfd1` 前景、`#7fe3f0` 青色强调、Fira Mono、
+  双层 1px 描边、四角 L 形角标（`CornerBrackets`）、40px 网格（`GridBackdrop`）
+  与 CRT 扫描线（`Scanlines`）；并提供派生的浅色色板（`Theme.dark = false`）。
+  顶栏工作区是无缝分段格子，启动器 / 通知 / Agent 面板 / 锁屏统一使用
+  分段标题、方括号标签、极淡行分隔线与角落角标。
   `aos-shell-bar/ui/bar.slint` 通过相对路径引用，launcher / notifyd / agent-panel 同样引用。
   Rust 侧只保留 `aos-shell-kit::theme` 的尺寸与背景色常量，避免双重定义；
   明暗切换由合成器统一广播，见 §8.7。
 - 交互：`keybindings.rs` 定义 Omarchy 键位，`workspace.rs` 提供 10 工作区、
   横向/纵向平铺、浮动、全屏、移窗与交换，`input.rs` 负责焦点、点击抬升、Super+滚轮切工作区。
 - 终端命令：`AOS_TERMINAL` 环境变量覆盖，默认 `foot`（与 `os/packages/desktop.list` 一致）。
-- 验证：164 Xvfb 上已验证横向/纵向分屏、全屏、工作区切换、移窗、浮动、关闭窗口。
+- 验证：164 Xvfb 上已验证横向/纵向分屏、全屏、工作区切换、移窗、浮动、关闭窗口；
+  主题在顶栏、启动器、通知、Agent 面板、锁屏上分别截图核对明暗两套。
+  已知问题：全屏 layer overlay 的透明像素会被按不透明处理（通知层会遮住桌面），
+  属既有合成器 alpha 混合问题，待后续单独修复。
