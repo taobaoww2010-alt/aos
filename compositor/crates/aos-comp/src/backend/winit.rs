@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use ::winit::platform::pump_events::PumpStatus;
+use smithay::backend::input::InputEvent;
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::winit::{self, WinitEvent};
@@ -46,6 +47,36 @@ fn create_output(size: Size<i32, Physical>) -> Output {
     output
 }
 
+/// 让嵌套窗口拿到 X11 输入焦点
+///
+/// winit 的 `focus_window` 只给窗口管理器发 `_NET_ACTIVE_WINDOW`；Xvfb 这类没有
+/// 窗口管理器的环境没人处理，键盘事件会全部落到根窗口，因此这里直接调 XSetInputFocus。
+fn force_x11_focus(window: &::winit::window::Window) {
+    use ::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use x11rb::connection::Connection;
+
+    let Ok(handle) = window.window_handle() else {
+        return;
+    };
+    let RawWindowHandle::Xlib(xlib) = handle.as_raw() else {
+        return;
+    };
+    let Ok((conn, _)) = x11rb::connect(None) else {
+        return;
+    };
+    let result = x11rb::protocol::xproto::set_input_focus(
+        &conn,
+        x11rb::protocol::xproto::InputFocus::PARENT,
+        xlib.window as u32,
+        x11rb::CURRENT_TIME,
+    );
+    if let Err(error) = result {
+        tracing::warn!(%error, "设置 X11 输入焦点失败");
+        return;
+    }
+    let _ = conn.flush();
+}
+
 /// 启动 winit 嵌套后端主循环
 pub fn run(
     mut display: Display<AosState>,
@@ -63,12 +94,27 @@ pub fn run(
     let mut damage_tracker =
         OutputDamageTracker::new(backend.window_size(), 1.0, Transform::Flipped180);
 
+    // Xvfb 这类没有窗口管理器的环境不会把焦点交给新窗口，键盘事件会全部丢给根窗口；
+    // 启动时主动设置一次焦点，之后每次指针按下再设置，等价于窗口管理器的点击聚焦。
+    backend.window().focus_window();
+    force_x11_focus(backend.window());
+    let mut request_focus = false;
+
     loop {
         let status = event_loop.dispatch_new_events(|event| {
             if let WinitEvent::Input(input) = event {
+                if matches!(input, InputEvent::PointerButton { .. }) {
+                    request_focus = true;
+                }
                 crate::input::handle_input_event(&mut state, input);
             }
         });
+
+        if request_focus {
+            request_focus = false;
+            backend.window().focus_window();
+            force_x11_focus(backend.window());
+        }
 
         if let PumpStatus::Exit(_) = status {
             info!("嵌套窗口关闭，合成器退出");

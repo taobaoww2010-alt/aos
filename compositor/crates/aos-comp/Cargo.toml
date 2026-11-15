@@ -22,3 +22,6 @@ rustix.workspace = true
 
 # systemd 就绪通知（DRM 路径）
 sd-notify = "0.4"
+
+# 嵌套后端：没有窗口管理器时手动设置 X11 输入焦点
+x11rb = "0.13"

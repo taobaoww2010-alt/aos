@@ -632,5 +632,8 @@ exec dbus-run-session -- sway --config /etc/sway/config
   `pointer.frame()`，否则 sctk（wl_pointer ≥ 5）客户端不会派发任何指针事件。
 - 顺序约束：底栏必须先映射，左右栏 configure 高度才包含底栏 insets；
   systemd 单元用 `Before=` / `After=` 保证。
+- 嵌套后端（winit）在没有窗口管理器的 X11 环境（Xvfb + VNC）里拿不到输入焦点，
+  键盘事件会全部落到根窗口；因此启动时和每次指针按下都直接调 `XSetInputFocus`，
+  不能只依赖 winit 的 `focus_window`（它只给 WM 发 `_NET_ACTIVE_WINDOW`）。
 - 验证：164 Xvfb 1280×800 截图；点击 A 注入 `a`，BACK / SPACE / ENTER /
   Shift+`;` → `:` 均生效。

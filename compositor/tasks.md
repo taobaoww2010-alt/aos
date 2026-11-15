@@ -216,6 +216,7 @@
 - [x] 合成器 layer 独占区（`exclusive_zone` → insets → 自定义 layer 尺寸/原点）
 - [x] Dvorak 键位 + Shift / Caps 状态机，点击经 IPC 注入焦点窗口
 - [x] 合成器指针修复：`pointer.motion` 传 surface 原点、每批事件补发 `pointer.frame()`
+- [x] 嵌套后端在无 WM 的 X11（Xvfb）下主动 `XSetInputFocus`，物理键盘可用
 - [x] systemd 单元 `aos-hud-bottom|left|right.service`（底栏先起）
 - [x] 164 Xvfb 验证：点击 A / BACK / SPACE / ENTER / Shift+`;` 均正确注入
 
