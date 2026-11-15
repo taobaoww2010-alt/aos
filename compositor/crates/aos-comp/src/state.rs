@@ -307,10 +307,9 @@ impl AosState {
 
     /// 按注册顺序从左到右重新摆放输出
     fn relayout_outputs(&mut self) {
-        let mut x = 0;
-        for entry in &mut self.outputs {
-            entry.position = Point::from((x, 0));
-            x += entry.size().w;
+        let sizes: Vec<Size<i32, Logical>> = self.outputs.iter().map(OutputEntry::size).collect();
+        for (entry, position) in self.outputs.iter_mut().zip(stack_positions(&sizes)) {
+            entry.position = position;
         }
     }
 
@@ -334,13 +333,9 @@ impl AosState {
 
     /// 包含该逻辑坐标的输出
     pub fn output_at(&self, point: Point<f64, Logical>) -> Option<&OutputEntry> {
-        self.outputs.iter().find(|entry| {
-            let rect = entry.rect();
-            point.x >= rect.loc.x as f64
-                && point.x < (rect.loc.x + rect.size.w) as f64
-                && point.y >= rect.loc.y as f64
-                && point.y < (rect.loc.y + rect.size.h) as f64
-        })
+        self.outputs
+            .iter()
+            .find(|entry| rect_contains(entry.rect(), point))
     }
 
     /// 主输出逻辑尺寸（缩放为 1 时与物理尺寸一致）
@@ -350,15 +345,9 @@ impl AosState {
 
     /// 虚拟桌面总范围（用于指针约束）
     pub fn virtual_bounds(&self) -> Size<i32, Logical> {
-        self.outputs
-            .iter()
-            .map(|entry| {
-                let rect = entry.rect();
-                Size::<i32, Logical>::from((rect.loc.x + rect.size.w, rect.loc.y + rect.size.h))
-            })
-            .fold(Size::<i32, Logical>::from((1, 1)), |acc, size| {
-                Size::from((acc.w.max(size.w), acc.h.max(size.h)))
-            })
+        let rects: Vec<Rectangle<i32, Logical>> =
+            self.outputs.iter().map(OutputEntry::rect).collect();
+        union_bounds(&rects)
     }
 
     /// layer surface 所属输出名，未绑定时按主输出处理
@@ -416,5 +405,96 @@ impl AosState {
     /// 当前正常运行时长（毫秒），用于 frame callback
     pub fn elapsed_ms(&self) -> u32 {
         self.start_time.elapsed().as_millis() as u32
+    }
+}
+
+/// 按从左到右的尺寸序列计算每个输出的左上角
+fn stack_positions(sizes: &[Size<i32, Logical>]) -> Vec<Point<i32, Logical>> {
+    let mut positions = Vec::with_capacity(sizes.len());
+    let mut x = 0;
+    for size in sizes {
+        positions.push(Point::from((x, 0)));
+        x += size.w;
+    }
+    positions
+}
+
+/// 点是否落在矩形内（右/下边界为开区间，相邻输出不会重复命中）
+fn rect_contains(rect: Rectangle<i32, Logical>, point: Point<f64, Logical>) -> bool {
+    point.x >= rect.loc.x as f64
+        && point.x < (rect.loc.x + rect.size.w) as f64
+        && point.y >= rect.loc.y as f64
+        && point.y < (rect.loc.y + rect.size.h) as f64
+}
+
+/// 若干输出矩形的并集范围，空集合返回 1x1 避免除零与零尺寸
+fn union_bounds(rects: &[Rectangle<i32, Logical>]) -> Size<i32, Logical> {
+    rects
+        .iter()
+        .map(|rect| {
+            Size::<i32, Logical>::from((rect.loc.x + rect.size.w, rect.loc.y + rect.size.h))
+        })
+        .fold(Size::<i32, Logical>::from((1, 1)), |acc, size| {
+            Size::from((acc.w.max(size.w), acc.h.max(size.h)))
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn outputs_stack_left_to_right() {
+        let sizes = [
+            Size::<i32, Logical>::from((1280, 800)),
+            Size::from((1920, 1080)),
+            Size::from((1024, 768)),
+        ];
+        assert_eq!(
+            stack_positions(&sizes),
+            vec![
+                Point::from((0, 0)),
+                Point::from((1280, 0)),
+                Point::from((3200, 0)),
+            ]
+        );
+    }
+
+    #[test]
+    fn union_bounds_covers_all_outputs() {
+        let rects = [
+            Rectangle::new(Point::from((0, 0)), Size::<i32, Logical>::from((1280, 800))),
+            Rectangle::new(
+                Point::from((1280, 0)),
+                Size::<i32, Logical>::from((1920, 1080)),
+            ),
+        ];
+        assert_eq!(
+            union_bounds(&rects),
+            Size::<i32, Logical>::from((3200, 1080))
+        );
+    }
+
+    #[test]
+    fn union_bounds_empty_keeps_minimum() {
+        assert_eq!(union_bounds(&[]), Size::<i32, Logical>::from((1, 1)));
+    }
+
+    #[test]
+    fn adjacent_outputs_do_not_overlap_on_edge() {
+        let left = Rectangle::new(Point::from((0, 0)), Size::<i32, Logical>::from((1280, 800)));
+        let right = Rectangle::new(
+            Point::from((1280, 0)),
+            Size::<i32, Logical>::from((1920, 1080)),
+        );
+        // 边界点只属于右输出
+        let edge = Point::<f64, Logical>::from((1280.0, 400.0));
+        assert!(!rect_contains(left, edge));
+        assert!(rect_contains(right, edge));
+        // 左输出内部点
+        assert!(rect_contains(
+            left,
+            Point::<f64, Logical>::from((1279.5, 799.5))
+        ));
     }
 }
