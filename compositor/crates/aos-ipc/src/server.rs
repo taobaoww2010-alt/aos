@@ -108,6 +108,13 @@ impl IpcServer {
             self.clients.remove(index);
         }
 
+        if !requests.is_empty() {
+            debug!(
+                count = requests.len(),
+                clients = self.clients.len(),
+                "IPC 请求到达"
+            );
+        }
         requests
     }
 
@@ -122,8 +129,13 @@ impl IpcServer {
         };
         line.push(b'\n');
 
-        self.clients
-            .retain_mut(|client| match client.stream.write_all(&line) {
+        self.clients.retain_mut(|client| {
+            // 只推送给显式订阅的客户端。未订阅方（如启动器）不读广播，
+            // 带着未读数据退出会让内核回 RST，可能连带丢掉它刚发的请求。
+            if client.name.is_none() {
+                return true;
+            }
+            match client.stream.write_all(&line) {
                 Ok(()) => true,
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                     // 对端处理不过来时丢弃这一条，不阻塞合成器
@@ -131,7 +143,8 @@ impl IpcServer {
                     true
                 }
                 Err(_) => false,
-            });
+            }
+        });
     }
 
     /// 当前连接数，用于决定是否需要推送状态快照
