@@ -7,6 +7,7 @@ use smithay::input::keyboard::KeyboardHandle;
 use smithay::input::pointer::PointerHandle;
 use smithay::input::{Seat, SeatState};
 use smithay::output::Output;
+use smithay::reexports::wayland_protocols_wlr::screencopy::v1::server::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1;
 use smithay::reexports::wayland_server::backend::{
     ClientData, ClientId, DisconnectReason, ObjectId,
 };
@@ -16,13 +17,15 @@ use smithay::wayland::compositor::{CompositorClientState, CompositorState};
 use smithay::wayland::fractional_scale::FractionalScaleManagerState;
 use smithay::wayland::output::OutputManagerState;
 use smithay::wayland::selection::data_device::DataDeviceState;
-use smithay::wayland::session_lock::SessionLockManagerState;
-use smithay::wayland::shell::wlr_layer::{LayerSurface, WlrLayerShellState};
+use smithay::wayland::session_lock::{LockSurface, SessionLockManagerState};
+use smithay::wayland::shell::wlr_layer::{Layer, LayerSurface, WlrLayerShellState};
 use smithay::wayland::shell::xdg::XdgShellState;
 use smithay::wayland::shm::ShmState;
 use tracing::info;
 
+use crate::clipboard::ClipboardHistory;
 use crate::ipc_bridge;
+use crate::screencopy::ScreencopyState;
 use crate::workspace::Workspace;
 
 /// 一个已登记的输出
@@ -32,6 +35,15 @@ pub struct OutputEntry {
     /// 输出缩放；C1 恒为 1.0
     pub scale: f64,
 }
+
+/// 一个 layer surface 及其所属层
+pub struct LayerEntry {
+    pub surface: LayerSurface,
+    pub layer: Layer,
+}
+
+/// 合成层顺序（自下而上）
+pub const LAYER_ORDER: [Layer; 4] = [Layer::Background, Layer::Bottom, Layer::Top, Layer::Overlay];
 
 /// 每个 Wayland 客户端的私有数据
 #[derive(Default)]
@@ -71,7 +83,7 @@ pub struct AosState {
     pub pointer: PointerHandle<Self>,
 
     pub workspace: Workspace,
-    pub layer_surfaces: Vec<LayerSurface>,
+    pub layer_surfaces: Vec<LayerEntry>,
     /// 已经下发过 configure 的 layer surface
     ///
     /// 用 `ObjectId` 而不是 protocol id：不同客户端的 protocol id 会重复。
@@ -90,6 +102,21 @@ pub struct AosState {
     /// 当前持有键盘的独占 layer surface
     pub exclusive_layer: Option<ObjectId>,
 
+    /// 会话是否已锁定
+    pub locked: bool,
+    /// 锁屏客户端为各输出创建的 surface
+    pub lock_surfaces: Vec<LockSurface>,
+    /// 锁屏进程
+    pub lock_child: Option<std::process::Child>,
+    /// Agent 面板进程
+    pub agent_panel: Option<std::process::Child>,
+    /// 待回读的截图帧
+    pub screencopy: ScreencopyState,
+    /// 剪贴板历史，读写发生在工作线程
+    pub clipboard: std::sync::Arc<std::sync::Mutex<ClipboardHistory>>,
+    /// 刚设置的剪贴板选择，需要在本轮 dispatch 结束后再读取
+    pub pending_clipboard: Option<(Seat<AosState>, Vec<String>)>,
+
     serial: u32,
 }
 
@@ -103,6 +130,9 @@ impl AosState {
         let session_lock_state = SessionLockManagerState::new::<Self, _>(dh, |_| true);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(dh);
         let fractional_scale_state = FractionalScaleManagerState::new::<Self>(dh);
+
+        // 截图协议：只提供 wl_shm 回读，因此对外声明版本 1
+        dh.create_global::<Self, ZwlrScreencopyManagerV1, ()>(1, ());
 
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(dh, "aos");
@@ -133,6 +163,13 @@ impl AosState {
             ipc,
             launcher: None,
             exclusive_layer: None,
+            locked: false,
+            lock_surfaces: Vec::new(),
+            lock_child: None,
+            agent_panel: None,
+            screencopy: ScreencopyState::default(),
+            clipboard: std::sync::Arc::new(std::sync::Mutex::new(ClipboardHistory::load())),
+            pending_clipboard: None,
             serial: 0,
         })
     }

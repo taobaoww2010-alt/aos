@@ -10,7 +10,11 @@ use crate::state::AosState;
 
 /// 输出尺寸变化后重新给 layer surface 下发 configure
 pub(crate) fn refresh_layer_surfaces(state: &mut AosState) {
-    let surfaces = state.layer_surfaces.clone();
+    let surfaces: Vec<_> = state
+        .layer_surfaces
+        .iter()
+        .map(|entry| entry.surface.clone())
+        .collect();
     for surface in surfaces {
         let size = state.layer_configure_size(&surface);
         surface.with_pending_state(|layer_state| {

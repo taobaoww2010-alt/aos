@@ -195,11 +195,11 @@
 
 ## C3：锁屏、Agent 面板、截图
 
-- [ ] `aos-lock`：`ext-session-lock-v1` 客户端、PAM 解锁
-- [ ] 合成器侧锁定时屏蔽输入与 frame callback
-- [ ] `aos-agent-panel`：IPC `AgentPrompt` / `AgentStatus`，右侧面板
-- [ ] 截图：`zwlr_screencopy_v1` 或 `ext_image_copy_capture_v1`
-- [ ] 剪贴板历史（`wl_data_device` + 持久化）
+- [x] `aos-lock`：`ext-session-lock-v1` 客户端、PAM 解锁
+- [x] 合成器侧锁定时屏蔽输入与 frame callback
+- [x] `aos-agent-panel`：IPC `AgentPrompt` / `AgentStatus`，右侧面板
+- [x] 截图：`zwlr_screencopy_v1` 或 `ext_image_copy_capture_v1`
+- [x] 剪贴板历史（`wl_data_device` + 持久化）
 
 ## C4：打磨
 

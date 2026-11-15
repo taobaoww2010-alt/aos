@@ -40,6 +40,16 @@ fn launcher_binary() -> String {
     std::env::var("AOS_LAUNCHER").unwrap_or_else(|_| "aos-launcher".to_string())
 }
 
+/// 锁屏可执行文件，可用 `AOS_LOCK` 覆盖
+fn lock_binary() -> String {
+    std::env::var("AOS_LOCK").unwrap_or_else(|_| "aos-lock".to_string())
+}
+
+/// Agent 面板可执行文件，可用 `AOS_AGENT_PANEL` 覆盖
+fn agent_panel_binary() -> String {
+    std::env::var("AOS_AGENT_PANEL").unwrap_or_else(|_| "aos-agent-panel".to_string())
+}
+
 /// 唤起或关闭启动器
 ///
 /// 启动器是进程级一次性组件：正在运行说明本次按键是关闭请求，
@@ -86,6 +96,86 @@ pub fn reap_launcher(state: &mut AosState) {
         Err(error) => {
             tracing::warn!(%error, "无法查询启动器状态");
             state.launcher = Some(child);
+        }
+    }
+}
+
+/// 拉起诉锁屏；已经在运行时不重复拉起
+///
+/// 锁屏进程被杀死不代表解锁：会话保持锁定，需要重新认证。
+pub fn spawn_lock(state: &mut AosState) {
+    if let Some(mut child) = state.lock_child.take() {
+        match child.try_wait() {
+            Ok(None) => {
+                tracing::info!("锁屏已在运行");
+                state.lock_child = Some(child);
+                return;
+            }
+            Ok(Some(status)) => tracing::info!(?status, "锁屏进程已退出，重新拉起"),
+            Err(error) => tracing::warn!(%error, "无法查询锁屏状态"),
+        }
+    }
+
+    let binary = lock_binary();
+    match command(&binary, &[]).spawn() {
+        Ok(child) => {
+            state.lock_child = Some(child);
+            tracing::info!(binary, "拉起锁屏");
+        }
+        Err(error) => tracing::warn!(binary, %error, "锁屏拉起失败"),
+    }
+}
+
+/// 唤起或关闭 Agent 面板
+pub fn toggle_agent_panel(state: &mut AosState) {
+    if let Some(mut child) = state.agent_panel.take() {
+        match child.try_wait() {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                tracing::info!("关闭 Agent 面板");
+                return;
+            }
+            Err(error) => tracing::warn!(%error, "无法查询 Agent 面板状态"),
+        }
+    }
+
+    let binary = agent_panel_binary();
+    match command(&binary, &[]).spawn() {
+        Ok(child) => {
+            state.agent_panel = Some(child);
+            tracing::info!(binary, "拉起 Agent 面板");
+        }
+        Err(error) => tracing::warn!(binary, %error, "Agent 面板拉起失败"),
+    }
+}
+
+/// 回收所有按需启动的子进程
+pub fn reap_children(state: &mut AosState) {
+    reap_launcher(state);
+
+    if let Some(mut child) = state.lock_child.take() {
+        match child.try_wait() {
+            Ok(None) => state.lock_child = Some(child),
+            Ok(Some(status)) => {
+                tracing::info!(?status, locked = state.locked, "锁屏进程已退出");
+            }
+            Err(error) => {
+                tracing::warn!(%error, "无法查询锁屏状态");
+                state.lock_child = Some(child);
+            }
+        }
+    }
+
+    if let Some(mut child) = state.agent_panel.take() {
+        match child.try_wait() {
+            Ok(None) => state.agent_panel = Some(child),
+            Ok(Some(status)) => tracing::info!(?status, "Agent 面板已退出"),
+            Err(error) => {
+                tracing::warn!(%error, "无法查询 Agent 面板状态");
+                state.agent_panel = Some(child);
+            }
         }
     }
 }

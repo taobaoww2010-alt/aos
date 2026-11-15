@@ -35,20 +35,40 @@ pub enum Event {
     SessionLocked,
     /// Agent 状态更新
     AgentStatus { state: String, detail: String },
+    /// 面板发出的提示词，广播给订阅的 Agent 核心进程
+    AgentPrompt { text: String },
 }
 
 /// Shell 进程 → 合成器的请求
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum Request {
-    SwitchWorkspace { index: usize },
-    FocusSurface { id: u32 },
-    CloseSurface { id: u32 },
+    SwitchWorkspace {
+        index: usize,
+    },
+    FocusSurface {
+        id: u32,
+    },
+    CloseSurface {
+        id: u32,
+    },
     ToggleLauncher,
-    Launch { command: Vec<String> },
+    Launch {
+        command: Vec<String>,
+    },
     Lock,
-    AgentPrompt { text: String },
-    Subscribe { name: String },
+    ToggleAgentPanel,
+    /// Agent 核心进程上报状态，由合成器转发给面板
+    AgentStatus {
+        state: String,
+        detail: String,
+    },
+    AgentPrompt {
+        text: String,
+    },
+    Subscribe {
+        name: String,
+    },
 }
 
 #[cfg(test)]
@@ -83,5 +103,22 @@ mod tests {
         let text = serde_json::to_string(&ev).unwrap();
         let back: Event = serde_json::from_str(&text).unwrap();
         assert_eq!(back, ev);
+    }
+
+    #[test]
+    fn agent_messages_roundtrip() {
+        let request = Request::AgentPrompt {
+            text: "查看磁盘占用".into(),
+        };
+        let text = serde_json::to_string(&request).unwrap();
+        assert_eq!(text, r#"{"type":"AgentPrompt","text":"查看磁盘占用"}"#);
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
+
+        let event = Event::AgentStatus {
+            state: "running".into(),
+            detail: "df -h".into(),
+        };
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
     }
 }

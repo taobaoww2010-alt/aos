@@ -6,12 +6,14 @@
 //! - 不指定时看 `WAYLAND_DISPLAY`：有值走 winit，否则走 drm
 
 mod backend;
+mod clipboard;
 mod handlers;
 mod input;
 mod ipc_bridge;
 mod keybindings;
 mod launch;
 mod render;
+mod screencopy;
 mod state;
 mod workspace;
 

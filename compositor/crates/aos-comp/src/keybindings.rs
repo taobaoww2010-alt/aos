@@ -6,7 +6,7 @@
 //! - Super+方向 聚焦；Super+Shift+方向 交换窗口
 //! - Super+T 浮动、Super+F 全屏、Super+J 切换分屏方向
 //! - Super+Tab / Shift+Tab 切工作区，Alt+Tab / Shift+Tab 切窗口
-//! - Super+Ctrl+L 锁屏，Ctrl+Alt+Delete 关闭全部窗口
+//! - Super+A Agent 面板，Super+Ctrl+L 锁屏，Ctrl+Alt+Delete 关闭全部窗口
 //!
 //! 快捷键在焦点路由之前处理，命中即拦截，不再转发给客户端。
 
@@ -31,6 +31,7 @@ pub enum Action {
     ToggleFullscreen,
     ToggleSplit,
     ToggleLauncher,
+    ToggleAgentPanel,
     SpawnTerminal,
     Lock,
 }
@@ -126,6 +127,7 @@ fn resolve_raw(modifiers: &ModifiersState, raw: u32) -> Option<Action> {
                 0x74 => Some(Action::ToggleFloating),   // t
                 0x66 => Some(Action::ToggleFullscreen), // f
                 0x6a => Some(Action::ToggleSplit),      // j
+                0x61 => Some(Action::ToggleAgentPanel), // a
                 _ => None,
             },
         };
@@ -201,6 +203,10 @@ mod tests {
             Some(Action::ToggleFullscreen)
         );
         assert_eq!(resolve_raw(&super_mods(), 0x6a), Some(Action::ToggleSplit));
+        assert_eq!(
+            resolve_raw(&super_mods(), 0x61),
+            Some(Action::ToggleAgentPanel)
+        );
     }
 
     #[test]

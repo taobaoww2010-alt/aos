@@ -67,7 +67,8 @@ pub fn broadcast_surface_list(state: &mut AosState) {
 
 /// 处理本轮的 IPC 请求
 pub fn poll(state: &mut AosState) {
-    launch::reap_launcher(state);
+    launch::reap_children(state);
+    crate::clipboard::flush_pending(state);
 
     let requests = state.ipc.poll();
     for request in requests {
@@ -87,15 +88,28 @@ pub fn poll(state: &mut AosState) {
             }
             Request::ToggleLauncher => launch::toggle_launcher(state),
             Request::Lock => input::apply_action(state, Action::Lock),
+            Request::ToggleAgentPanel => launch::toggle_agent_panel(state),
             Request::Launch { command } => launch::launch_command(&command),
+            Request::AgentPrompt { text } => {
+                // 面板只负责输入，提示词由 Agent 核心进程（订阅方）接收
+                tracing::info!(len = text.len(), "转发 Agent 提示词");
+                state.ipc.broadcast(&Event::AgentPrompt { text });
+            }
+            Request::AgentStatus {
+                state: status,
+                detail,
+            } => {
+                state.ipc.broadcast(&Event::AgentStatus {
+                    state: status,
+                    detail,
+                });
+            }
             Request::Subscribe { name } => {
                 tracing::info!(name, "Shell 进程订阅状态");
                 // 新订阅者补发一次完整状态
                 broadcast_workspace(state);
                 broadcast_surface_list(state);
             }
-            // AgentPrompt 属于 C3，协议已定义但暂不处理
-            _ => {}
         }
     }
 }

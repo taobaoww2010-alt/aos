@@ -1,0 +1,189 @@
+// AOS Agent 面板
+//
+// 右侧滑出面板：输入提示词、查看 Agent 状态。视觉与顶栏/启动器一致。
+
+import { Theme } from "../../aos-shell-kit/ui/theme.slint";
+
+export struct MessageItem {
+    role: string,
+    text: string,
+}
+
+export component Panel inherits Window {
+    in property <string> status: "OFFLINE";
+    in property <string> detail: "";
+    in property <string> query: "";
+    in property <[MessageItem]> messages: [];
+
+    background: transparent;
+
+    // 右侧面板
+    Rectangle {
+        x: root.width - self.width;
+        width: 420px;
+        height: root.height;
+        background: Theme.bg;
+        border-width: 1px;
+        border-color: Theme.muted;
+
+        VerticalLayout {
+            padding: 0px;
+
+            // 标题
+            Rectangle {
+                height: 40px;
+                background: Theme.panel;
+
+                HorizontalLayout {
+                    padding-left: Theme.padding;
+                    padding-right: Theme.padding;
+                    spacing: 8px;
+
+                    Text {
+                        text: "// AGENT";
+                        color: Theme.accent-strong;
+                        font-family: Theme.mono;
+                        font-size: 12px;
+                        font-weight: 700;
+                        letter-spacing: 2px;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: "::" + root.status;
+                        color: root.status == "OFFLINE" ? Theme.muted : Theme.accent;
+                        font-family: Theme.mono;
+                        font-size: 10px;
+                        letter-spacing: 1px;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        horizontal-alignment: right;
+                    }
+                }
+            }
+
+            Rectangle {
+                height: Theme.hairline;
+                background: Theme.accent;
+                opacity: 0.35;
+            }
+
+            // 状态明细
+            Rectangle {
+                height: 28px;
+                background: transparent;
+
+                HorizontalLayout {
+                    padding-left: Theme.padding;
+                    padding-right: Theme.padding;
+
+                    Text {
+                        text: root.detail == "" ? ":: 等待 Agent 核心进程" : ":: " + root.detail;
+                        color: Theme.muted;
+                        font-family: Theme.mono;
+                        font-size: 10px;
+                        letter-spacing: 1px;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            Rectangle {
+                height: Theme.hairline;
+                background: Theme.muted;
+                opacity: 0.6;
+            }
+
+            // 对话记录
+            Rectangle {
+                vertical-stretch: 1;
+                background: transparent;
+                clip: true;
+
+                VerticalLayout {
+                    alignment: end;
+                    spacing: 6px;
+                    padding-left: Theme.padding;
+                    padding-right: Theme.padding;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+
+                    for item in root.messages : Text {
+                        text: item.role + " " + item.text;
+                        color: item.role == ">" ? Theme.accent-strong : Theme.fg;
+                        font-family: Theme.mono;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                        horizontal-alignment: left;
+                    }
+
+                    if root.messages.length == 0 : Text {
+                        text: ":: 没有对话";
+                        color: Theme.muted;
+                        font-family: Theme.mono;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+
+            Rectangle {
+                height: Theme.hairline;
+                background: Theme.muted;
+                opacity: 0.6;
+            }
+
+            // 输入行
+            Rectangle {
+                height: 56px;
+                background: transparent;
+
+                HorizontalLayout {
+                    padding-left: Theme.padding;
+                    padding-right: Theme.padding;
+                    spacing: 10px;
+
+                    Text {
+                        text: ">";
+                        color: Theme.accent-strong;
+                        font-family: Theme.mono;
+                        font-size: 16px;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: root.query == "" ? "输入提示词" : root.query;
+                        color: root.query == "" ? Theme.muted : Theme.accent-strong;
+                        font-family: Theme.mono;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: "▌";
+                        color: Theme.accent;
+                        font-family: Theme.mono;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            // 底部提示
+            Text {
+                text: "ENTER 发送   ESC 关闭";
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 10px;
+                letter-spacing: 1px;
+                height: 28px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

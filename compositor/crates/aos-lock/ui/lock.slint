@@ -1,0 +1,101 @@
+// AOS 锁屏界面
+//
+// 全屏深色底 + 居中认证面板，沿用顶栏与启动器的 eDEX-UI tron 风格。
+
+import { Theme } from "../../aos-shell-kit/ui/theme.slint";
+
+export component Lock inherits Window {
+    in property <string> masked: "";
+    in property <string> status: "请输入密码";
+    in property <bool> error: false;
+    in property <string> user: "";
+
+    background: transparent;
+
+    Rectangle {
+        width: root.width;
+        height: root.height;
+        background: Theme.bg;
+
+        // 两条水平装饰线，呼应 eDEX-UI 的分区感
+        Rectangle {
+            y: root.height / 3;
+            width: root.width;
+            height: 1px;
+            background: Theme.muted;
+            opacity: 0.25;
+        }
+        Rectangle {
+            y: root.height * 2 / 3;
+            width: root.width;
+            height: 1px;
+            background: Theme.muted;
+            opacity: 0.25;
+        }
+
+        // 认证面板
+        Rectangle {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: 460px;
+            height: 236px;
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.muted;
+
+            VerticalLayout {
+                padding: 24px;
+                spacing: 14px;
+
+                Text {
+                    text: "// AOS LOCKED";
+                    color: Theme.accent-strong;
+                    font-family: Theme.mono;
+                    font-size: 13px;
+                    font-weight: 700;
+                    letter-spacing: 3px;
+                }
+
+                Text {
+                    text: root.user;
+                    color: Theme.fg;
+                    font-family: Theme.mono;
+                    font-size: 11px;
+                    letter-spacing: 1px;
+                }
+
+                Rectangle {
+                    height: Theme.hairline;
+                    background: Theme.accent;
+                    opacity: 0.35;
+                }
+
+                Text {
+                    text: "> " + root.masked;
+                    color: Theme.accent-strong;
+                    font-family: Theme.mono;
+                    font-size: 18px;
+                    letter-spacing: 2px;
+                    height: 32px;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: root.status;
+                    color: root.error ? #ff6b6b : Theme.muted;
+                    font-family: Theme.mono;
+                    font-size: 11px;
+                    letter-spacing: 1px;
+                }
+
+                Text {
+                    text: "ENTER 解锁   BACKSPACE 删除";
+                    color: Theme.muted;
+                    font-family: Theme.mono;
+                    font-size: 10px;
+                    letter-spacing: 1px;
+                }
+            }
+        }
+    }
+}

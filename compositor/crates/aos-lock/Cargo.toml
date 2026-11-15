@@ -3,7 +3,27 @@ name = "aos-lock"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "AOS 锁屏"
 
 [[bin]]
 name = "aos-lock"
 path = "src/main.rs"
+
+[dependencies]
+slint.workspace = true
+aos-shell-kit.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
+smithay-client-toolkit.workspace = true
+calloop.workspace = true
+calloop-wayland-source.workspace = true
+rustix.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow.workspace = true
+# PAM 通过 dlopen 调用，构建期不需要 libpam 头文件
+libloading = "0.8"
+libc = "0.2"
+
+[build-dependencies]
+slint-build.workspace = true

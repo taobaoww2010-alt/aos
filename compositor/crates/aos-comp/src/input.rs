@@ -13,11 +13,12 @@ use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::Sta
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, Rectangle};
 use smithay::wayland::compositor::{with_states, SurfaceAttributes};
+use smithay::wayland::shell::wlr_layer::Layer;
 
 use crate::ipc_bridge;
 use crate::keybindings::{self, Action};
 use crate::launch;
-use crate::state::AosState;
+use crate::state::{AosState, LAYER_ORDER};
 use crate::workspace::{Window, TOP_BAR_HEIGHT, WORKSPACE_COUNT};
 
 /// 布局可用区域（已扣除顶栏）
@@ -60,9 +61,18 @@ pub fn focus_visible_window(state: &mut AosState) {
 }
 
 /// 处理一次键盘事件
+///
+/// 锁定后不再解析快捷键，所有按键都发给锁屏 surface。
 pub fn on_key(state: &mut AosState, keycode: Keycode, key_state: KeyState, time: u32) {
     let serial = state.next_serial();
     let keyboard = state.keyboard.clone();
+
+    if state.locked {
+        keyboard.input::<(), _>(state, keycode, key_state, serial, time, |_, _, _| {
+            FilterResult::Forward
+        });
+        return;
+    }
 
     keyboard.input::<(), _>(
         state,
@@ -160,26 +170,32 @@ pub fn apply_action(state: &mut AosState, action: Action) {
             relayout(state);
         }
         Action::ToggleLauncher => launch::toggle_launcher(state),
+        Action::ToggleAgentPanel => launch::toggle_agent_panel(state),
         Action::SpawnTerminal => spawn_terminal(),
-        Action::Lock => ipc_bridge::broadcast_locked(state),
+        Action::Lock => launch::spawn_lock(state),
     }
 }
 
 /// 指针移动：layer surface 优先，其次窗口
 pub fn on_pointer_motion(state: &mut AosState, location: Point<f64, Logical>) {
+    // 锁定后屏蔽锁屏以下内容的指针输入
+    if state.locked {
+        return;
+    }
     state.pointer_location = location;
     let serial = state.next_serial();
     let time = state.elapsed_ms();
     let pointer = state.pointer.clone();
 
     // 顶栏等 layer surface 位于合成层最上方，先做命中
-    if let Some(surface) = layer_at(state, location) {
+    if let Some((surface, origin)) = layer_at(state, location) {
+        let local = Point::from((location.x - origin.x as f64, location.y - origin.y as f64));
         let event = MotionEvent {
             location,
             serial,
             time,
         };
-        pointer.motion(state, Some((surface, location)), &event);
+        pointer.motion(state, Some((surface, local)), &event);
         return;
     }
 
@@ -200,45 +216,68 @@ pub fn on_pointer_motion(state: &mut AosState, location: Point<f64, Logical>) {
     pointer.motion(state, focus, &event);
 }
 
-/// 找出该坐标下的 layer surface；C0 的 layer 都从 (0,0) 开始
+/// 找出该坐标下的 layer surface（按层序从高到低，位置由 anchor 决定）
 ///
 /// 全屏透明 overlay（通知层）把输入区域设成空，这里据此实现点击穿透。
-fn layer_at(state: &AosState, location: Point<f64, Logical>) -> Option<WlSurface> {
-    state
-        .layer_surfaces
-        .iter()
-        .rev()
-        .find(|layer| {
-            let size = layer.current_state().size.unwrap_or_default();
-            if location.x < 0.0
-                || location.y < 0.0
-                || location.x >= size.w as f64
-                || location.y >= size.h as f64
-            {
-                return false;
-            }
+fn layer_at(
+    state: &AosState,
+    location: Point<f64, Logical>,
+) -> Option<(WlSurface, Point<i32, Logical>)> {
+    // 从最高的 overlay 往 background 命中，同层内后创建的在上
+    let mut order: Vec<Layer> = LAYER_ORDER.to_vec();
+    order.reverse();
 
-            let region = with_states(layer.wl_surface(), |states| {
-                states
-                    .cached_state
-                    .get::<SurfaceAttributes>()
-                    .current()
-                    .input_region
-                    .clone()
-            });
-            match region {
-                None => true,
-                Some(region) => {
-                    let point = Point::<i32, Logical>::from((location.x as i32, location.y as i32));
-                    region.contains(point)
+    for layer in order {
+        if let Some(entry) = state
+            .layer_surfaces
+            .iter()
+            .rev()
+            .filter(|entry| entry.layer == layer)
+            .find(|entry| {
+                let surface = &entry.surface;
+                let origin = state.layer_origin(surface);
+                let size = surface.current_state().size.unwrap_or_default();
+                let local_x = location.x - origin.x as f64;
+                let local_y = location.y - origin.y as f64;
+                if local_x < 0.0
+                    || local_y < 0.0
+                    || local_x >= size.w as f64
+                    || local_y >= size.h as f64
+                {
+                    return false;
                 }
-            }
-        })
-        .map(|layer| layer.wl_surface().clone())
+
+                let region = with_states(surface.wl_surface(), |states| {
+                    states
+                        .cached_state
+                        .get::<SurfaceAttributes>()
+                        .current()
+                        .input_region
+                        .clone()
+                });
+                match region {
+                    None => true,
+                    Some(region) => {
+                        let point = Point::<i32, Logical>::from((local_x as i32, local_y as i32));
+                        region.contains(point)
+                    }
+                }
+            })
+        {
+            return Some((
+                entry.surface.wl_surface().clone(),
+                state.layer_origin(&entry.surface),
+            ));
+        }
+    }
+    None
 }
 
 /// 指针按键；按下时把焦点交给命中的窗口，并按 Omarchy 的点击聚焦语义抬升
 pub fn on_pointer_button(state: &mut AosState, button: u32, button_state: ButtonState) {
+    if state.locked {
+        return;
+    }
     let serial = state.next_serial();
     let time = state.elapsed_ms();
     let pointer = state.pointer.clone();
@@ -264,6 +303,9 @@ pub fn on_pointer_button(state: &mut AosState, button: u32, button_state: Button
 
 /// 指针滚轮：Super+滚轮切换工作区，其余转发给客户端
 pub fn on_pointer_axis(state: &mut AosState, horizontal: f64, vertical: f64) {
+    if state.locked {
+        return;
+    }
     if horizontal.abs() < f64::EPSILON && vertical.abs() < f64::EPSILON {
         return;
     }

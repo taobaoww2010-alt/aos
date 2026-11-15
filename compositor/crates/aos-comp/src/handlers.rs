@@ -38,8 +38,8 @@ use smithay::wayland::session_lock::{
     LockSurface, SessionLockHandler, SessionLockManagerState, SessionLocker,
 };
 use smithay::wayland::shell::wlr_layer::{
-    KeyboardInteractivity, Layer, LayerSurface, LayerSurfaceCachedState, WlrLayerShellHandler,
-    WlrLayerShellState,
+    Anchor, KeyboardInteractivity, Layer, LayerSurface, LayerSurfaceCachedState,
+    WlrLayerShellHandler, WlrLayerShellState,
 };
 use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
@@ -137,14 +137,15 @@ impl WlrLayerShellHandler for AosState {
     ) {
         // 此时客户端还没调用 set_size，尺寸要等到首次 commit 才能确定
         info!(namespace, ?layer, "新 layer surface");
-        self.layer_surfaces.push(surface);
+        self.layer_surfaces
+            .push(crate::state::LayerEntry { surface, layer });
     }
 
     fn layer_destroyed(&mut self, surface: LayerSurface) {
         let id = surface.wl_surface().id();
         self.configured_layers.remove(&id);
         self.layer_surfaces
-            .retain(|known| known.wl_surface() != surface.wl_surface());
+            .retain(|entry| entry.surface.wl_surface() != surface.wl_surface());
         // 独占键盘的 overlay（启动器）消失后把焦点还给窗口
         if self.exclusive_layer == Some(id) {
             self.exclusive_layer = None;
@@ -163,8 +164,8 @@ impl AosState {
         let Some(layer) = self
             .layer_surfaces
             .iter()
-            .find(|known| known.wl_surface() == surface)
-            .cloned()
+            .find(|entry| entry.surface.wl_surface() == surface)
+            .map(|entry| entry.surface.clone())
         else {
             return;
         };
@@ -230,6 +231,30 @@ impl AosState {
             with_fractional_scale(states, |scale| scale.set_preferred_scale(1.0));
         });
     }
+
+    /// layer surface 在输出中的左上角坐标
+    ///
+    /// 目前只处理单输出：右/下锚定且未同时锚定左/上时贴边摆放。
+    pub(crate) fn layer_origin(&self, layer: &LayerSurface) -> smithay::utils::Point<i32, Logical> {
+        let state = layer.current_state();
+        let size = state.size.unwrap_or_default();
+        let anchor = with_states(layer.wl_surface(), |states| {
+            states
+                .cached_state
+                .get::<LayerSurfaceCachedState>()
+                .current()
+                .anchor
+        });
+        let mut x = 0;
+        let mut y = 0;
+        if anchor.contains(Anchor::RIGHT) && !anchor.contains(Anchor::LEFT) {
+            x = (self.output_size.w - size.w).max(0);
+        }
+        if anchor.contains(Anchor::BOTTOM) && !anchor.contains(Anchor::TOP) {
+            y = (self.output_size.h - size.h).max(0);
+        }
+        smithay::utils::Point::from((x, y))
+    }
 }
 
 impl ShmHandler for AosState {
@@ -254,6 +279,22 @@ impl SeatHandler for AosState {
 
 impl SelectionHandler for AosState {
     type SelectionUserData = ();
+
+    fn new_selection(
+        &mut self,
+        ty: smithay::wayland::selection::SelectionTarget,
+        source: Option<smithay::wayland::selection::SelectionSource>,
+        seat: Seat<Self>,
+    ) {
+        if ty != smithay::wayland::selection::SelectionTarget::Clipboard {
+            return;
+        }
+        // smithay 先回调 new_selection 再更新内部选择状态，因此这里只登记，
+        // 等本轮 dispatch 结束后再真正读取（见 clipboard::flush_pending）。
+        if let Some(source) = source {
+            self.pending_clipboard = Some((seat, source.mime_types()));
+        }
+    }
 }
 
 impl DataDeviceHandler for AosState {
@@ -274,15 +315,32 @@ impl SessionLockHandler for AosState {
     }
 
     fn lock(&mut self, confirmation: SessionLocker) {
-        // C3 在这里先停止向其他客户端发送输入与 frame callback，再确认锁定
+        // 锁定后输入只走锁屏 surface，快捷键全部失效
+        self.locked = true;
+        self.exclusive_layer = None;
         confirmation.lock();
+        info!("会话已锁定");
         ipc_bridge::broadcast_locked(self);
+        crate::input::focus_surface(self, None);
     }
 
-    fn unlock(&mut self) {}
+    fn unlock(&mut self) {
+        self.locked = false;
+        self.lock_surfaces.clear();
+        info!("会话已解锁");
+        crate::input::focus_visible_window(self);
+        crate::input::relayout(self);
+    }
 
-    fn new_surface(&mut self, _surface: LockSurface, _output: WlOutput) {
-        // C3 为每个输出渲染锁屏界面
+    fn new_surface(&mut self, surface: LockSurface, _output: WlOutput) {
+        let size = self.output_size;
+        surface.with_pending_state(|state| {
+            state.size = Some(Size::from((size.w as u32, size.h as u32)));
+        });
+        surface.send_configure();
+        info!(width = size.w, height = size.h, "锁屏 surface 就绪");
+        crate::input::focus_surface(self, Some(surface.wl_surface().clone()));
+        self.lock_surfaces.push(surface);
     }
 }
 

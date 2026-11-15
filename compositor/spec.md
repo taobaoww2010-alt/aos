@@ -232,6 +232,7 @@ Smithay 0.7 已内置：`wayland::shell::wlr_layer::{WlrLayerShellHandler, WlrLa
 | Super+Left / Right | 聚焦左 / 右窗口 |
 | Super+Shift+Left / Right | 与左 / 右窗口交换位置 |
 | Super+Ctrl+L | 锁屏（C3 接 `aos-lock`） |
+| Super+A | 打开 / 关闭 Agent 面板 |
 | Ctrl+Alt+Delete | 关闭当前工作区全部窗口 |
 
 ### 6.5 布局
@@ -305,7 +306,7 @@ C0 只实现：`WorkspaceChanged`、`SurfaceFocused`、`OutputResized`、`Switch
 ### 8.4 `aos-lock`（C3）
 
 - 使用 `ext-session-lock-v1`：先 `lock`，拿到 `lock_surface` 后逐输出绘制
-- 解锁：PAM（`pam-client`）或先做密码哈希校验，C3 决定
+- 解锁：通过 `dlopen("libpam.so.0")` 调用 PAM（`login` 服务），构建期不依赖 libpam 头文件
 - 锁定时合成器必须停止向锁屏以下内容发送输入与 frame callback
 
 ### 8.5 `aos-agent-panel`（C3）
@@ -313,6 +314,14 @@ C0 只实现：`WorkspaceChanged`、`SurfaceFocused`、`OutputResized`、`Switch
 - layer `overlay`，右侧滑出面板，`keyboard_interactivity = Exclusive`
 - 与 `aos-agentd`（Agent 核心进程，独立规格）通过 IPC `AgentPrompt` / `AgentStatus` 交互
 - 本进程**不**直接调用 LLM，不直接执行工具，只做展示与输入
+- 入口：`Super+A`（合成器 spawn，再次按下关闭）
+
+### 8.6 截图与剪贴板（C3）
+
+- 合成器实现 `zwlr_screencopy_v1` 服务端（版本 1，仅 `wl_shm` 回读）
+- 每帧渲染结束后把像素写入客户端 `wl_buffer`，发送 `ready`
+- 剪贴板：`SelectionHandler` 捕获 `wl_data_device` 文本选择，保留最近 50 条到
+  `$XDG_STATE_HOME/aos/clipboard.json`
 
 ## 9. 启动与生命周期
 
