@@ -6,7 +6,10 @@
   },
   "http": {
     "address": "0.0.0.0",
-    "port": "5000"
+    "port": "5000",
+    "readTimeout": "15m",
+    "writeTimeout": "15m",
+    "compat": ["docker2s2"]
   },
   "log": {
     "level": "info"
