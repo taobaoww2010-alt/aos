@@ -3,6 +3,7 @@
 //! 负责：连接 Wayland、创建 layer surface、把 Slint 输出写进 wl_shm 缓冲、
 //! 驱动 calloop 事件循环，并把 Wayland / IPC 事件翻译成 [`ShellEvent`]。
 
+use std::rc::Rc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -10,10 +11,12 @@ use calloop::EventLoop;
 use calloop_wayland_source::WaylandSource;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::software_renderer::{PremultipliedRgbaColor, TargetPixel};
+use slint::platform::{PointerEventButton, WindowAdapter, WindowEvent as SlintWindowEvent};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::seat::keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers};
+use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind, PointerHandler};
 use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
 use smithay_client_toolkit::shell::wlr_layer::{
     LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
@@ -22,12 +25,13 @@ use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shm::slot::SlotPool;
 use smithay_client_toolkit::shm::{Shm, ShmHandler};
 use smithay_client_toolkit::{
-    delegate_compositor, delegate_keyboard, delegate_layer, delegate_output, delegate_registry,
-    delegate_seat, delegate_shm, registry_handlers,
+    delegate_compositor, delegate_keyboard, delegate_layer, delegate_output, delegate_pointer,
+    delegate_registry, delegate_seat, delegate_shm, registry_handlers,
 };
 use wayland_client::globals::{registry_queue_init, GlobalListContents};
 use wayland_client::protocol::wl_keyboard::{self, WlKeyboard};
 use wayland_client::protocol::wl_output::{self, WlOutput};
+use wayland_client::protocol::wl_pointer::WlPointer;
 use wayland_client::protocol::wl_region::WlRegion;
 use wayland_client::protocol::wl_seat;
 use wayland_client::protocol::wl_shm::Format;
@@ -74,12 +78,18 @@ struct State {
     shm: Shm,
     layer: LayerSurface,
     surface: WlSurface,
+    window: Rc<MinimalSoftwareWindow>,
     keyboard: Option<WlKeyboard>,
+    pointer: Option<WlPointer>,
     modifiers: Modifiers,
     keyboard_focus: bool,
     configured: bool,
     width: u32,
     height: u32,
+    /// 上次同步给 Slint 的窗口尺寸，避免每轮都触发重绘
+    last_size: Option<slint::PhysicalSize>,
+    /// 软件渲染暂存区：只有真的需要重绘时才创建 wl_shm 缓冲
+    pixels: Vec<AosPixel>,
     events: Vec<ShellEvent>,
 }
 
@@ -137,12 +147,16 @@ pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
         shm,
         layer,
         surface,
+        window: window.clone(),
         keyboard: None,
+        pointer: None,
         modifiers: Modifiers::default(),
         keyboard_focus: false,
         configured: false,
         width: width.max(1),
         height: height.max(1),
+        last_size: None,
+        pixels: Vec::new(),
         events: Vec::new(),
     };
 
@@ -160,37 +174,39 @@ pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
         }
 
         if state.configured {
-            window.set_size(slint::PhysicalSize::new(state.width, state.height));
+            // set_size 会请求重绘，尺寸没变时不要每轮都调用
+            let size = slint::PhysicalSize::new(state.width, state.height);
+            if state.last_size != Some(size) {
+                state.last_size = Some(size);
+                window.set_size(size);
+            }
 
-            // wl_shm 的 stride 以字节计
-            let byte_stride = state.width as i32 * 4;
-            // Slint 的 render 以像素计
-            let pixel_stride = state.width as usize;
-            let (buffer, canvas) = pool.create_buffer(
-                state.width as i32,
-                state.height as i32,
-                byte_stride,
-                Format::Argb8888,
-            )?;
-
-            // Slint 的 TargetPixel 是 4 字节、repr(C)，与 wl_shm 缓冲一一对应
-            let pixels: &mut [AosPixel] = unsafe {
-                std::slice::from_raw_parts_mut(
-                    canvas.as_mut_ptr() as *mut AosPixel,
-                    canvas.len() / 4,
-                )
-            };
-
-            // NewBuffer 模式下缓冲内容是未定义的；先清零，透明 overlay 才能正确叠加
-            canvas.fill(0);
+            // 先渲染到内存暂存区；只有真的需要重绘时才创建 wl_shm 缓冲，
+            // 避免空闲时每轮都 create/destroy buffer（会引发 delete_id 事件风暴）
+            let pixels_len = state.width as usize * state.height as usize;
+            if state.pixels.len() != pixels_len {
+                state.pixels = vec![AosPixel([0; 4]); pixels_len];
+            }
 
             let mut dirty = false;
             window.draw_if_needed(|renderer| {
-                renderer.render(pixels, pixel_stride);
+                // NewBuffer 模式下缓冲内容是未定义的；先清零，透明 overlay 才能正确叠加
+                state.pixels.fill(AosPixel([0; 4]));
+                renderer.render(&mut state.pixels, state.width as usize);
                 dirty = true;
             });
 
             if dirty {
+                let (buffer, canvas) = pool.create_buffer(
+                    state.width as i32,
+                    state.height as i32,
+                    state.width as i32 * 4,
+                    Format::Argb8888,
+                )?;
+                let destination: &mut [AosPixel] = unsafe {
+                    std::slice::from_raw_parts_mut(canvas.as_mut_ptr() as *mut AosPixel, pixels_len)
+                };
+                destination.copy_from_slice(&state.pixels);
                 buffer.attach_to(&state.surface)?;
                 state
                     .surface
@@ -199,7 +215,13 @@ pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
             }
         }
 
-        event_loop.dispatch(Duration::from_millis(16), &mut state)?;
+        // 有动画时 16ms 一轮保证流畅；否则放慢轮询，Wayland 事件仍会立即唤醒
+        let timeout = if window.window().has_active_animations() {
+            Duration::from_millis(16)
+        } else {
+            Duration::from_millis(100)
+        };
+        event_loop.dispatch(timeout, &mut state)?;
 
         let events = std::mem::take(&mut state.events);
         for event in events {
@@ -336,6 +358,12 @@ impl SeatHandler for State {
                 Err(error) => tracing::warn!(%error, "无法创建键盘对象"),
             }
         }
+        if capability == Capability::Pointer && self.pointer.is_none() {
+            match self.seat_state.get_pointer(qh, &seat) {
+                Ok(pointer) => self.pointer = Some(pointer),
+                Err(error) => tracing::warn!(%error, "无法创建指针对象"),
+            }
+        }
     }
 
     fn remove_capability(
@@ -352,6 +380,11 @@ impl SeatHandler for State {
             if self.keyboard_focus {
                 self.keyboard_focus = false;
                 self.events.push(ShellEvent::KeyboardFocus(false));
+            }
+        }
+        if capability == Capability::Pointer {
+            if let Some(pointer) = self.pointer.take() {
+                pointer.release();
             }
         }
     }
@@ -441,11 +474,67 @@ impl Dispatch<WlRegion, ()> for State {
     }
 }
 
+/// 指针事件转成 Slint 的窗口事件
+///
+/// 坐标由 wl_pointer 给出，已经是 surface 局部坐标（scale 1.0）。
+impl PointerHandler for State {
+    fn pointer_frame(
+        &mut self,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+        _pointer: &WlPointer,
+        events: &[PointerEvent],
+    ) {
+        for event in events {
+            if event.surface != self.surface {
+                continue;
+            }
+            let position =
+                slint::LogicalPosition::new(event.position.0 as f32, event.position.1 as f32);
+            let window_event = match event.kind {
+                PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                    SlintWindowEvent::PointerMoved { position }
+                }
+                PointerEventKind::Leave { .. } => SlintWindowEvent::PointerExited,
+                PointerEventKind::Press { button, .. } => {
+                    // 只处理左键（BTN_LEFT = 0x110）
+                    if button != 0x110 {
+                        continue;
+                    }
+                    SlintWindowEvent::PointerPressed {
+                        position,
+                        button: PointerEventButton::Left,
+                    }
+                }
+                PointerEventKind::Release { button, .. } => {
+                    if button != 0x110 {
+                        continue;
+                    }
+                    SlintWindowEvent::PointerReleased {
+                        position,
+                        button: PointerEventButton::Left,
+                    }
+                }
+                PointerEventKind::Axis {
+                    horizontal,
+                    vertical,
+                    ..
+                } => SlintWindowEvent::PointerScrolled {
+                    position,
+                    delta_x: horizontal.absolute as f32,
+                    delta_y: vertical.absolute as f32,
+                },
+            };
+            self.window.dispatch_event(window_event);
+        }
+    }
+}
 delegate_registry!(State);
 delegate_compositor!(State);
 delegate_output!(State);
 delegate_seat!(State);
 delegate_keyboard!(State);
+delegate_pointer!(State);
 delegate_shm!(State);
 delegate_layer!(State);
 

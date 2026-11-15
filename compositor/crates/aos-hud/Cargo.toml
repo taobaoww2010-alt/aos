@@ -1,0 +1,24 @@
+[package]
+name = "aos-hud"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "AOS 系统监控 HUD（eDEX-UI 布局）"
+
+[[bin]]
+name = "aos-hud"
+path = "src/main.rs"
+
+[dependencies]
+slint.workspace = true
+aos-shell-kit.workspace = true
+aos-ipc.workspace = true
+smithay-client-toolkit.workspace = true
+chrono.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow.workspace = true
+libc.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true

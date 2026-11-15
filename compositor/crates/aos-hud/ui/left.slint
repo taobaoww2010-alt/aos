@@ -1,0 +1,384 @@
+// AOS HUD 左栏：SYSTEM
+//
+// 布局按 eDEX-UI 左栏（PANEL / SYSTEM）复刻：时钟、系统信息、硬件、
+// CPU 每核占用、内存 / 交换、进程排行。所有数值由 Rust 侧从 /proc 读取。
+
+import { Theme, PanelHeader, Meter, CornerBrackets } from "../../aos-shell-kit/ui/theme.slint";
+
+export struct CoreRow {
+    index: int,
+    usage: float,
+}
+
+export struct ProcessRow {
+    pid: int,
+    name: string,
+    cpu: string,
+    mem: string,
+}
+
+// 单行「标签 + 值」，系统信息区使用
+component InfoRow inherits Rectangle {
+    in property <string> label: "";
+    in property <string> value: "";
+
+    height: 14px;
+    background: transparent;
+
+    Text {
+        x: 0;
+        y: 0;
+        width: 58px;
+        height: parent.height;
+        text: label;
+        color: Theme.muted;
+        font-family: Theme.mono;
+        font-size: 9px;
+        letter-spacing: 1px;
+        vertical-alignment: center;
+    }
+
+    Text {
+        x: 62px;
+        y: 0;
+        width: parent.width - 62px;
+        height: parent.height;
+        text: value;
+        color: Theme.fg;
+        font-family: Theme.mono;
+        font-size: 10px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// 小标题 + 右侧数值
+component SectionHead inherits Rectangle {
+    in property <string> label: "";
+    in property <string> value: "";
+
+    height: 14px;
+    background: transparent;
+
+    Text {
+        x: 0;
+        y: 0;
+        height: parent.height;
+        text: label;
+        color: Theme.accent;
+        font-family: Theme.mono;
+        font-size: 9px;
+        letter-spacing: 2px;
+        vertical-alignment: center;
+    }
+
+    Text {
+        x: parent.width - self.width;
+        y: 0;
+        height: parent.height;
+        text: value;
+        color: Theme.fg;
+        font-family: Theme.mono;
+        font-size: 9px;
+        vertical-alignment: center;
+    }
+}
+
+export component HudLeft inherits Window {
+    in property <string> clock: "00:00:00";
+    in property <string> date: "";
+    in property <string> hostname: "";
+    in property <string> os-name: "";
+    in property <string> kernel: "";
+    in property <string> uptime: "";
+    in property <string> load: "";
+    in property <string> battery: "--";
+    in property <string> cpu-model: "";
+    in property <string> cpu-freq: "";
+    in property <int> core-count: 0;
+    in property <float> cpu-usage: 0.0;
+    in property <[CoreRow]> cores: [];
+    in property <float> mem-usage: 0.0;
+    in property <string> mem-detail: "";
+    in property <float> swap-usage: 0.0;
+    in property <string> swap-detail: "";
+    in property <[ProcessRow]> processes: [];
+
+    background: Theme.bg;
+
+    // 右缘细线，把栏与中间窗口区分开
+    Rectangle {
+        x: root.width - 1px;
+        y: 0;
+        width: 1px;
+        height: root.height;
+        background: Theme.faint;
+    }
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 6px;
+
+        PanelHeader {
+            section: "PANEL";
+            title: "SYSTEM";
+        }
+
+        // 时钟
+        VerticalLayout {
+            height: 44px;
+            spacing: 0px;
+
+            Text {
+                text: root.clock;
+                color: Theme.accent-strong;
+                font-family: Theme.mono;
+                font-size: 26px;
+                font-weight: 700;
+                letter-spacing: 2px;
+                horizontal-alignment: left;
+            }
+
+            Text {
+                text: root.date;
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 9px;
+                letter-spacing: 1px;
+                horizontal-alignment: left;
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.faint;
+        }
+
+        // 系统信息
+        VerticalLayout {
+            height: 90px;
+            spacing: 1px;
+
+            InfoRow { label: "HOST"; value: root.hostname; }
+            InfoRow { label: "OS"; value: root.os-name; }
+            InfoRow { label: "KERNEL"; value: root.kernel; }
+            InfoRow { label: "UPTIME"; value: root.uptime; }
+            InfoRow { label: "LOAD"; value: root.load; }
+            InfoRow { label: "BAT"; value: root.battery; }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.faint;
+        }
+
+        // CPU
+        VerticalLayout {
+            height: 142px;
+            spacing: 2px;
+
+            SectionHead {
+                label: "CPU";
+                value: "\{Math.round(root.cpu-usage)}%";
+            }
+
+            Text {
+                text: root.cpu-model;
+                color: Theme.fg;
+                font-family: Theme.mono;
+                font-size: 9px;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.cpu-freq + "  /  " + root.cores.length + "/" + root.core-count + " CORES";
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 8px;
+                letter-spacing: 1px;
+            }
+
+            for core in root.cores : Rectangle {
+                height: 10px;
+                background: transparent;
+
+                Text {
+                    x: 0;
+                    y: 0;
+                    width: 24px;
+                    height: parent.height;
+                    text: "C" + core.index;
+                    color: Theme.muted;
+                    font-family: Theme.mono;
+                    font-size: 8px;
+                    vertical-alignment: center;
+                }
+
+                Meter {
+                    x: 26px;
+                    y: 3px;
+                    width: parent.width - 70px;
+                    value: core.usage / 100.0;
+                }
+
+                Text {
+                    x: parent.width - 40px;
+                    y: 0;
+                    width: 40px;
+                    height: parent.height;
+                    text: "\{Math.round(core.usage)}%";
+                    color: Theme.fg;
+                    font-family: Theme.mono;
+                    font-size: 8px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.faint;
+        }
+
+        // 内存与交换
+        VerticalLayout {
+            height: 46px;
+            spacing: 2px;
+
+            SectionHead {
+                label: "MEMORY";
+                value: root.mem-detail;
+            }
+
+            Meter {
+                height: 5px;
+                value: root.mem-usage;
+            }
+
+            SectionHead {
+                label: "SWAP";
+                value: root.swap-detail;
+            }
+
+            Meter {
+                height: 5px;
+                value: root.swap-usage;
+            }
+        }
+
+        // 进程排行占满剩余高度
+        VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 1px;
+
+            PanelHeader {
+                section: "TOP";
+                title: "PROCESSES";
+            }
+
+            HorizontalLayout {
+                height: 12px;
+
+                Text {
+                    width: 46px;
+                    text: "PID";
+                    color: Theme.muted;
+                    font-family: Theme.mono;
+                    font-size: 8px;
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: "NAME";
+                    color: Theme.muted;
+                    font-family: Theme.mono;
+                    font-size: 8px;
+                }
+
+                Text {
+                    width: 36px;
+                    text: "CPU";
+                    color: Theme.muted;
+                    font-family: Theme.mono;
+                    font-size: 8px;
+                    horizontal-alignment: right;
+                }
+
+                Text {
+                    width: 40px;
+                    text: "MEM";
+                    color: Theme.muted;
+                    font-family: Theme.mono;
+                    font-size: 8px;
+                    horizontal-alignment: right;
+                }
+            }
+
+            for process in root.processes : Rectangle {
+                height: 12px;
+                background: transparent;
+
+                Text {
+                    x: 0;
+                    y: 0;
+                    width: 46px;
+                    height: parent.height;
+                    text: "\{process.pid}";
+                    color: Theme.muted;
+                    font-family: Theme.mono;
+                    font-size: 8px;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    x: 46px;
+                    y: 0;
+                    width: parent.width - 122px;
+                    height: parent.height;
+                    text: process.name;
+                    color: Theme.fg;
+                    font-family: Theme.mono;
+                    font-size: 9px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                Text {
+                    x: parent.width - 76px;
+                    y: 0;
+                    width: 36px;
+                    height: parent.height;
+                    text: process.cpu;
+                    color: Theme.accent;
+                    font-family: Theme.mono;
+                    font-size: 8px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    x: parent.width - 40px;
+                    y: 0;
+                    width: 40px;
+                    height: parent.height;
+                    text: process.mem;
+                    color: Theme.fg;
+                    font-family: Theme.mono;
+                    font-size: 8px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    CornerBrackets {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        arm: 10px;
+        line-color: Theme.accent-dim;
+    }
+}

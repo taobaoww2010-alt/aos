@@ -9,6 +9,7 @@ members = [
     "crates/aos-notifyd",
     "crates/aos-lock",
     "crates/aos-agent-panel",
+    "crates/aos-hud",
 ]
 
 [workspace.package]
@@ -75,6 +76,9 @@ zbus = "5"
 
 # 时间
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+# 系统调用（HUD 读取网卡地址与磁盘用量）
+libc = "0.2"
 
 # 内部 crate
 aos-ipc = { path = "crates/aos-ipc" }

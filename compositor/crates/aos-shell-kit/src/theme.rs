@@ -34,3 +34,9 @@ pub const NOTICE_MARGIN: i32 = 20;
 
 /// 同时展示的最大通知数
 pub const NOTICE_STACK: usize = 4;
+
+/// eDEX 布局左 / 右监控栏宽度
+pub const HUD_SIDE_WIDTH: i32 = 300;
+
+/// eDEX 布局底部（文件系统 + 屏幕键盘）高度
+pub const HUD_BOTTOM_HEIGHT: i32 = 230;

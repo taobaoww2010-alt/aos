@@ -62,6 +62,14 @@ pub enum Request {
     ToggleAgentPanel,
     /// 切换明暗主题
     ToggleTheme,
+    /// 屏幕键盘输入的可打印文本，由合成器逐字符注入焦点窗口
+    TypeText {
+        text: String,
+    },
+    /// 屏幕键盘的特殊键（ENTER / BACK / TAB / ESC / LEFT 等）
+    PressKey {
+        key: String,
+    },
     /// Agent 核心进程上报状态，由合成器转发给面板
     AgentStatus {
         state: String,
@@ -138,5 +146,25 @@ mod tests {
         let request = Request::ToggleTheme;
         let text = serde_json::to_string(&request).unwrap();
         assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
+    }
+
+    #[test]
+    fn keyboard_messages_roundtrip() {
+        let text = serde_json::to_string(&Request::TypeText { text: "ls".into() }).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Request>(&text).unwrap(),
+            Request::TypeText { text: "ls".into() }
+        );
+
+        let text = serde_json::to_string(&Request::PressKey {
+            key: "ENTER".into(),
+        })
+        .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Request>(&text).unwrap(),
+            Request::PressKey {
+                key: "ENTER".into()
+            }
+        );
     }
 }

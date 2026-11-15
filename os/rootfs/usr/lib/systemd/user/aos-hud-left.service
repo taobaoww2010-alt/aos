@@ -1,0 +1,14 @@
+[Unit]
+Description=AOS HUD 左栏（SYSTEM 监控）
+After=aos-comp.service aos-hud-bottom.service
+Requires=aos-comp.service aos-hud-bottom.service
+PartOf=aos-shell.target
+
+[Service]
+ExecStart=/usr/libexec/aos/aos-hud --region left
+Restart=on-failure
+RestartSec=1
+Environment=WAYLAND_DISPLAY=wayland-1
+
+[Install]
+WantedBy=aos-shell.target

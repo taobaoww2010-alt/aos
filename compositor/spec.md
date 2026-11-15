@@ -65,6 +65,7 @@
 | 通知 | `aos-notifyd` | layer `overlay` | D-Bus 通知接收、弹窗、通知中心 | C2 |
 | 锁屏 | `aos-lock` | `ext-session-lock-v1` | 锁屏、解锁、会话保护 | C3 |
 | Agent 面板 | `aos-agent-panel` | layer `overlay` | 对话、任务状态、工具调用展示 | C3 |
+| HUD | `aos-hud` | layer `top`（左右栏 + 底栏） | eDEX-UI 复刻：SYSTEM / NETWORK / FILESYSTEM + Dvorak 屏幕键盘 | C4 |
 
 共享库（非进程）：
 
@@ -612,3 +613,24 @@ exec dbus-run-session -- sway --config /etc/sway/config
   主题在顶栏、启动器、通知、Agent 面板、锁屏上分别截图核对明暗两套。
   已知问题：全屏 layer overlay 的透明像素会被按不透明处理（通知层会遮住桌面），
   属既有合成器 alpha 混合问题，待后续单独修复。
+
+## 16. eDEX-UI 2.2 复刻：tron-disrupted + Dvorak（已落地）
+
+目标：按 eDEX-UI 2.2 + 实验主题 `tron-disrupted` + 社区 Dvorak 屏幕键盘复刻整屏。
+
+- 布局：左栏 300×530（SYSTEM）、右栏 300×530（NETWORK）、底栏 1280×230
+  （FILESYSTEM 43% + 键盘 57%），均为 layer `top` 且设置 `exclusive_zone`；
+  合成器按 `layer_insets` 收缩可用区，窗口只在中间平铺。
+- 配色：单一淡青 `#aacfd1` / 底 `#05080d` / 面板 `#070b10`，取自 tron-disrupted 的
+  `colors.rgb` 与 `terminal.foreground/background`。
+- 数据：`/proc/stat`、`/proc/meminfo`、`/proc/net/dev`、`/proc/net/tcp`、
+  `/proc/mounts` + `statvfs`，全部实时读取，无假数据。
+- 键盘：Dvorak 五行（`keyboard.rs` 对应 `en-DVORAK.json`），Shift / Caps 状态机；
+  点击 → IPC `TypeText` / `PressKey` → 合成器按 US keymap 映射 evdev 码注入焦点窗口。
+- 合成器修复：`pointer.motion` 的第二个元组元素是 **surface 原点（全局坐标）**，
+  此前误传局部坐标，客户端收到的坐标落在 surface 之外；另外每批指针事件后必须补发
+  `pointer.frame()`，否则 sctk（wl_pointer ≥ 5）客户端不会派发任何指针事件。
+- 顺序约束：底栏必须先映射，左右栏 configure 高度才包含底栏 insets；
+  systemd 单元用 `Before=` / `After=` 保证。
+- 验证：164 Xvfb 1280×800 截图；点击 A 注入 `a`，BACK / SPACE / ENTER /
+  Shift+`;` → `:` 均生效。

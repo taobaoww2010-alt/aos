@@ -104,6 +104,8 @@ pub fn poll(state: &mut AosState) {
             Request::Lock => input::apply_action(state, Action::Lock),
             Request::ToggleAgentPanel => launch::toggle_agent_panel(state),
             Request::ToggleTheme => toggle_theme(state),
+            Request::TypeText { text } => input::inject_text(state, &text),
+            Request::PressKey { key } => input::press_named(state, &key),
             Request::Launch { command } => launch::launch_command(&command),
             Request::AgentPrompt { text } => {
                 // 面板只负责输入，提示词由 Agent 核心进程（订阅方）接收

@@ -8,19 +8,19 @@ export global Theme {
     // true 为深色（默认），false 为浅色
     in-out property <bool> dark: true;
 
-    // 底色与面板
+    // 底色与面板（tron-disrupted：#000000 / #05080d / #262828，前景 #aacfd1）
     out property <color> bg: dark ? #05080d : #eef2f4;
-    out property <color> panel: dark ? #0a1016 : #ffffff;
-    out property <color> panel-raised: dark ? #0d151d : #f6fafb;
+    out property <color> panel: dark ? #070b10 : #ffffff;
+    out property <color> panel-raised: dark ? #0b1318 : #f6fafb;
     out property <color> fg: dark ? #aacfd1 : #16262a;
-    out property <color> muted: dark ? #5b7478 : #6b8285;
+    out property <color> muted: dark ? #6a8386 : #6b8285;
     // 极淡的装饰线：行分隔、内框
-    out property <color> faint: dark ? #1d2f36 : #ccdadd;
-    out property <color> accent: dark ? #7fe3f0 : #1f6f74;
-    out property <color> accent-strong: dark ? #e2fdff : #08282b;
+    out property <color> faint: dark ? #1a2a2f : #ccdadd;
+    out property <color> accent: dark ? #aacfd1 : #1f6f74;
+    out property <color> accent-strong: dark ? #d9f2f3 : #08282b;
     // 次级青色：细边框、提示前缀
-    out property <color> accent-dim: dark ? #33646d : #8bb9bd;
-    out property <color> grid: dark ? #123039 : #dbe7e9;
+    out property <color> accent-dim: dark ? #48666a : #8bb9bd;
+    out property <color> grid: dark ? #0f2529 : #dbe7e9;
     out property <color> inverse: dark ? #05080d : #ffffff;
     out property <color> danger: dark ? #ff6b6b : #b3261e;
 
@@ -116,3 +116,89 @@ export component Scanlines inherits Rectangle {
         background: line-color.with-alpha(strength);
     }
 }
+
+// 面板标题：左侧「PANEL」小标签 + 右侧名称，底部一条极淡分隔线。
+// eDEX 每块监控面板都用这一行标题分段。
+export component PanelHeader inherits Rectangle {
+    in property <string> section: "PANEL";
+    in property <string> title: "";
+
+    height: 20px;
+    background: transparent;
+
+    Text {
+        x: 0;
+        y: 0;
+        height: parent.height;
+        text: section;
+        color: Theme.muted;
+        font-family: Theme.mono;
+        font-size: 9px;
+        letter-spacing: 2px;
+        vertical-alignment: center;
+    }
+
+    Text {
+        x: parent.width - self.width;
+        y: 0;
+        height: parent.height;
+        text: title;
+        color: Theme.accent;
+        font-family: Theme.mono;
+        font-size: 10px;
+        letter-spacing: 2px;
+        vertical-alignment: center;
+    }
+
+    Rectangle {
+        x: 0;
+        y: parent.height - Theme.hairline;
+        width: parent.width;
+        height: Theme.hairline;
+        background: Theme.faint;
+    }
+
+    Rectangle {
+        x: 0;
+        y: parent.height - 1px;
+        width: 12px;
+        height: 1px;
+        background: Theme.accent;
+    }
+}
+
+// 横向使用率条：0.0–1.0 的填充比例
+export component Meter inherits Rectangle {
+    in property <float> value: 0.0;
+    in property <color> fill: Theme.accent;
+
+    height: 4px;
+    background: Theme.faint;
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width * Math.max(0.0, Math.min(1.0, root.value));
+        height: parent.height;
+        background: fill;
+    }
+}
+
+// 迷你柱状曲线：固定 24 格，用于网络速率历史
+export component Sparkline inherits Rectangle {
+    in property <[float]> values: [];
+    in property <color> line-color: Theme.accent;
+
+    background: transparent;
+    clip: true;
+
+    for value[index] in values : Rectangle {
+        x: index * (parent.width / 24);
+        y: parent.height - parent.height * Math.max(0.0, Math.min(1.0, value));
+        width: (parent.width / 24) - 1px;
+        height: parent.height * Math.max(0.0, Math.min(1.0, value));
+        background: line-color;
+        opacity: 0.7;
+    }
+}
+

@@ -19,17 +19,21 @@ use crate::ipc_bridge;
 use crate::keybindings::{self, Action};
 use crate::launch;
 use crate::state::{AosState, WorkspaceAnim, LAYER_ORDER};
-use crate::workspace::{Window, TOP_BAR_HEIGHT, WORKSPACE_COUNT};
+use crate::workspace::{Window, WORKSPACE_COUNT};
 
-/// 某个输出的布局可用区域（已扣除顶栏），坐标在虚拟桌面空间
+/// 某个输出的布局可用区域（已扣除顶栏、左右 HUD 与底部键盘的独占区）
+///
+/// 独占区来自各 layer surface 的 `exclusive_zone`，坐标在虚拟桌面空间。
 pub fn usable_area(state: &AosState, output: &str) -> Rectangle<i32, Logical> {
     let rect = state
         .output_rect(output)
         .unwrap_or_else(|| Rectangle::new(Point::from((0, 0)), state.logical_output_size()));
-    let height = (rect.size.h - TOP_BAR_HEIGHT).max(1);
+    let insets = state.layer_insets(output);
+    let width = (rect.size.w - insets.left - insets.right).max(1);
+    let height = (rect.size.h - insets.top - insets.bottom).max(1);
     Rectangle::new(
-        Point::from((rect.loc.x, rect.loc.y + TOP_BAR_HEIGHT)),
-        smithay::utils::Size::from((rect.size.w, height)),
+        Point::from((rect.loc.x + insets.left, rect.loc.y + insets.top)),
+        smithay::utils::Size::from((width, height)),
     )
 }
 
@@ -186,23 +190,22 @@ pub fn on_pointer_motion(state: &mut AosState, location: Point<f64, Logical>) {
 
     // 顶栏等 layer surface 位于合成层最上方，先做命中
     if let Some((surface, origin)) = layer_at(state, location) {
-        let local = Point::from((location.x - origin.x as f64, location.y - origin.y as f64));
+        // Smithay 需要的是 surface 原点（全局坐标），它会把指针位置换算成 surface 局部坐标
+        let surface_origin = Point::from((origin.x as f64, origin.y as f64));
         let event = MotionEvent {
             location,
             serial,
             time,
         };
-        pointer.motion(state, Some((surface, local)), &event);
+        pointer.motion(state, Some((surface, surface_origin)), &event);
+        pointer.frame(state);
         return;
     }
 
     let hit = hit_test(state, location);
     let focus = hit.map(|(window, rect)| {
-        let local = Point::from((
-            location.x - rect.loc.x as f64,
-            location.y - rect.loc.y as f64,
-        ));
-        (window.wl_surface().clone(), local)
+        let surface_origin = Point::from((rect.loc.x as f64, rect.loc.y as f64));
+        (window.wl_surface().clone(), surface_origin)
     });
 
     let event = MotionEvent {
@@ -211,6 +214,7 @@ pub fn on_pointer_motion(state: &mut AosState, location: Point<f64, Logical>) {
         time,
     };
     pointer.motion(state, focus, &event);
+    pointer.frame(state);
 }
 
 /// 找出该坐标下的 layer surface（按层序从高到低，位置由 anchor 决定）
@@ -301,6 +305,7 @@ pub fn on_pointer_button(state: &mut AosState, button: u32, button_state: Button
     }
 
     pointer.button(state, &event);
+    pointer.frame(state);
 }
 
 /// 指针滚轮：Super+滚轮切换工作区，其余转发给客户端
@@ -331,6 +336,7 @@ pub fn on_pointer_axis(state: &mut AosState, horizontal: f64, vertical: f64) {
         frame = frame.value(Axis::Horizontal, horizontal);
     }
     pointer.axis(state, frame);
+    pointer.frame(state);
 }
 
 /// 把任意后端（winit / libinput）的原始输入翻译成合成器动作
@@ -501,5 +507,178 @@ fn spawn_terminal() {
     match std::process::Command::new(&command).spawn() {
         Ok(_) => tracing::info!(terminal = %command, "启动终端"),
         Err(error) => tracing::warn!(terminal = %command, %error, "启动终端失败"),
+    }
+}
+
+/// 把可打印字符映射为 US 布局的 evdev 键码，并标记是否需要 Shift
+///
+/// 合成器的默认 keymap 是 us（`AosState::new` 里 `add_keyboard(Default::default())`），
+/// 因此屏幕键盘只按这一套布局翻译，不做 xkb 反查。
+fn char_key(c: char) -> Option<(u32, bool)> {
+    let mapped = match c {
+        '1' => (2, false),
+        '2' => (3, false),
+        '3' => (4, false),
+        '4' => (5, false),
+        '5' => (6, false),
+        '6' => (7, false),
+        '7' => (8, false),
+        '8' => (9, false),
+        '9' => (10, false),
+        '0' => (11, false),
+        '-' => (12, false),
+        '=' => (13, false),
+        '`' => (41, false),
+        '[' => (26, false),
+        ']' => (27, false),
+        '\\' => (43, false),
+        ';' => (39, false),
+        '\'' => (40, false),
+        ',' => (51, false),
+        '.' => (52, false),
+        '/' => (53, false),
+        '!' => (2, true),
+        '@' => (3, true),
+        '#' => (4, true),
+        '$' => (5, true),
+        '%' => (6, true),
+        '^' => (7, true),
+        '&' => (8, true),
+        '*' => (9, true),
+        '(' => (10, true),
+        ')' => (11, true),
+        '_' => (12, true),
+        '+' => (13, true),
+        '~' => (41, true),
+        '{' => (26, true),
+        '}' => (27, true),
+        '|' => (43, true),
+        ':' => (39, true),
+        '"' => (40, true),
+        '<' => (51, true),
+        '>' => (52, true),
+        '?' => (53, true),
+        'a'..='z' => (letter_key(c), false),
+        'A'..='Z' => (letter_key(c.to_ascii_lowercase()), true),
+        _ => return None,
+    };
+    Some(mapped)
+}
+
+/// 小写字母 → evdev 键码（US 布局，字母键码不连续）
+fn letter_key(c: char) -> u32 {
+    match c {
+        'q' => 16,
+        'w' => 17,
+        'e' => 18,
+        'r' => 19,
+        't' => 20,
+        'y' => 21,
+        'u' => 22,
+        'i' => 23,
+        'o' => 24,
+        'p' => 25,
+        'a' => 30,
+        's' => 31,
+        'd' => 32,
+        'f' => 33,
+        'g' => 34,
+        'h' => 35,
+        'j' => 36,
+        'k' => 37,
+        'l' => 38,
+        'z' => 44,
+        'x' => 45,
+        'c' => 46,
+        'v' => 47,
+        'b' => 48,
+        'n' => 49,
+        'm' => 50,
+        _ => 0,
+    }
+}
+
+/// 特殊键名 → evdev 键码
+fn named_key(name: &str) -> Option<u32> {
+    let code = match name {
+        "ESC" => 1,
+        "BACK" => 14,
+        "TAB" => 15,
+        "ENTER" => 28,
+        "CTRL" => 29,
+        "SHIFT" => 42,
+        "ALT" => 56,
+        "SPACE" => 57,
+        "CAPS" => 58,
+        "HOME" => 102,
+        "UP" => 103,
+        "PGUP" => 104,
+        "LEFT" => 105,
+        "RIGHT" => 106,
+        "END" => 107,
+        "DOWN" => 108,
+        "PGDN" => 109,
+        "DEL" => 111,
+        "SUPER" => 125,
+        _ => return None,
+    };
+    Some(code)
+}
+
+/// 向焦点 surface 注入一次按键（键盘事件走真实 xkb 状态机）
+fn send_key(state: &mut AosState, code: u32, pressed: bool) {
+    let serial = state.next_serial();
+    let time = state.elapsed_ms();
+    let key_state = if pressed {
+        KeyState::Pressed
+    } else {
+        KeyState::Released
+    };
+    state.keyboard.clone().input::<(), _>(
+        state,
+        Keycode::new(code + 8),
+        key_state,
+        serial,
+        time,
+        |_, _, _| FilterResult::Forward,
+    );
+}
+
+/// 按下并释放一个键
+fn tap_key(state: &mut AosState, code: u32) {
+    send_key(state, code, true);
+    send_key(state, code, false);
+}
+
+/// 注入屏幕键盘输入的可打印文本
+pub fn inject_text(state: &mut AosState, text: &str) {
+    if state.locked {
+        return;
+    }
+    for c in text.chars() {
+        if c == ' ' {
+            tap_key(state, 57);
+            continue;
+        }
+        let Some((code, shift)) = char_key(c) else {
+            continue;
+        };
+        if shift {
+            send_key(state, 42, true);
+        }
+        tap_key(state, code);
+        if shift {
+            send_key(state, 42, false);
+        }
+    }
+}
+
+/// 注入屏幕键盘的特殊键（回车、退格、方向等）
+pub fn press_named(state: &mut AosState, name: &str) {
+    if state.locked {
+        return;
+    }
+    if let Some(code) = named_key(name) {
+        tap_key(state, code);
     }
 }

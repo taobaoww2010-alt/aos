@@ -210,6 +210,15 @@
 - [x] 性能：damage 局部上传（winit 用 `OutputDamageTracker`，DRM 用 `DrmCompositor`）、
       Slint GL 渲染评估（结论：继续软件渲染，见 spec §8.7）
 
+## C4：eDEX-UI 2.2 复刻（tron-disrupted + Dvorak）
+
+- [x] `aos-hud` crate：左栏 SYSTEM、右栏 NETWORK、底栏 FILESYSTEM + 屏幕键盘
+- [x] 合成器 layer 独占区（`exclusive_zone` → insets → 自定义 layer 尺寸/原点）
+- [x] Dvorak 键位 + Shift / Caps 状态机，点击经 IPC 注入焦点窗口
+- [x] 合成器指针修复：`pointer.motion` 传 surface 原点、每批事件补发 `pointer.frame()`
+- [x] systemd 单元 `aos-hud-bottom|left|right.service`（底栏先起）
+- [x] 164 Xvfb 验证：点击 A / BACK / SPACE / ENTER / Shift+`;` 均正确注入
+
 ---
 
 ## 执行顺序（C0）

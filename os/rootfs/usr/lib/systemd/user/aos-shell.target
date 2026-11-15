@@ -1,4 +1,4 @@
 [Unit]
 Description=AOS Shell 会话
-Wants=aos-comp.service aos-shell-bar.service aos-notifyd.service
-After=aos-comp.service aos-shell-bar.service aos-notifyd.service
+Wants=aos-comp.service aos-shell-bar.service aos-notifyd.service aos-hud-bottom.service aos-hud-left.service aos-hud-right.service
+After=aos-comp.service aos-shell-bar.service aos-notifyd.service aos-hud-bottom.service aos-hud-left.service aos-hud-right.service

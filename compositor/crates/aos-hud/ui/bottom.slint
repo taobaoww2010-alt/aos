@@ -1,0 +1,300 @@
+// AOS HUD 底栏：FILESYSTEM + 屏幕键盘
+//
+// 按 eDEX-UI 底部布局复刻：左侧文件系统 / 磁盘面板（43%），右侧屏幕键盘（57%）。
+// 键位取 eDEX 默认 en-US 布局；点击按键经 IPC 注入焦点窗口。
+
+import { Theme, PanelHeader, Meter, CornerBrackets } from "../../aos-shell-kit/ui/theme.slint";
+
+export struct DiskRow {
+    mount: string,
+    detail: string,
+    used: float,
+}
+
+export struct Key {
+    label: string,
+    shifted: string,
+    code: string,
+    wide: float,
+    letter: bool,
+}
+
+component DiskItem inherits Rectangle {
+    in property <DiskRow> disk;
+
+    height: 30px;
+    background: transparent;
+
+    Text {
+        x: 0;
+        y: 0;
+        width: parent.width - 96px;
+        height: 14px;
+        text: disk.mount;
+        color: Theme.accent-strong;
+        font-family: Theme.mono;
+        font-size: 10px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Text {
+        x: parent.width - 96px;
+        y: 0;
+        width: 96px;
+        height: 14px;
+        text: disk.detail;
+        color: Theme.muted;
+        font-family: Theme.mono;
+        font-size: 8px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+
+    Meter {
+        x: 0;
+        y: 18px;
+        width: parent.width;
+        value: disk.used;
+    }
+}
+
+component KeyCap inherits Rectangle {
+    in property <Key> key;
+    in property <length> size: 24px;
+    in property <bool> shift-on: false;
+    in property <bool> caps-on: false;
+    callback pressed();
+
+    width: key.wide * size;
+    height: 26px;
+    background: (key.code == "SHIFT" && shift-on) || (key.code == "CAPS" && caps-on) ? Theme.accent : Theme.panel-raised;
+    border-width: 1px;
+    border-color: Theme.accent-dim;
+
+    Text {
+        text: caption();
+        color: (key.code == "SHIFT" && shift-on) || (key.code == "CAPS" && caps-on) ? Theme.inverse : Theme.fg;
+        font-family: Theme.mono;
+        font-size: key.label == "SPACE" ? 8px : 10px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    pure function caption() -> string {
+        if (shift-on && key.shifted != "") {
+            return key.shifted;
+        }
+        if (key.letter && (shift-on != caps-on)) {
+            return key.code.to-uppercase();
+        }
+        return key.label;
+    }
+
+    TouchArea {
+        clicked => {
+            root.pressed();
+        }
+    }
+}
+
+export component HudBottom inherits Window {
+    in property <[DiskRow]> disks: [];
+    in property <[Key]> row-numbers: [];
+    in property <[Key]> row-upper: [];
+    in property <[Key]> row-home: [];
+    in property <[Key]> row-lower: [];
+    in property <[Key]> row-space: [];
+    in-out property <bool> shift: false;
+    in-out property <bool> caps: false;
+
+    callback key-pressed(string);
+
+    // 每行按 16.6 个标准键宽排布，键盘区占底栏右侧 57%
+    property <length> key-size: (root.width * 0.57 - 32px) / 16.6;
+    property <length> filesystem-width: root.width * 0.43;
+
+    background: Theme.bg;
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: 1px;
+        background: Theme.accent-dim;
+        opacity: 0.6;
+    }
+
+    // 左侧：磁盘
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.filesystem-width;
+        height: root.height;
+        background: transparent;
+
+        VerticalLayout {
+            padding: 10px;
+            spacing: 4px;
+
+            PanelHeader {
+                section: "PANEL";
+                title: "FILESYSTEM";
+            }
+
+            for disk in root.disks : DiskItem {
+                disk: disk;
+            }
+
+            Text {
+                vertical-stretch: 1;
+                text: "MOUNTS  /proc/mounts + statvfs";
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 8px;
+                letter-spacing: 1px;
+                vertical-alignment: bottom;
+            }
+        }
+    }
+
+    Rectangle {
+        x: root.filesystem-width;
+        y: 0;
+        width: 1px;
+        height: root.height;
+        background: Theme.faint;
+    }
+
+    // 右侧：屏幕键盘
+    Rectangle {
+        x: root.filesystem-width;
+        y: 0;
+        width: root.width - root.filesystem-width;
+        height: root.height;
+        background: transparent;
+
+        VerticalLayout {
+            padding: 8px;
+            spacing: 2px;
+
+            PanelHeader {
+                section: "INPUT";
+                title: "DVORAK";
+            }
+
+            VerticalLayout {
+                vertical-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 2px;
+
+                    for cap in root.row-numbers : KeyCap {
+                        key: cap;
+                        size: root.key-size;
+                        shift-on: root.shift;
+                        caps-on: root.caps;
+                        pressed => {
+                            root.handle-key(cap);
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 2px;
+
+                    for cap in root.row-upper : KeyCap {
+                        key: cap;
+                        size: root.key-size;
+                        shift-on: root.shift;
+                        caps-on: root.caps;
+                        pressed => {
+                            root.handle-key(cap);
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 2px;
+
+                    for cap in root.row-home : KeyCap {
+                        key: cap;
+                        size: root.key-size;
+                        shift-on: root.shift;
+                        caps-on: root.caps;
+                        pressed => {
+                            root.handle-key(cap);
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 2px;
+
+                    for cap in root.row-lower : KeyCap {
+                        key: cap;
+                        size: root.key-size;
+                        shift-on: root.shift;
+                        caps-on: root.caps;
+                        pressed => {
+                            root.handle-key(cap);
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 2px;
+
+                    for cap in root.row-space : KeyCap {
+                        key: cap;
+                        size: root.key-size;
+                        shift-on: root.shift;
+                        caps-on: root.caps;
+                        pressed => {
+                            root.handle-key(cap);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    function handle-key(key: Key) {
+        if (key.code == "SHIFT") {
+            root.shift = !root.shift;
+            return;
+        }
+        if (key.code == "CAPS") {
+            root.caps = !root.caps;
+            return;
+        }
+        root.key-pressed(root.output(key));
+        root.shift = false;
+    }
+
+    pure function output(key: Key) -> string {
+        if (root.shift && key.shifted != "") {
+            return key.shifted;
+        }
+        if (key.letter && (root.shift != root.caps)) {
+            return key.code.to-uppercase();
+        }
+        return key.code;
+    }
+
+    CornerBrackets {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        arm: 10px;
+        line-color: Theme.accent-dim;
+    }
+}

@@ -1,0 +1,12 @@
+// AOS HUD 入口
+//
+// 三个监控区域共用同一份主题与数据源，分别编译成独立的 layer surface：
+// 左栏 SYSTEM、右栏 NETWORK、底部 FILESYSTEM + 屏幕键盘。进程由
+// `--region` 参数选择其中一块。
+
+import { Theme } from "../../aos-shell-kit/ui/theme.slint";
+import { HudLeft } from "left.slint";
+import { HudRight } from "right.slint";
+import { HudBottom } from "bottom.slint";
+
+export { Theme, HudLeft, HudRight, HudBottom }

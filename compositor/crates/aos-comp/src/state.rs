@@ -14,13 +14,15 @@ use smithay::reexports::wayland_server::backend::{
 };
 use smithay::reexports::wayland_server::DisplayHandle;
 use smithay::utils::{Logical, Physical, Point, Rectangle, Serial, Size};
-use smithay::wayland::compositor::{CompositorClientState, CompositorState};
+use smithay::wayland::compositor::{with_states, CompositorClientState, CompositorState};
 use smithay::wayland::foreign_toplevel_list::{ForeignToplevelHandle, ForeignToplevelListState};
 use smithay::wayland::fractional_scale::FractionalScaleManagerState;
 use smithay::wayland::output::OutputManagerState;
 use smithay::wayland::selection::data_device::DataDeviceState;
 use smithay::wayland::session_lock::{LockSurface, SessionLockManagerState};
-use smithay::wayland::shell::wlr_layer::{Layer, LayerSurface, WlrLayerShellState};
+use smithay::wayland::shell::wlr_layer::{
+    Anchor, Layer, LayerSurface, LayerSurfaceCachedState, WlrLayerShellState,
+};
 use smithay::wayland::shell::xdg::XdgShellState;
 use smithay::wayland::shm::ShmState;
 use tracing::info;
@@ -67,6 +69,18 @@ pub struct LayerEntry {
 pub struct LockEntry {
     pub surface: LockSurface,
     pub output: String,
+}
+
+/// 某个输出四边被 layer surface 独占的宽度
+///
+/// 由 layer 的 `exclusive_zone` 与 anchor 推导：只有锚定单一主边
+/// （可同时锚定该边的两个垂直边）时才计入，与 wlr-layer-shell 一致。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Insets {
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+    pub left: i32,
 }
 
 /// 工作区切换动画
@@ -357,6 +371,96 @@ impl AosState {
             .find(|entry| entry.surface.wl_surface() == surface.wl_surface())
             .and_then(|entry| entry.output.clone())
             .or_else(|| self.primary_name())
+    }
+
+    /// 某个输出四边被 layer surface 独占的宽度
+    ///
+    /// 顶栏占顶部 40px、左右 HUD 占两侧、屏幕键盘占底部，
+    /// 窗口只在这些独占区之外的 `usable_area` 里平铺。
+    pub fn layer_insets(&self, output: &str) -> Insets {
+        let mut insets = Insets::default();
+        for entry in &self.layer_surfaces {
+            if self.layer_output(&entry.surface).as_deref() != Some(output) {
+                continue;
+            }
+            let (zone, anchor) = with_states(entry.surface.wl_surface(), |states| {
+                let mut cached_state = states.cached_state.get::<LayerSurfaceCachedState>();
+                let cached = cached_state.current();
+                (i32::from(cached.exclusive_zone), cached.anchor)
+            });
+            if zone <= 0 {
+                continue;
+            }
+            let (top, bottom) = (
+                anchor.contains(Anchor::TOP),
+                anchor.contains(Anchor::BOTTOM),
+            );
+            let (left, right) = (
+                anchor.contains(Anchor::LEFT),
+                anchor.contains(Anchor::RIGHT),
+            );
+            if top && !bottom {
+                insets.top = insets.top.max(zone);
+            } else if bottom && !top {
+                insets.bottom = insets.bottom.max(zone);
+            }
+            if left && !right {
+                insets.left = insets.left.max(zone);
+            } else if right && !left {
+                insets.right = insets.right.max(zone);
+            }
+        }
+        insets
+    }
+
+    /// layer surface 在所属输出内的矩形
+    ///
+    /// `requested` 是客户端尺寸请求（configure 时取 pending，摆放时取 current），
+    /// 为 0 的轴按可用空间补全：同时锚定上下时高度扣除顶部与底部独占区，
+    /// 这样左右栏会落在顶栏与键盘之间。
+    pub(crate) fn layer_rect_in_output(
+        &self,
+        output: &str,
+        anchor: Anchor,
+        requested: Size<i32, Logical>,
+    ) -> Rectangle<i32, Logical> {
+        let rect = self
+            .output_rect(output)
+            .unwrap_or_else(|| Rectangle::new(Point::from((0, 0)), self.logical_output_size()));
+        let insets = self.layer_insets(output);
+        let spans_v = anchor.contains(Anchor::TOP) && anchor.contains(Anchor::BOTTOM);
+
+        let width = if requested.w > 0 {
+            requested.w
+        } else {
+            rect.size.w
+        };
+        let height = if requested.h > 0 {
+            requested.h
+        } else if spans_v {
+            (rect.size.h - insets.top - insets.bottom).max(1)
+        } else {
+            rect.size.h
+        };
+
+        let x = if anchor.contains(Anchor::LEFT) && !anchor.contains(Anchor::RIGHT) {
+            rect.loc.x
+        } else if anchor.contains(Anchor::RIGHT) && !anchor.contains(Anchor::LEFT) {
+            rect.loc.x + rect.size.w - width
+        } else {
+            rect.loc.x
+        };
+        let y = if anchor.contains(Anchor::TOP) && !anchor.contains(Anchor::BOTTOM) {
+            rect.loc.y
+        } else if anchor.contains(Anchor::BOTTOM) && !anchor.contains(Anchor::TOP) {
+            rect.loc.y + rect.size.h - height
+        } else if spans_v {
+            rect.loc.y + insets.top
+        } else {
+            rect.loc.y
+        };
+
+        Rectangle::new(Point::from((x, y)), Size::from((width, height)))
     }
 
     /// 主输出尺寸变化后同步 `output_size` 并广播

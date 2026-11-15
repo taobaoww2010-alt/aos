@@ -1,0 +1,277 @@
+// AOS HUD 右栏：NETWORK
+//
+// 按 eDEX-UI 右栏（PANEL / NETWORK）复刻：网卡地址与速率、流量曲线、
+// 连接分布（离线状态用线框球占位）、活动连接列表。
+
+import { Theme, PanelHeader, Sparkline, CornerBrackets } from "../../aos-shell-kit/ui/theme.slint";
+
+export struct NetRow {
+    name: string,
+    addr: string,
+    rx: string,
+    tx: string,
+}
+
+export struct ConnRow {
+    local: string,
+    remote: string,
+    state: string,
+}
+
+// 线框球：eDEX 的 Location Globe 占位，离线不做 GeoIP
+component WireGlobe inherits Rectangle {
+    background: transparent;
+    clip: true;
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: Math.min(parent.width, parent.height) - 8px;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: 1px;
+        border-color: Theme.accent-dim;
+        background: transparent;
+    }
+
+    // 纬线
+    for line in 3 : Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height / 2 + (line - 1) * parent.height / 6;
+        width: Math.min(parent.width, parent.height) - 8px;
+        height: 1px;
+        background: Theme.grid;
+    }
+
+    // 经线
+    for line in 3 : Rectangle {
+        x: parent.width / 2 + (line - 1) * parent.width / 6;
+        y: (parent.height - self.height) / 2;
+        width: 1px;
+        height: Math.min(parent.width, parent.height) - 8px;
+        background: Theme.grid;
+    }
+
+    // 扫描线
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height / 2;
+        width: Math.min(parent.width, parent.height) - 8px;
+        height: 1px;
+        background: Theme.accent;
+        opacity: 0.6;
+    }
+}
+
+export component HudRight inherits Window {
+    in property <[NetRow]> interfaces: [];
+    in property <string> rx-total: "0 B/s";
+    in property <string> tx-total: "0 B/s";
+    in property <[float]> rx-history: [];
+    in property <[float]> tx-history: [];
+    in property <[ConnRow]> connections: [];
+    in property <int> connection-count: 0;
+
+    background: Theme.bg;
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 1px;
+        height: root.height;
+        background: Theme.faint;
+    }
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 6px;
+
+        PanelHeader {
+            section: "PANEL";
+            title: "NETWORK";
+        }
+
+        // 网卡与地址
+        VerticalLayout {
+            height: 76px;
+            spacing: 2px;
+
+            Text {
+                text: "INTERFACES";
+                color: Theme.accent;
+                font-family: Theme.mono;
+                font-size: 9px;
+                letter-spacing: 2px;
+            }
+
+            for iface in root.interfaces : Rectangle {
+                height: 26px;
+                background: transparent;
+
+                Text {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: 13px;
+                    text: iface.name + "  " + iface.addr;
+                    color: Theme.fg;
+                    font-family: Theme.mono;
+                    font-size: 9px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                Text {
+                    x: 0;
+                    y: 13px;
+                    width: parent.width / 2 - 2px;
+                    height: 13px;
+                    text: "RX " + iface.rx;
+                    color: Theme.muted;
+                    font-family: Theme.mono;
+                    font-size: 8px;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    x: parent.width / 2;
+                    y: 13px;
+                    width: parent.width / 2;
+                    height: 13px;
+                    text: "TX " + iface.tx;
+                    color: Theme.muted;
+                    font-family: Theme.mono;
+                    font-size: 8px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.faint;
+        }
+
+        // 汇总流量
+        VerticalLayout {
+            height: 66px;
+            spacing: 2px;
+
+            HorizontalLayout {
+                Text {
+                    text: "TRAFFIC";
+                    color: Theme.accent;
+                    font-family: Theme.mono;
+                    font-size: 9px;
+                    letter-spacing: 2px;
+                    horizontal-stretch: 1;
+                }
+
+                Text {
+                    text: "RX " + root.rx-total + "   TX " + root.tx-total;
+                    color: Theme.fg;
+                    font-family: Theme.mono;
+                    font-size: 8px;
+                }
+            }
+
+            Sparkline {
+                height: 22px;
+                values: root.rx-history;
+                line-color: Theme.accent;
+            }
+
+            Sparkline {
+                height: 22px;
+                values: root.tx-history;
+                line-color: Theme.accent-dim;
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.faint;
+        }
+
+        // 连接分布
+        VerticalLayout {
+            height: 136px;
+            spacing: 2px;
+
+            PanelHeader {
+                section: "GEO";
+                title: "GLOBE";
+            }
+
+            WireGlobe {
+                height: 96px;
+            }
+
+            Text {
+                text: "GEOIP OFFLINE / TRACE N/A";
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 8px;
+                letter-spacing: 1px;
+                horizontal-alignment: center;
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.faint;
+        }
+
+        // 活动连接
+        VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 1px;
+
+            PanelHeader {
+                section: "\{root.connection-count} ACTIVE";
+                title: "CONNECTIONS";
+            }
+
+            for conn in root.connections : Rectangle {
+                height: 14px;
+                background: transparent;
+
+                Text {
+                    x: 0;
+                    y: 0;
+                    width: parent.width - 62px;
+                    height: parent.height;
+                    text: conn.local + " > " + conn.remote;
+                    color: Theme.fg;
+                    font-family: Theme.mono;
+                    font-size: 8px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                Text {
+                    x: parent.width - 62px;
+                    y: 0;
+                    width: 62px;
+                    height: parent.height;
+                    text: conn.state;
+                    color: Theme.accent;
+                    font-family: Theme.mono;
+                    font-size: 8px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    CornerBrackets {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        arm: 10px;
+        line-color: Theme.accent-dim;
+    }
+}

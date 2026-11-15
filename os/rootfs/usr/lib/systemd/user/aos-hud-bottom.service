@@ -1,0 +1,15 @@
+[Unit]
+Description=AOS HUD 底栏（FILESYSTEM + 屏幕键盘）
+After=aos-comp.service
+Requires=aos-comp.service
+Before=aos-hud-left.service aos-hud-right.service
+PartOf=aos-shell.target
+
+[Service]
+ExecStart=/usr/libexec/aos/aos-hud --region bottom
+Restart=on-failure
+RestartSec=1
+Environment=WAYLAND_DISPLAY=wayland-1
+
+[Install]
+WantedBy=aos-shell.target

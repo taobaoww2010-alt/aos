@@ -43,8 +43,8 @@ use smithay::wayland::session_lock::{
     LockSurface, SessionLockHandler, SessionLockManagerState, SessionLocker,
 };
 use smithay::wayland::shell::wlr_layer::{
-    Anchor, KeyboardInteractivity, Layer, LayerSurface, LayerSurfaceCachedState,
-    WlrLayerShellHandler, WlrLayerShellState,
+    KeyboardInteractivity, Layer, LayerSurface, LayerSurfaceCachedState, WlrLayerShellHandler,
+    WlrLayerShellState,
 };
 use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
@@ -236,6 +236,8 @@ impl WlrLayerShellHandler for AosState {
         self.configured_layers.remove(&id);
         self.layer_surfaces
             .retain(|entry| entry.surface.wl_surface() != surface.wl_surface());
+        // 独占区消失后窗口可用区域变大，重新布局
+        crate::input::relayout(self);
         // 独占键盘的 overlay（启动器）消失后把焦点还给窗口
         if self.exclusive_layer == Some(id) {
             self.exclusive_layer = None;
@@ -269,6 +271,8 @@ impl AosState {
         });
         layer.send_configure();
         info!(width = size.w, height = size.h, "下发 layer configure");
+        // 新的独占区会改变窗口可用区域（顶栏、左右 HUD、屏幕键盘）
+        crate::input::relayout(self);
 
         // 独占键盘的 layer（启动器）在首次 configure 时接管焦点
         let interactivity = with_states(surface, |states| {
@@ -287,33 +291,15 @@ impl AosState {
     /// 按客户端的尺寸请求补全 layer surface 的 configure 尺寸
     ///
     /// 客户端在首次 commit 前调用 set_size，此时值在 pending state 里；
-    /// 为 0 的维度表示「铺满输出」。
+    /// 为 0 的维度表示「铺满可用空间」：同时锚定上下时扣除顶栏与键盘的独占区。
     pub(crate) fn layer_configure_size(&self, surface: &LayerSurface) -> Size<i32, Logical> {
-        let requested = with_states(surface.wl_surface(), |states| {
-            states
-                .cached_state
-                .get::<LayerSurfaceCachedState>()
-                .pending()
-                .size
+        let (requested, anchor) = with_states(surface.wl_surface(), |states| {
+            let mut cached_state = states.cached_state.get::<LayerSurfaceCachedState>();
+            let cached = cached_state.pending();
+            (cached.size, cached.anchor)
         });
-
-        let available = self
-            .layer_output(surface)
-            .and_then(|name| self.output_rect(&name))
-            .map(|rect| rect.size)
-            .unwrap_or(self.logical_output_size());
-
-        let width = if requested.w > 0 {
-            requested.w
-        } else {
-            available.w
-        };
-        let height = if requested.h > 0 {
-            requested.h
-        } else {
-            available.h
-        };
-        Size::from((width, height))
+        let output = self.layer_output(surface).unwrap_or_default();
+        self.layer_rect_in_output(&output, anchor, requested).size
     }
 
     /// 对绑定了分数缩放的 surface 下发 1.0 的首选缩放
@@ -330,7 +316,8 @@ impl AosState {
 
     /// layer surface 在虚拟桌面中的左上角坐标
     ///
-    /// 相对所属输出摆放：右/下锚定且未同时锚定左/上时贴边。
+    /// 相对所属输出摆放：右/下锚定且未同时锚定左/上时贴边；
+    /// 同时锚定上下时落在顶栏与底部键盘之间。
     pub(crate) fn layer_origin(&self, layer: &LayerSurface) -> smithay::utils::Point<i32, Logical> {
         let state = layer.current_state();
         let size = state.size.unwrap_or_default();
@@ -341,24 +328,8 @@ impl AosState {
                 .current()
                 .anchor
         });
-        let rect = self
-            .layer_output(layer)
-            .and_then(|name| self.output_rect(&name))
-            .unwrap_or_else(|| {
-                smithay::utils::Rectangle::new(
-                    smithay::utils::Point::from((0, 0)),
-                    self.logical_output_size(),
-                )
-            });
-        let mut x = 0;
-        let mut y = 0;
-        if anchor.contains(Anchor::RIGHT) && !anchor.contains(Anchor::LEFT) {
-            x = (rect.size.w - size.w).max(0);
-        }
-        if anchor.contains(Anchor::BOTTOM) && !anchor.contains(Anchor::TOP) {
-            y = (rect.size.h - size.h).max(0);
-        }
-        smithay::utils::Point::from((rect.loc.x + x, rect.loc.y + y))
+        let output = self.layer_output(layer).unwrap_or_default();
+        self.layer_rect_in_output(&output, anchor, size).loc
     }
 }
 

@@ -12,9 +12,6 @@ use smithay::wayland::shell::xdg::{ToplevelSurface, XdgToplevelSurfaceData};
 /// 工作区数量（Super+1..9 与 Super+0，对应 Omarchy 的 10 个工作区）
 pub const WORKSPACE_COUNT: usize = 10;
 
-/// 顶栏高度，与 `aos-shell-kit::theme::BAR_HEIGHT` 保持一致
-pub const TOP_BAR_HEIGHT: i32 = 40;
-
 /// 工作区切换动画时长（毫秒）
 pub const SWITCH_DURATION_MS: u128 = 220;
 
