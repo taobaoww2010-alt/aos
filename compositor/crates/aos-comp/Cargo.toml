@@ -16,3 +16,6 @@ aos-ipc.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 anyhow.workspace = true
+
+# systemd 就绪通知（DRM 路径）
+sd-notify = "0.4"

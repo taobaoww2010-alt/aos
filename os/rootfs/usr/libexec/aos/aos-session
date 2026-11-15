@@ -1,8 +1,8 @@
 #!/bin/bash
 # AOS 图形会话入口
 #
-# 合成器由 sway 提供；AOS Shell（自研交互层）后续在这里启动，
-# 届时把 exec 的目标换成 AOS Shell 的会话入口即可。
+# 有自研合成器时由 systemd user target 拉起 aos-comp 与 aos-shell-bar；
+# 否则回退到 sway，保证镜像里旧会话仍可用。
 
 set -euo pipefail
 
@@ -10,5 +10,10 @@ export XDG_CURRENT_DESKTOP=AOS
 export XDG_SESSION_DESKTOP=aos
 export XDG_SESSION_TYPE=wayland
 export MOZ_ENABLE_WAYLAND=1
+
+if [ -x /usr/libexec/aos/aos-comp ]; then
+    # --wait：合成器退出后 systemctl 返回，greetd 回到登录界面
+    exec dbus-run-session -- systemctl --user --wait start aos-shell.target
+fi
 
 exec dbus-run-session -- sway --config /etc/sway/config

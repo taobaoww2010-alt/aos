@@ -1,4 +1,9 @@
 //! AOS 合成器主程序
+//!
+//! 后端选择：
+//! - `--backend winit`：嵌套到现有 Wayland/X11 会话，socket `wayland-5`
+//! - `--backend drm`：裸机 TTY，socket `wayland-1`
+//! - 不指定时看 `WAYLAND_DISPLAY`：有值走 winit，否则走 drm
 
 mod backend;
 mod handlers;
@@ -9,92 +14,75 @@ mod render;
 mod state;
 mod workspace;
 
-use std::sync::Arc;
-
 use aos_ipc::IpcServer;
-use smithay::backend::renderer::gles::GlesRenderer;
-use smithay::backend::winit;
 use smithay::reexports::wayland_server::{Display, ListeningSocket};
-use smithay::utils::Rectangle;
-use tracing::info;
+use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
-use ::winit::platform::pump_events::PumpStatus;
 
-use crate::state::{AosState, ClientState};
+use crate::state::AosState;
 
-/// C0 固定 socket 名，便于与现有桌面里的客户端手动联调
-const SOCKET_NAME: &str = "wayland-5";
+/// winit 嵌套后端固定 socket 名，便于与现有桌面里的客户端手动联调
+const WINIT_SOCKET: &str = "wayland-5";
+/// 裸机后端固定 socket 名，systemd units 里同步写死
+const DRM_SOCKET: &str = "wayland-1";
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum BackendKind {
+    Winit,
+    Drm,
+}
 
 fn main() -> anyhow::Result<()> {
     init_logging();
     info!(version = env!("CARGO_PKG_VERSION"), "AOS 合成器启动");
 
-    let mut display: Display<AosState> = Display::new()?;
+    let kind = select_backend();
+    info!(?kind, "选择后端");
+
+    let display: Display<AosState> = Display::new()?;
     let dh = display.handle();
 
-    let socket = ListeningSocket::bind(SOCKET_NAME)?;
-    info!(socket = SOCKET_NAME, "Wayland socket 就绪");
+    let socket_name = match kind {
+        BackendKind::Winit => WINIT_SOCKET,
+        BackendKind::Drm => DRM_SOCKET,
+    };
+    let socket = ListeningSocket::bind(socket_name)?;
+    info!(socket = socket_name, "Wayland socket 就绪");
 
     let ipc = IpcServer::bind(aos_ipc::default_socket_path())?;
-    let mut state = AosState::new(&dh, ipc)?;
+    let state = AosState::new(&dh, ipc)?;
 
-    let (mut backend, mut event_loop) = winit::init::<GlesRenderer>()
-        .map_err(|e| anyhow::anyhow!("winit 后端初始化失败：{e}"))?;
-    info!("winit 嵌套后端初始化完成");
-
-    loop {
-        let status = event_loop.dispatch_new_events(|event| {
-            backend::winit::handle_event(&mut state, event);
-        });
-
-        if let PumpStatus::Exit(_) = status {
-            info!("嵌套窗口关闭，合成器退出");
-            break;
-        }
-
-        let size = backend.window_size();
-        if state.output_size != size {
-            state.output_size = size;
-            ipc_bridge::broadcast_output(&mut state, size.w, size.h, 1.0);
-            refresh_layer_surfaces(&mut state);
-        }
-
-        let damage = Rectangle::from_size(size);
-
-        {
-            let (renderer, mut framebuffer) = backend.bind()?;
-            render::render(&mut state, renderer, &mut framebuffer, size)?;
-
-            // 必须在 submit 之前完成客户端事件分发
-            if let Some(stream) = socket.accept()? {
-                display
-                    .handle()
-                    .insert_client(stream, Arc::new(ClientState::default()))?;
-            }
-            display.dispatch_clients(&mut state)?;
-            display.flush_clients()?;
-        }
-
-        let time = state.elapsed_ms();
-        render::send_frame_callbacks(&state, time);
-
-        backend.submit(Some(&[damage]))?;
-
-        ipc_bridge::poll(&mut state);
+    match kind {
+        BackendKind::Winit => backend::winit::run(display, state, socket),
+        BackendKind::Drm => backend::drm::run(display, state, socket),
     }
-
-    Ok(())
 }
 
-/// 输出尺寸变化后重新给 layer surface 下发 configure
-fn refresh_layer_surfaces(state: &mut AosState) {
-    let surfaces = state.layer_surfaces.clone();
-    for surface in surfaces {
-        let size = state.layer_configure_size(&surface);
-        surface.with_pending_state(|layer_state| {
-            layer_state.size = Some(size);
-        });
-        surface.send_configure();
+/// 后端优先级：`--backend` 参数 > 环境变量
+fn select_backend() -> BackendKind {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut index = 0;
+    while index < args.len() {
+        let arg = &args[index];
+        let value = if arg == "--backend" {
+            index += 1;
+            args.get(index).map(String::as_str)
+        } else {
+            arg.strip_prefix("--backend=")
+        };
+        match value {
+            Some("winit") => return BackendKind::Winit,
+            Some("drm") => return BackendKind::Drm,
+            Some(other) => warn!(%other, "--backend 参数无效，按环境判断"),
+            None => {}
+        }
+        index += 1;
+    }
+
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        BackendKind::Winit
+    } else {
+        BackendKind::Drm
     }
 }
 

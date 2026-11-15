@@ -1,0 +1,14 @@
+[Unit]
+Description=AOS 顶栏
+After=aos-comp.service
+Requires=aos-comp.service
+PartOf=aos-shell.target
+
+[Service]
+ExecStart=/usr/libexec/aos/aos-shell-bar
+Restart=on-failure
+RestartSec=1
+Environment=WAYLAND_DISPLAY=wayland-1
+
+[Install]
+WantedBy=aos-shell.target

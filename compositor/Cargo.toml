@@ -20,6 +20,12 @@ license = "MIT"
 # 合成器
 smithay = { version = "0.7", default-features = false, features = [
     "backend_winit",
+    "backend_drm",
+    "backend_gbm",
+    "backend_egl",
+    "backend_libinput",
+    "backend_udev",
+    "backend_session_libseat",
     "desktop",
     "renderer_gl",
     "wayland_frontend",

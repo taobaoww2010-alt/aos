@@ -1,57 +1,78 @@
 // AOS 顶栏
 //
-// 高度 40px 与合成器的 exclusize zone 对应，宽度由 compositor 通过 layer configure 下发。
+// 视觉：eDEX-UI tron 风格，近黑蓝底 + 淡青等宽字 + 方括号分段。
+// 高度 40px 与合成器的 exclusive zone 对应，宽度由 layer configure 下发。
 
-export global Theme {
-    out property <color> bg: #14161a;
-    out property <color> fg: #e6e8ec;
-    out property <color> muted: #8a9099;
-    out property <color> accent: #4c8dff;
-    out property <length> bar-height: 40px;
-    out property <length> padding: 14px;
-    out property <length> font-size: 13px;
-}
+import { Theme } from "../../aos-shell-kit/ui/theme.slint";
 
 export component Bar inherits Window {
     in property <int> workspace: 0;
-    in property <[int]> workspaces: [0, 1, 2, 3, 4, 5, 6, 7, 8];
+    in property <[int]> workspaces: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
     in property <string> window-title: "";
     in property <string> clock: "00:00";
 
     callback switch-workspace(int);
 
-    // 尺寸由 layer surface 的 configure 决定，platform 会调用 window.set_size
     background: Theme.bg;
+
+    // 顶部强调线与底部细线，eDEX 的面板描边感
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: Theme.hairline;
+        background: Theme.accent;
+        opacity: 0.35;
+    }
+
+    Rectangle {
+        x: 0;
+        y: root.height - Theme.hairline;
+        width: root.width;
+        height: Theme.hairline;
+        background: Theme.muted;
+        opacity: 0.6;
+    }
 
     HorizontalLayout {
         padding-left: Theme.padding;
         padding-right: Theme.padding;
-        spacing: 0;
+        spacing: 12px;
 
-        // 左侧：标识与工作区指示
+        // 左侧：标识
+        Text {
+            text: "//AOS";
+            color: Theme.accent-strong;
+            font-family: Theme.mono;
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: 2px;
+            vertical-alignment: center;
+        }
+
+        Rectangle {
+            width: Theme.hairline;
+            height: 18px;
+            background: Theme.muted;
+            opacity: 0.7;
+        }
+
+        // 工作区指示：01..10，选中反色填充
         HorizontalLayout {
-            spacing: 10px;
+            spacing: 4px;
             alignment: start;
 
-            Text {
-                text: "AOS";
-                color: Theme.accent;
-                font-size: Theme.font-size;
-                font-weight: 700;
-                vertical-alignment: center;
-            }
-
             for index in workspaces : Rectangle {
-                width: 18px;
-                height: 18px;
-                border-radius: 9px;
+                width: Theme.chip-width;
+                height: Theme.chip-height;
                 border-width: 1px;
                 border-color: index == root.workspace ? Theme.accent : Theme.muted;
                 background: index == root.workspace ? Theme.accent : transparent;
 
                 Text {
-                    text: "\{index + 1}";
-                    color: index == root.workspace ? #14161a : Theme.muted;
+                    text: index < 9 ? "0\{index + 1}" : "\{index + 1}";
+                    color: index == root.workspace ? Theme.inverse : Theme.muted;
+                    font-family: Theme.mono;
                     font-size: 10px;
                     horizontal-alignment: center;
                     vertical-alignment: center;
@@ -63,24 +84,50 @@ export component Bar inherits Window {
             }
         }
 
+        Rectangle {
+            width: Theme.hairline;
+            height: 18px;
+            background: Theme.muted;
+            opacity: 0.7;
+        }
+
         // 中间：焦点窗口标题
         Text {
-            text: root.window-title;
+            text: root.window-title == "" ? "::" : ":: \{root.window-title}";
             color: Theme.fg;
+            font-family: Theme.mono;
             font-size: Theme.font-size;
+            letter-spacing: 1px;
             horizontal-alignment: center;
             vertical-alignment: center;
             horizontal-stretch: 1;
             overflow: elide;
         }
 
-        // 右侧：时钟
+        // 右侧：状态占位与时钟
         Text {
-            text: root.clock;
-            color: Theme.fg;
-            font-size: Theme.font-size;
+            text: "VOL --  NET --  BAT --";
+            color: Theme.muted;
+            font-family: Theme.mono;
+            font-size: 10px;
+            letter-spacing: 1px;
             vertical-alignment: center;
-            horizontal-stretch: 0;
+        }
+
+        Rectangle {
+            width: Theme.hairline;
+            height: 18px;
+            background: Theme.muted;
+            opacity: 0.7;
+        }
+
+        Text {
+            text: "[ \{root.clock} ]";
+            color: Theme.accent-strong;
+            font-family: Theme.mono;
+            font-size: Theme.font-size;
+            letter-spacing: 1px;
+            vertical-alignment: center;
         }
     }
 }

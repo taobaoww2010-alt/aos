@@ -20,7 +20,7 @@ use crate::input::usable_area;
 use crate::state::AosState;
 
 /// 背景色（深色）
-const BACKGROUND: Color32F = Color32F::new(0.055, 0.063, 0.075, 1.0);
+pub(crate) const BACKGROUND: Color32F = Color32F::new(0.055, 0.063, 0.075, 1.0);
 
 /// 渲染一帧
 pub fn render<'buffer>(
@@ -43,7 +43,7 @@ pub fn render<'buffer>(
     Ok(())
 }
 
-fn collect_elements(
+pub(crate) fn collect_elements(
     state: &AosState,
     renderer: &mut GlesRenderer,
 ) -> Vec<WaylandSurfaceRenderElement<GlesRenderer>> {

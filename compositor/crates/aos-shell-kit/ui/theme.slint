@@ -1,0 +1,27 @@
+// AOS 共享主题
+//
+// 视觉参照 eDEX-UI 的 tron 主题：近黑蓝底、淡青前景、等宽字体、细线分隔、
+// 方括号标签。所有 Shell 进程共用这一份色板，不在各自 .slint 里另写颜色。
+
+export global Theme {
+    // 底色与面板
+    out property <color> bg: #05080d;
+    out property <color> panel: #0a1016;
+    out property <color> fg: #aacfd1;
+    out property <color> muted: #4f6769;
+    out property <color> accent: #aacfd1;
+    out property <color> accent-strong: #e6fbfd;
+    out property <color> inverse: #05080d;
+
+    // 字体：Fira Mono 与 eDEX-UI 终端一致，缺字体时退回系统等宽
+    out property <string> mono: "Fira Mono";
+    out property <string> mono-fallback: "DejaVu Sans Mono";
+
+    // 尺寸
+    out property <length> bar-height: 40px;
+    out property <length> padding: 12px;
+    out property <length> font-size: 12px;
+    out property <length> chip-width: 24px;
+    out property <length> chip-height: 20px;
+    out property <length> hairline: 1px;
+}

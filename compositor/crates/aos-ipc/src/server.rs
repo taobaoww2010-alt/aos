@@ -210,7 +210,11 @@ mod tests {
 
         let mut server = IpcServer::bind(&path).unwrap();
         let mut client = IpcClient::connect(&path).unwrap();
-        client.send(&Request::Subscribe { name: "test".into() }).unwrap();
+        client
+            .send(&Request::Subscribe {
+                name: "test".into(),
+            })
+            .unwrap();
 
         let deadline = Instant::now() + Duration::from_secs(2);
         while Instant::now() < deadline && server.client_count() == 0 {
@@ -219,10 +223,7 @@ mod tests {
         }
         assert!(server.client_count() > 0, "客户端没有接入");
 
-        let event = Event::WorkspaceChanged {
-            index: 1,
-            count: 9,
-        };
+        let event = Event::WorkspaceChanged { index: 1, count: 9 };
         server.broadcast(&event);
 
         let deadline = Instant::now() + Duration::from_secs(2);

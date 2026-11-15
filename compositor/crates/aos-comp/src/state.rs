@@ -6,10 +6,13 @@ use aos_ipc::IpcServer;
 use smithay::input::keyboard::KeyboardHandle;
 use smithay::input::pointer::PointerHandle;
 use smithay::input::{Seat, SeatState};
+use smithay::output::Output;
 use smithay::reexports::wayland_server::backend::{ClientData, ClientId, DisconnectReason};
 use smithay::reexports::wayland_server::DisplayHandle;
-use smithay::utils::{Physical, Serial, Size};
+use smithay::utils::{Logical, Physical, Point, Serial, Size};
 use smithay::wayland::compositor::{CompositorClientState, CompositorState};
+use smithay::wayland::fractional_scale::FractionalScaleManagerState;
+use smithay::wayland::output::OutputManagerState;
 use smithay::wayland::selection::data_device::DataDeviceState;
 use smithay::wayland::session_lock::SessionLockManagerState;
 use smithay::wayland::shell::wlr_layer::{LayerSurface, WlrLayerShellState};
@@ -17,7 +20,16 @@ use smithay::wayland::shell::xdg::XdgShellState;
 use smithay::wayland::shm::ShmState;
 use tracing::info;
 
+use crate::ipc_bridge;
 use crate::workspace::Workspace;
+
+/// 一个已登记的输出
+pub struct OutputEntry {
+    pub output: Output,
+    pub name: String,
+    /// 输出缩放；C1 恒为 1.0
+    pub scale: f64,
+}
 
 /// 每个 Wayland 客户端的私有数据
 #[derive(Default)]
@@ -44,6 +56,11 @@ pub struct AosState {
     pub seat_state: SeatState<Self>,
     pub data_device_state: DataDeviceState,
     pub session_lock_state: SessionLockManagerState,
+    /// 只作为协议状态存活，字段本身无需读取
+    #[allow(dead_code)]
+    pub output_manager_state: OutputManagerState,
+    #[allow(dead_code)]
+    pub fractional_scale_state: FractionalScaleManagerState,
 
     /// 保留 Seat 以维持 wl_seat 存活
     #[allow(dead_code)]
@@ -55,7 +72,13 @@ pub struct AosState {
     pub layer_surfaces: Vec<LayerSurface>,
     /// 已经下发过 configure 的 layer surface（按 protocol id 记录）
     pub configured_layers: std::collections::HashSet<u32>,
+    /// 绑定过 wp_fractional_scale_v1 的 surface（按 protocol id 记录）
+    pub configured_scales: std::collections::HashSet<u32>,
+    /// 已登记输出；第一个视为主输出
+    pub outputs: Vec<OutputEntry>,
     pub output_size: Size<i32, Physical>,
+    /// 最近一次指针位置，用于点击聚焦
+    pub pointer_location: Point<f64, Logical>,
     pub start_time: Instant,
     pub ipc: IpcServer,
 
@@ -70,6 +93,8 @@ impl AosState {
         let shm_state = ShmState::new::<Self>(dh, Vec::new());
         let data_device_state = DataDeviceState::new::<Self>(dh);
         let session_lock_state = SessionLockManagerState::new::<Self, _>(dh, |_| true);
+        let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(dh);
+        let fractional_scale_state = FractionalScaleManagerState::new::<Self>(dh);
 
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(dh, "aos");
@@ -84,17 +109,67 @@ impl AosState {
             seat_state,
             data_device_state,
             session_lock_state,
+            output_manager_state,
+            fractional_scale_state,
             seat,
             keyboard,
             pointer,
             workspace: Workspace::new(),
             layer_surfaces: Vec::new(),
             configured_layers: std::collections::HashSet::new(),
+            configured_scales: std::collections::HashSet::new(),
+            outputs: Vec::new(),
             output_size: Size::from((1280, 800)),
+            pointer_location: Point::from((0.0, 0.0)),
             start_time: Instant::now(),
             ipc,
             serial: 0,
         })
+    }
+
+    /// 登记一个输出，创建 `wl_output` 全局
+    ///
+    /// 第一个登记的输出作为主输出，其当前模式决定布局可用尺寸。
+    pub fn add_output(&mut self, dh: &DisplayHandle, output: Output, scale: f64) {
+        let name = output.name();
+        output.create_global::<Self>(dh);
+        info!(%name, scale, "登记输出");
+        self.outputs.push(OutputEntry {
+            output: output.clone(),
+            name,
+            scale,
+        });
+        self.refresh_primary_size();
+    }
+
+    /// 移除一个输出（热插拔或会话暂停）
+    pub fn remove_output(&mut self, output: &Output) {
+        let Some(index) = self
+            .outputs
+            .iter()
+            .position(|entry| &entry.output == output)
+        else {
+            return;
+        };
+        let entry = self.outputs.remove(index);
+        info!(name = %entry.name, "移除输出");
+        self.refresh_primary_size();
+    }
+
+    /// 主输出尺寸变化后同步 `output_size` 并广播
+    fn refresh_primary_size(&mut self) {
+        let Some(entry) = self.outputs.first() else {
+            return;
+        };
+        let Some(mode) = entry.output.current_mode() else {
+            return;
+        };
+        if self.output_size == mode.size {
+            return;
+        }
+        self.output_size = mode.size;
+        let (width, height) = (mode.size.w, mode.size.h);
+        ipc_bridge::broadcast_output(self, width, height, entry.scale);
     }
 
     /// 单调递增的 serial，用于焦点与输入事件

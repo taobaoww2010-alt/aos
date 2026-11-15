@@ -35,9 +35,7 @@ pub fn broadcast_focus_cleared(state: &mut AosState) {
 }
 
 pub fn broadcast_launcher(state: &mut AosState, visible: bool) {
-    state
-        .ipc
-        .broadcast(&Event::LauncherToggled { visible });
+    state.ipc.broadcast(&Event::LauncherToggled { visible });
 }
 
 pub fn broadcast_locked(state: &mut AosState) {

@@ -107,37 +107,106 @@
 
 - [x] 单次 commit，不改 `os/`，`VERSION` 不变
 
+### T19 主题与交互对齐（eDEX-UI + Omarchy）
+
+- [x] `aos-shell-kit/ui/theme.slint`：eDEX-UI tron 色板、Fira Mono、尺寸常量
+- [x] `aos-shell-bar/ui/bar.slint`：`//AOS` 标识、01..10 方框工作区、`::` 标题、`[ HH:MM ]`
+- [x] `aos-shell-kit::theme` 背景色改为 `#05080d`
+- [x] `workspace.rs`：10 工作区、横向/纵向平铺、浮动、全屏、移窗、交换、点击抬升
+- [x] `keybindings.rs`：Omarchy 键位（Return/Space/W/T/F/J/数字方向/Tab/Alt+Tab/Ctrl+Alt+Del）
+- [x] `input.rs`：焦点路由、configure 尺寸下发、Super+滚轮切工作区、`AOS_TERMINAL`
+- [x] 164 Xvfb 验证：双窗口分屏、全屏、工作区切换、移窗、浮动、关闭
+
+验收：顶栏呈现 eDEX-UI 风格；Omarchy 键位可用。
+
 ---
 
 ## C1：裸机后端与会话化
 
-- [x] `backend/drm.rs`：udev + libseat + GBM + EGL，多输出
-- [x] `wl_output` / `xdg_output` / 分数缩放
-- [x] systemd user units：`aos-comp`（Type=notify）、`aos-shell-bar`、`aos-shell.target`
-- [x] `aos-session` 从 sway 切到 systemd target（保留 sway 回退）
-- [x] 解决 qcow2 生成阻塞（164 上开 Fedora 44 KVM 跑 bootc-image-builder）
+详细设计见 `spec.md` §14。当前 C0 之外均未实现，以下按顺序执行。
+
+### T12 构建环境与依赖
+
+- [x] 164 安装 `libudev-dev libseat-dev libgbm-dev libegl-dev libdrm-dev libinput-dev libxkbcommon-dev`（libseat 还要求 `libsystemd-dev`）
+- [x] `compositor/Cargo.toml` 打开 smithay 的 `backend_drm/backend_gbm/backend_egl/backend_libinput/backend_udev/backend_session_libseat`
+- [x] `aos-comp` 增加 `sd-notify`
+
+验收：`cargo build -p aos-comp` 通过。
+
+### T13 输出协议与状态改造
+
+- [x] `state.rs` 增加 `output_manager_state`、`fractional_scale_state`、`outputs: Vec<OutputEntry>`
+- [x] `add_output` / `remove_output` / 主输出尺寸更新，广播 `OutputResized`
+- [x] `handlers.rs` 实现 `OutputHandler` + `delegate_output!`
+- [x] `handlers.rs` 实现 `FractionalScaleHandler`，`set_preferred_scale(1.0)`
+
+验收：winit 路径下 `wayland-info` 能看到 `wl_output` / `zxdg_output_manager_v1`。
+
+### T14 `backend/drm.rs`
+
+- [x] `LibSeatSession::new` + `LibSeatSessionNotifier` 入 calloop
+- [x] `UdevBackend` 设备发现与 `Added/Removed` 热插拔
+- [x] `DrmDevice` + `GbmDevice` + EGL/Gles 初始化
+- [x] 每个 CRTC 建 `Output` + `DrmCompositor`，登记到 `AosState`
+- [x] 渲染循环：collect 一次 → 逐输出 `render_frame` / `queue_frame` / `commit_frame`
+- [x] 会话 Disable/Enable 暂停与恢复
+- [x] 无连接输出时告警但不退出
+
+验收：`cargo build` 通过；164 上运行出现「未发现已连接输出」且不崩溃。
+
+### T15 裸机输入
+
+- [x] `libinput` + `LibinputSessionInterface` 接入 calloop
+- [x] 键盘 / 指针移动 / 按键映射到现有 `input.rs`
+- [x] 新增 `input::on_pointer_axis`
+
+验收：winit 路径回归不受影响；DRM 路径编译通过。
+
+### T16 主程序后端选择
+
+- [x] `main.rs` 支持 `--backend winit|drm`，默认按 `WAYLAND_DISPLAY` 判断
+- [x] 现有 winit 主循环整体移入 `backend::winit::run`
+- [x] DRM 路径 socket 名固定 `wayland-1`，就绪后 `sd_notify(READY=1)`
+
+验收：winit 冒烟与 C0 一致；`--backend drm` 可启动到告警。
+
+### T17 systemd user 会话
+
+- [x] `os/rootfs/usr/lib/systemd/user/aos-comp.service`（Type=notify）
+- [x] `os/rootfs/usr/lib/systemd/user/aos-shell-bar.service`（After/Requires aos-comp）
+- [x] `os/rootfs/usr/lib/systemd/user/aos-shell.target`
+- [x] `aos-session` 改为 `systemctl --user --wait start aos-shell.target`，保留 sway 回退
+
+验收：`systemd-analyze verify --user` 无 error。
+
+### T18 C1 验证与归档
+
+- [x] 164 上 fmt / clippy / build / test 全绿
+- [x] winit 冒烟回归
+- [x] 记录 DRM 失败路径日志
+- [x] 单次 commit
 
 ## C2：启动器与通知
 
-- [x] `aos-launcher`：`.desktop` 扫描、搜索、键盘导航、Esc 释放键盘
-- [x] `aos-notifyd`：`zbus` 实现 `org.freedesktop.Notifications`、弹窗栈、历史、`CloseNotification`
-- [x] 通知卡片样式进 `aos-shell-kit::theme`
+- [ ] `aos-launcher`：`.desktop` 扫描、搜索、键盘导航、Esc 释放键盘
+- [ ] `aos-notifyd`：`zbus` 实现 `org.freedesktop.Notifications`、弹窗栈、历史、`CloseNotification`
+- [ ] 通知卡片样式进 `aos-shell-kit::theme`
 
 ## C3：锁屏、Agent 面板、截图
 
-- [x] `aos-lock`：`ext-session-lock-v1` 客户端、PAM 解锁
-- [x] 合成器侧锁定时屏蔽输入与 frame callback
-- [x] `aos-agent-panel`：IPC `AgentPrompt` / `AgentStatus`，右侧面板
-- [x] 截图：`zwlr_screencopy_v1` 或 `ext_image_copy_capture_v1`
-- [x] 剪贴板历史（`wl_data_device` + 持久化）
+- [ ] `aos-lock`：`ext-session-lock-v1` 客户端、PAM 解锁
+- [ ] 合成器侧锁定时屏蔽输入与 frame callback
+- [ ] `aos-agent-panel`：IPC `AgentPrompt` / `AgentStatus`，右侧面板
+- [ ] 截图：`zwlr_screencopy_v1` 或 `ext_image_copy_capture_v1`
+- [ ] 剪贴板历史（`wl_data_device` + 持久化）
 
 ## C4：打磨
 
-- [x] 工作区切换动画
-- [x] 多显示器与输出热插拔
-- [x] 主题切换（明/暗）
-- [x] 无障碍（`wlr_foreign_toplevel` 供任务切换器）
-- [x] 性能：damage 局部上传、Slint GL 渲染评估
+- [ ] 工作区切换动画
+- [ ] 多显示器与输出热插拔
+- [ ] 主题切换（明/暗）
+- [ ] 无障碍（`wlr_foreign_toplevel` 供任务切换器）
+- [ ] 性能：damage 局部上传、Slint GL 渲染评估
 
 ---
 

@@ -1,5 +1,7 @@
 //! 工作区与窗口模型
 //!
+//! 交互语义参照 Omarchy（Hyprland）：10 个工作区、Super+数字切换、
+//! Super+Shift+数字移窗、平铺 / 浮动 / 全屏、Super+J 切换分屏方向。
 //! 合成器是工作区状态的唯一权威，Shell 进程只通过 IPC 读取。
 
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -7,11 +9,26 @@ use smithay::utils::{Logical, Point, Rectangle, Size};
 use smithay::wayland::compositor::with_states;
 use smithay::wayland::shell::xdg::{ToplevelSurface, XdgToplevelSurfaceData};
 
-/// 工作区数量（Super+1..9）
-pub const WORKSPACE_COUNT: usize = 9;
+/// 工作区数量（Super+1..9 与 Super+0，对应 Omarchy 的 10 个工作区）
+pub const WORKSPACE_COUNT: usize = 10;
 
 /// 顶栏高度，与 `aos-shell-kit::theme::BAR_HEIGHT` 保持一致
 pub const TOP_BAR_HEIGHT: i32 = 40;
+
+/// 平铺窗口之间的间隙
+const GAP: i32 = 8;
+
+/// 平铺区域四周留白
+const OUTER: i32 = 8;
+
+/// 平铺方向，Super+J 切换
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Split {
+    /// 横向排布（左右分屏）
+    Row,
+    /// 纵向排布（上下分屏）
+    Column,
+}
 
 /// 一个受管窗口
 #[derive(Clone)]
@@ -19,6 +36,10 @@ pub struct Window {
     pub id: u32,
     pub surface: ToplevelSurface,
     pub workspace: usize,
+    pub floating: bool,
+    pub fullscreen: bool,
+    /// 上一次下发的 configure 尺寸，用于避免重复 configure
+    pub last_size: Option<Size<i32, Logical>>,
 }
 
 impl Window {
@@ -50,6 +71,7 @@ pub struct Workspace {
     windows: Vec<Window>,
     current: usize,
     next_id: u32,
+    split: Split,
 }
 
 impl Workspace {
@@ -58,6 +80,7 @@ impl Workspace {
             windows: Vec::new(),
             current: 0,
             next_id: 1,
+            split: Split::Row,
         }
     }
 
@@ -69,6 +92,9 @@ impl Workspace {
             id,
             surface,
             workspace: self.current,
+            floating: false,
+            fullscreen: false,
+            last_size: None,
         });
         id
     }
@@ -95,7 +121,7 @@ impl Workspace {
         true
     }
 
-    /// 当前工作区可见的窗口
+    /// 当前工作区可见的窗口，按栈顺序从下到上
     pub fn visible(&self) -> impl Iterator<Item = &Window> {
         let current = self.current;
         self.windows
@@ -111,56 +137,193 @@ impl Workspace {
         self.windows.iter().find(|window| window.id == id)
     }
 
+    /// 把窗口提到同工作区栈顶
+    pub fn raise(&mut self, id: u32) {
+        if let Some(index) = self.windows.iter().position(|window| window.id == id) {
+            let window = self.windows.remove(index);
+            self.windows.push(window);
+        }
+    }
+
+    /// 当前应获得焦点的窗口：全屏 > 浮动 > 平铺，取栈顶
     pub fn focused_candidate(&self) -> Option<&Window> {
-        self.visible().last()
+        let visible: Vec<&Window> = self.visible().collect();
+        visible
+            .iter()
+            .rev()
+            .find(|window| window.fullscreen)
+            .or_else(|| visible.iter().rev().find(|window| window.floating))
+            .or_else(|| visible.iter().rev().find(|window| !window.floating))
+            .copied()
+    }
+
+    /// 切换浮动状态，返回切换后的值
+    pub fn toggle_floating(&mut self, id: u32) -> Option<bool> {
+        let window = self.windows.iter_mut().find(|window| window.id == id)?;
+        window.floating = !window.floating;
+        // 重新平铺时需要重新下发尺寸
+        window.last_size = None;
+        Some(window.floating)
+    }
+
+    /// 切换全屏状态，返回切换后的值
+    pub fn toggle_fullscreen(&mut self, id: u32) -> Option<bool> {
+        let window = self.windows.iter_mut().find(|window| window.id == id)?;
+        window.fullscreen = !window.fullscreen;
+        window.last_size = None;
+        Some(window.fullscreen)
+    }
+
+    /// 切换平铺方向
+    pub fn toggle_split(&mut self) -> Split {
+        self.split = match self.split {
+            Split::Row => Split::Column,
+            Split::Column => Split::Row,
+        };
+        for window in &mut self.windows {
+            window.last_size = None;
+        }
+        self.split
+    }
+
+    /// 把窗口移到指定工作区
+    pub fn move_to_workspace(&mut self, id: u32, index: usize) -> bool {
+        if index >= WORKSPACE_COUNT {
+            return false;
+        }
+        let Some(window) = self.windows.iter_mut().find(|window| window.id == id) else {
+            return false;
+        };
+        if window.workspace == index {
+            return false;
+        }
+        window.workspace = index;
+        true
+    }
+
+    /// 同工作区内平铺窗口的相邻窗口
+    pub fn neighbor(&self, id: u32, direction: i32) -> Option<Window> {
+        let visible: Vec<&Window> = self
+            .visible()
+            .filter(|window| !window.floating && !window.fullscreen)
+            .collect();
+        let index = visible.iter().position(|window| window.id == id)? as i32;
+        let target = index + direction;
+        if target < 0 || target >= visible.len() as i32 {
+            return None;
+        }
+        Some(visible[target as usize].clone())
+    }
+
+    /// 与相邻平铺窗口交换位置
+    pub fn swap(&mut self, id: u32, direction: i32) -> bool {
+        let order: Vec<u32> = self
+            .visible()
+            .filter(|window| !window.floating && !window.fullscreen)
+            .map(|window| window.id)
+            .collect();
+        let Some(index) = order.iter().position(|&value| value == id) else {
+            return false;
+        };
+        let target = index as i32 + direction;
+        if target < 0 || target >= order.len() as i32 {
+            return false;
+        }
+        let Some(a) = self.windows.iter().position(|window| window.id == id) else {
+            return false;
+        };
+        let Some(b) = self
+            .windows
+            .iter()
+            .position(|window| window.id == order[target as usize])
+        else {
+            return false;
+        };
+        self.windows.swap(a, b);
+        true
+    }
+
+    /// 记录已下发的 configure 尺寸
+    pub fn set_configured_size(&mut self, id: u32, size: Size<i32, Logical>) {
+        if let Some(window) = self.windows.iter_mut().find(|window| window.id == id) {
+            window.last_size = Some(size);
+        }
     }
 
     /// 计算可见窗口的位置。
     ///
-    /// C0 策略：单窗口居中，多窗口横向等分；输入区域已扣除顶栏。
+    /// 全屏窗口独占可用区域；浮动窗口居中叠放；其余按当前方向等分。
+    /// 输入区域已扣除顶栏。
     pub fn arrange(&self, area: Rectangle<i32, Logical>) -> Vec<(Window, Rectangle<i32, Logical>)> {
-        let windows: Vec<Window> = self.visible().cloned().collect();
-        let count = windows.len();
-        if count == 0 {
+        let visible: Vec<Window> = self.visible().cloned().collect();
+        if visible.is_empty() {
             return Vec::new();
         }
 
-        let gap = 8;
-        let outer = 32;
-
-        if count == 1 {
-            let width = (area.size.w - outer * 2).clamp(320, 1100);
-            let height = (area.size.h - outer * 2).max(240);
-            let x = area.loc.x + (area.size.w - width) / 2;
-            let y = area.loc.y + (area.size.h - height) / 2;
-            return vec![(
-                windows[0].clone(),
-                Rectangle::new(Point::from((x, y)), Size::from((width, height))),
-            )];
+        // 全屏窗口独占，最后渲染
+        if let Some(fullscreen) = visible.iter().rev().find(|window| window.fullscreen) {
+            return vec![(fullscreen.clone(), area)];
         }
 
-        let usable = area.size.w - outer * 2 - gap * (count as i32 - 1);
-        let width = (usable / count as i32).max(160);
-        let height = (area.size.h - outer * 2).max(240);
+        let tiled: Vec<&Window> = visible.iter().filter(|window| !window.floating).collect();
+        let floating: Vec<&Window> = visible.iter().filter(|window| window.floating).collect();
+        let mut result = Vec::new();
 
-        windows
-            .into_iter()
-            .enumerate()
-            .map(|(index, window)| {
-                let x = area.loc.x + outer + (width + gap) * index as i32;
-                let y = area.loc.y + (area.size.h - height) / 2;
-                (
-                    window,
-                    Rectangle::new(Point::from((x, y)), Size::from((width, height))),
-                )
-            })
-            .collect()
+        let inner: Rectangle<i32, Logical> = Rectangle::new(
+            Point::from((area.loc.x + OUTER, area.loc.y + OUTER)),
+            Size::from((
+                (area.size.w - OUTER * 2).max(1),
+                (area.size.h - OUTER * 2).max(1),
+            )),
+        );
+
+        let count = tiled.len() as i32;
+        if count > 0 {
+            let gap_total = GAP * (count - 1);
+            for (index, window) in tiled.iter().enumerate() {
+                let rect = match self.split {
+                    Split::Row => {
+                        let width = ((inner.size.w - gap_total) / count).max(120);
+                        Rectangle::new(
+                            Point::from((inner.loc.x + (width + GAP) * index as i32, inner.loc.y)),
+                            Size::from((width, inner.size.h)),
+                        )
+                    }
+                    Split::Column => {
+                        let height = ((inner.size.h - gap_total) / count).max(80);
+                        Rectangle::new(
+                            Point::from((inner.loc.x, inner.loc.y + (height + GAP) * index as i32)),
+                            Size::from((inner.size.w, height)),
+                        )
+                    }
+                };
+                result.push(((*window).clone(), rect));
+            }
+        }
+
+        for (index, window) in floating.iter().enumerate() {
+            let width = (area.size.w * 3 / 5).clamp(360, 1000);
+            let height = (area.size.h * 3 / 5).max(240);
+            let offset = 24 * index as i32;
+            let x = area.loc.x + (area.size.w - width) / 2 + offset;
+            let y = area.loc.y + (area.size.h - height) / 2 + offset;
+            result.push((
+                (*window).clone(),
+                Rectangle::new(Point::from((x, y)), Size::from((width, height))),
+            ));
+        }
+
+        result
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn area() -> Rectangle<i32, Logical> {
+        Rectangle::new(Point::from((0, 40)), Size::from((1920, 1040)))
+    }
 
     #[test]
     fn workspace_switch_is_bounded() {
@@ -175,7 +338,12 @@ mod tests {
     #[test]
     fn empty_arrange_returns_nothing() {
         let workspace = Workspace::new();
-        let area = Rectangle::new(Point::from((0, 40)), Size::from((1920, 1040)));
-        assert!(workspace.arrange(area).is_empty());
+        assert!(workspace.arrange(area()).is_empty());
+    }
+
+    #[test]
+    fn move_to_workspace_rejects_out_of_range() {
+        let mut workspace = Workspace::new();
+        assert!(!workspace.move_to_workspace(1, WORKSPACE_COUNT));
     }
 }

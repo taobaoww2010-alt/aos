@@ -1,18 +1,22 @@
 //! 输入路由与焦点管理
 //!
 //! 焦点唯一由合成器决定：会话锁 > 独占 layer surface > 普通窗口。
-//! C0 只实现前两级中的普通窗口部分，layer 独占在 launcher 落地时接入。
+//! 窗口布局语义按 Omarchy：平铺 / 浮动 / 全屏，Super 组合键前置拦截。
 
-use smithay::backend::input::{ButtonState, KeyState};
+use smithay::backend::input::{
+    AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
+    KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+};
 use smithay::input::keyboard::{FilterResult, Keycode};
-use smithay::input::pointer::{ButtonEvent, MotionEvent};
+use smithay::input::pointer::{AxisFrame, ButtonEvent, MotionEvent};
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, Rectangle};
 
 use crate::ipc_bridge;
 use crate::keybindings::{self, Action};
 use crate::state::AosState;
-use crate::workspace::{Window, TOP_BAR_HEIGHT};
+use crate::workspace::{Window, TOP_BAR_HEIGHT, WORKSPACE_COUNT};
 
 /// 布局可用区域（已扣除顶栏）
 pub fn usable_area(state: &AosState) -> Rectangle<i32, Logical> {
@@ -81,21 +85,87 @@ pub fn apply_action(state: &mut AosState, action: Action) {
             if state.workspace.set_current(index) {
                 ipc_bridge::broadcast_workspace(state);
                 focus_visible_window(state);
+                relayout(state);
             }
         }
+        Action::MoveWindowToWorkspace(index) => {
+            let Some(window) = focused_window(state) else {
+                return;
+            };
+            if state.workspace.move_to_workspace(window.id, index) {
+                ipc_bridge::broadcast_surface_list(state);
+                focus_visible_window(state);
+                relayout(state);
+            }
+        }
+        Action::NextWorkspace => step_workspace(state, 1),
+        Action::PrevWorkspace => step_workspace(state, -1),
+        Action::FocusNeighbor(direction) => {
+            let Some(window) = focused_window(state) else {
+                return;
+            };
+            if let Some(neighbor) = state.workspace.neighbor(window.id, direction) {
+                focus_surface(state, Some(neighbor.wl_surface().clone()));
+            }
+        }
+        Action::SwapWindow(direction) => {
+            let Some(window) = focused_window(state) else {
+                return;
+            };
+            if state.workspace.swap(window.id, direction) {
+                relayout(state);
+            }
+        }
+        Action::CycleFocus(forward) => cycle_focus(state, forward),
         Action::CloseWindow => {
             if let Some(window) = focused_window(state) {
                 window.surface.send_close();
             }
         }
+        Action::CloseAllWindows => {
+            let surfaces: Vec<_> = state
+                .workspace
+                .visible()
+                .map(|window| window.surface.clone())
+                .collect();
+            for surface in surfaces {
+                surface.send_close();
+            }
+        }
+        Action::ToggleFloating => {
+            let Some(window) = focused_window(state) else {
+                return;
+            };
+            if let Some(floating) = state.workspace.toggle_floating(window.id) {
+                tracing::info!(id = window.id, floating, "切换浮动");
+                sync_window_state(state, window.id);
+                relayout(state);
+            }
+        }
+        Action::ToggleFullscreen => {
+            let Some(window) = focused_window(state) else {
+                return;
+            };
+            if let Some(fullscreen) = state.workspace.toggle_fullscreen(window.id) {
+                tracing::info!(id = window.id, fullscreen, "切换全屏");
+                sync_window_state(state, window.id);
+                relayout(state);
+            }
+        }
+        Action::ToggleSplit => {
+            let split = state.workspace.toggle_split();
+            tracing::info!(?split, "切换分屏方向");
+            relayout(state);
+        }
         Action::ToggleLauncher => ipc_bridge::broadcast_launcher(state, true),
+        Action::SpawnTerminal => spawn_terminal(),
         Action::Lock => ipc_bridge::broadcast_locked(state),
-        Action::CycleFocus => cycle_focus(state),
     }
 }
 
 /// 指针移动：layer surface 优先，其次窗口
 pub fn on_pointer_motion(state: &mut AosState, location: Point<f64, Logical>) {
+    state.pointer_location = location;
     let serial = state.next_serial();
     let time = state.elapsed_ms();
     let pointer = state.pointer.clone();
@@ -143,7 +213,7 @@ fn layer_at(state: &AosState, location: Point<f64, Logical>) -> Option<WlSurface
         .map(|layer| layer.wl_surface().clone())
 }
 
-/// 指针按键
+/// 指针按键；按下时把焦点交给命中的窗口，并按 Omarchy 的点击聚焦语义抬升
 pub fn on_pointer_button(state: &mut AosState, button: u32, button_state: ButtonState) {
     let serial = state.next_serial();
     let time = state.elapsed_ms();
@@ -154,7 +224,83 @@ pub fn on_pointer_button(state: &mut AosState, button: u32, button_state: Button
         button,
         state: button_state,
     };
+
+    if button_state == ButtonState::Pressed {
+        let location = state.pointer_location;
+        if layer_at(state, location).is_none() {
+            if let Some((window, _)) = hit_test(state, location) {
+                state.workspace.raise(window.id);
+                focus_surface(state, Some(window.wl_surface().clone()));
+            }
+        }
+    }
+
     pointer.button(state, &event);
+}
+
+/// 指针滚轮：Super+滚轮切换工作区，其余转发给客户端
+pub fn on_pointer_axis(state: &mut AosState, horizontal: f64, vertical: f64) {
+    if horizontal.abs() < f64::EPSILON && vertical.abs() < f64::EPSILON {
+        return;
+    }
+    if state.keyboard.modifier_state().logo {
+        let amount = if vertical.abs() > f64::EPSILON {
+            vertical
+        } else {
+            horizontal
+        };
+        step_workspace(state, if amount > 0.0 { 1 } else { -1 });
+        return;
+    }
+
+    let time = state.elapsed_ms();
+    let pointer = state.pointer.clone();
+    let mut frame = AxisFrame::new(time).source(AxisSource::Wheel);
+    if vertical.abs() > f64::EPSILON {
+        frame = frame.value(Axis::Vertical, vertical);
+    }
+    if horizontal.abs() > f64::EPSILON {
+        frame = frame.value(Axis::Horizontal, horizontal);
+    }
+    pointer.axis(state, frame);
+}
+
+/// 把任意后端（winit / libinput）的原始输入翻译成合成器动作
+pub fn handle_input_event<B: InputBackend>(state: &mut AosState, input: InputEvent<B>) {
+    match input {
+        InputEvent::Keyboard { event } => {
+            on_key(state, event.key_code(), event.state(), event.time_msec());
+        }
+        InputEvent::PointerMotionAbsolute { event, .. } => {
+            let position = event.position();
+            on_pointer_motion(state, Point::from((position.x, position.y)));
+        }
+        InputEvent::PointerMotion { event } => {
+            let delta = event.delta();
+            let mut location = state.pointer_location;
+            location.x += delta.x;
+            location.y += delta.y;
+            clamp_to_output(state, &mut location);
+            on_pointer_motion(state, location);
+        }
+        InputEvent::PointerButton { event, .. } => {
+            on_pointer_button(state, event.button_code(), event.state());
+        }
+        InputEvent::PointerAxis { event } => {
+            let horizontal = event.amount(Axis::Horizontal).unwrap_or(0.0);
+            let vertical = event.amount(Axis::Vertical).unwrap_or(0.0);
+            on_pointer_axis(state, horizontal, vertical);
+        }
+        _ => {}
+    }
+}
+
+/// 相对移动后把光标约束到主输出范围内
+fn clamp_to_output(state: &AosState, location: &mut Point<f64, Logical>) {
+    let width = (state.output_size.w.max(1) - 1) as f64;
+    let height = (state.output_size.h.max(1) - 1) as f64;
+    location.x = location.x.clamp(0.0, width);
+    location.y = location.y.clamp(0.0, height);
 }
 
 fn focused_window(state: &AosState) -> Option<Window> {
@@ -169,18 +315,35 @@ fn focused_window(state: &AosState) -> Option<Window> {
     })
 }
 
-fn cycle_focus(state: &mut AosState) {
+fn step_workspace(state: &mut AosState, delta: i32) {
+    let count = WORKSPACE_COUNT as i32;
+    let next = (state.workspace.current() as i32 + delta).rem_euclid(count) as usize;
+    if state.workspace.set_current(next) {
+        ipc_bridge::broadcast_workspace(state);
+        focus_visible_window(state);
+        relayout(state);
+    }
+}
+
+fn cycle_focus(state: &mut AosState, forward: bool) {
     let visible: Vec<Window> = state.workspace.visible().cloned().collect();
     if visible.len() < 2 {
         return;
     }
     let current = focused_window(state)
         .and_then(|focused| visible.iter().position(|window| window.id == focused.id));
-    let next = current.map_or(0, |index| (index + 1) % visible.len());
+    let next = match current {
+        Some(index) if forward => (index + 1) % visible.len(),
+        Some(index) => (index + visible.len() - 1) % visible.len(),
+        None => 0,
+    };
     focus_surface(state, Some(visible[next].wl_surface().clone()));
 }
 
-fn hit_test(state: &AosState, location: Point<f64, Logical>) -> Option<(Window, Rectangle<i32, Logical>)> {
+fn hit_test(
+    state: &AosState,
+    location: Point<f64, Logical>,
+) -> Option<(Window, Rectangle<i32, Logical>)> {
     let area = usable_area(state);
     state
         .workspace
@@ -193,4 +356,60 @@ fn hit_test(state: &AosState, location: Point<f64, Logical>) -> Option<(Window, 
                 && location.y >= rect.loc.y as f64
                 && location.y < (rect.loc.y + rect.size.h) as f64
         })
+}
+
+/// 把布局结果写进每个窗口的 configure
+///
+/// 平铺与全屏窗口下发计算出的尺寸；浮动窗口只报告 Activated，尺寸由客户端决定。
+pub fn relayout(state: &mut AosState) {
+    let area = usable_area(state);
+    for (window, rect) in state.workspace.arrange(area) {
+        if window.floating {
+            continue;
+        }
+        let Some(stored) = state.workspace.get(window.id) else {
+            continue;
+        };
+        if stored.last_size == Some(rect.size) && !window.fullscreen {
+            continue;
+        }
+        let surface = stored.surface.clone();
+        let fullscreen = stored.fullscreen;
+        surface.with_pending_state(|pending| {
+            pending.states.set(State::Activated);
+            if fullscreen {
+                pending.states.set(State::Fullscreen);
+            } else {
+                pending.states.unset(State::Fullscreen);
+            }
+            pending.size = Some(rect.size);
+        });
+        surface.send_configure();
+        state.workspace.set_configured_size(window.id, rect.size);
+    }
+}
+
+/// 只同步 xdg 状态，不改尺寸
+fn sync_window_state(state: &mut AosState, id: u32) {
+    let Some(window) = state.workspace.get(id).cloned() else {
+        return;
+    };
+    window.surface.with_pending_state(|pending| {
+        pending.states.set(State::Activated);
+        if window.fullscreen {
+            pending.states.set(State::Fullscreen);
+        } else {
+            pending.states.unset(State::Fullscreen);
+        }
+    });
+    window.surface.send_configure();
+}
+
+/// 启动终端，命令可通过 `AOS_TERMINAL` 覆盖
+fn spawn_terminal() {
+    let command = std::env::var("AOS_TERMINAL").unwrap_or_else(|_| "foot".to_string());
+    match std::process::Command::new(&command).spawn() {
+        Ok(_) => tracing::info!(terminal = %command, "启动终端"),
+        Err(error) => tracing::warn!(terminal = %command, %error, "启动终端失败"),
+    }
 }

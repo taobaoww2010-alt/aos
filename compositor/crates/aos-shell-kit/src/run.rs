@@ -11,12 +11,12 @@ use calloop_wayland_source::WaylandSource;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::software_renderer::{PremultipliedRgbaColor, TargetPixel};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
+use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::shell::wlr_layer::{
-    LayerSurface, LayerSurfaceConfigure, LayerShell, LayerShellHandler,
+    LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
 };
 use smithay_client_toolkit::shell::WaylandSurface;
-use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::shm::slot::SlotPool;
 use smithay_client_toolkit::shm::{Shm, ShmHandler};
 use smithay_client_toolkit::{
@@ -258,7 +258,8 @@ impl OutputHandler for State {
 
     fn update_output(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _output: WlOutput) {}
 
-    fn output_destroyed(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _output: WlOutput) {}
+    fn output_destroyed(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _output: WlOutput) {
+    }
 }
 
 impl LayerShellHandler for State {
@@ -298,6 +299,9 @@ delegate_layer!(State);
 
 // 让 `Dispatch` 的泛型参数在编译期被使用，避免 unused import 警告
 const _: fn() = || {
-    fn assert_dispatch<T: Dispatch<wayland_client::protocol::wl_registry::WlRegistry, GlobalListContents>>() {}
+    fn assert_dispatch<
+        T: Dispatch<wayland_client::protocol::wl_registry::WlRegistry, GlobalListContents>,
+    >() {
+    }
     let _ = assert_dispatch::<State>;
 };

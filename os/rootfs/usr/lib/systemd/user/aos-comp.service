@@ -1,0 +1,16 @@
+[Unit]
+Description=AOS 合成器
+Documentation=https://github.com/gitsquared/edex-ui
+Before=aos-shell-bar.service
+PartOf=aos-shell.target
+
+[Service]
+Type=notify
+ExecStart=/usr/libexec/aos/aos-comp --backend drm
+Restart=on-failure
+RestartSec=1
+# DRM 路径固定 socket 名，顶栏据此连接
+Environment=WAYLAND_DISPLAY=wayland-1
+
+[Install]
+WantedBy=aos-shell.target

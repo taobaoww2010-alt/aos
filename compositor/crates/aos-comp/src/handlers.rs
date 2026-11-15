@@ -8,7 +8,9 @@ use std::os::unix::io::OwnedFd;
 use smithay::backend::renderer::utils::on_commit_buffer_handler;
 use smithay::delegate_compositor;
 use smithay::delegate_data_device;
+use smithay::delegate_fractional_scale;
 use smithay::delegate_layer_shell;
+use smithay::delegate_output;
 use smithay::delegate_seat;
 use smithay::delegate_session_lock;
 use smithay::delegate_shm;
@@ -19,13 +21,15 @@ use smithay::reexports::wayland_server::protocol::wl_buffer;
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::Client;
+use smithay::reexports::wayland_server::Resource;
 use smithay::utils::{Logical, Serial, Size};
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
     with_states, CompositorClientState, CompositorHandler, CompositorState,
 };
+use smithay::wayland::fractional_scale::{with_fractional_scale, FractionalScaleHandler};
+use smithay::wayland::output::OutputHandler;
 use smithay::wayland::selection::data_device::{
     ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
 };
@@ -61,6 +65,7 @@ impl CompositorHandler for AosState {
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
         self.configure_new_layer(surface);
+        self.configure_fractional_scale(surface);
     }
 }
 
@@ -82,6 +87,7 @@ impl XdgShellHandler for AosState {
 
         ipc_bridge::broadcast_surface_list(self);
         crate::input::focus_surface(self, Some(surface.wl_surface().clone()));
+        crate::input::relayout(self);
     }
 
     fn new_popup(&mut self, _surface: PopupSurface, _positioner: PositionerState) {
@@ -104,6 +110,7 @@ impl XdgShellHandler for AosState {
         }
         ipc_bridge::broadcast_surface_list(self);
         crate::input::focus_visible_window(self);
+        crate::input::relayout(self);
     }
 
     fn title_changed(&mut self, _surface: ToplevelSurface) {
@@ -165,7 +172,8 @@ impl AosState {
         });
         layer.send_configure();
         info!(width = size.w, height = size.h, "下发 layer configure");
-    }    /// 按客户端的尺寸请求补全 layer surface 的 configure 尺寸
+    }
+    /// 按客户端的尺寸请求补全 layer surface 的 configure 尺寸
     ///
     /// 客户端在首次 commit 前调用 set_size，此时值在 pending state 里；
     /// 为 0 的维度表示「铺满输出」。
@@ -189,6 +197,18 @@ impl AosState {
             self.output_size.h
         };
         Size::from((width, height))
+    }
+
+    /// 对绑定了分数缩放的 surface 下发 1.0 的首选缩放
+    ///
+    /// C1 不做实际分数缩放渲染，只保证协议可用，客户端据此选择整数倍缓冲。
+    fn configure_fractional_scale(&self, surface: &WlSurface) {
+        if !self.configured_scales.contains(&surface.id().protocol_id()) {
+            return;
+        }
+        with_states(surface, |states| {
+            with_fractional_scale(states, |scale| scale.set_preferred_scale(1.0));
+        });
     }
 }
 
@@ -246,7 +266,17 @@ impl SessionLockHandler for AosState {
     }
 }
 
+impl OutputHandler for AosState {}
+
+impl FractionalScaleHandler for AosState {
+    fn new_fractional_scale(&mut self, surface: WlSurface) {
+        self.configured_scales.insert(surface.id().protocol_id());
+    }
+}
+
 delegate_compositor!(AosState);
+delegate_output!(AosState);
+delegate_fractional_scale!(AosState);
 delegate_xdg_shell!(AosState);
 delegate_layer_shell!(AosState);
 delegate_shm!(AosState);

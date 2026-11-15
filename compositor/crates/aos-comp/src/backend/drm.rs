@@ -1,0 +1,619 @@
+//! 裸机 DRM 后端
+//!
+//! 组成：libseat 会话（拿设备权限）→ udev（发现显卡）→ DRM（接管 CRTC）
+//! → GBM + EGL/GLES（渲染）→ libinput（输入）。
+//!
+//! 约束（C1）：
+//! - 只初始化一块 GPU，多 GPU 留到后续
+//! - 每个已连接 connector 一个 `DrmCompositor`，各自提交同一份渲染元素
+//! - 没有已连接输出时只告警，进程保持运行，等输出热插拔
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::Context;
+use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
+use smithay::backend::allocator::Fourcc;
+use smithay::backend::drm::compositor::{DrmCompositor, FrameFlags};
+use smithay::backend::drm::exporter::gbm::GbmFramebufferExporter;
+use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmNode, DrmSurface};
+use smithay::backend::egl::context::EGLContext;
+use smithay::backend::egl::EGLDisplay;
+use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
+use smithay::backend::renderer::gles::GlesRenderer;
+use smithay::backend::renderer::ImportDma;
+use smithay::backend::session::libseat::LibSeatSession;
+use smithay::backend::session::{Event as SessionEvent, Session};
+use smithay::backend::udev::{UdevBackend, UdevEvent};
+use smithay::output::{Mode, Output, OutputModeSource, PhysicalProperties};
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+use smithay::reexports::calloop::{EventLoop, LoopHandle};
+use smithay::reexports::drm::control::{connector, crtc, Device as ControlDevice, ModeTypeFlags};
+use smithay::reexports::input::Libinput;
+use smithay::reexports::rustix::fs::OFlags;
+use smithay::reexports::wayland_server::{Display, DisplayHandle, ListeningSocket};
+use smithay::utils::{DeviceFd, Size};
+use tracing::{debug, info, warn};
+
+use crate::backend::refresh_layer_surfaces;
+use crate::state::{AosState, ClientState};
+use crate::{ipc_bridge, render};
+
+/// 帧间隔：DRM 路径没有 vblank 驱动，用固定节拍轮询
+const FRAME_INTERVAL: Duration = Duration::from_millis(16);
+
+type AosCompositor =
+    DrmCompositor<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
+
+/// 一个 connector 对应的输出
+struct DrmOutput {
+    connector: connector::Handle,
+    output: Output,
+    compositor: AosCompositor,
+}
+
+/// 一块 GPU 及其输出
+struct Gpu {
+    node: DrmNode,
+    device: DrmDevice,
+    gbm: GbmDevice<DrmDeviceFd>,
+    outputs: HashMap<crtc::Handle, DrmOutput>,
+}
+
+/// DRM 后端
+pub struct DrmBackend {
+    session: LibSeatSession,
+    libinput: Libinput,
+    renderer: Option<GlesRenderer>,
+    gpu: Option<Gpu>,
+    ready_notified: bool,
+}
+
+/// 事件循环共享数据
+struct LoopData {
+    display: Display<AosState>,
+    state: AosState,
+    backend: DrmBackend,
+    socket: ListeningSocket,
+}
+
+impl DrmBackend {
+    fn new(session: LibSeatSession, libinput: Libinput) -> Self {
+        Self {
+            session,
+            libinput,
+            renderer: None,
+            gpu: None,
+            ready_notified: false,
+        }
+    }
+
+    /// 初始化一块 GPU 并建立全部输出
+    fn device_added(
+        &mut self,
+        state: &mut AosState,
+        dh: &DisplayHandle,
+        handle: &LoopHandle<'static, LoopData>,
+        device_id: u64,
+        path: &Path,
+    ) -> anyhow::Result<()> {
+        if self.gpu.is_some() {
+            debug!(?path, "已有 GPU，跳过额外设备");
+            return Ok(());
+        }
+
+        let node = DrmNode::from_dev_id(device_id)
+            .map_err(|error| anyhow::anyhow!("无效 DRM 设备号 {device_id}：{error}"))?;
+        let fd = self
+            .session
+            .open(path, OFlags::RDWR | OFlags::NONBLOCK | OFlags::CLOEXEC)
+            .map_err(|error| anyhow::anyhow!("打开 {} 失败：{error}", path.display()))?;
+        let fd = DrmDeviceFd::new(DeviceFd::from(fd));
+
+        let (device, notifier) = DrmDevice::new(fd.clone(), true)
+            .map_err(|error| anyhow::anyhow!("初始化 DRM 设备失败：{error}"))?;
+
+        // DRM 的 vblank / page-flip 完成事件必须被消费，否则缓冲交换会卡住
+        if handle
+            .insert_source(
+                notifier,
+                |event: DrmEvent, _: &mut Option<smithay::backend::drm::DrmEventMetadata>, _| {
+                    if let DrmEvent::Error(error) = event {
+                        warn!(%error, "DRM 事件错误");
+                    }
+                },
+            )
+            .is_err()
+        {
+            warn!("DRM 事件源注册失败");
+        }
+
+        let gbm = GbmDevice::new(fd.clone())
+            .map_err(|error| anyhow::anyhow!("初始化 GBM 失败：{error}"))?;
+        let egl_display = unsafe { EGLDisplay::new(gbm.clone()) }
+            .map_err(|error| anyhow::anyhow!("初始化 EGL display 失败：{error}"))?;
+        let context = EGLContext::new(&egl_display)
+            .map_err(|error| anyhow::anyhow!("创建 EGL context 失败：{error}"))?;
+        let renderer = unsafe { GlesRenderer::new(context) }
+            .map_err(|error| anyhow::anyhow!("创建 GLES 渲染器失败：{error}"))?;
+        self.renderer = Some(renderer);
+
+        let mut gpu = Gpu {
+            node,
+            device,
+            gbm,
+            outputs: HashMap::new(),
+        };
+        {
+            let renderer = self
+                .renderer
+                .as_mut()
+                .ok_or_else(|| anyhow::anyhow!("渲染器未初始化"))?;
+            build_outputs(&mut gpu, renderer, state, dh);
+        }
+        let count = gpu.outputs.len();
+        self.gpu = Some(gpu);
+        info!(?node, count, "DRM 设备就绪");
+        Ok(())
+    }
+
+    /// 设备移除：丢弃输出并释放 GPU
+    fn device_removed(&mut self, state: &mut AosState, device_id: u64) {
+        let Some(gpu) = self.gpu.as_ref() else {
+            return;
+        };
+        if gpu.node.dev_id() != device_id {
+            return;
+        }
+        let outputs: Vec<Output> = gpu
+            .outputs
+            .values()
+            .map(|entry| entry.output.clone())
+            .collect();
+        for output in outputs {
+            state.remove_output(&output);
+        }
+        self.gpu = None;
+        info!(device_id, "DRM 设备移除");
+    }
+
+    /// 会话暂停：释放 DRM 资源，合成器不再出图
+    fn session_paused(&mut self, state: &mut AosState) {
+        info!("会话暂停，释放 DRM 输出");
+        self.libinput.suspend();
+        if let Some(gpu) = self.gpu.as_mut() {
+            for entry in gpu.outputs.values() {
+                state.remove_output(&entry.output);
+            }
+            gpu.outputs.clear();
+            gpu.device.pause();
+        }
+    }
+
+    /// 会话恢复：重新激活设备并重建输出
+    fn session_activated(&mut self, state: &mut AosState, dh: &DisplayHandle) {
+        info!("会话恢复，重建 DRM 输出");
+        if let Err(error) = self.libinput.resume() {
+            warn!(?error, "libinput 恢复失败");
+        }
+        let Some(gpu) = self.gpu.as_mut() else {
+            return;
+        };
+        if let Err(error) = gpu.device.activate(true) {
+            warn!(%error, "激活 DRM 设备失败");
+            return;
+        }
+        let Some(renderer) = self.renderer.as_mut() else {
+            return;
+        };
+        build_outputs(gpu, renderer, state, dh);
+    }
+
+    /// 渲染一帧到所有输出
+    fn render(&mut self, state: &mut AosState) -> anyhow::Result<()> {
+        let Some(gpu) = self.gpu.as_mut() else {
+            return Ok(());
+        };
+        let Some(renderer) = self.renderer.as_mut() else {
+            return Ok(());
+        };
+        if gpu.outputs.is_empty() {
+            return Ok(());
+        }
+
+        // 所有输出共用同一份渲染元素（逻辑坐标，缩放 1.0）
+        let elements = render::collect_elements(state, renderer);
+        let mut submitted = false;
+
+        for entry in gpu.outputs.values_mut() {
+            let result = match entry.compositor.render_frame(
+                renderer,
+                &elements,
+                render::BACKGROUND,
+                FrameFlags::DEFAULT,
+            ) {
+                Ok(result) => result,
+                Err(error) => {
+                    debug!(%error, "准备 DRM 帧失败");
+                    entry.compositor.reset_buffer_ages();
+                    continue;
+                }
+            };
+
+            if result.is_empty {
+                continue;
+            }
+
+            if let Err(error) = entry
+                .compositor
+                .queue_frame(())
+                .and_then(|()| entry.compositor.commit_frame())
+            {
+                warn!(%error, "提交 DRM 帧失败");
+                entry.compositor.reset_buffer_ages();
+                continue;
+            }
+            submitted = true;
+        }
+
+        if submitted && !self.ready_notified {
+            self.ready_notified = true;
+            notify_ready();
+        }
+        Ok(())
+    }
+}
+
+impl LoopData {
+    /// 一次完整迭代：接入客户端 → 分发 → 渲染 → IPC
+    fn frame(&mut self) -> anyhow::Result<()> {
+        if let Some(stream) = self.socket.accept()? {
+            self.display
+                .handle()
+                .insert_client(stream, Arc::new(ClientState::default()))?;
+        }
+        self.display.dispatch_clients(&mut self.state)?;
+        self.display.flush_clients()?;
+
+        ipc_bridge::poll(&mut self.state);
+
+        let time = self.state.elapsed_ms();
+        render::send_frame_callbacks(&self.state, time);
+
+        self.backend.render(&mut self.state)?;
+        Ok(())
+    }
+}
+
+/// 启动 DRM 后端主循环
+pub fn run(
+    display: Display<AosState>,
+    state: AosState,
+    socket: ListeningSocket,
+) -> anyhow::Result<()> {
+    let mut event_loop: EventLoop<'static, LoopData> = EventLoop::try_new()?;
+    let handle = event_loop.handle();
+
+    let (session, session_notifier) = LibSeatSession::new()
+        .map_err(|error| anyhow::anyhow!("libseat 会话初始化失败：{error}"))?;
+    let seat_name = session.seat();
+    info!(%seat_name, "libseat 会话就绪");
+
+    let mut libinput =
+        Libinput::new_with_udev::<LibinputSessionInterface<LibSeatSession>>(session.clone().into());
+    libinput
+        .udev_assign_seat(&seat_name)
+        .map_err(|()| anyhow::anyhow!("libinput 绑定 seat 失败"))?;
+
+    let backend = DrmBackend::new(session, libinput.clone());
+    let mut data = LoopData {
+        display,
+        state,
+        backend,
+        socket,
+    };
+
+    // 会话启停
+    handle
+        .insert_source(
+            session_notifier,
+            |event: SessionEvent, _: &mut (), data: &mut LoopData| match event {
+                SessionEvent::PauseSession => data.backend.session_paused(&mut data.state),
+                SessionEvent::ActivateSession => {
+                    let dh = data.display.handle();
+                    data.backend.session_activated(&mut data.state, &dh);
+                    refresh_layer_surfaces(&mut data.state);
+                }
+            },
+        )
+        .map_err(|_| anyhow::anyhow!("注册会话事件源失败"))?;
+
+    // 设备发现与热插拔
+    let udev = UdevBackend::new(&seat_name).context("udev 后端初始化失败")?;
+    let udev_handle = handle.clone();
+    let initial: Vec<_> = udev
+        .device_list()
+        .map(|(device_id, path)| (device_id, path.to_path_buf()))
+        .collect();
+    handle
+        .insert_source(
+            udev,
+            move |event: UdevEvent, _: &mut (), data: &mut LoopData| match event {
+                UdevEvent::Added { device_id, path } => {
+                    let dh = data.display.handle();
+                    if let Err(error) = data.backend.device_added(
+                        &mut data.state,
+                        &dh,
+                        &udev_handle,
+                        device_id,
+                        &path,
+                    ) {
+                        warn!(%error, path = %path.display(), "初始化 DRM 设备失败");
+                    }
+                    refresh_layer_surfaces(&mut data.state);
+                }
+                UdevEvent::Removed { device_id } => {
+                    data.backend.device_removed(&mut data.state, device_id);
+                    refresh_layer_surfaces(&mut data.state);
+                }
+                UdevEvent::Changed { .. } => {}
+            },
+        )
+        .map_err(|_| anyhow::anyhow!("注册 udev 事件源失败"))?;
+
+    // 首轮扫描：优先初始化能用的第一块 GPU
+    let mut initialized = false;
+    for (device_id, path) in initial {
+        let dh = data.display.handle();
+        match data
+            .backend
+            .device_added(&mut data.state, &dh, &handle, device_id, &path)
+        {
+            Ok(()) => {
+                initialized = true;
+                break;
+            }
+            Err(error) => {
+                debug!(%error, path = %path.display(), "跳过 DRM 设备");
+            }
+        }
+    }
+    if !initialized {
+        warn!("未发现可用 GPU，DRM 后端空转");
+    }
+    if data
+        .backend
+        .gpu
+        .as_ref()
+        .map(|gpu| gpu.outputs.is_empty())
+        .unwrap_or(true)
+    {
+        warn!("未发现已连接输出，等待热插拔");
+    }
+    refresh_layer_surfaces(&mut data.state);
+
+    // 输入设备
+    let libinput_backend = LibinputInputBackend::new(libinput);
+    handle
+        .insert_source(
+            libinput_backend,
+            |event, _: &mut (), data: &mut LoopData| {
+                crate::input::handle_input_event(&mut data.state, event);
+            },
+        )
+        .map_err(|_| anyhow::anyhow!("注册 libinput 事件源失败"))?;
+
+    // 固定节拍出图
+    let timer = Timer::from_duration(FRAME_INTERVAL);
+    handle
+        .insert_source(
+            timer,
+            |_: std::time::Instant, _: &mut (), data: &mut LoopData| {
+                if let Err(error) = data.frame() {
+                    warn!(%error, "DRM 渲染循环出错");
+                }
+                TimeoutAction::ToDuration(FRAME_INTERVAL)
+            },
+        )
+        .map_err(|_| anyhow::anyhow!("注册渲染定时器失败"))?;
+
+    info!("DRM 后端进入主循环");
+    loop {
+        event_loop.dispatch(None, &mut data)?;
+    }
+}
+
+/// 枚举 connector 并建立输出
+fn build_outputs(
+    gpu: &mut Gpu,
+    renderer: &mut GlesRenderer,
+    state: &mut AosState,
+    dh: &DisplayHandle,
+) {
+    let resources = match gpu.device.resource_handles() {
+        Ok(resources) => resources,
+        Err(error) => {
+            warn!(%error, "读取 DRM 资源失败");
+            return;
+        }
+    };
+
+    let candidates: Vec<crtc::Handle> = resources.crtcs().to_vec();
+    let gbm = gpu.gbm.clone();
+    let cursor_size = gpu.device.cursor_size();
+    let renderer_formats = renderer.dmabuf_formats();
+
+    for conn_handle in resources.connectors().iter().copied() {
+        if gpu
+            .outputs
+            .values()
+            .any(|entry| entry.connector == conn_handle)
+        {
+            continue;
+        }
+
+        let conn = match gpu.device.get_connector(conn_handle, true) {
+            Ok(conn) => conn,
+            Err(error) => {
+                warn!(?conn_handle, %error, "读取 connector 失败");
+                continue;
+            }
+        };
+        if conn.state() != connector::State::Connected {
+            continue;
+        }
+        let Some(mode) = pick_mode(&conn) else {
+            warn!(name = conn.interface().as_str(), "connector 没有可用模式");
+            continue;
+        };
+
+        let used: Vec<crtc::Handle> = gpu.outputs.keys().copied().collect();
+        let Some(crtc_handle) = pick_crtc(&gpu.device, &conn, &used, &candidates) else {
+            warn!(name = conn.interface().as_str(), "没有空闲 CRTC");
+            continue;
+        };
+
+        let surface = match gpu.device.create_surface(crtc_handle, mode, &[conn_handle]) {
+            Ok(surface) => surface,
+            Err(error) => {
+                warn!(name = conn.interface().as_str(), %error, "创建 DRM surface 失败");
+                continue;
+            }
+        };
+
+        let entry = match make_output(
+            &gbm,
+            gpu.node,
+            conn_handle,
+            &conn,
+            mode,
+            surface,
+            &renderer_formats,
+            cursor_size,
+        ) {
+            Ok(entry) => entry,
+            Err(error) => {
+                warn!(name = conn.interface().as_str(), %error, "创建输出失败");
+                continue;
+            }
+        };
+
+        info!(
+            name = entry.output.name(),
+            width = mode.size().0,
+            height = mode.size().1,
+            "输出已启用"
+        );
+        state.add_output(dh, entry.output.clone(), 1.0);
+        gpu.outputs.insert(crtc_handle, entry);
+    }
+}
+
+/// 组装单个输出及其 `DrmCompositor`
+#[allow(clippy::too_many_arguments)]
+fn make_output(
+    gbm: &GbmDevice<DrmDeviceFd>,
+    node: DrmNode,
+    connector: connector::Handle,
+    conn: &connector::Info,
+    mode: smithay::reexports::drm::control::Mode,
+    surface: DrmSurface,
+    renderer_formats: &smithay::backend::allocator::format::FormatSet,
+    cursor_size: Size<u32, smithay::utils::Buffer>,
+) -> anyhow::Result<DrmOutput> {
+    let name = conn.interface().as_str().to_string();
+    let (mm_width, mm_height) = conn.size().unwrap_or((0, 0));
+    let output = Output::new(
+        name.clone(),
+        PhysicalProperties {
+            size: Size::from((mm_width as i32, mm_height as i32)),
+            subpixel: conn.subpixel().into(),
+            make: "AOS".to_string(),
+            model: name,
+        },
+    );
+
+    let (width, height) = mode.size();
+    let wl_mode = Mode {
+        size: Size::from((width as i32, height as i32)),
+        refresh: mode.vrefresh() as i32 * 1000,
+    };
+    output.set_preferred(wl_mode);
+    output.change_current_state(
+        Some(wl_mode),
+        None,
+        Some(smithay::output::Scale::Integer(1)),
+        None,
+    );
+
+    let allocator = GbmAllocator::new(
+        gbm.clone(),
+        GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT,
+    );
+    let exporter = GbmFramebufferExporter::new(gbm.clone(), Some(node));
+    let compositor = DrmCompositor::new(
+        OutputModeSource::Auto(output.clone()),
+        surface,
+        None,
+        allocator,
+        exporter,
+        [Fourcc::Argb8888, Fourcc::Xrgb8888],
+        renderer_formats.clone(),
+        cursor_size,
+        Some(gbm.clone()),
+    )
+    .map_err(|error| anyhow::anyhow!("DrmCompositor 创建失败：{error}"))?;
+
+    Ok(DrmOutput {
+        connector,
+        output,
+        compositor,
+    })
+}
+
+/// 优先首选模式，否则取分辨率最大的模式
+fn pick_mode(conn: &connector::Info) -> Option<smithay::reexports::drm::control::Mode> {
+    conn.modes()
+        .iter()
+        .find(|mode| mode.mode_type().contains(ModeTypeFlags::PREFERRED))
+        .copied()
+        .or_else(|| {
+            conn.modes()
+                .iter()
+                .max_by_key(|mode| {
+                    let (width, height) = mode.size();
+                    width as u32 * height as u32
+                })
+                .copied()
+        })
+}
+
+/// connector 已绑定的 CRTC 优先，否则取第一个空闲 CRTC
+fn pick_crtc(
+    device: &DrmDevice,
+    conn: &connector::Info,
+    used: &[crtc::Handle],
+    candidates: &[crtc::Handle],
+) -> Option<crtc::Handle> {
+    if let Some(encoder) = conn.current_encoder() {
+        if let Ok(info) = device.get_encoder(encoder) {
+            if let Some(crtc) = info.crtc() {
+                if !used.contains(&crtc) {
+                    return Some(crtc);
+                }
+            }
+        }
+    }
+    candidates.iter().copied().find(|crtc| !used.contains(crtc))
+}
+
+/// 通知 systemd 合成器已就绪
+fn notify_ready() {
+    use sd_notify::NotifyState;
+    match sd_notify::notify(false, &[NotifyState::Ready]) {
+        Ok(()) => info!("已通知 systemd 就绪"),
+        Err(error) => debug!(%error, "sd_notify 不可用"),
+    }
+}

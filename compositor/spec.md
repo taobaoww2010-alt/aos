@@ -1,7 +1,7 @@
 # AOS 交互层 Shell 模块架构
 
-版本：0.2
-状态：待批准
+版本：0.3
+状态：C0 与主题/交互对齐已实现，C1 待实施
 范围：完整 Shell 模块全景 + 分期落地，C0 为第一个可运行里程碑
 
 ---
@@ -215,20 +215,31 @@ Smithay 0.7 已内置：`wayland::shell::wlr_layer::{WlrLayerShellHandler, WlrLa
 3. `Layout::focused` 的 xdg toplevel
 4. 无焦点
 
-快捷键在焦点路由**之前**处理，由 `keybindings.rs` 拦截：
+快捷键在焦点路由**之前**处理，由 `keybindings.rs` 拦截，键位与语义对齐 Omarchy：
 
 | 组合 | 动作 |
 |---|---|
+| Super+Return | 启动终端（`AOS_TERMINAL`，默认 `foot`） |
 | Super+Space | IPC 广播 `ToggleLauncher` |
-| Super+1..9 | 切工作区 |
-| Super+Q | 关闭焦点窗口 |
-| Super+L | 启动 `aos-lock` |
-| Super+Tab | 焦點栈切换 |
+| Super+W | 关闭焦点窗口 |
+| Super+T | 切换浮动 / 平铺 |
+| Super+F | 切换全屏 |
+| Super+J | 切换分屏方向（横向 / 纵向） |
+| Super+1..9、0 | 切工作区 1..10 |
+| Super+Shift+1..9、0 | 把焦点窗口移到工作区 |
+| Super+Tab / Super+Shift+Tab | 下一个 / 上一个工作区 |
+| Alt+Tab / Alt+Shift+Tab | 循环切换窗口 |
+| Super+Left / Right | 聚焦左 / 右窗口 |
+| Super+Shift+Left / Right | 与左 / 右窗口交换位置 |
+| Super+Ctrl+L | 锁屏（C3 接 `aos-lock`） |
+| Ctrl+Alt+Delete | 关闭当前工作区全部窗口 |
 
 ### 6.5 布局
 
-C0 单窗口居中；C1 起支持：平铺（横向等分）、浮动、全屏、最大化。
-布局结果以 `Rectangle` 写入每个 toplevel 的 `xdg_toplevel.configure`。
+10 个工作区。平铺窗口按当前方向等分（Super+J 切换横向 `Split::Row` / 纵向 `Split::Column`），
+浮动窗口居中叠放，全屏窗口独占可用区域。布局结果（尺寸与 `Activated` / `Fullscreen` 状态）
+写入每个 toplevel 的 `xdg_toplevel.configure`；浮动窗口不强制尺寸。
+点击窗口即聚焦并抬升到同工作区栈顶。跨输出布局留到 C4。
 
 ## 7. `aos-ipc` 协议
 
@@ -268,11 +279,13 @@ C0 只实现：`WorkspaceChanged`、`SurfaceFocused`、`OutputResized`、`Switch
 ### 8.1 `aos-shell-bar`（C0）
 
 - layer `top`，anchor 上/左/右，`exclusive_zone = 40`
-- 左：AOS 标识 + 工作区圆点（1..9，高亮当前）
-- 中：焦点窗口标题（`SurfaceFocused` 更新）
-- 右：时钟（本地时间，每分钟）、音量/网络/电池占位
-- 点击工作区圆点 → IPC `SwitchWorkspace`
-- 主题常量集中在 `aos-shell-kit::theme`（颜色、圆角、字号、间距）
+- 左：`//AOS` 标识 + 工作区 01..10 方框（当前项反色填充）
+- 中：焦点窗口标题（`SurfaceFocused` 更新，前缀 `::`）
+- 右：`VOL / NET / BAT` 状态占位 + `[ HH:MM ]` 时钟
+- 点击工作区方框 → IPC `SwitchWorkspace`
+- 视觉参照 eDEX-UI tron 主题：`#05080d` 底、`#aacfd1` 淡青前景、Fira Mono 等宽、
+  1px 细线与方括号分段。主题常量集中在 `aos-shell-kit/ui/theme.slint`，
+  Rust 侧只用 `aos-shell-kit::theme` 的尺寸与背景色常量
 
 ### 8.2 `aos-launcher`（C2）
 
@@ -370,3 +383,187 @@ WAYLAND_DISPLAY=wayland-5 weston-terminal     # 任意 xdg 客户端
 4. 锁屏用 `ext-session-lock-v1`，不用 layer-shell 遮挡模拟
 5. C0 不接 systemd、不改 `os/`，合成器与 bar 用脚本启动
 6. 通知用 `zbus` 直接实现 `org.freedesktop.Notifications`，不依赖 dunst 之类外部守护
+
+## 14. C1 详细设计（已实现）
+
+### 14.1 范围
+
+交付：
+
+- 裸机 DRM 后端（udev + libseat + GBM + EGL），可在真实 TTY 上出图
+- 多输出：每个已连接 CRTC 独立渲染同一工作区内容
+- `wl_output` / `xdg_output` / `wp_fractional_scale_v1` 全局可用
+- systemd user 会话：`aos-shell.target` 拉起 `aos-comp` 与 `aos-shell-bar`
+- `aos-session` 从 sway 切换到 AOS 会话，保留 sway 回退
+
+不在范围：跨输出窗口布局、输出热插拔后的工作区迁移（C4）、Xwayland、锁屏。
+
+### 14.2 后端选择
+
+`main.rs` 不再硬编码 winit，改为：
+
+```rust
+enum BackendKind { Winit, Drm }
+
+// 优先级：--backend 参数 > 环境
+// 默认：WAYLAND_DISPLAY 非空 → Winit，否则 Drm
+fn select_backend() -> BackendKind
+```
+
+- `backend::winit::run(display, socket, state)`：把现有 C0 主循环整体搬入，逻辑不变，用于嵌套回归
+- `backend::drm::run(display, socket, state)`：C1 新增
+- socket 名：winit 继续 `wayland-5`；DRM 固定 `wayland-1`（units 里同步写死，避免每次启动名不同）
+
+### 14.3 全局状态改造（`state.rs` / `handlers.rs`）
+
+新增字段：
+
+```rust
+pub output_manager_state: OutputManagerState,      // wl_output + xdg_output
+pub fractional_scale_state: FractionalScaleManagerState,
+pub outputs: Vec<OutputEntry>,                     // 多输出登记
+```
+
+```rust
+pub struct OutputEntry {
+    pub output: Output,
+    pub name: String,
+    pub scale: f64,        // C1 恒为 1.0
+}
+```
+
+- `AosState::add_output(&mut self, dh, output, scale)`：`output.create_global::<Self>(dh)`，push，广播 `OutputResized`
+- `AosState::remove_output(&mut self, dh, &Output)`：`output.leave` 全部 surface，移出列表
+- `output_size` 语义收敛为「主输出逻辑尺寸」：DRM 取第一个成功初始化的输出，winit 取窗口尺寸。渲染、`usable_area`、命中测试继续只读它（跨输出布局 C4）
+- `handlers.rs`：`impl OutputHandler for AosState {}` + `delegate_output!`
+- `handlers.rs`：`impl FractionalScaleHandler`，`new_fractional_scale` 记入 `configured_scales`；`commit` 中对已登记 surface 调 `FractionalScaleState::set_preferred_scale(1.0)`。C1 不做实际分数缩放渲染
+
+### 14.4 `backend/drm.rs`
+
+结构：
+
+```rust
+pub struct DrmBackend {
+    session: LibSeatSession,
+    gbm: GbmDevice<SessionFd>,
+    device: DrmDevice,
+    renderer: GlesRenderer,
+    outputs: HashMap<crtc::Handle, DrmOutput>,
+}
+
+struct DrmOutput {
+    output: Output,
+    compositor: DrmCompositor<
+        GbmAllocator<SessionFd>,
+        GbmFramebufferExporter<SessionFd>,
+        (),
+        SessionFd,
+    >,
+}
+```
+
+初始化顺序（依据 Smithay 0.7.0 源码，路径 `backend/drm`、`backend/udev.rs`、`backend/session/libseat.rs`）：
+
+1. `LibSeatSession::new() -> (session, notifier)`；`notifier` 插入 calloop，处理 `SeatEvent::{Enable,Disable}`
+2. `UdevBackend::new(session.seat())`；`UdevEvent::Added/Removed` 插入 calloop
+3. 对 `UdevBackend::device_list()` 中每个路径：`session.open(path, OFlags::RDWR|O_NONBLOCK)` → `DrmDeviceFd::new(fd, true)` → `DrmDevice::new(fd, true)`，`DrmDeviceNotifier` 插入 calloop
+4. `GbmDevice::new(device.device_fd().clone())`
+5. `EGLDisplay::new(gbm.clone())` → `EGLContext::new_with_config(..., Api::GLES2)` → `unsafe { GlesRenderer::new(context) }`
+6. 遍历设备 CRTC：跳过已占用，取第一个 `connected` connector，选首选 mode；`device.create_surface(crtc, mode, &[connector])`
+7. `Output::new(name, PhysicalProperties { size, subpixel, make, model })`；`set_preferred(mode)`；`change_current_state(Some(mode), None, Some(1.0), None)`；`state.add_output(...)`
+8. `DrmCompositor::new(OutputModeSource::Auto(output.clone()), surface, None, GbmAllocator::new(gbm.clone(), RENDERING|SCANOUT), GbmFramebufferExporter::new(gbm.clone(), Some(drm_node)), [Argb8888, Xrgb8888], renderer.dmabuf_formats(), device.cursor_size(), Some(gbm.clone()))`
+
+渲染（每轮循环）：
+
+1. `display.dispatch_clients` / `flush_clients`
+2. `render::collect_elements(&state, &mut renderer)` 只收集一次，元素坐标保持逻辑坐标
+3. 逐 `DrmOutput`：
+   - `compositor.render_frame(&mut renderer, &elements, BACKGROUND, FrameFlags::DEFAULT)`
+   - `Ok(_)` → `queue_frame(())` → `commit_frame()`
+   - `Err(RenderFrameErrorType::NoDamage)` → 跳过
+   - 其他错误 → `warn!` + `reset_buffer_ages()`，下一帧重试
+4. `send_frame_callbacks`
+
+输入：`libinput::Libinput::new_with_udev(LibinputSessionInterface::from(session.clone()))` → `LibinputInputBackend` 插入 calloop；事件映射复用 `input.rs`，新增 `input::on_pointer_axis`（`PointerAxisEvent::amount` + `axis`）。
+
+会话暂停/恢复：`Disable` → `device.pause()` + 清空 outputs 的 compositor；`Enable` → `device.activate(true)` + 重建 surface 与 compositor。
+
+热插拔：`UdevEvent::Added` 若是新 `dev_t` 则走初始化；`Removed` 则 `remove_output` 并丢弃设备。无连接输出只 `warn!`，进程保持运行。
+
+### 14.5 依赖调整
+
+`compositor/Cargo.toml`（workspace）：
+
+```toml
+smithay = { version = "0.7", default-features = false, features = [
+    "backend_winit", "backend_drm", "backend_gbm", "backend_egl",
+    "backend_libinput", "backend_udev", "backend_session_libseat",
+    "desktop", "renderer_gl", "wayland_frontend",
+] }
+sd-notify = "0.4"
+```
+
+`aos-comp` 依赖 `sd-notify`；DRM 路径在创建完 socket 与首次渲染后调用
+`sd_notify::notify(false, &[NotifyState::Ready])`，失败仅 `debug!`（winit 下无 `NOTIFY_SOCKET`）。
+
+164 构建环境（Ubuntu 22.04）需安装：
+
+```
+sudo apt install -y libudev-dev libseat-dev libgbm-dev libegl-dev \
+  libdrm-dev libinput-dev libxkbcommon-dev pkg-config
+```
+
+### 14.6 systemd user units
+
+新增 `os/rootfs/usr/lib/systemd/user/`：
+
+| 文件 | 关键内容 |
+|---|---|
+| `aos-comp.service` | `Type=notify`、`ExecStart=/usr/libexec/aos/aos-comp --backend drm`、`Restart=on-failure`、`Environment=WAYLAND_DISPLAY=wayland-1` |
+| `aos-shell-bar.service` | `After=aos-comp.service`、`Requires=aos-comp.service`、`ExecStart=/usr/libexec/aos/aos-shell-bar`、`Environment=WAYLAND_DISPLAY=wayland-1` |
+| `aos-shell.target` | `Wants=aos-comp.service aos-shell-bar.service`、`After=aos-comp.service aos-shell-bar.service` |
+
+`aos-comp` 退出 → target 内其余 unit 随之停止（`PartOf=aos-shell.target`）。
+
+### 14.7 `aos-session`
+
+```bash
+if [ -x /usr/libexec/aos/aos-comp ]; then
+    exec dbus-run-session -- systemctl --user --wait start aos-shell.target
+fi
+exec dbus-run-session -- sway --config /etc/sway/config
+```
+
+`--wait` 保证合成器退出后 greetd 回到登录界面。保留 sway 分支作为回退。
+
+### 14.8 验证
+
+1. 164：`cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo build --workspace`、`cargo test -p aos-ipc`
+2. winit 回归：164 上 Xvfb `:99` + `WAYLAND_DISPLAY=wayland-5` 跑 comp / bar / weston-terminal，标准同 C0
+3. units：拷到 164 临时目录后 `systemd-analyze verify --user` 无 error
+4. DRM 运行验证：164 无外接显示器且无 logind 图形会话，只验证「启动 → 无连接输出告警 → 不崩溃退出」；真实出图验证留到 qcow2 里程碑
+5. 验收：无连接输出时日志出现 `未发现已连接输出`，进程持续运行；winit 路径行为与 C0 一致
+
+### 14.9 风险
+
+| 风险 | 处置 |
+|---|---|
+| `DrmCompositor` / `RenderFrameResult` API 与文档不符 | 一律以 `/tmp/smithay07`（0.7.0 源码）签名实现，先编译再谈运行 |
+| libseat 需要真实 logind 会话，164 无法端到端 | 只做编译与失败路径验证，出图验证进 VM |
+| `Type=notify` 在无 `NOTIFY_SOCKET` 时报错 | `sd_notify` 返回值忽略，只 `debug!` |
+| 多输出同时渲染导致同一 surface 多次 frame callback | `send_frame_callbacks` 仍每帧一次，按 surface 去重 |
+| 主输出尺寸变化影响布局 | `output_size` 仅在主输出变化时更新，其余输出只登记 |
+
+## 15. 主题与交互：eDEX-UI + Omarchy（已落地）
+
+决策：**桌面主题全部按 eDEX-UI 实现，保留自研顶栏；操作语义按 Omarchy。**
+不引入 Electron 运行时，不复用 eDEX-UI 源码（GPL-3.0），只复刻视觉语言与键位语义。
+
+- 主题：`aos-shell-kit/ui/theme.slint` 为唯一色板，参照 eDEX-UI tron 主题
+  （`#05080d` 底、`#aacfd1` 前景、Fira Mono、1px 细线、方括号分段）。
+  `aos-shell-bar/ui/bar.slint` 通过相对路径引用，后续 launcher / notifyd / lock 同样引用。
+  Rust 侧只保留 `aos-shell-kit::theme` 的尺寸与背景色常量，避免双重定义。
+- 交互：`keybindings.rs` 定义 Omarchy 键位，`workspace.rs` 提供 10 工作区、
+  横向/纵向平铺、浮动、全屏、移窗与交换，`input.rs` 负责焦点、点击抬升、Super+滚轮切工作区。
+- 终端命令：`AOS_TERMINAL` 环境变量覆盖，默认 `foot`（与 `os/packages/desktop.list` 一致）。
+- 验证：164 Xvfb 上已验证横向/纵向分屏、全屏、工作区切换、移窗、浮动、关闭窗口。

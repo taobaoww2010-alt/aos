@@ -28,11 +28,7 @@ pub enum Event {
     /// 窗口列表快照
     SurfaceList { items: Vec<SurfaceInfo> },
     /// 输出尺寸或缩放变化
-    OutputResized {
-        width: i32,
-        height: i32,
-        scale: f64,
-    },
+    OutputResized { width: i32, height: i32, scale: f64 },
     /// 启动器显隐
     LauncherToggled { visible: bool },
     /// 会话已锁定
@@ -61,10 +57,7 @@ mod tests {
 
     #[test]
     fn event_roundtrip() {
-        let ev = Event::WorkspaceChanged {
-            index: 2,
-            count: 9,
-        };
+        let ev = Event::WorkspaceChanged { index: 2, count: 9 };
         let text = serde_json::to_string(&ev).unwrap();
         assert_eq!(text, r#"{"type":"WorkspaceChanged","index":2,"count":9}"#);
         let back: Event = serde_json::from_str(&text).unwrap();
