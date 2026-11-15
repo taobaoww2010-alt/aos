@@ -1,0 +1,32 @@
+# AOS 桌面基础：合成器、登录器、字体、截屏与输入工具
+# 交互层（AOS Shell）由本仓库自研，这里只放它依赖的底层能力
+
+# 合成器与登录
+sway
+swaybg
+swayidle
+swaylock
+greetd
+tuigreet
+
+# 终端与启动器
+foot
+fuzzel
+
+# Wayland 门户与 X 兼容
+xdg-desktop-portal
+xdg-desktop-portal-wlr
+xwayland-satellite
+
+# 图形与字体
+mesa-dri-drivers
+vulkan-loader
+fontconfig
+google-noto-sans-cjk-fonts
+google-noto-emoji-fonts
+
+# 截屏与输入
+wl-clipboard
+grim
+slurp
+brightnessctl

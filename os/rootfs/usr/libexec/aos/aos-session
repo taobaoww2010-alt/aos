@@ -1,0 +1,14 @@
+#!/bin/bash
+# AOS 图形会话入口
+#
+# 合成器由 sway 提供；AOS Shell（自研交互层）后续在这里启动，
+# 届时把 exec 的目标换成 AOS Shell 的会话入口即可。
+
+set -euo pipefail
+
+export XDG_CURRENT_DESKTOP=AOS
+export XDG_SESSION_DESKTOP=aos
+export XDG_SESSION_TYPE=wayland
+export MOZ_ENABLE_WAYLAND=1
+
+exec dbus-run-session -- sway --config /etc/sway/config

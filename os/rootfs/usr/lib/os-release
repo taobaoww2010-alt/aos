@@ -1,0 +1,14 @@
+NAME="AOS"
+ID=aos
+ID_LIKE="fedora"
+VERSION="0.1 (Rolling)"
+VERSION_ID=0.1
+VERSION_CODENAME=rolling
+PRETTY_NAME="AOS 0.1 (Rolling)"
+ANSI_COLOR="0;36"
+HOME_URL="https://aos.local"
+DOCUMENTATION_URL="https://aos.local/docs"
+SUPPORT_URL="https://aos.local/support"
+BUG_REPORT_URL="https://aos.local/issues"
+DEFAULT_HOSTNAME="aos"
+CPE_NAME="cpe:/o:aos:aos:0.1"

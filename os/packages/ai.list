@@ -1,0 +1,6 @@
+# AOS AI 层依赖：Agent 主控需要的屏幕理解与输入注入能力
+# 本地模型运行时后续以容器或独立包接入
+
+tesseract
+ydotool
+wtype

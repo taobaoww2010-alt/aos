@@ -1,0 +1,7 @@
+[terminal]
+vt = 1
+
+[default_session]
+# tuigreet 只负责登录；登录后由 AOS 会话接管
+command = "tuigreet --time --remember --remember-session --cmd aos-session"
+user = "greeter"

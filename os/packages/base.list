@@ -1,0 +1,36 @@
+# AOS 基础系统：容器运行时、网络、音频、系统工具
+# 依赖的 NetworkManager / systemd / kernel / bootc 由 fedora-bootc:44 自带
+
+# 容器与包管理
+podman
+crun
+skopeo
+fuse-overlayfs
+
+# 系统与网络工具
+git
+curl
+wget
+jq
+tar
+zstd
+rsync
+nano
+vim-enhanced
+htop
+sudo
+openssh-server
+polkit
+upower
+
+# 音频
+pipewire
+pipewire-pulseaudio
+wireplumber
+alsa-ucm-conf
+alsa-utils
+bluez
+
+# 运行时
+python3
+python3-pip

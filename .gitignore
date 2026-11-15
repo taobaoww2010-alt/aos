@@ -1,0 +1,13 @@
+# 上游参考代码，不进入本仓库
+reference/
+
+# 构建产物与缓存
+build/output/
+build/snapshots/
+build/cache/
+*.qcow2
+*.raw
+*.iso
+*.tar.zst
+
+.DS_Store

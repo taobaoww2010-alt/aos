@@ -1,0 +1,41 @@
+# AOS 系统镜像
+#
+# 地基：Fedora 44 bootc（不可变镜像 + 原子升级 + 回滚）
+# 上层：AOS 自研的系统层、交互层与 AI 层
+#
+# 构建：build/build-image.sh
+# 产物：aos-os:<tag>，可用 bootc-image-builder 转成 qcow2/raw/iso
+
+FROM quay.io/fedora/fedora-bootc:44
+
+ARG AOS_VERSION=0.1
+ARG AOS_CHANNEL=rolling
+
+LABEL org.opencontainers.image.title="AOS" \
+      org.opencontainers.image.description="AOS - agent-native Linux OS built on Fedora bootc" \
+      org.opencontainers.image.version="${AOS_VERSION}" \
+      org.opencontainers.image.vendor="AOS" \
+      org.opencontainers.image.licenses="MIT" \
+      containers.bootc=1
+
+SHELL ["/bin/bash", "-c"]
+
+# 1. 系统软件包
+COPY os/packages/ /tmp/aos/packages/
+RUN set -euo pipefail; \
+    mapfile -t packages < <(grep -hvE '^[[:space:]]*(#|$)' /tmp/aos/packages/*.list); \
+    dnf install -y "${packages[@]}"; \
+    dnf clean all; \
+    rm -rf /tmp/aos /var/cache/dnf
+
+# 2. AOS 系统层文件（/etc、/usr 覆盖）
+COPY os/rootfs/ /
+RUN set -euo pipefail; \
+    chmod 0755 /usr/libexec/aos/aos-session; \
+    systemctl enable greetd.service; \
+    systemctl enable sshd.service; \
+    systemctl set-default graphical.target
+
+# 3. 版本标记
+RUN printf 'AOS_VERSION=%s\nAOS_CHANNEL=%s\n' "${AOS_VERSION}" "${AOS_CHANNEL}" \
+      > /usr/lib/aos-release
