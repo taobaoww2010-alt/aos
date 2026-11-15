@@ -27,7 +27,7 @@ fi
 cd "$ROOT"
 
 "$engine" build \
-  --pull=always \
+  --pull \
   --build-arg "AOS_VERSION=$VERSION" \
   --build-arg "AOS_CHANNEL=$CHANNEL" \
   -f os/Containerfile \
