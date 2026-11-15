@@ -1,0 +1,18 @@
+[package]
+name = "aos-comp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "AOS Wayland 合成器"
+
+[[bin]]
+name = "aos-comp"
+path = "src/main.rs"
+
+[dependencies]
+smithay.workspace = true
+winit.workspace = true
+aos-ipc.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow.workspace = true

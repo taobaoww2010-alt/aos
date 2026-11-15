@@ -1,0 +1,9 @@
+[package]
+name = "aos-launcher"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "aos-launcher"
+path = "src/main.rs"

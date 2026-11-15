@@ -1,0 +1,9 @@
+[package]
+name = "aos-lock"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "aos-lock"
+path = "src/main.rs"

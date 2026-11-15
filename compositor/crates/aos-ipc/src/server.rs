@@ -1,0 +1,253 @@
+//! `aos-ipc` 的 Unix socket 服务端
+//!
+//! 由合成器持有。所有操作都是非阻塞的：主循环每帧调用 [`IpcServer::poll`] 取请求，
+//! 状态变化时调用 [`IpcServer::broadcast`] 推给已订阅的 Shell 进程。
+
+use std::fs;
+use std::io::{self, Read, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+
+use tracing::{debug, warn};
+
+use crate::proto::{Event, Request};
+
+struct Client {
+    stream: UnixStream,
+    /// 尚未解析的字节
+    rx: Vec<u8>,
+    /// `Subscribe` 上报的名字，仅用于日志
+    name: Option<String>,
+}
+
+/// IPC 服务端
+pub struct IpcServer {
+    listener: UnixListener,
+    path: PathBuf,
+    clients: Vec<Client>,
+}
+
+impl IpcServer {
+    /// 绑定 socket。
+    ///
+    /// 会自动创建父目录，并清理上次异常退出遗留的 socket 文件。
+    pub fn bind(path: impl AsRef<Path>) -> io::Result<Self> {
+        let path = path.as_ref().to_path_buf();
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        match fs::remove_file(&path) {
+            Ok(()) => debug!(path = %path.display(), "清理遗留 socket"),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+
+        let listener = UnixListener::bind(&path)?;
+        listener.set_nonblocking(true)?;
+        debug!(path = %path.display(), "IPC 服务端就绪");
+
+        Ok(Self {
+            listener,
+            path,
+            clients: Vec::new(),
+        })
+    }
+
+    /// socket 文件路径
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// 取走本轮的请求。
+    ///
+    /// 不阻塞；解析失败的单行会被丢弃并记日志，不会影响其他客户端。
+    pub fn poll(&mut self) -> Vec<Request> {
+        self.accept_new_clients();
+
+        let mut requests = Vec::new();
+        let mut dropped = Vec::new();
+
+        for (index, client) in self.clients.iter_mut().enumerate() {
+            let mut chunk = [0u8; 4096];
+            loop {
+                match client.stream.read(&mut chunk) {
+                    Ok(0) => {
+                        dropped.push(index);
+                        break;
+                    }
+                    Ok(n) => client.rx.extend_from_slice(&chunk[..n]),
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(e) => {
+                        warn!(client = ?client.name, error = %e, "读取 IPC 客户端失败");
+                        dropped.push(index);
+                        break;
+                    }
+                }
+            }
+
+            while let Some(newline) = client.rx.iter().position(|b| *b == b'\n') {
+                let line: Vec<u8> = client.rx.drain(..=newline).collect();
+                let line = &line[..line.len() - 1];
+                if line.is_empty() {
+                    continue;
+                }
+                match serde_json::from_slice::<Request>(line) {
+                    Ok(request) => {
+                        if let Request::Subscribe { name } = &request {
+                            client.name = Some(name.clone());
+                            debug!(name, "客户端订阅");
+                        }
+                        requests.push(request);
+                    }
+                    Err(e) => warn!(error = %e, "无法解析 IPC 请求，已丢弃"),
+                }
+            }
+        }
+
+        for index in dropped.into_iter().rev() {
+            self.clients.remove(index);
+        }
+
+        requests
+    }
+
+    /// 向所有已连接客户端广播事件
+    pub fn broadcast(&mut self, event: &Event) {
+        let mut line = match serde_json::to_vec(event) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                warn!(error = %e, "序列化 IPC 事件失败");
+                return;
+            }
+        };
+        line.push(b'\n');
+
+        self.clients
+            .retain_mut(|client| match client.stream.write_all(&line) {
+                Ok(()) => true,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    // 对端处理不过来时丢弃这一条，不阻塞合成器
+                    warn!(client = ?client.name, "IPC 客户端写满，丢弃事件");
+                    true
+                }
+                Err(_) => false,
+            });
+    }
+
+    /// 当前连接数，用于决定是否需要推送状态快照
+    pub fn client_count(&self) -> usize {
+        self.clients.len()
+    }
+
+    fn accept_new_clients(&mut self) {
+        loop {
+            match self.listener.accept() {
+                Ok((stream, _addr)) => {
+                    if stream.set_nonblocking(true).is_err() {
+                        continue;
+                    }
+                    debug!("新的 IPC 客户端接入");
+                    self.clients.push(Client {
+                        stream,
+                        rx: Vec::new(),
+                        name: None,
+                    });
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(e) => {
+                    warn!(error = %e, "accept IPC 连接失败");
+                    break;
+                }
+            }
+        }
+    }
+}
+
+impl Drop for IpcServer {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::IpcClient;
+    use std::time::{Duration, Instant};
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("aos-ipc-test-{}-{tag}", std::process::id()))
+    }
+
+    #[test]
+    fn server_receives_request_from_client() {
+        let dir = temp_dir("req");
+        let _ = fs::remove_dir_all(&dir);
+        let path = crate::socket_path_in(&dir);
+
+        let mut server = IpcServer::bind(&path).unwrap();
+        let mut client = IpcClient::connect(&path).unwrap();
+        client.send(&Request::SwitchWorkspace { index: 3 }).unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut got = Vec::new();
+        while Instant::now() < deadline && got.is_empty() {
+            got = server.poll();
+            if got.is_empty() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
+        assert_eq!(got, vec![Request::SwitchWorkspace { index: 3 }]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn client_receives_broadcast_event() {
+        let dir = temp_dir("evt");
+        let _ = fs::remove_dir_all(&dir);
+        let path = crate::socket_path_in(&dir);
+
+        let mut server = IpcServer::bind(&path).unwrap();
+        let mut client = IpcClient::connect(&path).unwrap();
+        client.send(&Request::Subscribe { name: "test".into() }).unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline && server.client_count() == 0 {
+            server.poll();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(server.client_count() > 0, "客户端没有接入");
+
+        let event = Event::WorkspaceChanged {
+            index: 1,
+            count: 9,
+        };
+        server.broadcast(&event);
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut got = Vec::new();
+        while Instant::now() < deadline && got.is_empty() {
+            got = client.poll();
+            if got.is_empty() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
+        assert_eq!(got, vec![event]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stale_socket_file_is_replaced() {
+        let dir = temp_dir("stale");
+        let _ = fs::remove_dir_all(&dir);
+        let path = crate::socket_path_in(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&path, b"leftover").unwrap();
+
+        let server = IpcServer::bind(&path).unwrap();
+        assert_eq!(server.path(), path.as_path());
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

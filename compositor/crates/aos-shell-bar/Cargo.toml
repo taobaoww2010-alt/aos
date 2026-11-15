@@ -1,0 +1,23 @@
+[package]
+name = "aos-shell-bar"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "AOS 顶栏"
+
+[[bin]]
+name = "aos-shell-bar"
+path = "src/main.rs"
+
+[dependencies]
+slint.workspace = true
+aos-shell-kit.workspace = true
+aos-ipc.workspace = true
+smithay-client-toolkit.workspace = true
+chrono.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true

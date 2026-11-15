@@ -1,0 +1,255 @@
+//! Wayland 协议 handler 实现
+//!
+//! 所有 `*Handler` trait 与对应的 `delegate_*!` 宏都集中在这里，
+//! 避免协议样板分散到业务模块。
+
+use std::os::unix::io::OwnedFd;
+
+use smithay::backend::renderer::utils::on_commit_buffer_handler;
+use smithay::delegate_compositor;
+use smithay::delegate_data_device;
+use smithay::delegate_layer_shell;
+use smithay::delegate_seat;
+use smithay::delegate_session_lock;
+use smithay::delegate_shm;
+use smithay::delegate_xdg_shell;
+use smithay::input::pointer::CursorImageStatus;
+use smithay::input::{Seat, SeatHandler, SeatState};
+use smithay::reexports::wayland_server::protocol::wl_buffer;
+use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
+use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::reexports::wayland_server::Resource;
+use smithay::reexports::wayland_server::Client;
+use smithay::utils::{Logical, Serial, Size};
+use smithay::wayland::buffer::BufferHandler;
+use smithay::wayland::compositor::{
+    with_states, CompositorClientState, CompositorHandler, CompositorState,
+};
+use smithay::wayland::selection::data_device::{
+    ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
+};
+use smithay::wayland::selection::SelectionHandler;
+use smithay::wayland::session_lock::{
+    LockSurface, SessionLockHandler, SessionLockManagerState, SessionLocker,
+};
+use smithay::wayland::shell::wlr_layer::{
+    Layer, LayerSurface, LayerSurfaceCachedState, WlrLayerShellHandler, WlrLayerShellState,
+};
+use smithay::wayland::shell::xdg::{
+    PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
+};
+use smithay::wayland::shm::{ShmHandler, ShmState};
+use tracing::info;
+
+use crate::ipc_bridge;
+use crate::state::{AosState, ClientState};
+
+impl BufferHandler for AosState {
+    fn buffer_destroyed(&mut self, _buffer: &wl_buffer::WlBuffer) {}
+}
+
+impl CompositorHandler for AosState {
+    fn compositor_state(&mut self) -> &mut CompositorState {
+        &mut self.compositor_state
+    }
+
+    fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
+        &client.get_data::<ClientState>().unwrap().compositor_state
+    }
+
+    fn commit(&mut self, surface: &WlSurface) {
+        on_commit_buffer_handler::<Self>(surface);
+        self.configure_new_layer(surface);
+    }
+}
+
+impl XdgShellHandler for AosState {
+    fn xdg_shell_state(&mut self) -> &mut XdgShellState {
+        &mut self.xdg_shell_state
+    }
+
+    fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        surface.with_pending_state(|state| {
+            state.states.set(
+                smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State::Activated,
+            );
+        });
+        surface.send_configure();
+
+        let id = self.workspace.add(surface.clone());
+        info!(id, "新窗口");
+
+        ipc_bridge::broadcast_surface_list(self);
+        crate::input::focus_surface(self, Some(surface.wl_surface().clone()));
+    }
+
+    fn new_popup(&mut self, _surface: PopupSurface, _positioner: PositionerState) {
+        // C0 不实现弹出层定位，xdg-popup 由客户端自行管理生命周期
+    }
+
+    fn grab(&mut self, _surface: PopupSurface, _seat: WlSeat, _serial: Serial) {}
+
+    fn reposition_request(
+        &mut self,
+        _surface: PopupSurface,
+        _positioner: PositionerState,
+        _token: u32,
+    ) {
+    }
+
+    fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        if let Some(window) = self.workspace.remove(surface.wl_surface()) {
+            info!(id = window.id, "窗口关闭");
+        }
+        ipc_bridge::broadcast_surface_list(self);
+        crate::input::focus_visible_window(self);
+    }
+
+    fn title_changed(&mut self, _surface: ToplevelSurface) {
+        ipc_bridge::broadcast_surface_list(self);
+    }
+
+    fn app_id_changed(&mut self, _surface: ToplevelSurface) {
+        ipc_bridge::broadcast_surface_list(self);
+    }
+}
+
+impl WlrLayerShellHandler for AosState {
+    fn shell_state(&mut self) -> &mut WlrLayerShellState {
+        &mut self.layer_shell_state
+    }
+
+    fn new_layer_surface(
+        &mut self,
+        surface: LayerSurface,
+        _output: Option<WlOutput>,
+        layer: Layer,
+        namespace: String,
+    ) {
+        // 此时客户端还没调用 set_size，尺寸要等到首次 commit 才能确定
+        info!(namespace, ?layer, "新 layer surface");
+        self.layer_surfaces.push(surface);
+    }
+
+    fn layer_destroyed(&mut self, surface: LayerSurface) {
+        self.configured_layers
+            .remove(&surface.wl_surface().id().protocol_id());
+        self.layer_surfaces
+            .retain(|known| known.wl_surface() != surface.wl_surface());
+    }
+}
+
+impl AosState {
+    /// layer surface 首次 commit 后下发 configure
+    ///
+    /// 客户端在 `get_layer_surface` 之后才调用 `set_size`，因此只能在 commit 时
+    /// 读取尺寸请求，不能放在 `new_layer_surface` 里。
+    fn configure_new_layer(&mut self, surface: &WlSurface) {
+        let id = surface.id().protocol_id();
+        let Some(layer) = self
+            .layer_surfaces
+            .iter()
+            .find(|known| known.wl_surface() == surface)
+            .cloned()
+        else {
+            return;
+        };
+        if !self.configured_layers.insert(id) {
+            return;
+        }
+
+        let size = self.layer_configure_size(&layer);
+        layer.with_pending_state(|state| {
+            state.size = Some(size);
+        });
+        layer.send_configure();
+        info!(width = size.w, height = size.h, "下发 layer configure");
+    }    /// 按客户端的尺寸请求补全 layer surface 的 configure 尺寸
+    ///
+    /// 客户端在首次 commit 前调用 set_size，此时值在 pending state 里；
+    /// 为 0 的维度表示「铺满输出」。
+    pub(crate) fn layer_configure_size(&self, surface: &LayerSurface) -> Size<i32, Logical> {
+        let requested = with_states(surface.wl_surface(), |states| {
+            states
+                .cached_state
+                .get::<LayerSurfaceCachedState>()
+                .pending()
+                .size
+        });
+
+        let width = if requested.w > 0 {
+            requested.w
+        } else {
+            self.output_size.w
+        };
+        let height = if requested.h > 0 {
+            requested.h
+        } else {
+            self.output_size.h
+        };
+        Size::from((width, height))
+    }
+}
+
+impl ShmHandler for AosState {
+    fn shm_state(&self) -> &ShmState {
+        &self.shm_state
+    }
+}
+
+impl SeatHandler for AosState {
+    type KeyboardFocus = WlSurface;
+    type PointerFocus = WlSurface;
+    type TouchFocus = WlSurface;
+
+    fn seat_state(&mut self) -> &mut SeatState<Self> {
+        &mut self.seat_state
+    }
+
+    fn focus_changed(&mut self, _seat: &Seat<Self>, _focused: Option<&WlSurface>) {}
+
+    fn cursor_image(&mut self, _seat: &Seat<Self>, _image: CursorImageStatus) {}
+}
+
+impl SelectionHandler for AosState {
+    type SelectionUserData = ();
+}
+
+impl DataDeviceHandler for AosState {
+    fn data_device_state(&self) -> &DataDeviceState {
+        &self.data_device_state
+    }
+}
+
+impl ClientDndGrabHandler for AosState {}
+
+impl ServerDndGrabHandler for AosState {
+    fn send(&mut self, _mime_type: String, _fd: OwnedFd, _seat: Seat<Self>) {}
+}
+
+impl SessionLockHandler for AosState {
+    fn lock_state(&mut self) -> &mut SessionLockManagerState {
+        &mut self.session_lock_state
+    }
+
+    fn lock(&mut self, confirmation: SessionLocker) {
+        // C3 在这里先停止向其他客户端发送输入与 frame callback，再确认锁定
+        confirmation.lock();
+        ipc_bridge::broadcast_locked(self);
+    }
+
+    fn unlock(&mut self) {}
+
+    fn new_surface(&mut self, _surface: LockSurface, _output: WlOutput) {
+        // C3 为每个输出渲染锁屏界面
+    }
+}
+
+delegate_compositor!(AosState);
+delegate_xdg_shell!(AosState);
+delegate_layer_shell!(AosState);
+delegate_shm!(AosState);
+delegate_seat!(AosState);
+delegate_data_device!(AosState);
+delegate_session_lock!(AosState);

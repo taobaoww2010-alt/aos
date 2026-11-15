@@ -1,0 +1,9 @@
+[package]
+name = "aos-agent-panel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "aos-agent-panel"
+path = "src/main.rs"

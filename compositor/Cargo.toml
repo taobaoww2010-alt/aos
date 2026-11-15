@@ -1,0 +1,71 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/aos-ipc",
+    "crates/aos-shell-kit",
+    "crates/aos-comp",
+    "crates/aos-shell-bar",
+    "crates/aos-launcher",
+    "crates/aos-notifyd",
+    "crates/aos-lock",
+    "crates/aos-agent-panel",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+# 合成器
+smithay = { version = "0.7", default-features = false, features = [
+    "backend_winit",
+    "desktop",
+    "renderer_gl",
+    "wayland_frontend",
+] }
+# 与 Smithay 的 winit 后端同版本，只为了拿 PumpStatus
+winit = { version = "0.30", default-features = false, features = [
+    "wayland",
+    "x11",
+    "rwh_06",
+] }
+
+# Shell UI
+slint = { version = "1.18", default-features = false, features = [
+    "std",
+    "renderer-software",
+    "compat-1-18",
+] }
+slint-build = "1.18"
+
+# Wayland 客户端（Shell 进程）
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+smithay-client-toolkit = "0.19"
+
+# 事件循环
+calloop = "0.14"
+calloop-wayland-source = "0.4"
+
+# 内存映射与系统调用
+memmap2 = "0.9"
+rustix = { version = "1", features = ["fs", "mm"] }
+
+# 序列化
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# 日志
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# 错误处理
+anyhow = "1"
+
+# 时间
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+# 内部 crate
+aos-ipc = { path = "crates/aos-ipc" }
+aos-shell-kit = { path = "crates/aos-shell-kit" }

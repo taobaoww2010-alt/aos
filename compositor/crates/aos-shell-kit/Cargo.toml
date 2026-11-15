@@ -1,0 +1,20 @@
+[package]
+name = "aos-shell-kit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "把 Slint 组件变成 layer-shell 客户端的共享库"
+
+[dependencies]
+slint.workspace = true
+wayland-client.workspace = true
+wayland-protocols-wlr.workspace = true
+smithay-client-toolkit.workspace = true
+calloop.workspace = true
+calloop-wayland-source.workspace = true
+memmap2.workspace = true
+rustix.workspace = true
+serde_json.workspace = true
+aos-ipc.workspace = true
+tracing.workspace = true
+anyhow.workspace = true
