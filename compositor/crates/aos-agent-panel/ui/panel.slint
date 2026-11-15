@@ -3,6 +3,8 @@
 // 右侧滑出面板：输入提示词、查看 Agent 状态。视觉与顶栏/启动器一致。
 
 import { Theme } from "../../aos-shell-kit/ui/theme.slint";
+// 供 Rust 侧通过 `ui.global::<Theme>()` 切换明暗主题
+export { Theme }
 
 export struct MessageItem {
     role: string,

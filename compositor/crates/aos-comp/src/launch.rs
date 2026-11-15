@@ -160,10 +160,27 @@ pub fn reap_children(state: &mut AosState) {
             Ok(None) => state.lock_child = Some(child),
             Ok(Some(status)) => {
                 tracing::info!(?status, locked = state.locked, "锁屏进程已退出");
+                if state.locked {
+                    // 崩溃或被杀死都不等于解锁：清掉失效 surface，稍后重新拉起认证界面
+                    state.lock_surfaces.clear();
+                    state.lock_retry_at =
+                        Some(std::time::Instant::now() + std::time::Duration::from_millis(500));
+                }
             }
             Err(error) => {
                 tracing::warn!(%error, "无法查询锁屏状态");
                 state.lock_child = Some(child);
+            }
+        }
+    }
+
+    // 到点后重新拉起锁屏客户端
+    if let Some(at) = state.lock_retry_at {
+        if std::time::Instant::now() >= at {
+            state.lock_retry_at = None;
+            if state.locked {
+                tracing::info!("重新拉起锁屏客户端");
+                spawn_lock(state);
             }
         }
     }

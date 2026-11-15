@@ -51,6 +51,20 @@ pub fn broadcast_output(state: &mut AosState, width: i32, height: i32, scale: f6
     });
 }
 
+pub fn broadcast_theme(state: &mut AosState) {
+    state.ipc.broadcast(&Event::ThemeChanged {
+        dark: state.theme_dark,
+    });
+}
+
+/// 切换明暗主题，持久化后广播给所有 Shell 进程
+pub fn toggle_theme(state: &mut AosState) {
+    state.theme_dark = !state.theme_dark;
+    state.save_theme();
+    tracing::info!(dark = state.theme_dark, "切换主题");
+    broadcast_theme(state);
+}
+
 pub fn broadcast_surface_list(state: &mut AosState) {
     let items: Vec<SurfaceInfo> = state
         .workspace
@@ -89,6 +103,7 @@ pub fn poll(state: &mut AosState) {
             Request::ToggleLauncher => launch::toggle_launcher(state),
             Request::Lock => input::apply_action(state, Action::Lock),
             Request::ToggleAgentPanel => launch::toggle_agent_panel(state),
+            Request::ToggleTheme => toggle_theme(state),
             Request::Launch { command } => launch::launch_command(&command),
             Request::AgentPrompt { text } => {
                 // 面板只负责输入，提示词由 Agent 核心进程（订阅方）接收
@@ -109,6 +124,7 @@ pub fn poll(state: &mut AosState) {
                 // 新订阅者补发一次完整状态
                 broadcast_workspace(state);
                 broadcast_surface_list(state);
+                broadcast_theme(state);
             }
         }
     }

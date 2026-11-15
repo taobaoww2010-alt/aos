@@ -29,6 +29,8 @@ pub enum Event {
     SurfaceList { items: Vec<SurfaceInfo> },
     /// 输出尺寸或缩放变化
     OutputResized { width: i32, height: i32, scale: f64 },
+    /// 主题模式变化，true 为深色
+    ThemeChanged { dark: bool },
     /// 启动器显隐
     LauncherToggled { visible: bool },
     /// 会话已锁定
@@ -58,6 +60,8 @@ pub enum Request {
     },
     Lock,
     ToggleAgentPanel,
+    /// 切换明暗主题
+    ToggleTheme,
     /// Agent 核心进程上报状态，由合成器转发给面板
     AgentStatus {
         state: String,
@@ -120,5 +124,19 @@ mod tests {
         };
         let text = serde_json::to_string(&event).unwrap();
         assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
+    }
+
+    #[test]
+    fn theme_messages_roundtrip() {
+        let event = Event::ThemeChanged { dark: false };
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Event>(&text).unwrap(),
+            Event::ThemeChanged { dark: false }
+        );
+
+        let request = Request::ToggleTheme;
+        let text = serde_json::to_string(&request).unwrap();
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
     }
 }

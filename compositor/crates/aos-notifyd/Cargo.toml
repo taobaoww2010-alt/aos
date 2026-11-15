@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 slint.workspace = true
 aos-shell-kit.workspace = true
+aos-ipc.workspace = true
 smithay-client-toolkit.workspace = true
 zbus.workspace = true
 serde.workspace = true

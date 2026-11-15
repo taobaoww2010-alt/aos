@@ -203,11 +203,12 @@
 
 ## C4：打磨
 
-- [ ] 工作区切换动画
-- [ ] 多显示器与输出热插拔
-- [ ] 主题切换（明/暗）
-- [ ] 无障碍（`wlr_foreign_toplevel` 供任务切换器）
-- [ ] 性能：damage 局部上传、Slint GL 渲染评估
+- [x] 工作区切换动画（220ms ease-out 横向滑动，旧工作区同步收 frame callback）
+- [x] 多显示器与输出热插拔（输出从左到右排布，窗口/layer 归属输出，移除时迁回主输出）
+- [x] 主题切换（明/暗：`Super+Shift+D`、IPC `ToggleTheme`、`Event::ThemeChanged`、状态持久化）
+- [x] 无障碍（`ext-foreign-toplevel-list-v1` 供任务切换器）
+- [x] 性能：damage 局部上传（winit 用 `OutputDamageTracker`，DRM 用 `DrmCompositor`）、
+      Slint GL 渲染评估（结论：继续软件渲染，见 spec §8.7）
 
 ---
 

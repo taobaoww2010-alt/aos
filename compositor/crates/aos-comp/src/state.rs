@@ -1,5 +1,6 @@
 //! 合成器全局状态
 
+use std::path::PathBuf;
 use std::time::Instant;
 
 use aos_ipc::IpcServer;
@@ -12,8 +13,9 @@ use smithay::reexports::wayland_server::backend::{
     ClientData, ClientId, DisconnectReason, ObjectId,
 };
 use smithay::reexports::wayland_server::DisplayHandle;
-use smithay::utils::{Logical, Physical, Point, Serial, Size};
+use smithay::utils::{Logical, Physical, Point, Rectangle, Serial, Size};
 use smithay::wayland::compositor::{CompositorClientState, CompositorState};
+use smithay::wayland::foreign_toplevel_list::{ForeignToplevelHandle, ForeignToplevelListState};
 use smithay::wayland::fractional_scale::FractionalScaleManagerState;
 use smithay::wayland::output::OutputManagerState;
 use smithay::wayland::selection::data_device::DataDeviceState;
@@ -26,7 +28,7 @@ use tracing::info;
 use crate::clipboard::ClipboardHistory;
 use crate::ipc_bridge;
 use crate::screencopy::ScreencopyState;
-use crate::workspace::Workspace;
+use crate::workspace::{Workspace, SWITCH_DURATION_MS};
 
 /// 一个已登记的输出
 pub struct OutputEntry {
@@ -34,12 +36,63 @@ pub struct OutputEntry {
     pub name: String,
     /// 输出缩放；C1 恒为 1.0
     pub scale: f64,
+    /// 在虚拟桌面中的左上角（输出从左到右摆放）
+    pub position: Point<i32, Logical>,
+}
+
+impl OutputEntry {
+    /// 输出当前模式尺寸（逻辑坐标；缩放为 1 时与物理像素一致）
+    pub fn size(&self) -> Size<i32, Logical> {
+        self.output
+            .current_mode()
+            .map(|mode| Size::from((mode.size.w, mode.size.h)))
+            .unwrap_or(Size::from((1280, 800)))
+    }
+
+    /// 输出在虚拟桌面中的矩形
+    pub fn rect(&self) -> Rectangle<i32, Logical> {
+        Rectangle::new(self.position, self.size())
+    }
 }
 
 /// 一个 layer surface 及其所属层
 pub struct LayerEntry {
     pub surface: LayerSurface,
     pub layer: Layer,
+    /// 所属输出名；`None` 表示尚未绑定（等同主输出）
+    pub output: Option<String>,
+}
+
+/// 锁屏客户端在某个输出上创建的 surface
+pub struct LockEntry {
+    pub surface: LockSurface,
+    pub output: String,
+}
+
+/// 工作区切换动画
+///
+/// 期间同时绘制旧工作区（滑出）与新工作区（滑入），进度按真实时间推进。
+pub struct WorkspaceAnim {
+    pub from: usize,
+    pub to: usize,
+    start: Instant,
+}
+
+impl WorkspaceAnim {
+    pub fn new(from: usize, to: usize) -> Self {
+        Self {
+            from,
+            to,
+            start: Instant::now(),
+        }
+    }
+
+    /// 0.0 到 1.0 的缓动进度（ease-out cubic）
+    pub fn progress(&self) -> f32 {
+        let raw = self.start.elapsed().as_millis() as f32 / SWITCH_DURATION_MS as f32;
+        let raw = raw.clamp(0.0, 1.0);
+        1.0 - (1.0 - raw).powi(3)
+    }
 }
 
 /// 合成层顺序（自下而上）
@@ -49,6 +102,22 @@ pub const LAYER_ORDER: [Layer; 4] = [Layer::Background, Layer::Bottom, Layer::To
 #[derive(Default)]
 pub struct ClientState {
     pub compositor_state: CompositorClientState,
+}
+
+/// AOS 状态目录（`$XDG_STATE_HOME/aos`，默认 `~/.local/state/aos`）
+pub(crate) fn state_dir() -> PathBuf {
+    let base = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
+        .unwrap_or_else(|| PathBuf::from("/tmp"));
+    base.join("aos")
+}
+
+/// 读取持久化的主题模式，默认深色
+fn load_theme() -> bool {
+    std::fs::read_to_string(state_dir().join("theme"))
+        .map(|text| text.trim() != "light")
+        .unwrap_or(true)
 }
 
 impl ClientData for ClientState {
@@ -66,6 +135,10 @@ pub struct AosState {
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
     pub layer_shell_state: WlrLayerShellState,
+    /// `ext-foreign-toplevel-list-v1`：给任务切换器/外接工具列出窗口
+    pub foreign_toplevel_list: ForeignToplevelListState,
+    /// 窗口 id → 对外发布的 toplevel handle
+    pub foreign_toplevels: std::collections::HashMap<u32, ForeignToplevelHandle>,
     pub shm_state: ShmState,
     pub seat_state: SeatState<Self>,
     pub data_device_state: DataDeviceState,
@@ -83,6 +156,8 @@ pub struct AosState {
     pub pointer: PointerHandle<Self>,
 
     pub workspace: Workspace,
+    /// 正在播放的工作区切换动画
+    pub workspace_anim: Option<WorkspaceAnim>,
     pub layer_surfaces: Vec<LayerEntry>,
     /// 已经下发过 configure 的 layer surface
     ///
@@ -106,8 +181,12 @@ pub struct AosState {
 
     /// 会话是否已锁定
     pub locked: bool,
+    /// 当前主题：true 深色，false 浅色
+    pub theme_dark: bool,
+    /// 锁屏客户端异常退出后，延迟重新拉起认证界面的时间点
+    pub lock_retry_at: Option<Instant>,
     /// 锁屏客户端为各输出创建的 surface
-    pub lock_surfaces: Vec<LockSurface>,
+    pub lock_surfaces: Vec<LockEntry>,
     /// 锁屏进程
     pub lock_child: Option<std::process::Child>,
     /// Agent 面板进程
@@ -127,6 +206,7 @@ impl AosState {
         let compositor_state = CompositorState::new::<Self>(dh);
         let xdg_shell_state = XdgShellState::new::<Self>(dh);
         let layer_shell_state = WlrLayerShellState::new::<Self>(dh);
+        let foreign_toplevel_list = ForeignToplevelListState::new::<Self>(dh);
         let shm_state = ShmState::new::<Self>(dh, Vec::new());
         let data_device_state = DataDeviceState::new::<Self>(dh);
         let session_lock_state = SessionLockManagerState::new::<Self, _>(dh, |_| true);
@@ -145,6 +225,8 @@ impl AosState {
             compositor_state,
             xdg_shell_state,
             layer_shell_state,
+            foreign_toplevel_list,
+            foreign_toplevels: std::collections::HashMap::new(),
             shm_state,
             seat_state,
             data_device_state,
@@ -155,6 +237,7 @@ impl AosState {
             keyboard,
             pointer,
             workspace: Workspace::new(),
+            workspace_anim: None,
             layer_surfaces: Vec::new(),
             configured_layers: std::collections::HashSet::new(),
             configured_scales: std::collections::HashSet::new(),
@@ -167,7 +250,9 @@ impl AosState {
             exclusive_layer: None,
             pending_focus: None,
             locked: false,
+            theme_dark: load_theme(),
             lock_surfaces: Vec::new(),
+            lock_retry_at: None,
             lock_child: None,
             agent_panel: None,
             screencopy: ScreencopyState::default(),
@@ -179,7 +264,8 @@ impl AosState {
 
     /// 登记一个输出，创建 `wl_output` 全局
     ///
-    /// 第一个登记的输出作为主输出，其当前模式决定布局可用尺寸。
+    /// 第一个登记的输出作为主输出，其当前模式决定布局可用尺寸；
+    /// 所有输出按注册顺序从左到右排布在虚拟桌面上。
     pub fn add_output(&mut self, dh: &DisplayHandle, output: Output, scale: f64) {
         let name = output.name();
         output.create_global::<Self>(dh);
@@ -188,11 +274,15 @@ impl AosState {
             output: output.clone(),
             name,
             scale,
+            position: Point::from((0, 0)),
         });
+        self.relayout_outputs();
         self.refresh_primary_size();
     }
 
     /// 移除一个输出（热插拔或会话暂停）
+    ///
+    /// 该输出上的窗口与 layer surface 迁移到主输出，避免出现无法访问的孤儿。
     pub fn remove_output(&mut self, output: &Output) {
         let Some(index) = self
             .outputs
@@ -203,7 +293,81 @@ impl AosState {
         };
         let entry = self.outputs.remove(index);
         info!(name = %entry.name, "移除输出");
+
+        let fallback = self.primary_name().unwrap_or_default();
+        self.workspace.reassign_output(&entry.name, &fallback);
+        for layer in &mut self.layer_surfaces {
+            if layer.output.as_deref() == Some(entry.name.as_str()) {
+                layer.output = Some(fallback.clone());
+            }
+        }
+        self.relayout_outputs();
         self.refresh_primary_size();
+    }
+
+    /// 按注册顺序从左到右重新摆放输出
+    fn relayout_outputs(&mut self) {
+        let mut x = 0;
+        for entry in &mut self.outputs {
+            entry.position = Point::from((x, 0));
+            x += entry.size().w;
+        }
+    }
+
+    /// 主输出名（第一个登记的输出）
+    pub fn primary_name(&self) -> Option<String> {
+        self.outputs.first().map(|entry| entry.name.clone())
+    }
+
+    /// 主输出
+    pub fn primary_output(&self) -> Option<&OutputEntry> {
+        self.outputs.first()
+    }
+
+    /// 指定输出的矩形
+    pub fn output_rect(&self, name: &str) -> Option<Rectangle<i32, Logical>> {
+        self.outputs
+            .iter()
+            .find(|entry| entry.name == name)
+            .map(OutputEntry::rect)
+    }
+
+    /// 包含该逻辑坐标的输出
+    pub fn output_at(&self, point: Point<f64, Logical>) -> Option<&OutputEntry> {
+        self.outputs.iter().find(|entry| {
+            let rect = entry.rect();
+            point.x >= rect.loc.x as f64
+                && point.x < (rect.loc.x + rect.size.w) as f64
+                && point.y >= rect.loc.y as f64
+                && point.y < (rect.loc.y + rect.size.h) as f64
+        })
+    }
+
+    /// 主输出逻辑尺寸（缩放为 1 时与物理尺寸一致）
+    pub fn logical_output_size(&self) -> Size<i32, Logical> {
+        Size::from((self.output_size.w, self.output_size.h))
+    }
+
+    /// 虚拟桌面总范围（用于指针约束）
+    pub fn virtual_bounds(&self) -> Size<i32, Logical> {
+        self.outputs
+            .iter()
+            .map(|entry| {
+                let rect = entry.rect();
+                Size::<i32, Logical>::from((rect.loc.x + rect.size.w, rect.loc.y + rect.size.h))
+            })
+            .fold(Size::<i32, Logical>::from((1, 1)), |acc, size| {
+                Size::from((acc.w.max(size.w), acc.h.max(size.h)))
+            })
+    }
+
+    /// layer surface 所属输出名，未绑定时按主输出处理
+    pub fn layer_output(&self, surface: &LayerSurface) -> Option<String> {
+        self.layer_surfaces
+            .iter()
+            .find(|entry| entry.surface.wl_surface() == surface.wl_surface())
+            .and_then(|entry| entry.output.clone())
+            .or_else(|| self.primary_name())
     }
 
     /// 主输出尺寸变化后同步 `output_size` 并广播
@@ -226,6 +390,27 @@ impl AosState {
     pub fn next_serial(&mut self) -> Serial {
         self.serial = self.serial.wrapping_add(1);
         Serial::from(self.serial)
+    }
+
+    /// 动画播完后清掉过渡状态
+    pub fn finish_workspace_anim(&mut self) {
+        if let Some(anim) = &self.workspace_anim {
+            if anim.progress() >= 1.0 {
+                self.workspace_anim = None;
+            }
+        }
+    }
+
+    /// 持久化当前主题模式
+    pub fn save_theme(&self) {
+        let path = state_dir().join("theme");
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let text = if self.theme_dark { "dark" } else { "light" };
+        if let Err(error) = std::fs::write(&path, text) {
+            tracing::warn!(%error, "写入主题状态失败");
+        }
     }
 
     /// 当前正常运行时长（毫秒），用于 frame callback

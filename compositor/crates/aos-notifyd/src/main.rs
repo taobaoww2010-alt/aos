@@ -11,11 +11,12 @@ mod service;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
+use aos_ipc::{Event, IpcClient, Request};
 use aos_shell_kit::app::{ShellAction, ShellApp, ShellEvent};
 use aos_shell_kit::theme::NOTICE_STACK;
 use history::History;
 use service::{Command, Incoming};
-use slint::{ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, Layer};
 
 /// `expire_timeout = 0` 时使用的默认停留时间
@@ -35,6 +36,8 @@ struct NotifyApp {
     cards: Vec<Card>,
     history: History,
     dirty: bool,
+    /// 订阅合成器状态，用于跟随明暗主题
+    ipc: Option<IpcClient>,
 }
 
 impl NotifyApp {
@@ -44,6 +47,34 @@ impl NotifyApp {
             cards: Vec::new(),
             history: History::load(),
             dirty: false,
+            ipc: None,
+        }
+    }
+
+    fn ensure_ipc(&mut self) {
+        if self.ipc.is_some() {
+            return;
+        }
+        match IpcClient::connect(aos_ipc::default_socket_path()) {
+            Ok(mut client) => {
+                let _ = client.send(&Request::Subscribe {
+                    name: "aos-notifyd".into(),
+                });
+                self.ipc = Some(client);
+            }
+            Err(error) => tracing::debug!(%error, "等待合成器 IPC"),
+        }
+    }
+
+    /// 应用合成器下发的主题
+    fn poll_ipc(&mut self, ui: &Notifyd) {
+        let Some(client) = self.ipc.as_mut() else {
+            return;
+        };
+        for event in client.poll() {
+            if let Event::ThemeChanged { dark } = event {
+                ui.global::<Theme>().set_dark(dark);
+            }
         }
     }
 
@@ -163,6 +194,8 @@ impl ShellApp for NotifyApp {
     fn on_event(&mut self, ui: &Notifyd, event: ShellEvent) -> ShellAction {
         match event {
             ShellEvent::Tick => {
+                self.ensure_ipc();
+                self.poll_ipc(ui);
                 self.drain_commands();
                 self.expire();
                 if self.dirty {

@@ -8,6 +8,7 @@ slint::include_modules!();
 use aos_ipc::{Event, IpcClient, Request};
 use aos_shell_kit::app::{ShellAction, ShellApp, ShellEvent};
 use aos_shell_kit::theme::BAR_HEIGHT;
+use slint::ComponentHandle;
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};
 
 const CLOCK_LABEL: &str = "%H:%M";
@@ -59,6 +60,9 @@ impl BarApp {
                         title
                     };
                     ui.set_window_title(label.as_str().into());
+                }
+                Event::ThemeChanged { dark } => {
+                    ui.global::<Theme>().set_dark(dark);
                 }
                 _ => {}
             }

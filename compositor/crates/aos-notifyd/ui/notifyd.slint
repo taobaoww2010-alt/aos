@@ -4,6 +4,8 @@
 // 点击穿透由合成器按 wl_surface 输入区域处理。
 
 import { Theme } from "../../aos-shell-kit/ui/theme.slint";
+// 供 Rust 侧通过 `ui.global::<Theme>()` 切换明暗主题
+export { Theme }
 
 export struct Notice {
     id: int,

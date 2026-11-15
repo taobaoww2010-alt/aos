@@ -6,7 +6,8 @@
 //! - Super+方向 聚焦；Super+Shift+方向 交换窗口
 //! - Super+T 浮动、Super+F 全屏、Super+J 切换分屏方向
 //! - Super+Tab / Shift+Tab 切工作区，Alt+Tab / Shift+Tab 切窗口
-//! - Super+A Agent 面板，Super+Ctrl+L 锁屏，Ctrl+Alt+Delete 关闭全部窗口
+//! - Super+A Agent 面板，Super+Ctrl+L 锁屏，Super+Shift+D 切换主题，
+//!   Ctrl+Alt+Delete 关闭全部窗口
 //!
 //! 快捷键在焦点路由之前处理，命中即拦截，不再转发给客户端。
 
@@ -34,6 +35,7 @@ pub enum Action {
     ToggleAgentPanel,
     SpawnTerminal,
     Lock,
+    ToggleTheme,
 }
 
 // X11 keysym 原始值，避免额外依赖
@@ -107,7 +109,10 @@ fn resolve_raw(modifiers: &ModifiersState, raw: u32) -> Option<Action> {
                 KEY_TAB => Some(Action::PrevWorkspace),
                 KEY_LEFT => Some(Action::SwapWindow(-1)),
                 KEY_RIGHT => Some(Action::SwapWindow(1)),
-                _ => None,
+                _ => match lowercase(raw) {
+                    0x64 => Some(Action::ToggleTheme), // d
+                    _ => None,
+                },
             };
         }
 
@@ -207,6 +212,11 @@ mod tests {
             resolve_raw(&super_mods(), 0x61),
             Some(Action::ToggleAgentPanel)
         );
+    }
+
+    #[test]
+    fn super_shift_d_toggles_theme() {
+        assert_eq!(resolve_raw(&super_shift(), 0x64), Some(Action::ToggleTheme));
     }
 
     #[test]

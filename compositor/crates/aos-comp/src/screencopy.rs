@@ -48,6 +48,13 @@ pub struct ScreencopyState {
 }
 
 impl ScreencopyState {
+    /// 是否有等待回读的截图请求
+    ///
+    /// 有请求时必须整帧重绘，否则回读到的是旧缓冲内容。
+    pub fn has_pending(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
     fn enqueue(
         &mut self,
         frame: ZwlrScreencopyFrameV1,

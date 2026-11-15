@@ -18,16 +18,18 @@ use smithay::wayland::shell::wlr_layer::Layer;
 use crate::ipc_bridge;
 use crate::keybindings::{self, Action};
 use crate::launch;
-use crate::state::{AosState, LAYER_ORDER};
+use crate::state::{AosState, WorkspaceAnim, LAYER_ORDER};
 use crate::workspace::{Window, TOP_BAR_HEIGHT, WORKSPACE_COUNT};
 
-/// 布局可用区域（已扣除顶栏）
-pub fn usable_area(state: &AosState) -> Rectangle<i32, Logical> {
-    let size = state.output_size;
-    let height = (size.h - TOP_BAR_HEIGHT).max(1);
+/// 某个输出的布局可用区域（已扣除顶栏），坐标在虚拟桌面空间
+pub fn usable_area(state: &AosState, output: &str) -> Rectangle<i32, Logical> {
+    let rect = state
+        .output_rect(output)
+        .unwrap_or_else(|| Rectangle::new(Point::from((0, 0)), state.logical_output_size()));
+    let height = (rect.size.h - TOP_BAR_HEIGHT).max(1);
     Rectangle::new(
-        Point::from((0, TOP_BAR_HEIGHT)),
-        smithay::utils::Size::from((size.w, height)),
+        Point::from((rect.loc.x, rect.loc.y + TOP_BAR_HEIGHT)),
+        smithay::utils::Size::from((rect.size.w, height)),
     )
 }
 
@@ -93,13 +95,7 @@ pub fn on_key(state: &mut AosState, keycode: Keycode, key_state: KeyState, time:
 /// 执行快捷键动作
 pub fn apply_action(state: &mut AosState, action: Action) {
     match action {
-        Action::SwitchWorkspace(index) => {
-            if state.workspace.set_current(index) {
-                ipc_bridge::broadcast_workspace(state);
-                focus_visible_window(state);
-                relayout(state);
-            }
-        }
+        Action::SwitchWorkspace(index) => switch_workspace(state, index),
         Action::MoveWindowToWorkspace(index) => {
             let Some(window) = focused_window(state) else {
                 return;
@@ -173,6 +169,7 @@ pub fn apply_action(state: &mut AosState, action: Action) {
         Action::ToggleAgentPanel => launch::toggle_agent_panel(state),
         Action::SpawnTerminal => spawn_terminal(),
         Action::Lock => launch::spawn_lock(state),
+        Action::ToggleTheme => ipc_bridge::toggle_theme(state),
     }
 }
 
@@ -226,6 +223,10 @@ fn layer_at(
     // 从最高的 overlay 往 background 命中，同层内后创建的在上
     let mut order: Vec<Layer> = LAYER_ORDER.to_vec();
     order.reverse();
+    let output = state
+        .output_at(location)
+        .map(|entry| entry.name.clone())
+        .or_else(|| state.primary_name());
 
     for layer in order {
         if let Some(entry) = state
@@ -233,6 +234,7 @@ fn layer_at(
             .iter()
             .rev()
             .filter(|entry| entry.layer == layer)
+            .filter(|entry| state.layer_output(&entry.surface).as_deref() == output.as_deref())
             .find(|entry| {
                 let surface = &entry.surface;
                 let origin = state.layer_origin(surface);
@@ -346,7 +348,7 @@ pub fn handle_input_event<B: InputBackend>(state: &mut AosState, input: InputEve
             let mut location = state.pointer_location;
             location.x += delta.x;
             location.y += delta.y;
-            clamp_to_output(state, &mut location);
+            clamp_to_desktop(state, &mut location);
             on_pointer_motion(state, location);
         }
         InputEvent::PointerButton { event, .. } => {
@@ -361,10 +363,11 @@ pub fn handle_input_event<B: InputBackend>(state: &mut AosState, input: InputEve
     }
 }
 
-/// 相对移动后把光标约束到主输出范围内
-fn clamp_to_output(state: &AosState, location: &mut Point<f64, Logical>) {
-    let width = (state.output_size.w.max(1) - 1) as f64;
-    let height = (state.output_size.h.max(1) - 1) as f64;
+/// 相对移动后把光标约束到虚拟桌面范围内
+fn clamp_to_desktop(state: &AosState, location: &mut Point<f64, Logical>) {
+    let bounds = state.virtual_bounds();
+    let width = (bounds.w.max(1) - 1) as f64;
+    let height = (bounds.h.max(1) - 1) as f64;
     location.x = location.x.clamp(0.0, width);
     location.y = location.y.clamp(0.0, height);
 }
@@ -384,11 +387,19 @@ fn focused_window(state: &AosState) -> Option<Window> {
 fn step_workspace(state: &mut AosState, delta: i32) {
     let count = WORKSPACE_COUNT as i32;
     let next = (state.workspace.current() as i32 + delta).rem_euclid(count) as usize;
-    if state.workspace.set_current(next) {
-        ipc_bridge::broadcast_workspace(state);
-        focus_visible_window(state);
-        relayout(state);
+    switch_workspace(state, next);
+}
+
+/// 切换工作区并启动滑动动画
+fn switch_workspace(state: &mut AosState, index: usize) {
+    let from = state.workspace.current();
+    if !state.workspace.set_current(index) {
+        return;
     }
+    state.workspace_anim = Some(WorkspaceAnim::new(from, index));
+    ipc_bridge::broadcast_workspace(state);
+    focus_visible_window(state);
+    relayout(state);
 }
 
 fn cycle_focus(state: &mut AosState, forward: bool) {
@@ -410,10 +421,11 @@ fn hit_test(
     state: &AosState,
     location: Point<f64, Logical>,
 ) -> Option<(Window, Rectangle<i32, Logical>)> {
-    let area = usable_area(state);
+    let output = state.output_at(location).map(|entry| entry.name.clone())?;
+    let area = usable_area(state, &output);
     state
         .workspace
-        .arrange(area)
+        .arrange(&output, area)
         .into_iter()
         .rev()
         .find(|(_window, rect)| {
@@ -428,8 +440,20 @@ fn hit_test(
 ///
 /// 平铺与全屏窗口下发计算出的尺寸；浮动窗口只报告 Activated，尺寸由客户端决定。
 pub fn relayout(state: &mut AosState) {
-    let area = usable_area(state);
-    for (window, rect) in state.workspace.arrange(area) {
+    let outputs: Vec<String> = state
+        .outputs
+        .iter()
+        .map(|entry| entry.name.clone())
+        .collect();
+    let mut arranged = Vec::new();
+    for output in outputs {
+        arranged.extend(
+            state
+                .workspace
+                .arrange(&output, usable_area(state, &output)),
+        );
+    }
+    for (window, rect) in arranged {
         if window.floating {
             continue;
         }

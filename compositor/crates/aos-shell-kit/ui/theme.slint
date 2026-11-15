@@ -2,16 +2,20 @@
 //
 // 视觉参照 eDEX-UI 的 tron 主题：近黑蓝底、淡青前景、等宽字体、细线分隔、
 // 方括号标签。所有 Shell 进程共用这一份色板，不在各自 .slint 里另写颜色。
+// `dark` 由合成器经 IPC 下发（Super+Shift+D 切换），色板随之作明暗变化。
 
 export global Theme {
+    // true 为深色（默认），false 为浅色
+    in-out property <bool> dark: true;
+
     // 底色与面板
-    out property <color> bg: #05080d;
-    out property <color> panel: #0a1016;
-    out property <color> fg: #aacfd1;
-    out property <color> muted: #4f6769;
-    out property <color> accent: #aacfd1;
-    out property <color> accent-strong: #e6fbfd;
-    out property <color> inverse: #05080d;
+    out property <color> bg: dark ? #05080d : #eef2f4;
+    out property <color> panel: dark ? #0a1016 : #ffffff;
+    out property <color> fg: dark ? #aacfd1 : #16262a;
+    out property <color> muted: dark ? #4f6769 : #6b8285;
+    out property <color> accent: dark ? #aacfd1 : #1f6f74;
+    out property <color> accent-strong: dark ? #e6fbfd : #08282b;
+    out property <color> inverse: dark ? #05080d : #ffffff;
 
     // 字体：Fira Mono 与 eDEX-UI 终端一致，缺字体时退回系统等宽
     out property <string> mono: "Fira Mono";

@@ -15,6 +15,9 @@ pub const WORKSPACE_COUNT: usize = 10;
 /// 顶栏高度，与 `aos-shell-kit::theme::BAR_HEIGHT` 保持一致
 pub const TOP_BAR_HEIGHT: i32 = 40;
 
+/// 工作区切换动画时长（毫秒）
+pub const SWITCH_DURATION_MS: u128 = 220;
+
 /// 平铺窗口之间的间隙
 const GAP: i32 = 8;
 
@@ -36,6 +39,8 @@ pub struct Window {
     pub id: u32,
     pub surface: ToplevelSurface,
     pub workspace: usize,
+    /// 所属输出名；窗口固定在其输出上平铺
+    pub output: String,
     pub floating: bool,
     pub fullscreen: bool,
     /// 上一次下发的 configure 尺寸，用于避免重复 configure
@@ -84,19 +89,31 @@ impl Workspace {
         }
     }
 
-    /// 新窗口归属当前工作区
-    pub fn add(&mut self, surface: ToplevelSurface) -> u32 {
+    /// 新窗口归属当前工作区与创建时所在的输出
+    pub fn add(&mut self, surface: ToplevelSurface, output: String) -> u32 {
         let id = self.next_id;
         self.next_id += 1;
         self.windows.push(Window {
             id,
             surface,
             workspace: self.current,
+            output,
             floating: false,
             fullscreen: false,
             last_size: None,
         });
         id
+    }
+
+    /// 输出移除后把其上的窗口迁移到另一个输出
+    pub fn reassign_output(&mut self, from: &str, to: &str) {
+        for window in &mut self.windows {
+            if window.output == from {
+                window.output = to.to_string();
+                // 迁移后需要重新 configure 尺寸
+                window.last_size = None;
+            }
+        }
     }
 
     /// 按 wl_surface 移除窗口
@@ -123,10 +140,14 @@ impl Workspace {
 
     /// 当前工作区可见的窗口，按栈顺序从下到上
     pub fn visible(&self) -> impl Iterator<Item = &Window> {
-        let current = self.current;
+        self.workspace_windows(self.current)
+    }
+
+    /// 指定工作区的窗口，按栈顺序从下到上
+    pub fn workspace_windows(&self, index: usize) -> impl Iterator<Item = &Window> {
         self.windows
             .iter()
-            .filter(move |window| window.workspace == current)
+            .filter(move |window| window.workspace == index)
     }
 
     pub fn all(&self) -> impl Iterator<Item = &Window> {
@@ -250,12 +271,32 @@ impl Workspace {
         }
     }
 
-    /// 计算可见窗口的位置。
+    /// 计算指定输出上可见窗口的位置。
     ///
     /// 全屏窗口独占可用区域；浮动窗口居中叠放；其余按当前方向等分。
     /// 输入区域已扣除顶栏。
-    pub fn arrange(&self, area: Rectangle<i32, Logical>) -> Vec<(Window, Rectangle<i32, Logical>)> {
-        let visible: Vec<Window> = self.visible().cloned().collect();
+    pub fn arrange(
+        &self,
+        output: &str,
+        area: Rectangle<i32, Logical>,
+    ) -> Vec<(Window, Rectangle<i32, Logical>)> {
+        self.arrange_at(self.current, output, area)
+    }
+
+    /// 计算指定工作区、指定输出上的窗口位置
+    ///
+    /// 切换动画期间需要同时摆放新旧两个工作区，因此按索引取布局。
+    pub fn arrange_at(
+        &self,
+        index: usize,
+        output: &str,
+        area: Rectangle<i32, Logical>,
+    ) -> Vec<(Window, Rectangle<i32, Logical>)> {
+        let visible: Vec<Window> = self
+            .workspace_windows(index)
+            .filter(|window| window.output == output)
+            .cloned()
+            .collect();
         if visible.is_empty() {
             return Vec::new();
         }
@@ -338,7 +379,7 @@ mod tests {
     #[test]
     fn empty_arrange_returns_nothing() {
         let workspace = Workspace::new();
-        assert!(workspace.arrange(area()).is_empty());
+        assert!(workspace.arrange("winit", area()).is_empty());
     }
 
     #[test]

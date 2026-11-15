@@ -156,6 +156,7 @@ impl DrmBackend {
         let count = gpu.outputs.len();
         self.gpu = Some(gpu);
         info!(?node, count, "DRM 设备就绪");
+        after_output_change(state);
         Ok(())
     }
 
@@ -177,6 +178,7 @@ impl DrmBackend {
         }
         self.gpu = None;
         info!(device_id, "DRM 设备移除");
+        after_output_change(state);
     }
 
     /// 会话暂停：释放 DRM 资源，合成器不再出图
@@ -190,6 +192,7 @@ impl DrmBackend {
             gpu.outputs.clear();
             gpu.device.pause();
         }
+        after_output_change(state);
     }
 
     /// 会话恢复：重新激活设备并重建输出
@@ -209,6 +212,7 @@ impl DrmBackend {
             return;
         };
         build_outputs(gpu, renderer, state, dh);
+        after_output_change(state);
     }
 
     /// 渲染一帧到所有输出
@@ -223,20 +227,26 @@ impl DrmBackend {
             return Ok(());
         }
 
-        // 所有输出共用同一份渲染元素（逻辑坐标，缩放 1.0）
-        let elements = render::collect_elements(state, renderer);
+        // 每个输出只绘制自己那一块虚拟桌面
+        state.finish_workspace_anim();
         let mut submitted = false;
 
         for entry in gpu.outputs.values_mut() {
+            let name = entry.output.name();
+            let (viewport, _size) = match state.output_rect(&name) {
+                Some(rect) => (rect.loc, rect.size),
+                None => continue,
+            };
+            let elements = render::collect_elements(state, renderer, &name, viewport);
             let result = match entry.compositor.render_frame(
                 renderer,
                 &elements,
-                render::BACKGROUND,
+                render::background(state),
                 FrameFlags::DEFAULT,
             ) {
                 Ok(result) => result,
                 Err(error) => {
-                    debug!(%error, "准备 DRM 帧失败");
+                    debug!(%error, %name, "准备 DRM 帧失败");
                     entry.compositor.reset_buffer_ages();
                     continue;
                 }
@@ -508,6 +518,16 @@ fn build_outputs(
         );
         state.add_output(dh, entry.output.clone(), 1.0);
         gpu.outputs.insert(crtc_handle, entry);
+    }
+}
+
+/// 输出集合变化后重排窗口与 layer，并把新的可用尺寸通知 Shell
+fn after_output_change(state: &mut AosState) {
+    refresh_layer_surfaces(state);
+    crate::input::relayout(state);
+    if let Some(primary) = state.primary_output() {
+        let (size, scale) = (primary.size(), primary.scale);
+        ipc_bridge::broadcast_output(state, size.w, size.h, scale);
     }
 }
 

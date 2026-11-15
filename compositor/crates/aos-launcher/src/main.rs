@@ -7,10 +7,10 @@ slint::include_modules!();
 
 mod desktop;
 
-use aos_ipc::{IpcClient, Request};
+use aos_ipc::{Event, IpcClient, Request};
 use aos_shell_kit::app::{ShellAction, ShellApp, ShellEvent};
 use desktop::AppEntry;
-use slint::{ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 use smithay_client_toolkit::seat::keyboard::{Keysym, Modifiers};
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};
 
@@ -45,10 +45,26 @@ impl LauncherApp {
             return;
         }
         match IpcClient::connect(aos_ipc::default_socket_path()) {
-            Ok(client) => {
+            Ok(mut client) => {
+                // 订阅后合成器会补发当前主题
+                let _ = client.send(&Request::Subscribe {
+                    name: "aos-launcher".into(),
+                });
                 self.ipc = Some(client);
             }
             Err(error) => tracing::warn!(%error, "连接合成器 IPC 失败，稍后重试"),
+        }
+    }
+
+    /// 应用合成器下发的主题
+    fn poll_ipc(&mut self, ui: &Launcher) {
+        let Some(client) = self.ipc.as_mut() else {
+            return;
+        };
+        for event in client.poll() {
+            if let Event::ThemeChanged { dark } = event {
+                ui.global::<Theme>().set_dark(dark);
+            }
         }
     }
 
@@ -213,6 +229,7 @@ impl ShellApp for LauncherApp {
             }
             ShellEvent::Tick => {
                 self.ensure_ipc();
+                self.poll_ipc(ui);
                 ShellAction::Continue
             }
             ShellEvent::Configure { .. } => {

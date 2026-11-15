@@ -8,6 +8,7 @@ use std::os::unix::io::OwnedFd;
 use smithay::backend::renderer::utils::{on_commit_buffer_handler, with_renderer_surface_state};
 use smithay::delegate_compositor;
 use smithay::delegate_data_device;
+use smithay::delegate_foreign_toplevel_list;
 use smithay::delegate_fractional_scale;
 use smithay::delegate_layer_shell;
 use smithay::delegate_output;
@@ -17,6 +18,7 @@ use smithay::delegate_shm;
 use smithay::delegate_xdg_shell;
 use smithay::input::pointer::CursorImageStatus;
 use smithay::input::{Seat, SeatHandler, SeatState};
+use smithay::output::Output;
 use smithay::reexports::wayland_server::protocol::wl_buffer;
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
@@ -27,6 +29,9 @@ use smithay::utils::{Logical, Serial, Size};
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
     with_states, CompositorClientState, CompositorHandler, CompositorState,
+};
+use smithay::wayland::foreign_toplevel_list::{
+    ForeignToplevelListHandler, ForeignToplevelListState,
 };
 use smithay::wayland::fractional_scale::{with_fractional_scale, FractionalScaleHandler};
 use smithay::wayland::output::OutputHandler;
@@ -57,6 +62,35 @@ impl BufferHandler for AosState {
 /// surface 是否已提交过内容（用于判断窗口是否已映射）
 fn surface_has_buffer(surface: &WlSurface) -> bool {
     with_renderer_surface_state(surface, |state| state.buffer().is_some()).unwrap_or(false)
+}
+
+impl ForeignToplevelListHandler for AosState {
+    fn foreign_toplevel_list_state(&mut self) -> &mut ForeignToplevelListState {
+        &mut self.foreign_toplevel_list
+    }
+}
+
+delegate_foreign_toplevel_list!(AosState);
+
+/// 窗口标题或 app_id 变化后同步给 `ext-foreign-toplevel-list-v1`
+fn sync_foreign_toplevel(state: &mut AosState, surface: &ToplevelSurface) {
+    let Some(window) = state
+        .workspace
+        .all()
+        .find(|window| window.wl_surface() == surface.wl_surface())
+    else {
+        return;
+    };
+    let (id, title, app_id) = (
+        window.id,
+        window.title().unwrap_or_default(),
+        window.app_id().unwrap_or_default(),
+    );
+    if let Some(handle) = state.foreign_toplevels.get(&id) {
+        handle.send_title(&title);
+        handle.send_app_id(&app_id);
+        handle.send_done();
+    }
 }
 
 impl CompositorHandler for AosState {
@@ -99,8 +133,31 @@ impl XdgShellHandler for AosState {
         });
         surface.send_configure();
 
-        let id = self.workspace.add(surface.clone());
+        // 窗口跟随创建时的指针所在输出
+        let location = self.pointer_location;
+        let output = self
+            .output_at(location)
+            .or_else(|| self.primary_output())
+            .map(|entry| entry.name.clone())
+            .unwrap_or_default();
+        let id = self.workspace.add(surface.clone(), output);
         info!(id, "新窗口");
+
+        // 对外发布 toplevel，任务切换器据此列出窗口
+        let (title, app_id) = self
+            .workspace
+            .get(id)
+            .map(|window| {
+                (
+                    window.title().unwrap_or_default(),
+                    window.app_id().unwrap_or_default(),
+                )
+            })
+            .unwrap_or_default();
+        let handle = self
+            .foreign_toplevel_list
+            .new_toplevel::<Self>(title, app_id);
+        self.foreign_toplevels.insert(id, handle);
 
         ipc_bridge::broadcast_surface_list(self);
         // 焦点等首个 buffer 提交后再给（见 CompositorHandler::commit）
@@ -128,17 +185,22 @@ impl XdgShellHandler for AosState {
         }
         if let Some(window) = self.workspace.remove(surface.wl_surface()) {
             info!(id = window.id, "窗口关闭");
+            if let Some(handle) = self.foreign_toplevels.remove(&window.id) {
+                self.foreign_toplevel_list.remove_toplevel(&handle);
+            }
         }
         ipc_bridge::broadcast_surface_list(self);
         crate::input::focus_visible_window(self);
         crate::input::relayout(self);
     }
 
-    fn title_changed(&mut self, _surface: ToplevelSurface) {
+    fn title_changed(&mut self, surface: ToplevelSurface) {
+        sync_foreign_toplevel(self, &surface);
         ipc_bridge::broadcast_surface_list(self);
     }
 
-    fn app_id_changed(&mut self, _surface: ToplevelSurface) {
+    fn app_id_changed(&mut self, surface: ToplevelSurface) {
+        sync_foreign_toplevel(self, &surface);
         ipc_bridge::broadcast_surface_list(self);
     }
 }
@@ -151,14 +213,22 @@ impl WlrLayerShellHandler for AosState {
     fn new_layer_surface(
         &mut self,
         surface: LayerSurface,
-        _output: Option<WlOutput>,
+        output: Option<WlOutput>,
         layer: Layer,
         namespace: String,
     ) {
         // 此时客户端还没调用 set_size，尺寸要等到首次 commit 才能确定
-        info!(namespace, ?layer, "新 layer surface");
-        self.layer_surfaces
-            .push(crate::state::LayerEntry { surface, layer });
+        let name = output
+            .as_ref()
+            .and_then(Output::from_resource)
+            .map(|output| output.name())
+            .or_else(|| self.primary_name());
+        info!(namespace, ?layer, ?name, "新 layer surface");
+        self.layer_surfaces.push(crate::state::LayerEntry {
+            surface,
+            layer,
+            output: name,
+        });
     }
 
     fn layer_destroyed(&mut self, surface: LayerSurface) {
@@ -227,15 +297,21 @@ impl AosState {
                 .size
         });
 
+        let available = self
+            .layer_output(surface)
+            .and_then(|name| self.output_rect(&name))
+            .map(|rect| rect.size)
+            .unwrap_or(self.logical_output_size());
+
         let width = if requested.w > 0 {
             requested.w
         } else {
-            self.output_size.w
+            available.w
         };
         let height = if requested.h > 0 {
             requested.h
         } else {
-            self.output_size.h
+            available.h
         };
         Size::from((width, height))
     }
@@ -252,9 +328,9 @@ impl AosState {
         });
     }
 
-    /// layer surface 在输出中的左上角坐标
+    /// layer surface 在虚拟桌面中的左上角坐标
     ///
-    /// 目前只处理单输出：右/下锚定且未同时锚定左/上时贴边摆放。
+    /// 相对所属输出摆放：右/下锚定且未同时锚定左/上时贴边。
     pub(crate) fn layer_origin(&self, layer: &LayerSurface) -> smithay::utils::Point<i32, Logical> {
         let state = layer.current_state();
         let size = state.size.unwrap_or_default();
@@ -265,15 +341,24 @@ impl AosState {
                 .current()
                 .anchor
         });
+        let rect = self
+            .layer_output(layer)
+            .and_then(|name| self.output_rect(&name))
+            .unwrap_or_else(|| {
+                smithay::utils::Rectangle::new(
+                    smithay::utils::Point::from((0, 0)),
+                    self.logical_output_size(),
+                )
+            });
         let mut x = 0;
         let mut y = 0;
         if anchor.contains(Anchor::RIGHT) && !anchor.contains(Anchor::LEFT) {
-            x = (self.output_size.w - size.w).max(0);
+            x = (rect.size.w - size.w).max(0);
         }
         if anchor.contains(Anchor::BOTTOM) && !anchor.contains(Anchor::TOP) {
-            y = (self.output_size.h - size.h).max(0);
+            y = (rect.size.h - size.h).max(0);
         }
-        smithay::utils::Point::from((x, y))
+        smithay::utils::Point::from((rect.loc.x + x, rect.loc.y + y))
     }
 }
 
@@ -352,15 +437,28 @@ impl SessionLockHandler for AosState {
         crate::input::relayout(self);
     }
 
-    fn new_surface(&mut self, surface: LockSurface, _output: WlOutput) {
-        let size = self.output_size;
+    fn new_surface(&mut self, surface: LockSurface, output: WlOutput) {
+        // 每个输出一张锁屏 surface，尺寸按该输出当前模式
+        let entry = Output::from_resource(&output);
+        let name = entry
+            .as_ref()
+            .map(|output| output.name())
+            .or_else(|| self.primary_name())
+            .unwrap_or_default();
+        let size = self
+            .output_rect(&name)
+            .map(|rect| rect.size)
+            .unwrap_or(self.logical_output_size());
         surface.with_pending_state(|state| {
             state.size = Some(Size::from((size.w as u32, size.h as u32)));
         });
         surface.send_configure();
-        info!(width = size.w, height = size.h, "锁屏 surface 就绪");
+        info!(width = size.w, height = size.h, %name, "锁屏 surface 就绪");
         crate::input::focus_surface(self, Some(surface.wl_surface().clone()));
-        self.lock_surfaces.push(surface);
+        self.lock_surfaces.push(crate::state::LockEntry {
+            surface,
+            output: name,
+        });
     }
 }
 

@@ -6,16 +6,23 @@
 use std::sync::Arc;
 
 use ::winit::platform::pump_events::PumpStatus;
+use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::winit::{self, WinitEvent};
 use smithay::output::{Mode, Output, PhysicalProperties, Scale, Subpixel};
 use smithay::reexports::wayland_server::{Display, DisplayHandle, ListeningSocket};
-use smithay::utils::{Physical, Rectangle, Size};
+use smithay::utils::{Physical, Size, Transform};
 use tracing::info;
 
 use crate::backend::refresh_layer_surfaces;
 use crate::state::{AosState, ClientState};
 use crate::{ipc_bridge, render};
+
+/// 提交 damage 时假定的缓冲年龄
+///
+/// winit 的 EGL surface 不暴露缓冲年龄，按常见的双缓冲取 2：
+/// 相当于同时重绘上一帧与本帧的 damage，避免读到两帧前的旧内容。
+const BUFFER_AGE: usize = 2;
 
 /// 创建与当前窗口尺寸匹配的 `wl_output`
 ///
@@ -53,6 +60,9 @@ pub fn run(
     let output = create_output(backend.window_size());
     state.add_output(&dh, output.clone(), 1.0);
 
+    let mut damage_tracker =
+        OutputDamageTracker::new(backend.window_size(), 1.0, Transform::Flipped180);
+
     loop {
         let status = event_loop.dispatch_new_events(|event| {
             if let WinitEvent::Input(input) = event {
@@ -75,13 +85,31 @@ pub fn run(
             output.change_current_state(Some(mode), None, Some(Scale::Integer(1)), None);
             ipc_bridge::broadcast_output(&mut state, size.w, size.h, 1.0);
             refresh_layer_surfaces(&mut state);
+            crate::input::relayout(&mut state);
+            damage_tracker = OutputDamageTracker::new(size, 1.0, Transform::Flipped180);
         }
 
-        let damage = Rectangle::from_size(size);
+        state.finish_workspace_anim();
 
-        {
+        let damage = {
             let (renderer, mut framebuffer) = backend.bind()?;
-            render::render(&mut state, renderer, &mut framebuffer, size)?;
+            let output = state.primary_name().unwrap_or_default();
+            let viewport = state
+                .output_rect(&output)
+                .map(|rect| rect.loc)
+                .unwrap_or_default();
+            let damage = render::render(
+                &mut state,
+                renderer,
+                &mut framebuffer,
+                &mut damage_tracker,
+                render::Target {
+                    name: &output,
+                    viewport,
+                    size,
+                },
+                BUFFER_AGE,
+            )?;
 
             // 必须在 submit 之前完成客户端事件分发
             if let Some(stream) = socket.accept()? {
@@ -91,12 +119,16 @@ pub fn run(
             }
             display.dispatch_clients(&mut state)?;
             display.flush_clients()?;
-        }
+            damage
+        };
 
         let time = state.elapsed_ms();
         render::send_frame_callbacks(&state, time);
 
-        backend.submit(Some(&[damage]))?;
+        // 没有变化就不交换缓冲，省掉一次拷贝
+        if !damage.is_empty() {
+            backend.submit(Some(&damage))?;
+        }
 
         ipc_bridge::poll(&mut state);
     }

@@ -4,6 +4,8 @@
 // 高度 40px 与合成器的 exclusive zone 对应，宽度由 layer configure 下发。
 
 import { Theme } from "../../aos-shell-kit/ui/theme.slint";
+// 供 Rust 侧通过 `ui.global::<Theme>()` 切换明暗主题
+export { Theme }
 
 export component Bar inherits Window {
     in property <int> workspace: 0;

@@ -1,7 +1,7 @@
 # AOS 交互层 Shell 模块架构
 
-版本：0.3
-状态：C0 与主题/交互对齐已实现，C1 待实施
+版本：0.4
+状态：C0–C4 已实现（真机多输出与 DRM 出图待 VM 验收）
 范围：完整 Shell 模块全景 + 分期落地，C0 为第一个可运行里程碑
 
 ---
@@ -232,6 +232,7 @@ Smithay 0.7 已内置：`wayland::shell::wlr_layer::{WlrLayerShellHandler, WlrLa
 | Super+Left / Right | 聚焦左 / 右窗口 |
 | Super+Shift+Left / Right | 与左 / 右窗口交换位置 |
 | Super+Ctrl+L | 锁屏（C3 接 `aos-lock`） |
+| Super+Shift+D | 切换明暗主题 |
 | Super+A | 打开 / 关闭 Agent 面板 |
 | Ctrl+Alt+Delete | 关闭当前工作区全部窗口 |
 
@@ -240,7 +241,12 @@ Smithay 0.7 已内置：`wayland::shell::wlr_layer::{WlrLayerShellHandler, WlrLa
 10 个工作区。平铺窗口按当前方向等分（Super+J 切换横向 `Split::Row` / 纵向 `Split::Column`），
 浮动窗口居中叠放，全屏窗口独占可用区域。布局结果（尺寸与 `Activated` / `Fullscreen` 状态）
 写入每个 toplevel 的 `xdg_toplevel.configure`；浮动窗口不强制尺寸。
-点击窗口即聚焦并抬升到同工作区栈顶。跨输出布局留到 C4。
+点击窗口即聚焦并抬升到同工作区栈顶。
+
+多输出（C4）：输出按登记顺序从左到右摆放，窗口归属创建时指针所在的输出，
+每个输出在自己的可用区域内平铺；layer surface 跟随 `get_layer_surface` 时指定的输出，
+未指定则归主输出。工作区索引全局共享，切工作区时所有输出一起切换，
+过渡为 220ms ease-out 的横向滑动（旧工作区滑出、新工作区滑入）。
 
 ## 7. `aos-ipc` 协议
 
@@ -322,6 +328,26 @@ C0 只实现：`WorkspaceChanged`、`SurfaceFocused`、`OutputResized`、`Switch
 - 每帧渲染结束后把像素写入客户端 `wl_buffer`，发送 `ready`
 - 剪贴板：`SelectionHandler` 捕获 `wl_data_device` 文本选择，保留最近 50 条到
   `$XDG_STATE_HOME/aos/clipboard.json`
+
+### 8.7 多输出、主题与性能（C4）
+
+- **输出布局**：`OutputEntry` 记录虚拟桌面坐标，`add_output`/`remove_output` 后按顺序
+  从左到右重排；输出消失时把该输出的窗口与 layer surface 迁回主输出并重新 configure。
+  指针相对移动按虚拟桌面总范围约束。
+- **主题**：`Event::ThemeChanged { dark }` / `Request::ToggleTheme` 走 IPC，
+  `Super+Shift+D` 或 IPC 请求触发；合成器把选择持久化到 `$XDG_STATE_HOME/aos/theme`，
+  新订阅的 Shell 进程会立即收到当前值。`theme.slint` 的色板由 `dark` 派生，
+  各进程只调用 `ui.global::<Theme>().set_dark(...)`，不在 Rust 侧复制颜色。
+- **任务切换器**：实现 `ext-foreign-toplevel-list-v1`（`wlr-foreign-toplevel-management`
+  的标准化继任者），窗口创建/标题变化/关闭时同步 `title` 与 `app_id`。
+- **damage**：winit 后端用 `OutputDamageTracker` 只提交变化区域（winit 不暴露缓冲年龄，
+  按双缓冲取 age=2）；DRM 后端沿用 `DrmCompositor` 自带的 damage 跟踪与部分提交。
+  有截图请求时强制整帧渲染，因为回读依赖 framebuffer 的完整内容。
+- **Slint GL 渲染评估**：`aos-shell-kit` 当前用 Slint 软件渲染器把像素写进 `wl_shm`，
+  5 个 Shell 进程合计 CPU 开销主要来自整窗重绘（顶栏 40px 高，单帧约 1280×40）。
+  切到 Slint GL 需要把 EGLImage/`wl_buffer` 与自有 EGL 上下文打通，收益不足以抵消
+  多进程各自持有 GL 上下文的复杂度（内存、驱动兼容性），C4 决定**继续用软件渲染**；
+  后续若出现 4K 全屏动画掉帧，再单独评估 `FemtoVG` + `wl_drm` 路径。
 
 ## 9. 启动与生命周期
 
@@ -561,7 +587,8 @@ exec dbus-run-session -- sway --config /etc/sway/config
 | libseat 需要真实 logind 会话，164 无法端到端 | 只做编译与失败路径验证，出图验证进 VM |
 | `Type=notify` 在无 `NOTIFY_SOCKET` 时报错 | `sd_notify` 返回值忽略，只 `debug!` |
 | 多输出同时渲染导致同一 surface 多次 frame callback | `send_frame_callbacks` 仍每帧一次，按 surface 去重 |
-| 主输出尺寸变化影响布局 | `output_size` 仅在主输出变化时更新，其余输出只登记 |
+| 主输出尺寸变化影响布局 | 每个输出各自记录虚拟桌面位置与尺寸，窗口按所属输出重新布局 |
+| 锁屏客户端崩溃后会话无人接管 | 保持锁定并清掉失效 surface，500ms 后重新拉起 `aos-lock` |
 
 ## 15. 主题与交互：eDEX-UI + Omarchy（已落地）
 
@@ -569,9 +596,11 @@ exec dbus-run-session -- sway --config /etc/sway/config
 不引入 Electron 运行时，不复用 eDEX-UI 源码（GPL-3.0），只复刻视觉语言与键位语义。
 
 - 主题：`aos-shell-kit/ui/theme.slint` 为唯一色板，参照 eDEX-UI tron 主题
-  （`#05080d` 底、`#aacfd1` 前景、Fira Mono、1px 细线、方括号分段）。
-  `aos-shell-bar/ui/bar.slint` 通过相对路径引用，后续 launcher / notifyd / lock 同样引用。
-  Rust 侧只保留 `aos-shell-kit::theme` 的尺寸与背景色常量，避免双重定义。
+  （`#05080d` 底、`#aacfd1` 前景、Fira Mono、1px 细线、方括号分段），
+  并提供派生的浅色色板（`Theme.dark = false`）。
+  `aos-shell-bar/ui/bar.slint` 通过相对路径引用，launcher / notifyd / agent-panel 同样引用。
+  Rust 侧只保留 `aos-shell-kit::theme` 的尺寸与背景色常量，避免双重定义；
+  明暗切换由合成器统一广播，见 §8.7。
 - 交互：`keybindings.rs` 定义 Omarchy 键位，`workspace.rs` 提供 10 工作区、
   横向/纵向平铺、浮动、全屏、移窗与交换，`input.rs` 负责焦点、点击抬升、Super+滚轮切工作区。
 - 终端命令：`AOS_TERMINAL` 环境变量覆盖，默认 `foot`（与 `os/packages/desktop.list` 一致）。

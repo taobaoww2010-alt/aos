@@ -7,7 +7,7 @@ slint::include_modules!();
 
 use aos_ipc::{Event, IpcClient, Request};
 use aos_shell_kit::app::{ShellAction, ShellApp, ShellEvent};
-use slint::{ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 use smithay_client_toolkit::seat::keyboard::{Keysym, Modifiers};
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};
 
@@ -125,7 +125,7 @@ impl PanelApp {
     }
 
     /// 拉取 IPC 事件，返回是否需要重绘
-    fn poll_ipc(&mut self) -> bool {
+    fn poll_ipc(&mut self, ui: &Panel) -> bool {
         let Some(client) = self.ipc.as_mut() else {
             return false;
         };
@@ -139,6 +139,9 @@ impl PanelApp {
                 }
                 Event::AgentPrompt { .. } => {
                     // 自己发出的提示词会回环，已在本地面板展示
+                }
+                Event::ThemeChanged { dark } => {
+                    ui.global::<Theme>().set_dark(dark);
                 }
                 _ => {}
             }
@@ -200,7 +203,7 @@ impl ShellApp for PanelApp {
             }
             ShellEvent::Tick => {
                 self.ensure_ipc();
-                if self.poll_ipc() {
+                if self.poll_ipc(ui) {
                     self.render(ui);
                 }
                 ShellAction::Continue
