@@ -27,7 +27,7 @@ upower
 pipewire
 pipewire-pulseaudio
 wireplumber
-alsa-ucm-conf
+alsa-ucm
 alsa-utils
 bluez
 

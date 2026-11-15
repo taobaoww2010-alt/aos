@@ -2,22 +2,7 @@
   "distSpecVersion": "1.1.0",
   "storage": {
     "rootDirectory": "/var/lib/registry",
-    "gc": true,
-    "retention": {
-      "delay": "24h",
-      "policies": [
-        {
-          "repositories": ["aos/os"],
-          "deleteReferrers": false,
-          "keepTags": [
-            {
-              "patterns": ["nightly-.*"],
-              "mostRecent": 14
-            }
-          ]
-        }
-      ]
-    }
+    "gc": true
   },
   "http": {
     "address": "0.0.0.0",
