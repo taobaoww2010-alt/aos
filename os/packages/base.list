@@ -37,3 +37,5 @@ python3-pip
 # 会话脚本用 dbus-run-session 起 user systemd 实例（dbus-daemon 包提供该命令）
 dbus-daemon
 dbus-tools
+# 合成器用 libseat 拿 seat/DRM 权限；没有 logind 会话的虚拟机里靠 seatd
+seatd

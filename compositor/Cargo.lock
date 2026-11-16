@@ -121,6 +121,23 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "winit",
+ "x11rb",
+]
+
+[[package]]
+name = "aos-hud"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "aos-ipc",
+ "aos-shell-kit",
+ "chrono",
+ "libc",
+ "slint",
+ "slint-build",
+ "smithay-client-toolkit",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -171,6 +188,7 @@ name = "aos-notifyd"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "aos-ipc",
  "aos-shell-kit",
  "serde",
  "serde_json",

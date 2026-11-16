@@ -10,8 +10,11 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
+
+use std::cell::RefCell;
 
 use anyhow::Context;
 use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
@@ -69,6 +72,8 @@ pub struct DrmBackend {
     renderer: Option<GlesRenderer>,
     gpu: Option<Gpu>,
     ready_notified: bool,
+    /// 已完成 page-flip 的 CRTC（由 DRM 事件源写入，渲染循环消费）
+    vblank_crtcs: Rc<RefCell<Vec<crtc::Handle>>>,
 }
 
 /// 事件循环共享数据
@@ -87,6 +92,7 @@ impl DrmBackend {
             renderer: None,
             gpu: None,
             ready_notified: false,
+            vblank_crtcs: Rc::new(RefCell::new(Vec::new())),
         }
     }
 
@@ -115,13 +121,18 @@ impl DrmBackend {
         let (device, notifier) = DrmDevice::new(fd.clone(), true)
             .map_err(|error| anyhow::anyhow!("初始化 DRM 设备失败：{error}"))?;
 
-        // DRM 的 vblank / page-flip 完成事件必须被消费，否则缓冲交换会卡住
+        // DRM 的 vblank / page-flip 完成事件必须被消费，否则缓冲交换会卡住；
+        // 这里只把完成的 CRTC 记下来，由渲染循环回填 swapchain。
+        let vblank_crtcs = self.vblank_crtcs.clone();
         if handle
             .insert_source(
                 notifier,
-                |event: DrmEvent, _: &mut Option<smithay::backend::drm::DrmEventMetadata>, _| {
-                    if let DrmEvent::Error(error) = event {
-                        warn!(%error, "DRM 事件错误");
+                move |event: DrmEvent,
+                      _: &mut Option<smithay::backend::drm::DrmEventMetadata>,
+                      _| {
+                    match event {
+                        DrmEvent::VBlank(crtc) => vblank_crtcs.borrow_mut().push(crtc),
+                        DrmEvent::Error(error) => warn!(%error, "DRM 事件错误"),
                     }
                 },
             )
@@ -217,6 +228,9 @@ impl DrmBackend {
 
     /// 渲染一帧到所有输出
     fn render(&mut self, state: &mut AosState) -> anyhow::Result<()> {
+        // 先把已完成的 page-flip 回填给 swapchain，否则缓冲槽很快就耗尽
+        let completed: Vec<crtc::Handle> = self.vblank_crtcs.borrow_mut().drain(..).collect();
+
         let Some(gpu) = self.gpu.as_mut() else {
             return Ok(());
         };
@@ -225,6 +239,14 @@ impl DrmBackend {
         };
         if gpu.outputs.is_empty() {
             return Ok(());
+        }
+
+        for crtc in completed {
+            if let Some(entry) = gpu.outputs.get_mut(&crtc) {
+                if let Err(error) = entry.compositor.frame_submitted() {
+                    debug!(%error, "回填已提交帧失败");
+                }
+            }
         }
 
         // 每个输出只绘制自己那一块虚拟桌面
@@ -256,11 +278,9 @@ impl DrmBackend {
                 continue;
             }
 
-            if let Err(error) = entry
-                .compositor
-                .queue_frame(())
-                .and_then(|()| entry.compositor.commit_frame())
-            {
+            // queue_frame 内部会提交原子请求；commit_frame 只用于「提交挂起」的特殊场景，
+            // 这里再调一次会因为 next_frame 已被取走而报 EmptyFrame。
+            if let Err(error) = entry.compositor.queue_frame(()) {
                 warn!(%error, "提交 DRM 帧失败");
                 entry.compositor.reset_buffer_ages();
                 continue;
