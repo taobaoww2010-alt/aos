@@ -1,13 +1,10 @@
-# 上游参考代码，不进入本仓库
-reference/
-
-# 构建产物与缓存
+# 构建产物
+compositor/target/
+build/shell/
 build/output/
 build/snapshots/
-build/cache/
-*.qcow2
-*.raw
-*.iso
-*.tar.zst
+
+# 参考源码（体积大，本地保留）
+reference/
 
 .DS_Store
