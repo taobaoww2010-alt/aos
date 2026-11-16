@@ -37,15 +37,21 @@ RUN set -euo pipefail; \
     done
 
 # 3. AOS 系统层文件（/etc、/usr 覆盖）
+# 同时修正账号库权限：useradd 在构建环境里会把 passwd/group 改写成 0600，
+# 这会让普通用户查不到自己，进而导致会话 D-Bus 启动失败。
 COPY os/rootfs/ /
 RUN set -euo pipefail; \
     chmod 0755 /usr/libexec/aos/aos-session /usr/libexec/aos/aos-firstboot; \
     getent passwd greeter >/dev/null || useradd --system --home-dir /var/lib/greetd --shell /usr/sbin/nologin greeter; \
+    chmod 0644 /etc/passwd /etc/group; \
+    chmod 0000 /etc/shadow /etc/gshadow; \
     systemctl enable greetd.service; \
     systemctl enable seatd.service; \
     systemctl enable sshd.service; \
     systemctl enable aos-firstboot.service; \
-    systemctl set-default graphical.target
+    systemctl set-default graphical.target; \
+    chmod 0644 /etc/passwd /etc/group; \
+    chmod 0000 /etc/shadow /etc/gshadow
 
 # 4. 版本标记
 RUN printf 'AOS_VERSION=%s\nAOS_CHANNEL=%s\n' "${AOS_VERSION}" "${AOS_CHANNEL}" \

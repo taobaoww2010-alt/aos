@@ -8,6 +8,12 @@
 
 set -euo pipefail
 
+# 非交互式 SSH / systemd 调用时不会加载 ~/.cargo/env，手动补 PATH
+if ! command -v cargo >/dev/null && [[ -f $HOME/.cargo/env ]]; then
+  # shellcheck disable=SC1091
+  . "$HOME/.cargo/env"
+fi
+
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 PROFILE=${PROFILE:-release}
 OUT=${OUT:-$ROOT/build/shell}

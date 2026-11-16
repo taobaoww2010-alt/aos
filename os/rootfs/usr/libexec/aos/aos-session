@@ -2,9 +2,12 @@
 # AOS 图形会话入口
 #
 # greetd 登录后由 tuigreet 调起本脚本：
-# 1. 起一个会话总线（systemd --user 需要）；
-# 2. 启动 aos-shell.target（合成器 + 顶栏 + 三块 HUD + 通知中心）；
-# 3. target 以合成为锚点（BindsTo），合成器退出后 --wait 返回，greetd 回到登录界面。
+# 1. 启动 aos-shell.target（合成器 + 顶栏 + 三块 HUD + 通知中心）；
+# 2. target 以合成为锚点（BindsTo），合成器退出后 --wait 返回，greetd 回到登录界面。
+#
+# 不能套 dbus-run-session：它会另起一条会话总线，systemctl --user 在里面
+# 找不到 org.freedesktop.systemd1，激活失败后整个会话秒退。
+# systemctl --user 直接走 XDG_RUNTIME_DIR 下的 user manager 私有 socket。
 #
 # 镜像里没有自研合成器时回退到 sway，保证旧镜像仍可进桌面。
 
@@ -14,9 +17,10 @@ export XDG_CURRENT_DESKTOP=AOS
 export XDG_SESSION_DESKTOP=aos
 export XDG_SESSION_TYPE=wayland
 export MOZ_ENABLE_WAYLAND=1
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 
 if [ -x /usr/libexec/aos/aos-comp ]; then
-    exec /usr/bin/dbus-run-session -- systemctl --user --wait start aos-shell.target
+    exec /usr/bin/systemctl --user --wait start aos-shell.target
 fi
 
 exec /usr/bin/dbus-run-session -- sway --config /etc/sway/config

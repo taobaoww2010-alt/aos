@@ -10,5 +10,13 @@ if getent passwd aos >/dev/null; then
     exit 0
 fi
 
-useradd --create-home --groups wheel,seat,video,render --shell /bin/bash aos
+# 只加 /etc/group 里真实存在的组：video/render 在 bootc 镜像里只存在于
+# /usr/lib/group，useradd 读不到会直接失败；DRM 设备由 seatd 以 root 身份代开，
+# 不依赖 video 组权限。
+useradd --create-home --groups wheel,seat --shell /bin/bash aos
 echo 'aos:aos' | chpasswd
+
+# useradd 会以当前 umask 重写账号库，这里恢复成 Fedora 默认权限，
+# 否则普通用户读不到 /etc/passwd，会话内 D-Bus 起不来。
+chmod 0644 /etc/passwd /etc/group
+chmod 0000 /etc/shadow /etc/gshadow

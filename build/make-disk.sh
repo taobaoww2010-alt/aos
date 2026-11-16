@@ -24,7 +24,12 @@ fi
 
 mkdir -p "$OUT"
 
-"$ENGINE" pull --tls-verify=false "$IMAGE"
+# 本地已导入的镜像不必再拉
+if "$ENGINE" image exists "$IMAGE"; then
+  echo "使用本地镜像 $IMAGE"
+else
+  "$ENGINE" pull --tls-verify=false "$IMAGE"
+fi
 
 "$ENGINE" run --rm --privileged --network host \
   -v /var/lib/containers/storage:/var/lib/containers/storage \

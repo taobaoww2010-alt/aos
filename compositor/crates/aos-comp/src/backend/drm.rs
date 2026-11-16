@@ -125,17 +125,12 @@ impl DrmBackend {
         // 这里只把完成的 CRTC 记下来，由渲染循环回填 swapchain。
         let vblank_crtcs = self.vblank_crtcs.clone();
         if handle
-            .insert_source(
-                notifier,
-                move |event: DrmEvent,
-                      _: &mut Option<smithay::backend::drm::DrmEventMetadata>,
-                      _| {
-                    match event {
-                        DrmEvent::VBlank(crtc) => vblank_crtcs.borrow_mut().push(crtc),
-                        DrmEvent::Error(error) => warn!(%error, "DRM 事件错误"),
-                    }
-                },
-            )
+            .insert_source(notifier, move |event: DrmEvent, _: &mut Option<smithay::backend::drm::DrmEventMetadata>, _| {
+                match event {
+                    DrmEvent::VBlank(crtc) => vblank_crtcs.borrow_mut().push(crtc),
+                    DrmEvent::Error(error) => warn!(%error, "DRM 事件错误"),
+                }
+            })
             .is_err()
         {
             warn!("DRM 事件源注册失败");

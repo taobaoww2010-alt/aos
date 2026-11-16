@@ -13,15 +13,23 @@ TAG=${TAG:-nightly-$(date +%Y%m%d)}
 CHANNEL=${CHANNEL:-rolling}
 VERSION=$(<"$ROOT/VERSION")
 
+# 优先 podman：bootc-image-builder 只读 podman 的容器存储
 if [[ -n ${ENGINE:-} ]]; then
   engine=$ENGINE
-elif command -v docker >/dev/null; then
-  engine=docker
 elif command -v podman >/dev/null; then
   engine=podman
+elif command -v docker >/dev/null; then
+  engine=docker
 else
   echo "需要 docker 或 podman" >&2
   exit 1
+fi
+
+engine_args=()
+if [[ $engine == podman ]]; then
+  # Ubuntu 22.04 的 podman 3.4 rootless 无法为 /etc/resolv.conf 建挂载点，
+  # 且 OCI 格式会忽略 SHELL 指令；chroot 隔离 + docker 格式可绕开两者。
+  engine_args+=(--isolation chroot --format docker)
 fi
 
 cd "$ROOT"
@@ -33,6 +41,7 @@ fi
 
 "$engine" build \
   --pull \
+  "${engine_args[@]}" \
   --build-arg "AOS_VERSION=$VERSION" \
   --build-arg "AOS_CHANNEL=$CHANNEL" \
   -f os/Containerfile \
