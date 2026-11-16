@@ -1,0 +1,14 @@
+#!/bin/bash
+# 首次启动准备：创建默认桌面用户
+#
+# bootc 镜像本身不带普通用户，而 greetd 需要可登录账号。
+# 演示镜像默认创建 aos/aos，正式发布应改为安装时注入密钥或走首次配置向导。
+
+set -euo pipefail
+
+if getent passwd aos >/dev/null; then
+    exit 0
+fi
+
+useradd --create-home --groups wheel --shell /bin/bash aos
+echo 'aos:aos' | chpasswd

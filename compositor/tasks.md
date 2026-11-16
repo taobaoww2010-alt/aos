@@ -220,6 +220,17 @@
 - [x] systemd 单元 `aos-hud-bottom|left|right.service`（底栏先起）
 - [x] 164 Xvfb 验证：点击 A / BACK / SPACE / ENTER / Shift+`;` 均正确注入
 
+## C5：系统镜像交付（已落地）
+
+- [x] `build/build-shell.sh`：release 构建 7 个 Shell 二进制到 `build/shell/`
+- [x] `build/build-image.sh` 默认先构建 Shell；`.dockerignore` / 同步脚本排除大目录与产物
+- [x] `os/Containerfile`：安装二进制、建 `/usr/bin` 软链、enable `aos-firstboot`
+- [x] greetd 会话入口改绝对路径；`aos-session` 用 `/usr/bin/dbus-run-session`
+- [x] `aos-shell.target` 加 `BindsTo=aos-comp.service`，合成器退出即回登录界面
+- [x] `aos-firstboot` 首次启动创建演示用户 `aos/aos`
+- [x] 包清单补 `dbus-daemon`（提供 `dbus-run-session`）
+- [x] 镜像验证：二进制/动态库/单元语法/greetd 配置/首次启动单元
+
 ---
 
 ## 执行顺序（C0）

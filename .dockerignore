@@ -1,0 +1,12 @@
+# 镜像构建上下文排除项
+#
+# reference/ 是上游参考源码（几百 MB），compositor/target 是本地构建产物，
+# 都不需要进镜像；build/shell 必须保留，Containerfile 会复制它。
+
+.git
+.screenshots
+reference
+compositor/target
+build/output
+build/snapshots
+build/registry

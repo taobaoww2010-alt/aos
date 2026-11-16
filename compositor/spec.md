@@ -635,5 +635,26 @@ exec dbus-run-session -- sway --config /etc/sway/config
 - 嵌套后端（winit）在没有窗口管理器的 X11 环境（Xvfb + VNC）里拿不到输入焦点，
   键盘事件会全部落到根窗口；因此启动时和每次指针按下都直接调 `XSetInputFocus`，
   不能只依赖 winit 的 `focus_window`（它只给 WM 发 `_NET_ACTIVE_WINDOW`）。
+
+## 17. 系统镜像交付链路（已落地）
+
+目标：镜像里真的能进 AOS 桌面，而不是只有一套源码。
+
+- 构建链：`build/build-shell.sh`（release 构建 7 个 Shell 二进制 → `build/shell/`）
+  → `build/build-image.sh`（默认先调上一步，`SKIP_SHELL_BUILD=1` 可跳过）
+  → `os/Containerfile` 复制到 `/usr/libexec/aos` 并在 `/usr/bin` 建软链。
+- 包清单：补 `dbus-daemon`（`dbus-run-session` 由它提供，`dbus-tools` 不含该命令）。
+- 会话链：`greetd` → `tuigreet --cmd /usr/libexec/aos/aos-session`（必须绝对路径）
+  → `dbus-run-session -- systemctl --user --wait start aos-shell.target`。
+- `aos-shell.target` 用 `BindsTo=aos-comp.service` 把合成器作为会话锚点：
+  合成器退出后 target 停止，`--wait` 返回，greetd 回到登录界面。
+- 首次启动：`aos-firstboot.service`（`ConditionPathExists` 只跑一次）创建演示用户
+  `aos/aos` 并加入 wheel；正式发布应改为安装时注入密钥或首次配置向导。
+- 构建上下文：`.dockerignore` 排除 `reference/`、`compositor/target/`；
+  `sync-to-builder.sh` 也排除 `build/shell/`，避免同步时把产物删掉。
+- 已验证：镜像内 7 个二进制可执行、`ldd` 无缺失库、systemd 单元 `verify` 通过、
+  `greetd` 配置指向绝对路径、`dbus-run-session` 存在、首次启动单元已 enable。
+- 未验证（环境限制）：`make-disk.sh` 需要 rootful podman；164 无 QEMU，
+  真实启动出图留到有虚拟化的环境。
 - 验证：164 Xvfb 1280×800 截图；点击 A 注入 `a`，BACK / SPACE / ENTER /
   Shift+`;` → `:` 均生效。

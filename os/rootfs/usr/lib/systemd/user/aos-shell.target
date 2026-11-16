@@ -1,4 +1,8 @@
 [Unit]
 Description=AOS Shell 会话
-Wants=aos-comp.service aos-shell-bar.service aos-notifyd.service aos-hud-bottom.service aos-hud-left.service aos-hud-right.service
-After=aos-comp.service aos-shell-bar.service aos-notifyd.service aos-hud-bottom.service aos-hud-left.service aos-hud-right.service
+# 合成器是会话锚点：它退出（正常或崩溃后放弃重启）时整个 target 停止，
+# aos-session 里的 `systemctl --wait` 才会返回，greetd 回到登录界面。
+BindsTo=aos-comp.service
+After=aos-comp.service
+Wants=aos-shell-bar.service aos-notifyd.service aos-hud-bottom.service aos-hud-left.service aos-hud-right.service
+After=aos-shell-bar.service aos-notifyd.service aos-hud-bottom.service aos-hud-left.service aos-hud-right.service

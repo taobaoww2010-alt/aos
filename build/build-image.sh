@@ -26,6 +26,11 @@ fi
 
 cd "$ROOT"
 
+# 默认先把 Shell 二进制构建好；只想复用已有产物时设 SKIP_SHELL_BUILD=1
+if [[ ${SKIP_SHELL_BUILD:-0} != 1 ]]; then
+  "$ROOT/build/build-shell.sh"
+fi
+
 "$engine" build \
   --pull \
   --build-arg "AOS_VERSION=$VERSION" \

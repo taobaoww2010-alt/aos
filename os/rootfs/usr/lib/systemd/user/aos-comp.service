@@ -1,7 +1,6 @@
 [Unit]
 Description=AOS 合成器
-Documentation=https://github.com/gitsquared/edex-ui
-Before=aos-shell-bar.service
+Before=aos-shell-bar.service aos-hud-bottom.service aos-hud-left.service aos-hud-right.service
 PartOf=aos-shell.target
 
 [Service]

@@ -1,0 +1,42 @@
+#!/bin/bash
+# 构建 AOS Shell 二进制，并放进镜像构建上下文
+#
+# 产物目录：build/shell/，由 os/Containerfile 复制到 /usr/libexec/aos。
+# 用法：
+#   ./build/build-shell.sh
+#   PROFILE=debug ./build/build-shell.sh
+
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+PROFILE=${PROFILE:-release}
+OUT=${OUT:-$ROOT/build/shell}
+
+# 镜像里需要的可执行文件（与各 systemd 单元、launch.rs 的约定一致）
+BINARIES=(
+  aos-comp
+  aos-shell-bar
+  aos-hud
+  aos-launcher
+  aos-notifyd
+  aos-lock
+  aos-agent-panel
+)
+
+if [[ $PROFILE == release ]]; then
+  cargo_args=(--release)
+else
+  cargo_args=()
+fi
+
+echo "构建 Shell（$PROFILE）..."
+(cd "$ROOT/compositor" && cargo build --workspace "${cargo_args[@]}")
+
+rm -rf "$OUT"
+mkdir -p "$OUT"
+for bin in "${BINARIES[@]}"; do
+  install -m 0755 "$ROOT/compositor/target/$PROFILE/$bin" "$OUT/$bin"
+done
+
+echo "已输出到 $OUT："
+ls -1 "$OUT"

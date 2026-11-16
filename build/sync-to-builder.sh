@@ -15,6 +15,7 @@ rsync -az --delete \
   --exclude 'reference/' \
   --exclude 'build/output/' \
   --exclude 'build/snapshots/' \
+  --exclude 'build/shell/' \
   --exclude 'compositor/target/' \
   --exclude '.DS_Store' \
   "$ROOT/" "$REMOTE:$DEST/"

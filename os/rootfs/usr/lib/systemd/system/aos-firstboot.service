@@ -1,0 +1,14 @@
+[Unit]
+Description=AOS 首次启动准备（创建默认桌面用户）
+ConditionPathExists=!/var/lib/aos/firstboot.done
+Before=greetd.service
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/aos/aos-firstboot
+ExecStartPost=/usr/bin/mkdir -p /var/lib/aos
+ExecStartPost=/usr/bin/touch /var/lib/aos/firstboot.done
+
+[Install]
+WantedBy=multi-user.target
