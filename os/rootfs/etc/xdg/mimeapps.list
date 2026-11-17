@@ -1,0 +1,48 @@
+# AOS 默认应用关联（P0-8）
+#
+# 系统级默认值；用户可在 ~/.config/mimeapps.list 覆盖。
+# 桌面文件名与 os/packages/desktop.list 中的软件包对应：
+#   chromium-browser.desktop  chromium
+#   org.gnome.Nautilus.desktop  nautilus
+#   libreoffice-*.desktop      libreoffice-writer/calc/impress
+#   mpv.desktop                mpv
+#   imv.desktop                imv
+# Obsidian 不在 Fedora 仓库内，留待发布前用 Flatpak 或官方包补充。
+
+[Default Applications]
+x-scheme-handler/http=chromium-browser.desktop
+x-scheme-handler/https=chromium-browser.desktop
+text/html=chromium-browser.desktop
+application/pdf=chromium-browser.desktop
+
+inode/directory=org.gnome.Nautilus.desktop
+
+image/png=imv.desktop
+image/jpeg=imv.desktop
+image/gif=imv.desktop
+image/webp=imv.desktop
+image/bmp=imv.desktop
+image/tiff=imv.desktop
+image/svg+xml=imv.desktop
+
+audio/mpeg=mpv.desktop
+audio/flac=mpv.desktop
+audio/ogg=mpv.desktop
+audio/x-wav=mpv.desktop
+audio/mp4=mpv.desktop
+video/mp4=mpv.desktop
+video/x-matroska=mpv.desktop
+video/webm=mpv.desktop
+video/quicktime=mpv.desktop
+video/mpeg=mpv.desktop
+
+application/vnd.oasis.opendocument.text=libreoffice-writer.desktop
+application/vnd.oasis.opendocument.spreadsheet=libreoffice-calc.desktop
+application/vnd.oasis.opendocument.presentation=libreoffice-impress.desktop
+application/msword=libreoffice-writer.desktop
+application/vnd.openxmlformats-officedocument.wordprocessingml.document=libreoffice-writer.desktop
+application/vnd.ms-excel=libreoffice-calc.desktop
+application/vnd.openxmlformats-officedocument.spreadsheetml.sheet=libreoffice-calc.desktop
+application/vnd.ms-powerpoint=libreoffice-impress.desktop
+application/vnd.openxmlformats-officedocument.presentationml.presentation=libreoffice-impress.desktop
+application/rtf=libreoffice-writer.desktop

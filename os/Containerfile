@@ -32,9 +32,12 @@ RUN set -euo pipefail; \
 COPY build/shell/ /usr/libexec/aos/
 RUN set -euo pipefail; \
     chmod 0755 /usr/libexec/aos/*; \
-    for bin in aos-comp aos-shell-bar aos-hud aos-launcher aos-notifyd aos-lock aos-agent-panel; do \
+    for bin in aos-comp aos-shell-bar aos-hud aos-launcher aos-notifyd aos-lock aos-agent-panel aos-idle aos-capture aos-clipboard aos-control aos-menu aos-welcome aos-agentd aos-agent-chat aos-crash aos-skills aos-update aos-security; do \
       ln -sf "/usr/libexec/aos/$bin" "/usr/bin/$bin"; \
     done
+
+# 2.5 Skills 仓库（aos-skills 从这里列出与安装）
+COPY skills/ /usr/share/aos/skills/
 
 # 3. AOS 系统层文件（/etc、/usr 覆盖）
 # 同时修正账号库权限：useradd 在构建环境里会把 passwd/group 改写成 0600，
@@ -47,7 +50,9 @@ RUN set -euo pipefail; \
     chmod 0000 /etc/shadow /etc/gshadow; \
     systemctl enable greetd.service; \
     systemctl enable seatd.service; \
-    systemctl enable sshd.service; \
+    systemctl enable firewalld.service; \
+    systemctl enable aos-update-check.timer; \
+    systemctl disable sshd.service; \
     systemctl enable aos-firstboot.service; \
     systemctl set-default graphical.target; \
     chmod 0644 /etc/passwd /etc/group; \

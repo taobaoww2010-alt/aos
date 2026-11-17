@@ -65,7 +65,7 @@
 | 通知 | `aos-notifyd` | layer `overlay` | D-Bus 通知接收、弹窗、通知中心 | C2 |
 | 锁屏 | `aos-lock` | `ext-session-lock-v1` | 锁屏、解锁、会话保护 | C3 |
 | Agent 面板 | `aos-agent-panel` | layer `overlay` | 对话、任务状态、工具调用展示 | C3 |
-| HUD | `aos-hud` | layer `top`（左右栏 + 底栏） | eDEX-UI 复刻：SYSTEM / NETWORK / FILESYSTEM + Dvorak 屏幕键盘 | C4 |
+| HUD | `aos-hud` | layer `top`（左侧双列 + 底栏） | eDEX-UI 复刻：SYSTEM / NETWORK / FILESYSTEM + Dvorak 屏幕键盘 | C4 |
 
 共享库（非进程）：
 
@@ -291,10 +291,9 @@ C0 只实现：`WorkspaceChanged`、`SurfaceFocused`、`OutputResized`、`Switch
 - 中：焦点窗口标题（`SurfaceFocused` 更新，前缀 `::`）
 - 右：`VOL / NET / BAT` 状态占位 + `[ HH:MM ]` 时钟
 - 点击工作区方框 → IPC `SwitchWorkspace`
-- 视觉参照 eDEX-UI tron 主题：`#05080d` 底、`#aacfd1` 淡青前景、`#7fe3f0` 青色强调、
-  Fira Mono 等宽、1px 细线、四角 L 形角标与网格底纹。色板与装饰组件
-  （`CornerBrackets` / `GridBackdrop` / `Scanlines`）集中在 `aos-shell-kit/ui/theme.slint`，
-  Rust 侧只用 `aos-shell-kit::theme` 的尺寸与背景色常量
+- 视觉参照 eDEX-UI 2.2.2 tron-disrupted：`#0d1015` 底、`#a8ced0` 前景、`#394648` 1px 面板描边、
+  Fira Mono 等宽、无发光/无角标。色板与面板组件（`PanelFrame` / `PanelHeader`）
+  集中在 `aos-shell-kit/ui/theme.slint`，Rust 侧只用 `aos-shell-kit::theme` 的尺寸与背景色常量
 
 ### 8.2 `aos-launcher`（C2）
 
@@ -322,6 +321,7 @@ C0 只实现：`WorkspaceChanged`、`SurfaceFocused`、`OutputResized`、`Switch
 - layer `overlay`，右侧滑出面板，`keyboard_interactivity = Exclusive`
 - 与 `aos-agentd`（Agent 核心进程，独立规格）通过 IPC `AgentPrompt` / `AgentStatus` 交互
 - 本进程**不**直接调用 LLM，不直接执行工具，只做展示与输入
+- 用量区块只读 `<state>/agents/usage.json`（agentd 产出），5 秒轮询，不新增 IPC
 - 入口：`Super+A`（合成器 spawn，再次按下关闭）
 
 ### 8.6 截图与剪贴板（C3）
@@ -350,6 +350,105 @@ C0 只实现：`WorkspaceChanged`、`SurfaceFocused`、`OutputResized`、`Switch
   切到 Slint GL 需要把 EGLImage/`wl_buffer` 与自有 EGL 上下文打通，收益不足以抵消
   多进程各自持有 GL 上下文的复杂度（内存、驱动兼容性），C4 决定**继续用软件渲染**；
   后续若出现 4K 全屏动画掉帧，再单独评估 `FemtoVG` + `wl_drm` 路径。
+
+### 8.8 `aos-agentd` v0（M7 后端，headless）
+
+- 定位：智能体资讯守护进程，无 UI、不接 IPC；产出 `<state>/agents/<id>/knowledge.jsonl`
+  与 `<state>/agents/field.json`，供后续左栏星座 / 知识流读取
+- 配置：`$XDG_CONFIG_HOME/aos/agents.json`（回退 `~/.config/aos/agents.json`）优先；
+  用户配置不存在时读镜像内置 `/etc/aos/agents.json`；两者都没有才生成示例。
+  支持 `--config` / `--state-dir` / `--once`
+- 结构：`poll_seconds` + `agents[]`（`id/name/role/personality{interest,trust,rhythm,risk}/topics[]/sources[]`）；
+  source 为 `file|http`，各带 0..1 的 `trust`
+- 摄入：file 直读；http 调 `curl -fsSL --max-time 20`（不引入 HTTP 依赖）；
+  解析顺序 JSON Feed → RSS/Atom → 纯文本；HTML 去标签、压缩空白、摘要截断 280 字
+- 人格化：`relevance` 取话题命中率（标题权重 1.0、摘要 0.6）；
+  相关性门槛 `0.50 - 0.35*interest - 0.10*risk`；来源信任门槛 `0.25 + 0.45*trust - 0.25*risk`；
+  低于门槛进隔离，不计入知识库
+- 去重与冲突：链接优先、其次规范化标题；同键同摘要为重复，不同摘要记冲突
+- 轮询：单轮间隔 `poll_seconds * (1.6 - rhythm)`，因子限幅 0.5..1.5；`--once` 只跑一轮后退出
+- 快照：`field.json` 原子替换（`updated_at` + 每智能体 `state/knowledge/quarantined/conflicts/last_item/last_fetch`）
+- 部署：user 单元 `aos-agentd.service`（`PartOf=aos-shell.target`，失败 5s 重启，不依赖合成器）；
+  镜像内置 `/etc/aos/agents.json` 与 `/etc/aos/agents/notes.txt` 示例；
+  `build/build-shell.sh` 与 `os/Containerfile` 负责打包到 `/usr/libexec/aos` 并软链 `/usr/bin`
+- 未做：IPC `AgentStatus` 上报、左栏接入
+
+### 8.9 M7 Agent 用量、懒安装与 Quake 控制台（首批）
+
+- **数据流**：首启向导写 `$XDG_CONFIG_HOME/aos/welcome.json`（`agent` 字段）→ `aos-agentd`
+  启动及每 60 秒探测本地 Agent CLI，原子写 `<state>/agents/usage.json` → 面板只读展示。
+  不引入新 IPC，文件即快照，面板 5 秒轮询一次。
+- **安装探测**：按 PATH 查找 `opencode`；未安装时在 `note` 里给出
+  `aos-agentd --install opencode`，面板 USAGE 区块显示 `MISSING`。AOS 只集成 OpenCode
+  一个 Agent：开源、可审计，本地保留完整会话用量。
+- **用量来源**（只读本机数据，不访问网络）：
+  - 首选 SQLite：先执行 `opencode debug paths db` 取数据库路径（失败时在
+    `~/.local/share/opencode` 深度 2 内找 `*.db|*.sqlite|*.sqlite3`），用 `sqlite3`
+    读 `session_message`（`type='assistant'`，会话键 `session_id`）或旧库 `message`
+    （会话键 `sessionID`）的 `data` JSON，累加 `tokens.input/output/reasoning/cache`
+    与 `cost`；会话数为 `COUNT(DISTINCT 会话键)`，最近活动取数据库 mtime。
+  - 回退旧版 JSON：`~/.local/share/opencode/storage` 下的 `*.json` / `*.jsonl`，
+    按 mtime 取最近 600 个文件、单文件上限 32MB，逐条累加同样的 token 与 cost。
+  - 账号：存在 `~/.local/share/opencode/auth.json` 时显示 `LOCAL AUTH`。
+- **降级原则**：OpenCode 没有统一的额度接口，QUOTA / RESET 统一写 `N/A`，不猜测；
+  数据库或日志格式变化只影响用量字段，不影响资讯摄入。镜像需带 `sqlite` 包。
+- **懒安装**：`aos-agentd --install opencode`，优先 `npm install -g`，失败回退
+  `npm install -g --prefix ~/.local`；缺 npm 但存在 mise 时先 `mise use -g node@lts`；
+  两者都没有时提示离线需联网。安装不在开机流程里自动发生。
+- **Quake 控制台**：`Super+~` / `Super+Shift+~` 由合成器拦截，spawn
+  `AOS_QUAKE_TERMINAL`（默认 `foot --app-id=aos-quake`）并把下一个 toplevel 标记为 quake：
+  浮动、置顶、按输出可用区整宽、45% 高度（220..560px 限幅）。再次按键杀死子进程即关闭；
+  合成器 `reap_children` 负责回收。
+- **风险**：OpenCode 的本地数据库/日志格式属于内部实现，升级可能改变字段；解析器全部按
+  「找不到就降级」编写，后续按真实样例补充。
+
+### 8.10 M7 崩溃诊断与 Skills 仓库（第二批）
+
+- **崩溃诊断 `aos-crash`**：
+  - `list` 调 `coredumpctl list --no-pager --no-legend`。列顺序是
+    `TIME PID UID GID SIG COREFILE EXE [SIZE]`，TIME 含空格、systemd 259 起末尾多一列
+    core 大小；解析时先定位 `present/missing/none/journal/external/truncated`，再按偏移取
+    pid/uid/gid/sig/exe，尾部多余列忽略。
+  - `diagnose [PID|序号] [--ai]` 取最新或指定崩溃，收集 `coredumpctl info`、`rpm -qf`、
+    内核版本与最近安装包，生成 `~/.local/state/aos/crash/crash-<时间>-<pid>.md`，并原子写
+    `latest.json`（供面板显示 `CRASH` 行）。
+  - 信号解释覆盖 SIGSEGV / SIGBUS / SIGABRT / SIGKILL / SIGTERM / SIGILL / SIGFPE，
+    每条给出面向用户的下一步。`--ai` 读首启选择的 Agent，仅调用 `opencode run <prompt>`，
+    报告作为提示词参数传入；未安装或未选择时只在报告里写提示，不阻塞本地诊断。
+- **技能仓库 `aos-skills`**：
+  - 技能是带 YAML frontmatter（`name` / `description`）的目录，内容为 `SKILL.md` + `assets/`。
+  - 内置仓库 `skills/` 随镜像复制到 `/usr/share/aos/skills`，用户安装目录
+    `~/.local/share/aos/skills`；`list` 同名时用户版本优先，避免重复。
+  - `install <name> [--opencode]` 复制到用户目录；存在 `~/.config/opencode` 或显式
+    `--opencode` 时软链到 `~/.config/opencode/skills/<name>`（OpenCode 全局技能目录）。
+  - `new <app|plugin|theme> <name>` 生成 SKILL.md 与 `assets/` 骨架；`doctor` 检查目录，
+    包括 OpenCode 技能目录状态。
+  - 首批技能：`aos-app`（普通应用与 Slint Shell 组件）、`aos-plugin`（layer surface +
+    IPC + systemd 单元）、`aos-theme`（Theme 色板、明暗与持久化）。
+- **面板与菜单**：USAGE 区块追加 `CRASH` 行（信号 · 可执行文件名）；`menu.toml` 的 TRIGGER
+  组加入 `CRASH REPORT`（`aos-crash diagnose --ai`）与 `SKILLS`（`aos-skills list`）。
+- **风险**：coredump 需 systemd-coredump 正常存储，否则 `list` 为空；技能只按 OpenCode
+  的全局目录约定安装，其他 Agent 不做适配。
+
+### 8.11 M7 真实对话与用量（第三、四批）
+
+- **对话链路**：面板 `Request::AgentPrompt` → 合成器广播 `Event::AgentPrompt` →
+  `aos-agent-chat` 订阅执行 → `Request::AgentReply` → 合成器广播 `Event::AgentReply` →
+  面板追加 `::` 消息。状态用 `AgentStatus`（`BUSY` / `READY` / `ERROR`）驱动顶部状态条。
+- **对话后端**：`aos-agent-chat` 是独立 user 服务，挂在 `aos-shell.target` 下。
+  - Agent 选择：`~/.config/aos/welcome.json` 的 `agent`；只识别 `opencode`，未选择或未安装时
+    回退到 PATH 中的 `opencode`。
+  - 调用参数：`opencode run <prompt>`；工作目录为 HOME。
+  - 单条处理：CLI 在独立线程执行，主循环 150ms 轮询；处理中再来提示词立即回
+    `:: 上一条仍在处理`，不排队。非 0 退出、空输出、启动失败都转为可读错误。
+  - 限制：当前每次调用都是无上下文的单轮；多轮对话与服务重启恢复留待后续。
+- **用量与额度**：
+  - 用量由 agentd 从 OpenCode SQLite / 旧版 JSON 汇总（见 8.9），面板 TOKENS 行显示
+    `token 数 · 会话数 · $花费`，花费来自会话记录里的 `cost`。
+  - 额度：OpenCode 没有统一的额度接口，QUOTA / RESET 恒为 `N/A`；不再维护
+    `quota.json`，也不读取任何 OAuth token 或发起额度网络请求。
+  - 隐私：对话内容只交给本机 OpenCode CLI，AOS 不落盘对话正文。
+- **风险**：OpenCode CLI 参数或输出格式变化会影响对话；解析失败只影响用量展示。
 
 ## 9. 启动与生命周期
 
@@ -597,12 +696,11 @@ exec dbus-run-session -- sway --config /etc/sway/config
 决策：**桌面主题全部按 eDEX-UI 实现，保留自研顶栏；操作语义按 Omarchy。**
 不引入 Electron 运行时，不复用 eDEX-UI 源码（GPL-3.0），只复刻视觉语言与键位语义。
 
-- 主题：`aos-shell-kit/ui/theme.slint` 为唯一色板与装饰组件来源，复刻 eDEX-UI tron
-  的视觉语言：`#05080d` 底、`#aacfd1` 前景、`#7fe3f0` 青色强调、Fira Mono、
-  双层 1px 描边、四角 L 形角标（`CornerBrackets`）、40px 网格（`GridBackdrop`）
-  与 CRT 扫描线（`Scanlines`）；并提供派生的浅色色板（`Theme.dark = false`）。
-  顶栏工作区是无缝分段格子，启动器 / 通知 / Agent 面板 / 锁屏统一使用
-  分段标题、方括号标签、极淡行分隔线与角落角标。
+- 主题：`aos-shell-kit/ui/theme.slint` 为唯一色板与面板组件来源，复刻 eDEX-UI
+  tron-disrupted 2.2.2 的视觉语言：`#0d1015` 底、`#a8ced0` 前景、`#576c6e` 次级、
+  `#394648` 1px 面板描边、Fira Mono、无发光与角标；并提供派生的浅色色板
+  （`Theme.dark = false`）。顶栏工作区是无缝分段格子，启动器 / 通知 / Agent 面板 / 锁屏统一使用
+  面板标题条与细线分隔。
   `aos-shell-bar/ui/bar.slint` 通过相对路径引用，launcher / notifyd / agent-panel 同样引用。
   Rust 侧只保留 `aos-shell-kit::theme` 的尺寸与背景色常量，避免双重定义；
   明暗切换由合成器统一广播，见 §8.7。
@@ -618,11 +716,11 @@ exec dbus-run-session -- sway --config /etc/sway/config
 
 目标：按 eDEX-UI 2.2 + 实验主题 `tron-disrupted` + 社区 Dvorak 屏幕键盘复刻整屏。
 
-- 布局：左栏 300×530（SYSTEM）、右栏 300×530（NETWORK）、底栏 1280×230
+- 布局：左侧 340px 双列（SYSTEM 180 + NETWORK 160）、右侧主终端（foot）、底栏 1280×230
   （FILESYSTEM 43% + 键盘 57%），均为 layer `top` 且设置 `exclusive_zone`；
   合成器按 `layer_insets` 收缩可用区，窗口只在中间平铺。
-- 配色：单一淡青 `#aacfd1` / 底 `#05080d` / 面板 `#070b10`，取自 tron-disrupted 的
-  `colors.rgb` 与 `terminal.foreground/background`。
+- 配色：单一前景 `#a8ced0` / 底与面板 `#0d1015` / 描边 `#394648` / 次级 `#576c6e`，
+  直接采样自 eDEX-UI 2.2.2 tron-disrupted 截图。
 - 数据：`/proc/stat`、`/proc/meminfo`、`/proc/net/dev`、`/proc/net/tcp`、
   `/proc/mounts` + `statvfs`，全部实时读取，无假数据。
 - 键盘：Dvorak 五行（`keyboard.rs` 对应 `en-DVORAK.json`），Shift / Caps 状态机；
@@ -658,3 +756,522 @@ exec dbus-run-session -- sway --config /etc/sway/config
   真实启动出图留到有虚拟化的环境。
 - 验证：164 Xvfb 1280×800 截图；点击 A 注入 `a`，BACK / SPACE / ENTER /
   Shift+`;` → `:` 均生效。
+
+## 18. M2 系统控制中心（P0-2，已实施）
+
+### 18.1 范围与决策
+
+交付：顶栏状态区、`aos-control` 控制中心 overlay、系统控制 IPC、五个后端面板
+（音频 / 网络 / 蓝牙 / 显示 / 电源）。发布范围只做 Omarchy 日常闭环所需的操作，
+不做 PipeWire 图形化路由、防火墙、VPN。
+
+已定决策（不再另起守护进程）：
+
+1. **状态权威仍在 `aos-comp`**。新增 `system` 模块，在合成器内启动一个后台线程执行 CLI
+   并维护 `SystemSnapshot`；主循环只做非阻塞收包与广播，绝不因 `nmcli` / `bluetoothctl`
+   阻塞渲染。
+2. **不新增外部 crate**，只用 `std::process::Command`；所有外部命令带 2s 超时保护
+   （`run_timeout`：`try_wait` 轮询，超时 kill）。
+3. **后端可缺失**：每个子系统带 `available` 标志。无音频设备 / 无背光 / 无电池 /
+   无蓝牙适配器时，UI 显示 `N/A` 而不是报错或假数据。
+4. `aos-control` 是**按需 overlay**（由合成器 spawn，Esc 退出），不是常驻进程。
+5. 快捷键 `Super+E` 打开 / 关闭控制中心；顶栏状态区点击同样打开。
+
+### 18.2 协议扩展（`aos-ipc/src/proto.rs`）
+
+新增结构：
+
+```rust
+pub struct WifiNetwork { pub ssid: String, pub signal: u32, pub secure: bool, pub active: bool }
+pub struct BluetoothDevice { pub address: String, pub name: String, pub paired: bool, pub connected: bool }
+```
+
+`Event` 新增：
+
+```rust
+AudioChanged { available: bool, volume: u32, muted: bool, mic_muted: bool },
+NetworkChanged { available: bool, wifi_enabled: bool, ethernet: bool, ssid: String, signal: u32, ip: String },
+BluetoothChanged { available: bool, powered: bool, adapter: String },
+BatteryChanged { present: bool, percent: u32, charging: bool },
+BrightnessChanged { available: bool, percent: u32 },
+WifiList { items: Vec<WifiNetwork> },
+BluetoothDevices { items: Vec<BluetoothDevice> },
+SystemNotice { message: String },
+```
+
+`Request` 新增：
+
+```rust
+QuerySystem,
+ToggleControlCenter,
+SetVolume { percent: u32 },
+ToggleMute,
+ToggleMicMute,
+SetBrightness { percent: u32 },
+WifiSetEnabled { enabled: bool },
+WifiScan,
+WifiConnect { ssid: String, password: String },
+WifiDisconnect,
+BluetoothSetEnabled { enabled: bool },
+BluetoothScan,
+BluetoothToggleDevice { address: String },
+SetPowerProfile { profile: String },
+PowerAction { action: String },   // lock / logout / suspend / reboot / poweroff
+```
+
+`proto.rs` 增加往返单测（`system_messages_roundtrip`）。
+
+### 18.3 合成器 `system` 模块（新增 `crates/aos-comp/src/system.rs`）
+
+```rust
+pub struct SystemSnapshot {
+    pub audio_available: bool, pub volume: u32, pub muted: bool, pub mic_muted: bool,
+    pub network_available: bool, pub wifi_enabled: bool, pub ethernet: bool,
+    pub ssid: String, pub signal: u32, pub ip: String,
+    pub bluetooth_available: bool, pub bluetooth_powered: bool, pub bluetooth_adapter: String,
+    pub battery_present: bool, pub battery_percent: u32, pub battery_charging: bool,
+    pub brightness_available: bool, pub brightness: u32,
+    pub power_profile: String,
+}
+```
+
+线程与集成：
+
+- `SystemBridge { tx: Sender<Command>, rx: Receiver<Update>, snapshot: SystemSnapshot }`
+  由 `SystemBridge::start()` 在 `AosState::new` 中创建；线程 `recv_timeout(3s)`，
+  超时即刷新，收到命令先执行再刷新。
+- `system::poll(state)` 在 `ipc_bridge::poll` 开头调用：非阻塞排空 `rx`，
+  快照变化才广播对应事件，列表事件直接广播。
+- `system::handle_request(state, request) -> bool` 处理 §18.2 中除
+  `ToggleControlCenter` / `QuerySystem` 外的全部请求；`QuerySystem` 补发完整快照。
+- `Subscribe` 回复追加 `system::broadcast_all`。
+- `AosState` 新字段：`pub system: SystemBridge`、`pub control_center: Option<Child>`。
+
+命令映射（全部在后台线程执行）：
+
+| 能力 | 读取 | 写入 |
+|---|---|---|
+| 音量 | `wpctl get-volume @DEFAULT_AUDIO_SINK@` / `...SOURCE@` | `wpctl set-volume ... N%`、`wpctl set-mute ... toggle` |
+| 网络 | `nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status`、`nmcli radio wifi`、`hostname -I` | `nmcli radio wifi on/off`、`nmcli device wifi connect <ssid> password <pw>`、`nmcli device disconnect <wifi-dev>` |
+| Wi-Fi 列表 | `nmcli -t -f SSID,SIGNAL,SECURITY,ACTIVE device wifi list`（按 `\:` 反转义、去空、按 SSID 去重） | — |
+| 蓝牙 | `bluetoothctl show`、`bluetoothctl devices` + `devices Connected` / `devices Paired` | `bluetoothctl power on/off`、`pair` → `connect`、`disconnect` |
+| 电量 | `upower -e` 选 battery → `upower -i <path>` 解析 `percentage:` / `state:` | — |
+| 亮度 | `brightnessctl -m` 过滤 `class == backlight`（无则 available=false） | `brightnessctl set N%` |
+| 电源模式 | `powerprofilesctl get`（无命令则不可用） | `powerprofilesctl set <profile>` |
+| 电源动作 | — | `loginctl terminate-user`、`systemctl suspend/reboot/poweroff`；锁屏走 `launch::spawn_lock` |
+
+`run_timeout` 统一 2s；`bluetoothctl --timeout 6 scan on` 例外用 8s。
+连接失败等错误写入 `Event::SystemNotice`（中文短句）。
+
+### 18.4 `aos-control` overlay（新增 crate）
+
+文件：`Cargo.toml`、`build.rs`、`src/main.rs`、`ui/control.slint`；依赖与 `aos-clipboard` 相同。
+`ShellApp`：`namespace = "aos-control"`、`Layer::Overlay`、全屏 anchor、
+`KeyboardInteractivity::Exclusive`、`exclusive_zone = -1`。
+
+UI（1024×768 基准，面板 720×520 居中，eDEX 细线风格，复用 `Theme`）：
+
+- 左侧 130px 页签：音频 / 网络 / 蓝牙 / 显示 / 电源；顶部 `AOS // CONTROL`。
+- 音频：大号百分比、`−` / `+` 按钮（5% 步进）、静音与麦克风开关；不可用时整块显示 `N/A`。
+- 网络：Wi-Fi 开关、当前连接（SSID / 信号 / IP）、扫描列表（点击连接，弹出密码输入
+  `TextInput`）、断开按钮；以太网状态只读展示。
+- 蓝牙：电源开关、扫描按钮、设备列表（已配对 / 已连接标记，点击配对或连接）。
+- 显示：亮度进度条 + `−` / `+`、25/50/75/100 快捷预设；不可用时 `N/A`。
+- 电源：电源模式三选一（可用时）、锁定 / 注销 / 挂起 / 重启 / 关机按钮，
+  后者需二次点击确认（同一按钮 3s 内再点才执行）。
+- 键盘：`Esc` 退出；`1..5` 切页签；滑动条用 `TouchArea.mouse-x` +
+  `pointer-event` 实现拖动，点击轨道直接跳转。
+- 所有操作只发 IPC 请求，不直接执行命令；状态只来自事件。
+
+### 18.5 顶栏状态区
+
+`bar.slint` 在时钟左侧新增状态区（点击回调 `open-control`）：
+
+- `VOL 65` / `VOL --`（静音显示 `MUTE`）、`NET eth|wifi|off`、`BT on|off`（不可用隐藏）、
+  `BAT 80` + 充电标记（无电池隐藏）、`AGT`（Agent 运行中显示）、`UPD` 占位（M4 后才会有事件）。
+- `main.rs`：`on_open_control` → `Request::ToggleControlCenter`；处理
+  `AudioChanged` / `NetworkChanged` / `BluetoothChanged` / `BatteryChanged` 更新属性。
+
+### 18.6 快捷键与进程生命周期
+
+- `keybindings.rs`：`Super+E` → `Action::ControlCenter`；`input.rs` →
+  `launch::toggle_control_center(state)`。
+- `launch.rs`：`AOS_CONTROL` 环境变量覆盖，默认 `aos-control`；与启动器相同的
+  “存在即关闭、退出即回收”语义，`reap_children` 回收。
+- `build/build-shell.sh`、`os/Containerfile` 的二进制列表加入 `aos-control`。
+
+### 18.7 验证
+
+1. 164 构建机：`cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings`、
+   `cargo test -p aos-ipc`、`cargo build --workspace --release` 全绿。
+2. 灰度部署：`aos-comp` / `aos-shell-bar` / `aos-control` 放 VM `/tmp`，
+   `aos-comp` drop-in 增加 `AOS_CONTROL=/tmp/aos-control`，重启合成器与全部 Shell 客户端。
+3. VNC 验收：
+   - `Super+E` 与点击顶栏状态区都能打开控制中心，`1..5` 切页签，`Esc` 退出；
+   - 网络页：关闭 / 开启 Wi-Fi 后 `nmcli radio wifi` 同步变化，顶栏 `NET` 跟随；
+     以太网连接与 IP 显示正确；
+   - 音频 / 显示 / 蓝牙 / 电池：在无对应硬件的 VM 上显示 `N/A` / 隐藏图标，
+     不崩溃；后端命令返回后顶栏在 3s 内刷新；
+   - 电源页：锁定按钮拉起 `aos-lock`；重启 / 关机只验证二次确认 UI（不实际执行）。
+4. 更新 `ROADMAP.md` M2 勾选与验收记录，输出 M2 摘要。
+
+### 18.8 风险
+
+| 风险 | 处置 |
+|---|---|
+| `nmcli device wifi connect` 阻塞数十秒 | 在系统线程执行，主循环不等待 |
+| VM 无音频设备 / 背光 / 电池 / 蓝牙适配器 | 统一 `available=false`，UI 显示 `N/A` 并记录硬件限制 |
+| `bluetoothctl` 在服务未启动时挂起 | `run_timeout` 2s 强制 kill，扫描 8s |
+| 密码输入抢键盘焦点 | overlay 已 `Exclusive`；密码框 `TextInput` 默认聚焦，Esc 关闭前清空 |
+| 顶栏状态频繁重绘 | 仅快照变化时广播，顶栏按字段更新 |
+
+## 19. M4 更新与安全默认值（P0-6 / P0-7，已实施）
+
+### 19.1 范围与决策
+
+交付：`aos-update`（bootc 升级 / 回滚 / 通道 / 固件）、系统更新检查定时器、
+顶栏 `UPD` 徽标、`aos-security`（SSH 开关 / 定时免密 sudo / 防火墙状态）、
+控制中心 SECURITY 页、镜像安全默认值。
+
+已定决策：
+
+1. **更新检查与桌面解耦**：`aos-update check` 需要 root 且访问镜像仓库，由 systemd
+   定时器执行并把结论写到 `/var/lib/aos/update-status.json`；合成器只读缓存，
+   用户会话不直接访问 registry，也不需要提权。
+2. **不新增 crate 依赖**：两个 CLI 只用 `std::process::Command` 调 `bootc` /
+   `fwupdmgr` / `systemctl` / `firewall-cmd`，序列化沿用 workspace 的 serde。
+3. **安全默认值在镜像层**：`sshd` 默认不 enable；firewalld 的 public zone 不开放
+   任何服务（默认拒绝入站）。SSH 只能由用户显式开启。
+4. **SSH 开启即加固**：`aos-security ssh on` 写 `sshd_config.d/90-aos.conf`
+   （禁密码、禁 root、仅公钥、`MaxAuthTries 3`、`MaxStartups 3:30:10`、
+   `LoginGraceTime 20`），`sshd -t` 通过后才启用服务并放行防火墙。
+5. **免密 sudo 有期限**：规则写到 `/etc/sudoers.d/90-aos-timed`（`visudo -cf` 校验），
+   元数据写 `/etc/aos/sudo-grant.json`，用 `systemd-run --on-active=<时长>`
+   到期执行 `aos-security sudo off`；`permanent` 不建定时器。
+6. `aos-security` 需要 root 的子命令自动 `sudo` 重执行；标准输入不是终端时用
+   `sudo -n`，桌面会话一键开启失败会立即返回“需要管理员权限”而不是挂起。
+
+### 19.2 协议扩展
+
+`Event` 新增：
+
+```rust
+UpdateStatus { available: bool, version: String, channel: String },
+SecurityChanged { ssh_enabled: bool, firewall: bool, sudo_active: bool, sudo_until: String },
+```
+
+`Request` 新增：
+
+```rust
+QuerySecurity,
+SetSsh { enabled: bool },
+```
+
+`Subscribe` 时 `broadcast_all` 追加更新与安全状态；`QuerySystem` 同样补齐。
+
+### 19.3 `aos-update`
+
+| 子命令 | 行为 |
+|---|---|
+| `status [--json]` | 合并 `bootc status --json`、通道文件与检查缓存；无需 root |
+| `check [--json]` | `bootc upgrade --check`（120s 超时），写缓存（需 root） |
+| `upgrade` | `bootc upgrade`，更新缓存并提示重启（需 root） |
+| `rollback` | `bootc rollback`（需 root） |
+| `channel [stable\|edge]` | 写 `/etc/aos/update-channel`；按当前镜像引用换 tag 后 `bootc switch`（需 root） |
+| `firmware status\|update` | `fwupdmgr get-updates` / `fwupdmgr update -y`（update 需 root） |
+
+输出结构 `UpdateStatus { channel, version, available, booted, staged,
+staged_version, checked_at, error }`，兼容 bootc status 不同版本的字段布局
+（`status.staged` 与 `status.booted.staged` 都会尝试）。
+
+镜像集成：`os/packages/base.list` 增加 `firewalld`、`fwupd`；
+`aos-update-check.timer` 开机 5 分钟后首次执行，之后每 24 小时一次。
+
+### 19.4 `aos-security`
+
+| 子命令 | 行为 |
+|---|---|
+| `status [--json]` | 汇总 SSH / 防火墙 / 免密 sudo；无需 root |
+| `ssh on\|off\|status` | 开启（加固配置 + 启动 sshd + 防火墙放行）或关闭（停用 + 收回放行） |
+| `sudo 15m\|1h\|1d\|permanent\|off\|status` | 授予 / 撤销定时免密 sudo |
+| `firewall status` | 默认区域开放的服务与端口 |
+
+状态结构 `SecurityStatus { ssh_enabled, ssh_config, firewall_available,
+firewall_running, firewall_services, firewall_ports, sudo_active, sudo_permanent,
+sudo_until, sudo_user }`。
+
+### 19.5 合成器与 UI
+
+- `system.rs` 新增 `UpdateInfo` / `SecuritySnapshot`；后台线程每 600s 执行
+  `aos-update status --json`、每 15s 执行 `aos-security status --json`，
+  变化时广播；命令缺失时静默保持上一次状态。
+- `Request::SetSsh` 在系统线程执行 `aos-security ssh on|off`（20s 超时），
+  结果写 `SystemNotice`，随后立即刷新安全状态。
+- 顶栏：`update-available` 控制 `UPD` 徽标，文字为 `UPD <version>`。
+- 控制中心新增第六页 `SECURITY`：SSH 大号状态 + `ENABLE / DISABLE SSH` 按钮、
+  firewalld 运行状态、免密 sudo 到期时间；`1..6` 切页。
+
+### 19.6 镜像默认值
+
+- `os/rootfs/etc/ssh/sshd_config.d/90-aos.conf`：仅公钥 + 限速（sshd 默认不启动）。
+- `os/rootfs/etc/firewalld/zones/public.xml`：public zone 不声明任何服务。
+- `os/rootfs/etc/aos/update-channel`：默认 `stable`。
+- `os/rootfs/usr/lib/systemd/system/aos-update-check.{service,timer}`。
+- `os/Containerfile`：启用 `firewalld.service` 与 `aos-update-check.timer`，
+  `systemctl disable sshd.service`；软链补 `aos-update` / `aos-security`。
+
+### 19.7 验证
+
+1. 本地：`cargo fmt --all --check`、`cargo test -p aos-update -p aos-security`。
+2. 164：workspace `cargo clippy --all-targets -- -D warnings`、`cargo test`、
+   `build/build-shell.sh`（14 个二进制）。
+3. 单元：`systemd-analyze verify` 两个新单元；`aos-update channel`、`status` 在
+   无 bootc 的构建机上退化为“检查错误 / 不可用”，不 panic。
+4. VM：`systemctl is-enabled sshd` → disabled；`firewall-cmd --list-all` 无服务；
+   `sudo aos-security ssh on` 后 `sshd` active 且防火墙仅放行 ssh；
+   `sudo aos-security sudo 15m` 后 `sudo -n true` 成功，到期自动撤销；
+   控制中心 SECURITY 页可一键开关；顶栏 `UPD` 由定时器缓存驱动。
+5. 真实升级 / 回滚需要可用的 `aos-os:stable|edge` 镜像仓库，留待发布前验证。
+
+### 19.8 风险
+
+| 风险 | 处置 |
+|---|---|
+| `bootc upgrade --check` 语义随版本变化 | 先按输出文本判断，其次按成功 / 失败降级，并记录 `error` |
+| 桌面会话无 NOPASSWD 时一键开启 SSH 失败 | `sudo -n` 立即失败并回传提示；可先 `sudo aos-security sudo 15m` |
+| 免密 sudo 定时撤销依赖 systemd | `systemd-run` 失败时明确告警，`sudo off` 可手动撤销 |
+| 用户自建 firewalld 规则被镜像覆盖 | 只覆盖 `public` zone 文件；其他 zone 与运行时规则不受影响 |
+
+## 20. M5 命令菜单与默认应用（P0-8，已实施）
+
+### 20.1 范围与决策
+
+交付：`aos-menu` overlay（Install / Setup / Update / Trigger）、命令注册表
+`menu.toml`、默认应用与 `xdg-mime` 关联。验收入口 `Super+Space`。
+
+已定决策：
+
+1. **菜单与启动器分工**：`Super+Space` 打开命令菜单，`Super+Shift+Space` 仍直接
+   打开应用启动器；菜单内也提供 `LAUNCHER` 条目。Omarchy 的菜单/启动器是两层，
+   这里把“日常命令”和“找应用”分开，避免一个面板同时承担两种交互。
+2. **配置可热改**：菜单内容全部来自 `menu.toml`，修改后重新打开菜单即生效；
+   `AOS_MENU_CONFIG` 可指向用户自己的注册表。
+3. **不新增外部依赖**：`toml` crate 不在构建机离线缓存中，注册表只实现需要的
+   TOML 子集（`[menu]`、`[[section]]`、`[[section.item]]`、字符串 / 字面量 /
+   字符串数组），解析器与默认注册表一起编译进二进制，文件缺失时自动降级。
+4. **执行统一走 IPC**：菜单进程不直接启动应用；`command` 条目发 `Request::Launch`，
+   语义条目发对应请求（启动器 / 控制中心 / Agent / 主题 / 锁屏 / 最新通知），
+   由合成器注入 `WAYLAND_DISPLAY` 并统一记录日志。
+5. **默认应用在镜像层**：`/etc/xdg/mimeapps.list` 写系统级关联，用户可在家目录
+   覆盖；应用本体由 `os/packages/desktop.list` 安装。首版 `INSTALL` 组是这些
+   默认应用的入口；在 bootc 上按需加装软件包涉及镜像层变更，留待 M6/M8。
+
+### 20.2 注册表格式
+
+```toml
+[menu]
+title = "AOS // COMMAND"
+subtitle = "SUPER+SPACE"
+
+[[section]]
+id = "install"
+label = "INSTALL"
+hint = "应用"
+
+[[section.item]]
+label = "CHROMIUM"
+hint = "网页浏览器"
+command = ["chromium-browser"]
+```
+
+条目二选一：`command`（字符串数组，交给 `Request::Launch`）或 `ipc`
+（`launcher` / `control` / `agent` / `theme` / `lock` / `notification`）。
+空分组、无动作条目在解析后丢弃；未知表/键返回带行号的错误并退回内置注册表。
+
+默认内容：
+
+- INSTALL：Chromium、Nautilus、LibreOffice、mpv、磁盘工具、启动器
+- SETUP：控制中心、SSH 状态、临时免密 sudo、终端、编辑器、默认应用查看、主题
+- UPDATE：检查、升级、回滚、stable/edge 通道、固件
+- TRIGGER：截图菜单、全屏截图、剪贴板、Agent 面板、最新通知、锁屏
+
+### 20.3 `aos-menu` overlay
+
+文件：`Cargo.toml`、`build.rs`、`src/main.rs`、`src/registry.rs`、`ui/menu.slint`。
+`ShellApp`：`namespace = "aos-menu"`、`Layer::Overlay`、全屏 anchor、
+`KeyboardInteractivity::Exclusive`、`exclusive_zone = -1`。
+
+UI：全屏半透明遮罩，居中 760×470 面板（eDEX 细线风格，复用 `Theme`）：
+
+- 顶部标题、副标题与更新徽标（订阅 `UpdateStatus`，显示 `UPDATE <version>` /
+  `UP TO DATE`）。
+- 左侧 160px 四个分组，显示分组名与一句说明；当前分组高亮。
+- 右侧命令行：名称、说明、`RUN` / `IPC` 标记；选中行左侧青色竖条。
+- 键盘：`1..4` 切组、`↑↓` 选择、`Enter` 执行、`Esc` 退出；鼠标可点分组/命令行，
+  点遮罩关闭。
+- 执行成功后进程退出，由合成器回收；失败时在底部状态行提示。
+
+### 20.4 合成器接线
+
+- `keybindings.rs`：`Super+Space` → `Action::Menu`；`Super+Shift+Space` →
+  `Action::ToggleLauncher`。
+- `launch.rs`：`AOS_MENU` 覆盖可执行文件；`toggle_menu` 与 `toggle_control_center`
+  相同的“存在即关闭、退出即回收”语义，`reap_children` 回收。
+- `state.rs`：新增 `menu: Option<Child>`。
+
+### 20.5 默认应用
+
+`os/packages/desktop.list` 新增：`chromium`、`nautilus`、`libreoffice-writer`、
+`libreoffice-calc`、`libreoffice-impress`、`mpv`、`imv`、`gnome-disk-utility`、
+`xdg-utils`。
+
+`os/rootfs/etc/xdg/mimeapps.list`：
+
+| 类型 | 默认应用 |
+|---|---|
+| http / https / text/html / pdf | `chromium-browser.desktop` |
+| inode/directory | `org.gnome.Nautilus.desktop` |
+| image/* | `imv.desktop` |
+| audio/* / video/* | `mpv.desktop` |
+| ODF / MS Office | `libreoffice-writer|calc|impress.desktop` |
+
+Obsidian 不在 Fedora 仓库内，首版不预装，留待 Flatpak / 官方包补充。
+终端默认 `foot`，编辑器默认 `vim`，在菜单 SETUP 组提供入口。
+
+### 20.6 验证
+
+1. 本地：`cargo fmt --all --check`；`rustc --test` 运行注册表解析器（纯 std）。
+2. 164：`cargo clippy -p aos-menu -p aos-comp --all-targets -- -D warnings`、
+   `cargo test -p aos-menu -p aos-comp`、`build/build-shell.sh`。
+3. 灰度 VM：`Super+Space` 打开菜单，`1..4` 切组，执行截图/控制中心/启动器；
+   `Esc` 与遮罩点击关闭；`Super+Shift+Space` 仍打开启动器。
+4. 镜像：`verify-image.sh` 确认 `aos-menu` 依赖齐全、`/etc/aos/menu.toml` 与
+   `/etc/xdg/mimeapps.list` 存在；`xdg-mime query default` 返回预期应用。
+
+### 20.7 风险
+
+| 风险 | 处置 |
+|---|---|
+| 用户手改 `menu.toml` 语法错误 | 解析失败退回内置注册表并打印行号 |
+| 菜单命令依赖发行版桌面文件名 | `mimeapps.list` 与包清单同源维护，镜像校验检查存在性 |
+| 大体积应用（Chromium / LibreOffice）拉长镜像构建 | 只装首版默认应用，其余由菜单后续接入按需安装 |
+| `sudo` 命令在无终端时挂起 | 更新/安全类命令统一放进 `foot`，由终端提供 tty 与密码提示 |
+
+## 21. M6 安装器与首个发行版（P0-1，已实施）
+
+### 21.1 范围与决策
+
+交付：可安装 ISO、无人值守安装配置、首启向导（主题 / Agent）、发布脚本与校验和。
+验收目标：U 盘 / ISO 启动 → 加密安装 → 重启进入 AOS 桌面。
+
+已定决策：
+
+1. **复用 Anaconda，不自研安装器**。bootc-image-builder 的 `anaconda-iso` / `iso`
+   在当前版本都是无人值守安装介质，AOS 通过 kickstart 注入语言、键盘、时区、用户、
+   磁盘与 LUKS 参数；安装器本身不做交互式页面。
+2. **无人值守为主路径**。默认 `anaconda-iso` 安装到首个磁盘；`ISO_TYPE=iso` 保留
+   传统 ISO 类型。首版不提供语言/磁盘交互向导，也不支持双系统并存（写入
+   `clearpart --all`），这两项留待后续版本。
+3. **LUKS 走安装器**。`LUKS=<口令>` 展开为 `autopart --encrypted --passphrase=...`；
+   AOS 不在镜像内自建加密逻辑。
+4. **首启向导与安装器解耦**。安装器只负责账号与磁盘；首次登录后由
+   `aos-welcome` 选择主题与默认 Agent，配置写入用户家目录，主题系统（M3）
+   与 Agent 安装（M7）后续读取。
+5. **镜像内不再盲目创建演示用户**。`aos-firstboot` 只有在系统没有任何
+   uid ≥ 1000 的用户时才创建 `aos/aos`，ISO 安装的系统直接跳过。
+
+### 21.2 ISO 构建链路
+
+```
+build/build-image.sh            构建 bootc 镜像（PULL=0 支持离线复用基础镜像）
+        │  推送 127.0.0.1:5000
+        ▼
+build/build-iso.sh              rootful podman + bootc-image-builder
+        │  --type anaconda-iso（默认）/ iso
+        ▼
+build/output/iso/*.iso          无人值守 Anaconda 安装介质
+```
+
+- `build-iso.sh` 与 `make-disk.sh` 相同：要求 root、挂载
+  `/var/lib/containers/storage` 与输出目录、UDS 被禁用时 `--security-opt
+  type:unconfined_t`。
+- 默认 `--type anaconda-iso`（安装到首个磁盘，无人值守）；`ISO_TYPE=iso`
+  切换传统 ISO 类型。
+- 自定义安装把渲染后的 TOML 挂到 `/config.toml` 并传 `--config /config.toml`。
+- 构建机离线时 `PULL=0 ./build/build-image.sh` 跳过基础镜像拉取；ISO 默认
+  `PULL=1`，避免 rootful 存储里的旧标签。
+- 镜像 `os-release` 的 `VERSION_ID` 必须跟随基础 Fedora 版本（当前 44），
+  否则 bootc-image-builder 无法匹配 osbuild 的发行版定义；AOS 自身版本放在
+  `AOS_VERSION` 与 `PRETTY_NAME`。
+
+### 21.3 安装向导能力
+
+| 能力 | 实现方式 |
+|---|---|
+| 语言 | `LANG_CODE`（默认 `en_US.UTF-8`） |
+| 键盘 | `KEYBOARD`（默认 `us`） |
+| 时区 | `TIMEZONE`（默认 `Asia/Shanghai`，`--utc`） |
+| 用户 | `USER` / `PASSWORD`（加入 `wheel`） |
+| 磁盘 | `clearpart --all` + `autopart --type=lvm` |
+| LUKS | `LUKS=<口令>` → `autopart --encrypted` |
+| 双系统 | 首版不支持（无人值守必然清盘） |
+
+`kickstart` 使用 `text --non-interactive`；文本模式安装会把默认 target 设为
+`multi-user`，因此模板末尾用 `%post` 执行 `systemctl set-default graphical.target`，
+保证重启后直接进入 greetd 与 AOS 桌面。
+
+参数化安装示例：
+
+```bash
+sudo AUTOMATED=1 USER=amy PASSWORD='secret' LUKS='disk-pass' \
+     IMAGE=127.0.0.1:5000/aos/os:0.1 ./build/build-iso.sh
+```
+
+### 21.4 首启向导 `aos-welcome`
+
+- 新增 crate `aos-welcome`：`ShellApp`，`Layer::Overlay`、全屏 anchor、
+  `KeyboardInteractivity::Exclusive`、`exclusive_zone = -1`。
+- UI：640×380 面板，两行选择器：
+  - THEME：`AOS DEFAULT` / `DARK` / `LIGHT`
+  - AGENT：`OPENCODE`（AOS 只集成 OpenCode）
+  - `↑↓` 切换行、`←→` 切换值、`Enter` 完成；`Esc` 不允许跳过，底部提示。
+- 完成后写 `~/.config/aos/`：`welcome.json`、`theme`、`agent`、`welcome.done`。
+- 启动方式：`aos-welcome.service`（user unit）加入 `aos-shell.target` 的
+  `Wants`，`ConditionPathExists=!%h/.config/aos/welcome.done`，只在未完成时拉起。
+- 不依赖 IPC：向导本身不改系统状态，只落用户配置。
+
+### 21.5 发布产物
+
+`build/release.sh`：
+
+1. `build-image.sh` 构建并推送 `REGISTRY/REPO:TAG`；
+2. `sudo build-iso.sh` 产出安装 ISO；
+3. `WITH_QCOW2=1` 时额外产出 qcow2；
+4. 归还产物所有权，生成 `SHA256SUMS` 与 `RELEASE.txt`（版本、tag、镜像、时间）。
+
+### 21.6 验证
+
+1. 164：`cargo fmt --all --check`、workspace clippy `-D warnings`、`cargo test
+   --workspace` 通过；`build-shell.sh` 产出 19 个二进制。
+2. 镜像：`verify-image.sh` 确认 `aos-welcome` 依赖齐全、
+   `aos-welcome.service` 存在。
+3. 灰度 VM：手动拉起 `aos-welcome`，面板完整且 AGENT 只有 `OPENCODE`；`↓ Enter` 后
+   `welcome.json` 为 `theme=aos`、`agent=opencode`，进程退出、桌面恢复。
+4. ISO：`anaconda-iso` 验证「ISO 启动 → 自动部署 → 重启 → greetd →
+   `aos/aos` 登录 → AOS 桌面 → 首启向导」；加密安装验证「LUKS 解锁 →
+   直接进入 greetd → 桌面」；`%post` 修复版复验通过。发布产物为
+   `build/output/release/iso/aos-0.1-install.iso` 与 `SHA256SUMS`。
+5. 已知范围裁剪：当前 bootc-image-builder 的 `anaconda-iso` / `iso` 都是
+   无人值守介质，首版不提供交互式安装向导与双系统并存。
+
+### 21.7 风险
+
+| 风险 | 处置 |
+|---|---|
+| 无人值守 kickstart 与 bootc 安装器组合限制 | 保留 RHEL 文档验证过的最小命令集，并在 VM 实测 |
+| 双系统手动分区误删数据 | 首版不支持双系统，ISO 强制 `clearpart --all` |
+| 文本安装把默认 target 设为 multi-user | kickstart `%post` 恢复 `graphical.target` |
+| Anaconda 安装后无演示用户 | `aos-firstboot` 检测 uid ≥ 1000 后跳过创建 |
+| ISO 体积与构建时间 | 只产首版必需镜像，qcow2 作为可选产物 |
+| 主题 / Agent 选择尚无消费方 | 先落标准化配置文件，M3 / M7 读取，不改向导契约 |
+

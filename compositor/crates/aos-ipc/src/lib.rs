@@ -12,7 +12,7 @@ mod proto;
 mod server;
 
 pub use client::IpcClient;
-pub use proto::{Event, Request, SurfaceInfo};
+pub use proto::{BluetoothDevice, ClipboardItem, Event, Request, SurfaceInfo, WifiNetwork};
 pub use server::IpcServer;
 
 /// 默认 socket 路径。

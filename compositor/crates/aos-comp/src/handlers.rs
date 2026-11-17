@@ -10,6 +10,7 @@ use smithay::delegate_compositor;
 use smithay::delegate_data_device;
 use smithay::delegate_foreign_toplevel_list;
 use smithay::delegate_fractional_scale;
+use smithay::delegate_idle_notify;
 use smithay::delegate_layer_shell;
 use smithay::delegate_output;
 use smithay::delegate_seat;
@@ -34,6 +35,7 @@ use smithay::wayland::foreign_toplevel_list::{
     ForeignToplevelListHandler, ForeignToplevelListState,
 };
 use smithay::wayland::fractional_scale::{with_fractional_scale, FractionalScaleHandler};
+use smithay::wayland::idle_notify::{IdleNotifierHandler, IdleNotifierState};
 use smithay::wayland::output::OutputHandler;
 use smithay::wayland::selection::data_device::{
     ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
@@ -143,6 +145,13 @@ impl XdgShellHandler for AosState {
         let id = self.workspace.add(surface.clone(), output);
         info!(id, "新窗口");
 
+        // Quake 控制台是本次按键拉起的终端：标记为下拉窗口，铺满顶部
+        if self.quake_pending {
+            self.quake_pending = false;
+            self.workspace.mark_quake(id);
+            info!(id, "Quake 控制台窗口");
+        }
+
         // 对外发布 toplevel，任务切换器据此列出窗口
         let (title, app_id) = self
             .workspace
@@ -228,6 +237,7 @@ impl WlrLayerShellHandler for AosState {
             surface,
             layer,
             output: name,
+            requested: None,
         });
     }
 
@@ -265,6 +275,23 @@ impl AosState {
             return;
         }
 
+        // 记下客户端自己的尺寸请求（300x0 这类），后续独占区变化时要靠它重算。
+        // 注意必须读 current：commit 之后客户端请求已经从 pending 应用到 current。
+        let requested = with_states(surface, |states| {
+            states
+                .cached_state
+                .get::<LayerSurfaceCachedState>()
+                .current()
+                .size
+        });
+        if let Some(entry) = self
+            .layer_surfaces
+            .iter_mut()
+            .find(|entry| entry.surface.wl_surface() == surface)
+        {
+            entry.requested = Some(requested);
+        }
+
         let size = self.layer_configure_size(&layer);
         layer.with_pending_state(|state| {
             state.size = Some(size);
@@ -273,6 +300,9 @@ impl AosState {
         info!(width = size.w, height = size.h, "下发 layer configure");
         // 新的独占区会改变窗口可用区域（顶栏、左右 HUD、屏幕键盘）
         crate::input::relayout(self);
+        // 已有 layer 的独占区会压缩后启动的 layer 的高度，这里统一重算一次，
+        // 避免开机时先启动的 HUD 一直停在「未扣除底栏」的高度。
+        crate::backend::refresh_layer_surfaces(self);
 
         // 独占键盘的 layer（启动器）在首次 configure 时接管焦点
         let interactivity = with_states(surface, |states| {
@@ -293,13 +323,25 @@ impl AosState {
     /// 客户端在首次 commit 前调用 set_size，此时值在 pending state 里；
     /// 为 0 的维度表示「铺满可用空间」：同时锚定上下时扣除顶栏与键盘的独占区。
     pub(crate) fn layer_configure_size(&self, surface: &LayerSurface) -> Size<i32, Logical> {
-        let (requested, anchor) = with_states(surface.wl_surface(), |states| {
+        let pending = with_states(surface.wl_surface(), |states| {
             let mut cached_state = states.cached_state.get::<LayerSurfaceCachedState>();
             let cached = cached_state.pending();
             (cached.size, cached.anchor)
         });
+        // 优先用首次 commit 时记下的客户端请求：configure 会覆盖协议状态里的 size
+        let requested = self
+            .layer_surfaces
+            .iter()
+            .find(|entry| entry.surface.wl_surface() == surface.wl_surface())
+            .and_then(|entry| entry.requested)
+            .unwrap_or(pending.0);
         let output = self.layer_output(surface).unwrap_or_default();
-        self.layer_rect_in_output(&output, anchor, requested).size
+        // overlay 层铺满整个输出，不被顶栏/HUD 的独占区压缩
+        let overlay = self.layer_surfaces.iter().any(|entry| {
+            entry.surface.wl_surface() == surface.wl_surface() && entry.layer == Layer::Overlay
+        });
+        self.layer_rect_in_output(&output, pending.1, requested, !overlay)
+            .size
     }
 
     /// 对绑定了分数缩放的 surface 下发 1.0 的首选缩放
@@ -329,7 +371,11 @@ impl AosState {
                 .anchor
         });
         let output = self.layer_output(layer).unwrap_or_default();
-        self.layer_rect_in_output(&output, anchor, size).loc
+        let overlay = self.layer_surfaces.iter().any(|entry| {
+            entry.surface.wl_surface() == layer.wl_surface() && entry.layer == Layer::Overlay
+        });
+        self.layer_rect_in_output(&output, anchor, size, !overlay)
+            .loc
     }
 }
 
@@ -354,7 +400,7 @@ impl SeatHandler for AosState {
 }
 
 impl SelectionHandler for AosState {
-    type SelectionUserData = ();
+    type SelectionUserData = std::sync::Arc<String>;
 
     fn new_selection(
         &mut self,
@@ -369,6 +415,21 @@ impl SelectionHandler for AosState {
         // 等本轮 dispatch 结束后再真正读取（见 clipboard::flush_pending）。
         if let Some(source) = source {
             self.pending_clipboard = Some((seat, source.mime_types()));
+        }
+    }
+
+    fn send_selection(
+        &mut self,
+        _ty: smithay::wayland::selection::SelectionTarget,
+        _mime_type: String,
+        fd: std::os::fd::OwnedFd,
+        _seat: Seat<Self>,
+        user_data: &Self::SelectionUserData,
+    ) {
+        use std::io::Write;
+        let mut file = std::fs::File::from(fd);
+        if let Err(error) = file.write_all(user_data.as_bytes()) {
+            tracing::warn!(%error, "写出剪贴板内容失败");
         }
     }
 }
@@ -393,6 +454,8 @@ impl SessionLockHandler for AosState {
     fn lock(&mut self, confirmation: SessionLocker) {
         // 锁定后输入只走锁屏 surface，快捷键全部失效
         self.locked = true;
+        // 锁屏界面自带背景，空闲调暗遮罩必须撤掉
+        self.dimmed = false;
         self.exclusive_layer = None;
         confirmation.lock();
         info!("会话已锁定");
@@ -404,6 +467,7 @@ impl SessionLockHandler for AosState {
         self.locked = false;
         self.lock_surfaces.clear();
         info!("会话已解锁");
+        ipc_bridge::broadcast_unlocked(self);
         crate::input::focus_visible_window(self);
         crate::input::relayout(self);
     }
@@ -441,6 +505,14 @@ impl FractionalScaleHandler for AosState {
     }
 }
 
+impl IdleNotifierHandler for AosState {
+    fn idle_notifier_state(&mut self) -> &mut IdleNotifierState<Self> {
+        self.idle_notifier
+            .as_mut()
+            .expect("空闲通知器未在启动时初始化")
+    }
+}
+
 delegate_compositor!(AosState);
 delegate_output!(AosState);
 delegate_fractional_scale!(AosState);
@@ -450,3 +522,4 @@ delegate_shm!(AosState);
 delegate_seat!(AosState);
 delegate_data_device!(AosState);
 delegate_session_lock!(AosState);
+delegate_idle_notify!(AosState);

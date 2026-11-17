@@ -1,12 +1,14 @@
 #!/bin/bash
-# 首次启动准备：创建默认桌面用户
+# 首次启动准备：仅在系统没有任何普通用户时创建演示账号
 #
 # bootc 镜像本身不带普通用户，而 greetd 需要可登录账号。
-# 演示镜像默认创建 aos/aos，正式发布应改为安装时注入密钥或走首次配置向导。
+# 通过 ISO / Anaconda 安装时用户已由安装向导创建，这里直接跳过；
+# 只有直接启动镜像（U 盘 live / 虚拟机演示）才创建 aos/aos。
 
 set -euo pipefail
 
-if getent passwd aos >/dev/null; then
+# 安装器创建的用户 uid 从 1000 起；有任何一个就认为系统已初始化
+if getent passwd | awk -F: '$3 >= 1000 && $3 < 65000 { found = 1 } END { exit !found }'; then
     exit 0
 fi
 

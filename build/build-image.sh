@@ -12,6 +12,8 @@ IMAGE=${IMAGE:-aos-os}
 TAG=${TAG:-nightly-$(date +%Y%m%d)}
 CHANNEL=${CHANNEL:-rolling}
 VERSION=$(<"$ROOT/VERSION")
+# 离线构建机没有外网时设 PULL=0，复用本地基础镜像
+PULL=${PULL:-1}
 
 # 优先 podman：bootc-image-builder 只读 podman 的容器存储
 if [[ -n ${ENGINE:-} ]]; then
@@ -39,8 +41,13 @@ if [[ ${SKIP_SHELL_BUILD:-0} != 1 ]]; then
   "$ROOT/build/build-shell.sh"
 fi
 
+pull_args=()
+if [[ $PULL == 1 ]]; then
+  pull_args+=(--pull)
+fi
+
 "$engine" build \
-  --pull \
+  "${pull_args[@]}" \
   "${engine_args[@]}" \
   --build-arg "AOS_VERSION=$VERSION" \
   --build-arg "AOS_CHANNEL=$CHANNEL" \

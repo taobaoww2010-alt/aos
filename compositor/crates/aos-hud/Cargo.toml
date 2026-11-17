@@ -11,6 +11,8 @@ path = "src/main.rs"
 
 [dependencies]
 slint.workspace = true
+# 自己解码图片预览，再以 RGBA 交给 Slint，避免依赖渲染器的图像加载特性
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 aos-shell-kit.workspace = true
 aos-ipc.workspace = true
 smithay-client-toolkit.workspace = true

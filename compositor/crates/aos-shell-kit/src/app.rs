@@ -71,6 +71,14 @@ pub trait ShellApp {
         true
     }
 
+    /// 指针可交互区域（surface 局部坐标，x/y/宽/高）
+    ///
+    /// `None` 表示整个 surface 都可点击；通知层只让卡片所在列接收指针，
+    /// 其余透明区域保持点击穿透。
+    fn input_region(&self) -> Option<(i32, i32, i32, i32)> {
+        None
+    }
+
     /// 处理一个事件；返回 [`ShellAction::Exit`] 时进程退出
     fn on_event(&mut self, ui: &Self::Ui, event: ShellEvent) -> ShellAction;
 }

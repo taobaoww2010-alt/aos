@@ -1,0 +1,13 @@
+[package]
+name = "aos-skills"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "AOS Skills 仓库：列出、安装与脚手架化应用/插件/主题技能"
+
+[[bin]]
+name = "aos-skills"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true

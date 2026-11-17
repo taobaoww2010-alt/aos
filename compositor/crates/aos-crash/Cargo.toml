@@ -1,0 +1,16 @@
+[package]
+name = "aos-crash"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "AOS 崩溃诊断：读取 coredumpctl，生成可读报告并交给 Agent 分析"
+
+[[bin]]
+name = "aos-crash"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true

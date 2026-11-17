@@ -63,6 +63,14 @@ impl TargetPixel for AosPixel {
     fn from_rgb(red: u8, green: u8, blue: u8) -> Self {
         Self([blue, green, red, 255])
     }
+
+    /// 窗口背景的底色必须是全透明。
+    ///
+    /// Slint 用 `TargetPixel::background()` 铺窗口背景色再叠加 `background: transparent`，
+    /// 默认实现返回不透明黑，于是透明 overlay（例如通知层）会变成一块纯黑盖住下面的 HUD。
+    fn background() -> Self {
+        Self([0, 0, 0, 0])
+    }
 }
 
 /// Wayland 侧状态
@@ -91,6 +99,8 @@ struct State {
     /// 软件渲染暂存区：只有真的需要重绘时才创建 wl_shm 缓冲
     pixels: Vec<AosPixel>,
     events: Vec<ShellEvent>,
+    /// 上次下发的输入区域；`None` 表示整个 surface 可点击
+    applied_region: Option<Option<(i32, i32, i32, i32)>>,
 }
 
 /// 启动一个 Shell 组件
@@ -131,7 +141,8 @@ pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
     layer.set_keyboard_interactivity(A::keyboard_interactivity());
 
     // 不接收指针的组件（通知层）设置空输入区域，实现点击穿透
-    if !A::accept_pointer() {
+    let fixed_region = !A::accept_pointer();
+    if fixed_region {
         let region: WlRegion = compositor_state.wl_compositor().create_region(&qh, ());
         surface.set_input_region(Some(&region));
         region.destroy();
@@ -158,6 +169,12 @@ pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
         last_size: None,
         pixels: Vec::new(),
         events: Vec::new(),
+        applied_region: if fixed_region {
+            // 空区域已在启动时下发，之后不再更新
+            Some(Some((0, 0, 0, 0)))
+        } else {
+            None
+        },
     };
 
     let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
@@ -230,6 +247,29 @@ pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
             }
             if app.on_event(&ui, event) == ShellAction::Exit {
                 return Ok(());
+            }
+        }
+
+        // 组件可以随内容变化收放可点击区域（通知卡片），其余区域保持点击穿透
+        if !fixed_region {
+            let desired = app.input_region();
+            if state.applied_region != Some(desired) {
+                match desired {
+                    Some((x, y, width, height)) => {
+                        let region: WlRegion = state
+                            .compositor_state
+                            .wl_compositor()
+                            .create_region(&qh, ());
+                        region.add(x, y, width.max(0), height.max(0));
+                        state.surface.set_input_region(Some(&region));
+                        region.destroy();
+                    }
+                    // `None` 表示整个 surface 可点击，清掉输入区域
+                    None => state.surface.set_input_region(None),
+                }
+                // 输入区域是双缓冲状态，必须 commit 才生效
+                state.surface.commit();
+                state.applied_region = Some(desired);
             }
         }
     }
@@ -325,6 +365,7 @@ impl LayerShellHandler for State {
         // sctk 已在内部 ack，这里只记录新尺寸
         self.configured = true;
         let (width, height) = configure.new_size;
+        tracing::info!(width, height, "收到 layer configure");
         if width > 0 {
             self.width = width;
         }

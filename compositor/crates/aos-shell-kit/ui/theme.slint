@@ -8,24 +8,27 @@ export global Theme {
     // true 为深色（默认），false 为浅色
     in-out property <bool> dark: true;
 
-    // 底色与面板（tron-disrupted：#000000 / #05080d / #262828，前景 #aacfd1）
-    out property <color> bg: dark ? #05080d : #eef2f4;
-    out property <color> panel: dark ? #070b10 : #ffffff;
-    out property <color> panel-raised: dark ? #0b1318 : #f6fafb;
-    out property <color> fg: dark ? #aacfd1 : #16262a;
-    out property <color> muted: dark ? #6a8386 : #6b8285;
+    // 色值取自 eDEX-UI 2.2.2 tron-disrupted 截图：
+    // 页面与面板同底色 #0d1015，1px 描边 #394648，主文字 #a8ced0，次级 #576c6e
+    out property <color> bg: dark ? #0d1015 : #eef2f4;
+    out property <color> panel: dark ? #0d1015 : #ffffff;
+    out property <color> panel-raised: dark ? #0d1015 : #f6fafb;
+    out property <color> fg: dark ? #a8ced0 : #16262a;
+    out property <color> muted: dark ? #576c6e : #6b8285;
     // 极淡的装饰线：行分隔、内框
-    out property <color> faint: dark ? #1a2a2f : #ccdadd;
-    out property <color> accent: dark ? #aacfd1 : #1f6f74;
-    out property <color> accent-strong: dark ? #d9f2f3 : #08282b;
-    // 次级青色：细边框、提示前缀
-    out property <color> accent-dim: dark ? #48666a : #8bb9bd;
-    out property <color> grid: dark ? #0f2529 : #dbe7e9;
-    out property <color> inverse: dark ? #05080d : #ffffff;
+    out property <color> faint: dark ? #23282b : #ccdadd;
+    // 面板描边：eDEX 每个面板／按键的 1px 外框
+    out property <color> border: dark ? #394648 : #b9c9cc;
+    out property <color> accent: dark ? #a8ced0 : #1f6f74;
+    out property <color> accent-strong: dark ? #d9e8e9 : #08282b;
+    // 次级色：提示前缀、弱强调
+    out property <color> accent-dim: dark ? #576c6e : #8bb9bd;
+    out property <color> grid: dark ? #121619 : #dbe7e9;
+    out property <color> inverse: dark ? #0d1015 : #ffffff;
     out property <color> danger: dark ? #ff6b6b : #b3261e;
 
-    // 字体：Fira Mono 与 eDEX-UI 终端一致，缺字体时退回系统等宽
-    out property <string> mono: "Fira Mono";
+    // 字体：Adwaita Mono 在镜像内一定存在，缺字体时退回系统等宽
+    out property <string> mono: "Adwaita Mono";
     out property <string> mono-fallback: "DejaVu Sans Mono";
 
     // 尺寸
@@ -117,13 +120,23 @@ export component Scanlines inherits Rectangle {
     }
 }
 
-// 面板标题：左侧「PANEL」小标签 + 右侧名称，底部一条极淡分隔线。
+// 面板外框：1px 描边。tron-disrupted 里每个面板与按键都是这种细边框，
+// 没有渐变、发光或四角角标。
+export component PanelFrame inherits Rectangle {
+    in property <color> line-color: Theme.border;
+
+    background: transparent;
+    border-width: 1px;
+    border-color: line-color;
+}
+
+// 面板标题：左侧「PANEL」小标签 + 右侧名称，底部一条分隔线。
 // eDEX 每块监控面板都用这一行标题分段。
 export component PanelHeader inherits Rectangle {
     in property <string> section: "PANEL";
     in property <string> title: "";
 
-    height: 20px;
+    height: 18px;
     background: transparent;
 
     Text {
@@ -143,7 +156,7 @@ export component PanelHeader inherits Rectangle {
         y: 0;
         height: parent.height;
         text: title;
-        color: Theme.accent;
+        color: Theme.fg;
         font-family: Theme.mono;
         font-size: 10px;
         letter-spacing: 2px;
@@ -155,15 +168,7 @@ export component PanelHeader inherits Rectangle {
         y: parent.height - Theme.hairline;
         width: parent.width;
         height: Theme.hairline;
-        background: Theme.faint;
-    }
-
-    Rectangle {
-        x: 0;
-        y: parent.height - 1px;
-        width: 12px;
-        height: 1px;
-        background: Theme.accent;
+        background: Theme.border;
     }
 }
 

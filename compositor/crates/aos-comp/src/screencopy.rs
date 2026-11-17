@@ -1,7 +1,7 @@
 //! 截图：`zwlr_screencopy_v1` 服务端
 //!
-//! 只支持 `wl_shm` 回读，因此对外声明协议版本 1：
-//! 帧对象创建时立即下发 `buffer` 事件，客户端据此建好 `wl_buffer`，
+//! 对外声明协议版本 3（wf-recorder 依赖 `copy_with_damage`），但只支持
+//! `wl_shm` 回读：帧对象创建时下发 `buffer`，v3 客户端补一个 `buffer_done`，
 //! 再发 `copy`；合成器在下一帧渲染完成后把像素写进该缓冲并发 `ready`。
 //!
 //! 光标的合成由后端自己完成（winit 后端不绘制光标），因此忽略
@@ -39,6 +39,8 @@ struct Pending {
     frame: ZwlrScreencopyFrameV1,
     buffer: WlBuffer,
     region: Rectangle<i32, Physical>,
+    /// 客户端用 `copy_with_damage` 提交，回读后要补 `damage`
+    with_damage: bool,
 }
 
 /// 截图状态
@@ -60,6 +62,7 @@ impl ScreencopyState {
         frame: ZwlrScreencopyFrameV1,
         buffer: WlBuffer,
         region: Rectangle<i32, Physical>,
+        with_damage: bool,
     ) {
         // 同一帧只允许 copy 一次
         if self.pending.iter().any(|item| item.frame == frame) {
@@ -70,6 +73,7 @@ impl ScreencopyState {
             frame,
             buffer,
             region,
+            with_damage,
         });
     }
 
@@ -147,6 +151,10 @@ fn create_frame(
         region.size.h.max(0) as u32,
         stride,
     );
+    // v3 的缓冲区协商以 `buffer_done` 结束；不发 dmabuf 表示只支持 shm
+    if frame.version() >= 3 {
+        frame.buffer_done();
+    }
 }
 
 impl Dispatch<ZwlrScreencopyFrameV1, FrameData> for AosState {
@@ -160,12 +168,23 @@ impl Dispatch<ZwlrScreencopyFrameV1, FrameData> for AosState {
         _data_init: &mut DataInit<'_, Self>,
     ) {
         match request {
-            FrameRequest::Copy { buffer } | FrameRequest::CopyWithDamage { buffer } => {
+            FrameRequest::Copy { buffer } => {
                 if data.region.size.w <= 0 || data.region.size.h <= 0 {
                     frame.failed();
                     return;
                 }
-                state.screencopy.enqueue(frame.clone(), buffer, data.region);
+                state
+                    .screencopy
+                    .enqueue(frame.clone(), buffer, data.region, false);
+            }
+            FrameRequest::CopyWithDamage { buffer } => {
+                if data.region.size.w <= 0 || data.region.size.h <= 0 {
+                    frame.failed();
+                    return;
+                }
+                state
+                    .screencopy
+                    .enqueue(frame.clone(), buffer, data.region, true);
             }
             FrameRequest::Destroy => state.screencopy.forget(frame),
             _ => {}
@@ -234,6 +253,15 @@ pub fn service(
                     .unwrap_or_default();
                 let seconds = now.as_secs();
                 item.frame.flags(Flags::empty());
+                if item.with_damage {
+                    // 每帧整屏重绘，这里直接上报完整区域
+                    item.frame.damage(
+                        0,
+                        0,
+                        item.region.size.w.max(0) as u32,
+                        item.region.size.h.max(0) as u32,
+                    );
+                }
                 item.frame
                     .ready((seconds >> 32) as u32, seconds as u32, now.subsec_nanos());
                 info!(

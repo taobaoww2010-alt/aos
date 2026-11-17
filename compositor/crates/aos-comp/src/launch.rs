@@ -50,6 +50,98 @@ fn agent_panel_binary() -> String {
     std::env::var("AOS_AGENT_PANEL").unwrap_or_else(|_| "aos-agent-panel".to_string())
 }
 
+/// 截图工具可执行文件，可用 `AOS_CAPTURE` 覆盖
+fn capture_binary() -> String {
+    std::env::var("AOS_CAPTURE").unwrap_or_else(|_| "aos-capture".to_string())
+}
+
+/// 剪贴板面板可执行文件，可用 `AOS_CLIPBOARD` 覆盖
+fn clipboard_binary() -> String {
+    std::env::var("AOS_CLIPBOARD").unwrap_or_else(|_| "aos-clipboard".to_string())
+}
+
+/// 控制中心可执行文件，可用 `AOS_CONTROL` 覆盖
+fn control_binary() -> String {
+    std::env::var("AOS_CONTROL").unwrap_or_else(|_| "aos-control".to_string())
+}
+
+/// 命令菜单可执行文件，可用 `AOS_MENU` 覆盖
+fn menu_binary() -> String {
+    std::env::var("AOS_MENU").unwrap_or_else(|_| "aos-menu".to_string())
+}
+
+/// 唤起或关闭控制中心
+pub fn toggle_control_center(state: &mut AosState) {
+    if let Some(mut child) = state.control_center.take() {
+        match child.try_wait() {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                tracing::info!("关闭控制中心");
+                return;
+            }
+            Err(error) => tracing::warn!(%error, "无法查询控制中心状态"),
+        }
+    }
+
+    let binary = control_binary();
+    match command(&binary, &[]).spawn() {
+        Ok(child) => {
+            state.control_center = Some(child);
+            tracing::info!(binary, "拉起控制中心");
+        }
+        Err(error) => tracing::warn!(binary, %error, "控制中心拉起失败"),
+    }
+}
+
+/// 唤起或关闭命令菜单
+pub fn toggle_menu(state: &mut AosState) {
+    if let Some(mut child) = state.menu.take() {
+        match child.try_wait() {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                tracing::info!("关闭命令菜单");
+                return;
+            }
+            Err(error) => tracing::warn!(%error, "无法查询命令菜单状态"),
+        }
+    }
+
+    let binary = menu_binary();
+    match command(&binary, &[]).spawn() {
+        Ok(child) => {
+            state.menu = Some(child);
+            tracing::info!(binary, "拉起命令菜单");
+        }
+        Err(error) => tracing::warn!(binary, %error, "命令菜单拉起失败"),
+    }
+}
+
+/// 拉起截图菜单或直接截图
+pub fn spawn_capture(state: &mut AosState, args: &[&str]) {
+    spawn_helper(state, &capture_binary(), args);
+}
+
+/// 拉起剪贴板历史面板
+pub fn spawn_clipboard(state: &mut AosState) {
+    spawn_helper(state, &clipboard_binary(), &[]);
+}
+
+/// 拉起一个用完即退的辅助进程并登记回收
+fn spawn_helper(state: &mut AosState, binary: &str, args: &[&str]) {
+    let args: Vec<String> = args.iter().map(|item| item.to_string()).collect();
+    match command(binary, &args).spawn() {
+        Ok(child) => {
+            state.helpers.push(child);
+            tracing::info!(binary, ?args, "拉起辅助进程");
+        }
+        Err(error) => tracing::warn!(binary, %error, "辅助进程拉起失败"),
+    }
+}
+
 /// 唤起或关闭启动器
 ///
 /// 启动器是进程级一次性组件：正在运行说明本次按键是关闭请求，
@@ -126,6 +218,44 @@ pub fn spawn_lock(state: &mut AosState) {
     }
 }
 
+/// Quake 下拉终端命令；`AOS_QUAKE_TERMINAL` 可覆盖整条命令（含参数）
+fn quake_command() -> Vec<String> {
+    std::env::var("AOS_QUAKE_TERMINAL")
+        .unwrap_or_else(|_| "foot --app-id=aos-quake".to_string())
+        .split_whitespace()
+        .map(str::to_string)
+        .collect()
+}
+
+/// 唤起或关闭 Quake 下拉终端
+pub fn toggle_quake(state: &mut AosState) {
+    if let Some(mut child) = state.quake.take() {
+        match child.try_wait() {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                tracing::info!("关闭 Quake 控制台");
+                return;
+            }
+            Err(error) => tracing::warn!(%error, "无法查询 Quake 控制台状态"),
+        }
+    }
+
+    let parts = quake_command();
+    let Some((program, args)) = parts.split_first() else {
+        return;
+    };
+    match command(program, args).spawn() {
+        Ok(child) => {
+            state.quake = Some(child);
+            state.quake_pending = true;
+            tracing::info!(program, ?args, "拉起 Quake 控制台");
+        }
+        Err(error) => tracing::warn!(program, %error, "Quake 控制台拉起失败"),
+    }
+}
+
 /// 唤起或关闭 Agent 面板
 pub fn toggle_agent_panel(state: &mut AosState) {
     if let Some(mut child) = state.agent_panel.take() {
@@ -154,6 +284,18 @@ pub fn toggle_agent_panel(state: &mut AosState) {
 /// 回收所有按需启动的子进程
 pub fn reap_children(state: &mut AosState) {
     reap_launcher(state);
+
+    state.helpers.retain_mut(|child| match child.try_wait() {
+        Ok(None) => true,
+        Ok(Some(status)) => {
+            tracing::info!(?status, "辅助进程已退出");
+            false
+        }
+        Err(error) => {
+            tracing::warn!(%error, "无法查询辅助进程状态");
+            true
+        }
+    });
 
     if let Some(mut child) = state.lock_child.take() {
         match child.try_wait() {
@@ -192,6 +334,39 @@ pub fn reap_children(state: &mut AosState) {
             Err(error) => {
                 tracing::warn!(%error, "无法查询 Agent 面板状态");
                 state.agent_panel = Some(child);
+            }
+        }
+    }
+
+    if let Some(mut child) = state.control_center.take() {
+        match child.try_wait() {
+            Ok(None) => state.control_center = Some(child),
+            Ok(Some(status)) => tracing::info!(?status, "控制中心已退出"),
+            Err(error) => {
+                tracing::warn!(%error, "无法查询控制中心状态");
+                state.control_center = Some(child);
+            }
+        }
+    }
+
+    if let Some(mut child) = state.menu.take() {
+        match child.try_wait() {
+            Ok(None) => state.menu = Some(child),
+            Ok(Some(status)) => tracing::info!(?status, "命令菜单已退出"),
+            Err(error) => {
+                tracing::warn!(%error, "无法查询命令菜单状态");
+                state.menu = Some(child);
+            }
+        }
+    }
+
+    if let Some(mut child) = state.quake.take() {
+        match child.try_wait() {
+            Ok(None) => state.quake = Some(child),
+            Ok(Some(status)) => tracing::info!(?status, "Quake 控制台已退出"),
+            Err(error) => {
+                tracing::warn!(%error, "无法查询 Quake 控制台状态");
+                state.quake = Some(child);
             }
         }
     }

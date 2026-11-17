@@ -22,6 +22,10 @@ sudo
 openssh-server
 polkit
 upower
+# 默认拒绝入站；SSH 由用户显式开启（aos-security）
+firewalld
+# 固件更新（aos-update firmware）
+fwupd
 
 # 音频
 pipewire

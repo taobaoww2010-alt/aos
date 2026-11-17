@@ -15,10 +15,13 @@ mod launch;
 mod render;
 mod screencopy;
 mod state;
+mod system;
 mod workspace;
 
 use aos_ipc::IpcServer;
+use smithay::reexports::calloop::EventLoop;
 use smithay::reexports::wayland_server::{Display, ListeningSocket};
+use smithay::wayland::idle_notify::IdleNotifierState;
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
 
@@ -57,11 +60,16 @@ fn main() -> anyhow::Result<()> {
     launch::set_wayland_display(socket_name);
 
     let ipc = IpcServer::bind(aos_ipc::default_socket_path())?;
-    let state = AosState::new(&dh, ipc)?;
+    let mut state = AosState::new(&dh, ipc)?;
+
+    // 空闲通知的定时器需要一个独立靠 AOS 状态分发的 calloop 循环，
+    // 两个后端都在主循环里以零超时排空它。
+    let idle_loop: EventLoop<'static, AosState> = EventLoop::try_new()?;
+    state.idle_notifier = Some(IdleNotifierState::new(&dh, idle_loop.handle()));
 
     match kind {
-        BackendKind::Winit => backend::winit::run(display, state, socket),
-        BackendKind::Drm => backend::drm::run(display, state, socket),
+        BackendKind::Winit => backend::winit::run(display, state, socket, idle_loop),
+        BackendKind::Drm => backend::drm::run(display, state, socket, idle_loop),
     }
 }
 

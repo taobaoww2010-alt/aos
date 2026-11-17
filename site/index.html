@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="tokyo-night">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>AOS — 面向 Agent 时代的桌面操作系统</title>
+<meta name="description" content="AOS 是一个为 Agent 时代重做的 Linux 桌面：自研 Rust Wayland 合成器、原子镜像更新、Agent 星座与安全默认值，开箱即是一台完整的电脑。" />
+<meta property="og:title" content="AOS — 面向 Agent 时代的桌面操作系统" />
+<meta property="og:description" content="自研 Rust 合成器、原子镜像更新、Agent 星座。AOS 0.1 正在成型。" />
+<meta property="og:type" content="website" />
+<meta name="theme-color" content="#1a1b26" id="metaTheme" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2313141c'/%3E%3Cpath d='M9 23 16 9l7 14' stroke='%237dcfff' stroke-width='2' fill='none'/%3E%3Cpath d='M12 19h8' stroke='%237dcfff' stroke-width='2'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="assets/css/style.css" />
+<script>
+  try {
+    var saved = localStorage.getItem('aos-theme');
+    if (saved) document.documentElement.setAttribute('data-theme', saved);
+  } catch (e) {}
+</script>
+</head>
+<body>
+<header class="hdr">
+  <div class="hdr__inner">
+    <a class="logo" href="#home" aria-label="AOS 首页">
+      <svg viewBox="0 0 32 32" width="20" height="20" aria-hidden="true"><path d="M9 23 16 9l7 14" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 19h8" stroke="currentColor" stroke-width="2"/></svg>
+      <span>AOS</span>
+    </a>
+    <nav class="hdr__nav" aria-label="主导航">
+      <a href="#about">关于</a>
+      <a href="#interface">界面</a>
+      <a href="#features">特性</a>
+      <a href="#architecture">架构</a>
+      <a href="#roadmap">路线图</a>
+    </nav>
+    <div class="hdr__right">
+      <button class="theme-btn" id="themeBtn" type="button" aria-label="切换主题，快捷键 T">
+        <span class="theme-btn__label">主题</span>
+        <span class="theme-btn__name" id="themeName">Tokyo Night</span>
+        <kbd>T</kbd>
+      </button>
+      <a class="btn btn--primary btn--sm" href="#install">获取 AOS</a>
+    </div>
+  </div>
+</header>
+
+<main id="home">
+  <!-- HERO -->
+  <section class="hero">
+    <div class="hero__top">
+      <a class="pill" href="#roadmap">
+        <span class="pill__dot" aria-hidden="true"></span>
+        AOS 0.1 · M6 夜间构建 · 加密安装验收中
+        <span class="pill__arrow" aria-hidden="true">→</span>
+      </a>
+      <div class="wordmark" aria-hidden="true"><span>AOS</span></div>
+      <div class="hero__intro">
+        <h1 class="hero__h1 stagger" style="--i:0">
+          面向 Agent 时代的<wbr>桌面操作系统 <span class="hero__by">by 道易</span>
+        </h1>
+        <p class="hero__lede stagger" style="--i:1">
+          <span>可塑的操作系统。合成器自己写，镜像整块换。</span>
+          <span>从终端到 Agent，都在同一块屏幕上完成。</span>
+        </p>
+        <div class="hero__cta stagger" style="--i:2">
+          <a class="btn btn--primary" href="#install">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20.25 14.75V20.25H3.75V14.75M12 3.75V14M8.5 11.5 12 15l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"/></svg>
+            获取 AOS
+          </a>
+          <a class="btn" href="#interface">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 22V2l17 10L5 22Z" fill="currentColor"/></svg>
+            看它跑起来
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <div class="hero__media reveal">
+      <figure class="media">
+        <img src="assets/img/desktop.png" alt="AOS 桌面：顶栏页签、左侧 Agent 星座与知识流、中间终端、底栏文件浏览器" width="1024" height="768" />
+        <figcaption>
+          <span>AOS DESKTOP · M6 NIGHTLY</span>
+          <span>QEMU / 1024×768</span>
+        </figcaption>
+      </figure>
+      <div class="hero__glow" aria-hidden="true"></div>
+    </div>
+  </section>
+
+  <!-- ABOUT -->
+  <section class="sec" id="about">
+    <div class="wrap">
+      <div class="split">
+        <div>
+          <p class="kicker">01 / 关于</p>
+          <h2 class="h2 typed" data-typed="桌面系统，本该如此。"></h2>
+          <p class="body">
+            装一台 Linux 桌面曾经意味着几天折腾：挑发行版、配合成器、装驱动、修快捷键。
+            AOS 把这些决定全部做完，交回一台开机即用、外观统一的电脑，再把每一个细节留给你修改。
+          </p>
+          <p class="body">
+            它不是一个换皮发行版。图形栈由我们自己的 Rust 合成器负责，Shell 的每个面板都是独立进程，
+            系统层沿用 Fedora bootc 的原子镜像模型——升级与回滚是整块替换，而不是在一堆包里碰运气。
+          </p>
+          <p class="body">
+            Agent 不是外挂的聊天窗口，而是系统的一等公民：首启选择、任务进度、权限边界，都写在界面里。
+          </p>
+        </div>
+        <aside class="quote">
+          <span class="quote__mark" aria-hidden="true">“</span>
+          <blockquote>当你能凭一句话写出任何应用时，你也该能凭一句话调整自己的操作系统。</blockquote>
+          <figcaption><b>道易</b><span>AOS 项目发起人</span></figcaption>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- INTERFACE -->
+  <section class="sec sec--band" id="interface">
+    <div class="wrap">
+      <div class="sec__head">
+        <p class="kicker">02 / 界面</p>
+        <h2 class="h2">先看，再装</h2>
+        <p class="sec__lede">以下全部是真实运行截图，来自 0.1 夜间构建的虚拟机。</p>
+      </div>
+
+      <div class="showcase reveal">
+        <div class="showcase__tabs" role="tablist" aria-label="界面截图">
+          <button role="tab" id="tab-desktop" aria-controls="panel-desktop" aria-selected="true" class="is-active" data-tab="desktop">桌面</button>
+          <button role="tab" id="tab-welcome" aria-controls="panel-welcome" aria-selected="false" data-tab="welcome">首启向导</button>
+          <button role="tab" id="tab-agent" aria-controls="panel-agent" aria-selected="false" data-tab="agent">Agent 详情</button>
+          <button role="tab" id="tab-menu" aria-controls="panel-menu" aria-selected="false" data-tab="menu">命令菜单</button>
+        </div>
+
+        <div class="showcase__stage">
+          <div class="shot is-active" id="panel-desktop" role="tabpanel" aria-labelledby="tab-desktop">
+            <img src="assets/img/desktop.png" alt="AOS 桌面全貌" width="1024" height="768" loading="lazy" />
+            <div class="shot__note">
+              <p class="shot__id">DESKTOP / 01</p>
+              <h3>桌面即工作台</h3>
+              <p>顶栏是页签，左栏是 Agent 星座与知识流，中间是终端，底栏是文件浏览器与预览。所有面板独立进程，互不拖垮。</p>
+            </div>
+          </div>
+          <div class="shot" id="panel-welcome" role="tabpanel" aria-labelledby="tab-welcome" hidden>
+            <img src="assets/img/welcome.png" alt="AOS 首启向导，选择主题与默认 Agent" width="1024" height="768" loading="lazy" />
+            <div class="shot__note">
+              <p class="shot__id">FIRST RUN / 02</p>
+              <h3>首次开机，两步就位</h3>
+              <p>选择界面主题与默认 AI Agent。之后随时可以在 SETUP 菜单里修改，不需要重装。</p>
+            </div>
+          </div>
+          <div class="shot shot--narrow" id="panel-agent" role="tabpanel" aria-labelledby="tab-agent" hidden>
+            <img src="assets/img/agent.png" alt="AOS Agent 详情面板：ATLAS 编排器、任务进度、四轴性格与权限" width="413" height="656" loading="lazy" />
+            <div class="shot__note">
+              <p class="shot__id">AGENT FIELD / 03</p>
+              <h3>Agent 现场，不是聊天框</h3>
+              <p>任务进度环、Token 用量、性格四轴与 FS / NET / EXEC 权限。一个面板看清一个 Agent 正在做什么、能做什么。</p>
+            </div>
+          </div>
+          <div class="shot" id="panel-menu" role="tabpanel" aria-labelledby="tab-menu" hidden>
+            <img src="assets/img/menu.png" alt="AOS 命令菜单，含 INSTALL / SETUP / UPDATE / TRIGGER 四组" width="1024" height="768" loading="lazy" />
+            <div class="shot__note">
+              <p class="shot__id">COMMAND MENU / 04</p>
+              <h3>一个入口，四个分组</h3>
+              <p><kbd>Super</kbd> + <kbd>Space</kbd> 打开命令菜单。安装、设置、更新与触发动作，集中在一处。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FEATURES -->
+  <section class="sec" id="features">
+    <div class="wrap">
+      <div class="sec__head">
+        <p class="kicker">03 / 特性</p>
+        <h2 class="h2">默认值已经很好，改起来也不费劲</h2>
+      </div>
+
+      <div class="feat-grid">
+        <article class="feat reveal">
+          <p class="feat__id">01</p>
+          <h3>单栏工作台</h3>
+          <p>SYSTEM / NETWORK / TERMINAL 三组页签，把系统状态、网络与终端收进一个屏幕，不再叠窗。</p>
+          <p class="feat__tags"><span>PANEL</span><span>LAYER SHELL</span></p>
+        </article>
+        <article class="feat reveal" style="--d:.04s">
+          <p class="feat__id">02</p>
+          <h3>Agent 星座</h3>
+          <p>星点是状态，呼吸是活跃度。点击展开任务、进度、性格与权限，全程没有一张列表。</p>
+          <p class="feat__tags"><span>AOS-AGENTD</span><span>KNOWLEDGE FLOW</span></p>
+        </article>
+        <article class="feat reveal" style="--d:.08s">
+          <p class="feat__id">03</p>
+          <h3>系统控制中心</h3>
+          <p><kbd>Super</kbd> + <kbd>E</kbd>：音量与麦克风、Wi-Fi、蓝牙、亮度、电源模式，全部在 Shell 内完成。</p>
+          <p class="feat__tags"><span>NMCLI</span><span>BLUETOOTHCTL</span><span>UPOWER</span></p>
+        </article>
+        <article class="feat reveal" style="--d:.12s">
+          <p class="feat__id">04</p>
+          <h3>即时捕获</h3>
+          <p><kbd>Super</kbd> + <kbd>Ctrl</kbd> + <kbd>C</kbd> 区域 / 窗口 / 全屏截图与录屏；<kbd>Super</kbd> + <kbd>V</kbd> 打开剪贴板历史。</p>
+          <p class="feat__tags"><span>GRIM</span><span>WF-RECORDER</span></p>
+        </article>
+        <article class="feat reveal" style="--d:.16s">
+          <p class="feat__id">05</p>
+          <h3>原子更新与回滚</h3>
+          <p>基于 bootc 的镜像更新，升级失败一条命令回到上一版。stable 与 edge 双通道随时切换。</p>
+          <p class="feat__tags"><span>BOOTC</span><span>RPM-OSTREE</span></p>
+        </article>
+        <article class="feat reveal" style="--d:.2s">
+          <p class="feat__id">06</p>
+          <h3>安全是默认值</h3>
+          <p>firewalld 默认拒绝入站，SSH 默认关闭、按需一键开启，安装即 LUKS 全盘加密，sudo 可限时免密。</p>
+          <p class="feat__tags"><span>FIREWALLD</span><span>LUKS</span><span>SSH OFF</span></p>
+        </article>
+      </div>
+
+      <div class="theme-note reveal">
+        <span class="theme-note__dot" aria-hidden="true"></span>
+        按 <kbd>T</kbd> 可以像切换 AOS 主题一样切换这个网站。当前：<b id="themeNote">Tokyo Night</b>
+      </div>
+    </div>
+  </section>
+
+  <!-- AGENT -->
+  <section class="sec sec--band" id="agents">
+    <div class="wrap">
+      <div class="split split--media">
+        <div>
+          <p class="kicker">04 / AGENT</p>
+          <h2 class="h2">Agent 应该在系统里，而不是浏览器标签里</h2>
+          <div class="agent-points">
+            <div><h3>首启就选</h3><p>开箱选择默认 Agent——Claude、Codex、OpenCode 或 Qwen，登录后直接开始工作。</p></div>
+            <div><h3>看懂系统</h3><p>任务、进度与 Token 用量可见；FS / NET / EXEC 权限明确，不让 Agent 在你不知道的地方动手。</p></div>
+            <div><h3>随系统成长</h3><p>Agent 的配置随镜像一起打包，重装和回滚都保留你的选择。</p></div>
+          </div>
+        </div>
+        <figure class="media media--portrait reveal">
+          <img src="assets/img/agent.png" alt="Agent 详情面板" width="413" height="656" loading="lazy" />
+          <figcaption><span>AGENT / ATLAS</span><span>72% CTX</span></figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- ARCHITECTURE -->
+  <section class="sec" id="architecture">
+    <div class="wrap">
+      <div class="sec__head">
+        <p class="kicker">05 / 架构</p>
+        <h2 class="h2">合成器自己写，镜像整块换</h2>
+        <p class="sec__lede">AOS 不是发行版拼盘：图形栈用 Rust 从零实现，系统层沿用 Fedora bootc 的原子镜像模型。</p>
+      </div>
+
+      <div class="arch">
+        <article class="arch__item reveal">
+          <p class="arch__label">LAYER 01 / GRAPHICS</p>
+          <h3>aos-comp</h3>
+          <p>自研 Wayland 合成器，负责窗口、图层、快捷键、剪贴板历史、空闲检测与截图 IPC。</p>
+          <dl>
+            <dt>语言</dt><dd>Rust</dd>
+            <dt>协议</dt><dd>Wayland</dd>
+            <dt>扩展</dt><dd>idle-notify</dd>
+          </dl>
+        </article>
+        <article class="arch__item reveal" style="--d:.06s">
+          <p class="arch__label">LAYER 02 / SHELL</p>
+          <h3>aos-shell</h3>
+          <p>顶栏、命令菜单、控制中心、剪贴板、通知与锁屏，每个 overlay 独立进程，通过 IPC 与合成器通信。</p>
+          <dl>
+            <dt>进程</dt><dd>独立 overlay</dd>
+            <dt>通信</dt><dd>IPC 事件</dd>
+            <dt>菜单</dt><dd>menu.toml</dd>
+          </dl>
+        </article>
+        <article class="arch__item reveal" style="--d:.12s">
+          <p class="arch__label">LAYER 03 / SYSTEM</p>
+          <h3>aos-os</h3>
+          <p>Fedora bootc 镜像打包整套桌面，ISO 由 bootc-image-builder 产出，支持 LUKS 与无人值守安装。</p>
+          <dl>
+            <dt>基础</dt><dd>Fedora bootc</dd>
+            <dt>更新</dt><dd>bootc / ostree</dd>
+            <dt>安装</dt><dd>Anaconda ISO</dd>
+          </dl>
+        </article>
+      </div>
+
+      <div class="pipeline reveal" aria-label="启动链路">
+        <span>BOOT</span><i aria-hidden="true"></i>
+        <span>GREETD</span><i aria-hidden="true"></i>
+        <span>AOS-COMP</span><i aria-hidden="true"></i>
+        <span>SHELL OVERLAYS</span><i aria-hidden="true"></i>
+        <span>AGENTD</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ROADMAP -->
+  <section class="sec sec--band" id="roadmap">
+    <div class="wrap">
+      <div class="sec__head">
+        <p class="kicker">06 / 路线图</p>
+        <h2 class="h2">0.1 之前，还剩什么</h2>
+        <p class="sec__lede">P0 收尾中，P1 排队。完整进度看板维护在仓库的 ROADMAP.md。</p>
+      </div>
+
+      <ol class="road">
+        <li class="is-done reveal"><span class="road__dot"></span><div><p class="road__id">M0 — M2</p><h3>桌面基础闭环</h3><p>eDEX 布局、空闲锁屏、截图录屏、剪贴板、通知、系统控制中心</p></div><span class="status status--done">DONE</span></li>
+        <li class="is-done reveal" style="--d:.04s"><span class="road__dot"></span><div><p class="road__id">M5</p><h3>菜单与默认应用</h3><p>命令菜单、默认应用关联、磁盘工具与终端选择</p></div><span class="status status--done">DONE</span></li>
+        <li class="is-active reveal" style="--d:.08s"><span class="road__dot"></span><div><p class="road__id">M6</p><h3>安装器与首个发行版</h3><p>ISO 产出完成，LUKS 加密链路验收中，随后发布 0.1 与校验和</p></div><span class="status status--active">ACTIVE</span></li>
+        <li class="reveal" style="--d:.12s"><span class="road__dot"></span><div><p class="road__id">M3 / M4</p><h3>主题 · 更新 · XWayland</h3><p>主题包与切换、bootc 更新回滚验收、xwayland-satellite 集成</p></div><span class="status">NEXT</span></li>
+        <li class="reveal" style="--d:.16s"><span class="road__dot"></span><div><p class="road__id">M7 — M11 / P1</p><h3>Agent 时代能力</h3><p>Agent 懒安装与用量面板、开发环境、本地化输入法、网络与远程分享</p></div><span class="status">PLANNED</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- INSTALL -->
+  <section class="sec" id="install">
+    <div class="wrap">
+      <div class="sec__head">
+        <p class="kicker">07 / 获取</p>
+        <h2 class="h2">0.1 镜像准备中</h2>
+        <p class="sec__lede">首个可安装版本正在做最后的加密安装验收。发布时同时提供 ISO、SHA256SUMS 与校验命令。</p>
+      </div>
+
+      <div class="install">
+        <article class="install__card install__card--main reveal">
+          <p class="install__label">FULL INSTALL / x86_64</p>
+          <h3>AOS 0.1</h3>
+          <p>写入 U 盘，启动后完成加密安装，重启即是完整桌面。可并行安装，也可整盘替换。</p>
+          <div class="install__meta">
+            <span>版本<b>0.1</b></span>
+            <span>体积<b>≈ 3.3 GB</b></span>
+            <span>基础<b>Fedora 44 / bootc</b></span>
+            <span>架构<b>x86_64</b></span>
+          </div>
+          <ul class="install__list">
+            <li>桌面、顶栏、菜单与 16 个核心组件</li>
+            <li>Chromium、LibreOffice、mpv 等默认应用</li>
+            <li>中文界面与本地化基础环境</li>
+            <li>首启向导：主题与 Agent 选择</li>
+          </ul>
+          <button class="btn btn--primary" type="button" disabled aria-disabled="true">ISO 即将提供</button>
+          <p class="install__note">发布后这里会直接给出下载、SHA-256 与签名。</p>
+        </article>
+
+        <article class="install__card reveal" style="--d:.05s">
+          <p class="install__label">TRY FIRST</p>
+          <h3>先在虚拟机里试</h3>
+          <p>仓库内的 build 脚本可以在 QEMU 中直接启动夜间镜像，不需要改动你的主力机器。</p>
+          <div class="term">
+            <div class="term__head"><span>BUILD / RUN</span><span>aos@fedora</span></div>
+            <pre><code><span class="c-dim"># 构建镜像与 ISO</span>
+$ ./build/build-image.sh
+$ ./build/build-iso.sh
+
+<span class="c-dim"># 在 QEMU 中启动</span>
+$ ./build/make-disk.sh</code></pre>
+          </div>
+        </article>
+
+        <article class="install__card reveal" style="--d:.1s">
+          <p class="install__label">DAY TWO</p>
+          <h3>升级与回滚</h3>
+          <p>系统更新是整块镜像替换。不满意就退回去，配置与数据都在。</p>
+          <div class="term">
+            <div class="term__head"><span>UPDATE</span><span>stable / edge</span></div>
+            <pre><code>$ bootc upgrade
+$ systemctl reboot
+
+<span class="c-dim"># 出问题就回到上一版</span>
+$ bootc rollback</code></pre>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="ftr">
+  <div class="wrap ftr__inner">
+    <div class="ftr__brand">
+      <svg viewBox="0 0 32 32" width="18" height="18" aria-hidden="true"><path d="M9 23 16 9l7 14" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 19h8" stroke="currentColor" stroke-width="2"/></svg>
+      <span>AOS</span>
+      <span class="ftr__sub">道易 · daoyi.xin</span>
+    </div>
+    <nav class="ftr__nav" aria-label="页脚导航">
+      <a href="#about">关于</a><a href="#interface">界面</a><a href="#features">特性</a><a href="#architecture">架构</a><a href="#roadmap">路线图</a><a href="#install">获取</a>
+    </nav>
+    <p class="ftr__meta">© 2026 AOS · 基于 Fedora bootc 构建 · 按 T 换主题</p>
+  </div>
+</footer>
+
+<script src="assets/js/main.js" defer></script>
+</body>
+</html>

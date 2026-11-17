@@ -1,27 +1,63 @@
 // AOS 通知卡片
 //
-// 全屏透明 overlay，右上角纵向排列；窗口本身不接收指针输入，
-// 点击穿透由合成器按 wl_surface 输入区域处理。
+// 右上角纵向排列，支持图标、动作按钮、同应用折叠与关闭。
+// 窗口只覆盖右上角区域并接收指针，卡片以外没有可点击内容。
 
-import { Theme, CornerBrackets } from "../../aos-shell-kit/ui/theme.slint";
+import { Theme } from "../../aos-shell-kit/ui/theme.slint";
 // 供 Rust 侧通过 `ui.global::<Theme>()` 切换明暗主题
 export { Theme }
+
+export struct NoticeAction {
+    key: string,
+    label: string,
+}
 
 export struct Notice {
     id: int,
     app: string,
     summary: string,
     body: string,
+    icon: image,
+    count: int,
+    default-key: string,
+    actions: [NoticeAction],
+}
+
+component ActionButton inherits Rectangle {
+    in property <string> caption: "";
+    callback activated();
+
+    height: 24px;
+    width: caption-text.preferred-width + 22px;
+    background: Theme.bg.with-alpha(0.7);
+    border-width: 1px;
+    border-color: Theme.accent-dim;
+
+    caption-text := Text {
+        text: root.caption;
+        color: Theme.accent;
+        font-family: Theme.mono;
+        font-size: 10px;
+        letter-spacing: 1px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        clicked => { root.activated(); }
+    }
 }
 
 component Card inherits Rectangle {
     in property <Notice> notice;
+    callback action-invoked(string);
+    callback dismiss();
 
     width: Theme.notice-width;
-    height: notice.body == "" ? 66px : 102px;
+    height: (notice.body == "" ? 66px : 102px) + (notice.actions.length > 0 ? 34px : 0px);
     background: Theme.panel;
     border-width: Theme.hairline;
-    border-color: Theme.accent-dim;
+    border-color: Theme.border;
 
     // 左侧强调条
     Rectangle {
@@ -52,7 +88,15 @@ component Card inherits Rectangle {
         spacing: 4px;
 
         HorizontalLayout {
-            spacing: 8px;
+            height: 18px;
+            spacing: 6px;
+
+            Image {
+                width: 16px;
+                height: 16px;
+                source: notice.icon;
+                vertical-alignment: center;
+            }
 
             Text {
                 text: "[" + (notice.app == "" ? "NOTIFY" : notice.app) + "]";
@@ -66,11 +110,32 @@ component Card inherits Rectangle {
             }
 
             Text {
+                visible: notice.count > 1;
+                text: "×" + notice.count;
+                color: Theme.accent-strong;
+                font-family: Theme.mono;
+                font-size: 10px;
+                vertical-alignment: center;
+            }
+
+            Text {
                 text: "#\{notice.id}";
                 color: Theme.muted;
                 font-family: Theme.mono;
                 font-size: 10px;
                 vertical-alignment: center;
+            }
+
+            Text {
+                text: "×";
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 12px;
+                vertical-alignment: center;
+
+                TouchArea {
+                    clicked => { root.dismiss(); }
+                }
             }
         }
 
@@ -83,6 +148,14 @@ component Card inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
             height: 20px;
+
+            TouchArea {
+                clicked => {
+                    if (root.notice.default-key != "") {
+                        root.action-invoked(root.notice.default-key);
+                    }
+                }
+            }
         }
 
         Text {
@@ -95,24 +168,31 @@ component Card inherits Rectangle {
             overflow: elide;
             vertical-stretch: 1;
         }
-    }
 
-    CornerBrackets {
-        width: parent.width;
-        height: parent.height;
-        arm: 8px;
-        line-color: Theme.accent;
+        HorizontalLayout {
+            visible: notice.actions.length > 0;
+            height: 26px;
+            spacing: 6px;
+
+            for action in notice.actions : ActionButton {
+                caption: action.label;
+                activated => { root.action-invoked(action.key); }
+            }
+        }
     }
 }
 
 export component Notifyd inherits Window {
     in property <[Notice]> notices: [];
 
+    callback action-invoked(int, string);
+    callback dismiss(int);
+
     background: transparent;
 
     // 右上角栈；顶部让开 40px 顶栏
     Rectangle {
-        x: root.width - self.width - Theme.notice-margin;
+        x: Theme.notice-margin;
         y: Theme.bar-height + 12px;
         width: Theme.notice-width + 2px;
         height: cards.preferred-height;
@@ -124,6 +204,8 @@ export component Notifyd inherits Window {
 
             for entry in root.notices : Card {
                 notice: entry;
+                action-invoked(key) => { root.action-invoked(entry.id, key); }
+                dismiss() => { root.dismiss(entry.id); }
             }
         }
     }

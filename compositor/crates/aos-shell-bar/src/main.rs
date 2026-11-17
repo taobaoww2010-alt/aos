@@ -5,6 +5,8 @@
 
 slint::include_modules!();
 
+use std::sync::mpsc::{self, Receiver, Sender};
+
 use aos_ipc::{Event, IpcClient, Request};
 use aos_shell_kit::app::{ShellAction, ShellApp, ShellEvent};
 use aos_shell_kit::theme::BAR_HEIGHT;
@@ -16,13 +18,58 @@ const CLOCK_LABEL: &str = "%H:%M";
 struct BarApp {
     ipc: Option<IpcClient>,
     last_minute: u64,
+    /// Slint 回调发来的请求，主循环统一转给合成器
+    tx: Sender<Request>,
+    rx: Receiver<Request>,
+    wired: bool,
 }
 
 impl BarApp {
     fn new() -> Self {
+        let (tx, rx) = mpsc::channel();
         Self {
             ipc: None,
             last_minute: u64::MAX,
+            tx,
+            rx,
+            wired: false,
+        }
+    }
+
+    /// 绑定 Slint 回调；回调只往 channel 里塞请求
+    fn wire(&mut self, ui: &Bar) {
+        if self.wired {
+            return;
+        }
+        self.wired = true;
+        let switch_tx = self.tx.clone();
+        ui.on_switch_workspace(move |index| {
+            tracing::debug!(index, "顶栏点击工作区");
+            let _ = switch_tx.send(Request::SwitchWorkspace {
+                index: index.max(0) as usize,
+            });
+        });
+        let dnd_tx = self.tx.clone();
+        ui.on_toggle_dnd(move || {
+            tracing::debug!("顶栏点击 DND");
+            let _ = dnd_tx.send(Request::ToggleDnd);
+        });
+        let control_tx = self.tx.clone();
+        ui.on_open_control(move || {
+            tracing::debug!("顶栏打开控制中心");
+            let _ = control_tx.send(Request::ToggleControlCenter);
+        });
+    }
+
+    fn flush_actions(&mut self) {
+        while let Ok(request) = self.rx.try_recv() {
+            if let Some(client) = self.ipc.as_mut() {
+                if let Err(error) = client.send(&request) {
+                    tracing::warn!(%error, "发送顶栏请求失败");
+                    self.ipc = None;
+                    break;
+                }
+            }
         }
     }
 
@@ -63,6 +110,71 @@ impl BarApp {
                 }
                 Event::ThemeChanged { dark } => {
                     ui.global::<Theme>().set_dark(dark);
+                }
+                Event::DndChanged { enabled } => {
+                    ui.set_dnd(enabled);
+                }
+                Event::AudioChanged {
+                    available,
+                    volume,
+                    muted,
+                    ..
+                } => {
+                    ui.set_audio_available(available);
+                    ui.set_volume(volume as i32);
+                    ui.set_muted(muted);
+                }
+                Event::NetworkChanged {
+                    available,
+                    wifi_enabled,
+                    ethernet,
+                    ssid,
+                    signal,
+                    ..
+                } => {
+                    let label = if !available {
+                        "--".to_string()
+                    } else if !ssid.is_empty() {
+                        format!("WIFI {signal}")
+                    } else if ethernet {
+                        "ETH".to_string()
+                    } else if wifi_enabled {
+                        "NET --".to_string()
+                    } else {
+                        "NET OFF".to_string()
+                    };
+                    ui.set_network_available(available);
+                    ui.set_network_label(label.as_str().into());
+                }
+                Event::BluetoothChanged {
+                    available, powered, ..
+                } => {
+                    ui.set_bt_available(available);
+                    ui.set_bt_powered(powered);
+                }
+                Event::BatteryChanged {
+                    present,
+                    percent,
+                    charging,
+                } => {
+                    ui.set_battery_present(present);
+                    ui.set_battery_percent(percent as i32);
+                    ui.set_battery_charging(charging);
+                }
+                Event::AgentStatus { state, .. } => {
+                    let running = !matches!(state.as_str(), "" | "idle" | "done" | "stopped");
+                    ui.set_agent_running(running);
+                }
+                Event::UpdateStatus {
+                    available, version, ..
+                } => {
+                    ui.set_update_available(available);
+                    let label = if version.is_empty() {
+                        "UPD".to_string()
+                    } else {
+                        format!("UPD {version}")
+                    };
+                    ui.set_update_label(label.as_str().into());
                 }
                 _ => {}
             }
@@ -114,15 +226,18 @@ impl ShellApp for BarApp {
     fn on_event(&mut self, ui: &Bar, event: ShellEvent) -> ShellAction {
         match event {
             ShellEvent::Tick => {
+                self.wire(ui);
                 if self.ipc.is_none() {
                     self.ensure_ipc();
                     self.update_clock(ui);
                     return ShellAction::Continue;
                 }
                 self.poll_ipc(ui);
+                self.flush_actions();
                 self.update_clock(ui);
             }
             ShellEvent::Configure { width, .. } => {
+                self.wire(ui);
                 tracing::debug!(width, "顶栏尺寸更新");
             }
             ShellEvent::Ipc(event) => {

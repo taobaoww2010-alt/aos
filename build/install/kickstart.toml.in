@@ -1,0 +1,26 @@
+# AOS 无人值守安装 Kickstart 模板
+#
+# 由 build/build-iso.sh 渲染后挂载为 /config.toml，不要直接使用。
+# 注意：bootc-image-builder 不支持同时指定 [customizations.user] 与
+# [customizations.installer.kickstart]，所以用户由本 Kickstart 的 user 行创建。
+#
+# 占位符：@LANG@ @KEYBOARD@ @TIMEZONE@ @USER@ @PASSWORD@ @PART_TYPE@ @ENCRYPTED@
+
+[customizations.installer.kickstart]
+contents = """
+text --non-interactive
+lang @LANG@
+keyboard @KEYBOARD@
+timezone @TIMEZONE@ --utc
+network --bootproto=dhcp --device=link --activate --onboot=on
+rootpw --lock
+user --name=@USER@ --groups=wheel --password=@PASSWORD@ --plaintext
+zerombr
+clearpart --all --initlabel --disklabel=gpt
+autopart --noswap --type=@PART_TYPE@@ENCRYPTED@
+
+%post
+# 文本模式安装会把默认 target 设成 multi-user，这里恢复桌面启动
+systemctl set-default graphical.target
+%end
+"""

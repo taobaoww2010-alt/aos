@@ -12,11 +12,18 @@ export struct MessageItem {
     text: string,
 }
 
+export struct UsageItem {
+    label: string,
+    value: string,
+}
+
 export component Panel inherits Window {
     in property <string> status: "OFFLINE";
     in property <string> detail: "";
     in property <string> query: "";
     in property <[MessageItem]> messages: [];
+    in property <[UsageItem]> usage: [];
+    in property <string> usage-note: "";
 
     background: transparent;
 
@@ -125,6 +132,73 @@ export component Panel inherits Window {
                         letter-spacing: 1px;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            Rectangle {
+                height: Theme.hairline;
+                background: Theme.faint;
+            }
+
+            // 用量：来源是 agentd 写的 usage.json（本地日志汇总），崩溃行来自 aos-crash
+            Rectangle {
+                height: 196px;
+                background: Theme.panel;
+                clip: true;
+
+                VerticalLayout {
+                    padding-left: Theme.padding;
+                    padding-right: Theme.padding;
+                    padding-top: 8px;
+                    padding-bottom: 6px;
+                    spacing: 2px;
+
+                    Text {
+                        text: "USAGE";
+                        color: Theme.muted;
+                        font-family: Theme.mono;
+                        font-size: 10px;
+                        letter-spacing: 2px;
+                        height: 16px;
+                        vertical-alignment: center;
+                    }
+
+                    for item in root.usage : Rectangle {
+                        height: 17px;
+
+                        HorizontalLayout {
+                            Text {
+                                text: item.label;
+                                color: Theme.muted;
+                                font-family: Theme.mono;
+                                font-size: 10px;
+                                letter-spacing: 1px;
+                                width: 64px;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: item.value;
+                                color: Theme.accent;
+                                font-family: Theme.mono;
+                                font-size: 10px;
+                                horizontal-stretch: 1;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
+
+                    if root.usage.length == 0 : Text {
+                        text: ":: " + root.usage-note;
+                        color: Theme.muted;
+                        font-family: Theme.mono;
+                        font-size: 10px;
+                        letter-spacing: 1px;
+                        horizontal-alignment: left;
                         overflow: elide;
                     }
                 }

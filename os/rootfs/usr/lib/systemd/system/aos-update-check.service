@@ -1,0 +1,10 @@
+[Unit]
+Description=AOS 检查系统更新并写入顶栏缓存
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/aos-update check
+Nice=10
+IOSchedulingClass=idle

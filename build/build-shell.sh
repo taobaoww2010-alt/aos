@@ -27,6 +27,18 @@ BINARIES=(
   aos-notifyd
   aos-lock
   aos-agent-panel
+  aos-idle
+  aos-capture
+  aos-clipboard
+  aos-control
+  aos-menu
+  aos-welcome
+  aos-agentd
+  aos-agent-chat
+  aos-crash
+  aos-skills
+  aos-update
+  aos-security
 )
 
 if [[ $PROFILE == release ]]; then
@@ -35,7 +47,7 @@ else
   cargo_args=()
 fi
 
-echo "构建 Shell（$PROFILE）..."
+echo "构建 Shell（${PROFILE}）..."
 (cd "$ROOT/compositor" && cargo build --workspace "${cargo_args[@]}")
 
 rm -rf "$OUT"

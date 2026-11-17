@@ -1,0 +1,6 @@
+AOS 笔记：Wayland 合成器采用 Smithay，Shell 用 Slint 软件渲染。
+AOS 笔记：Rust 编译器升级后内核构建时间下降。
+AOS 笔记：本周检查了开源供应链安全，跟进 CVE 公告流程。
+AOS 笔记：性能调优先看帧时间，再看内存分配。
+AOS 笔记：工具链固定版本，避免 nightly 漂移。
+AOS 笔记：系统更新走 bootc，失败可回滚。

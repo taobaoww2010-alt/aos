@@ -1,0 +1,169 @@
+// AOS 剪贴板历史面板
+//
+// Super+V 打开，输入即过滤，回车把选中条目放回剪贴板。
+
+import { Theme, CornerBrackets } from "../../aos-shell-kit/ui/theme.slint";
+export { Theme }
+
+export struct ClipEntry {
+    index: int,
+    text: string,
+    age: string,
+}
+
+export component Clipboard inherits Window {
+    in property <[ClipEntry]> entries: [];
+    in property <int> selected: 0;
+    in property <string> filter: "";
+    in property <string> status: "";
+    in property <int> total: 0;
+
+    background: transparent;
+
+    Rectangle {
+        width: root.width;
+        height: root.height;
+        background: Theme.bg.with-alpha(0.55);
+    }
+
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: Math.max(Theme.bar-height + 48px, (root.height - self.height) / 4);
+        width: 640px;
+        height: 500px;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        VerticalLayout {
+            padding: Theme.padding;
+            spacing: 6px;
+
+            Rectangle {
+                height: 28px;
+                background: transparent;
+
+                HorizontalLayout {
+                    spacing: 8px;
+
+                    Text {
+                        text: "// CLIPBOARD";
+                        color: Theme.accent-strong;
+                        font-family: Theme.mono;
+                        font-size: 13px;
+                        font-weight: 700;
+                        letter-spacing: 3px;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: ":: HISTORY " + root.total;
+                        color: Theme.accent-dim;
+                        font-family: Theme.mono;
+                        font-size: 10px;
+                        letter-spacing: 1px;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        horizontal-alignment: right;
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.faint;
+            }
+
+            Rectangle {
+                height: 30px;
+                background: Theme.bg.with-alpha(0.7);
+                border-width: 1px;
+                border-color: Theme.faint;
+
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 6px;
+
+                    Text {
+                        text: ">";
+                        color: Theme.accent-strong;
+                        font-family: Theme.mono;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: root.filter == "" ? "输入以检索…" : root.filter;
+                        color: root.filter == "" ? Theme.muted : Theme.fg;
+                        font-family: Theme.mono;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            for entry[i] in root.entries : Rectangle {
+                height: 42px;
+                background: i == root.selected ? Theme.accent.with-alpha(0.10) : transparent;
+                border-width: 1px;
+                border-color: i == root.selected ? Theme.accent-dim : transparent;
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 10px;
+
+                    Text {
+                        text: entry.index;
+                        width: 24px;
+                        color: i == root.selected ? Theme.accent-strong : Theme.muted;
+                        font-family: Theme.mono;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: entry.text;
+                        color: i == root.selected ? Theme.accent-strong : Theme.fg;
+                        font-family: Theme.mono;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: entry.age;
+                        color: Theme.muted;
+                        font-family: Theme.mono;
+                        font-size: 9px;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.faint;
+            }
+
+            Text {
+                text: root.status == "" ? "[↑↓] 选择   [ENTER] 粘贴   [DEL] 删除   [ESC] 退出" : root.status;
+                color: root.status == "" ? Theme.muted : Theme.accent;
+                font-family: Theme.mono;
+                font-size: 9px;
+                letter-spacing: 1px;
+                height: 18px;
+                vertical-alignment: center;
+            }
+        }
+
+        CornerBrackets {
+            width: parent.width;
+            height: parent.height;
+        }
+    }
+}

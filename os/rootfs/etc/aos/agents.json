@@ -1,0 +1,36 @@
+{
+  "poll_seconds": 900,
+  "agents": [
+    {
+      "id": "atlas",
+      "name": "ATLAS",
+      "role": "orchestrator",
+      "personality": { "interest": 0.8, "trust": 0.6, "rhythm": 0.7, "risk": 0.3 },
+      "topics": ["agent", "系统", "rust"],
+      "sources": [
+        { "name": "local-notes", "kind": "file", "path": "/etc/aos/agents/notes.txt", "trust": 0.9 },
+        { "name": "lwn", "kind": "http", "url": "https://lwn.net/headlines/rss", "trust": 0.7 }
+      ]
+    },
+    {
+      "id": "scout",
+      "name": "SCOUT",
+      "role": "researcher",
+      "personality": { "interest": 0.4, "trust": 0.9, "rhythm": 0.5, "risk": 0.1 },
+      "topics": ["安全", "cve", "漏洞"],
+      "sources": [
+        { "name": "local-notes", "kind": "file", "path": "/etc/aos/agents/notes.txt", "trust": 0.9 }
+      ]
+    },
+    {
+      "id": "maker",
+      "name": "MAKER",
+      "role": "builder",
+      "personality": { "interest": 0.6, "trust": 0.5, "rhythm": 0.4, "risk": 0.5 },
+      "topics": ["wayland", "性能", "工具"],
+      "sources": [
+        { "name": "local-notes", "kind": "file", "path": "/etc/aos/agents/notes.txt", "trust": 0.8 }
+      ]
+    }
+  ]
+}

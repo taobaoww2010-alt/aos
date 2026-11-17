@@ -40,6 +40,8 @@ pub struct Window {
     pub output: String,
     pub floating: bool,
     pub fullscreen: bool,
+    /// Quake 下拉终端：浮动、置顶、铺满输出顶部
+    pub quake: bool,
     /// 上一次下发的 configure 尺寸，用于避免重复 configure
     pub last_size: Option<Size<i32, Logical>>,
 }
@@ -97,6 +99,7 @@ impl Workspace {
             output,
             floating: false,
             fullscreen: false,
+            quake: false,
             last_size: None,
         });
         id
@@ -173,6 +176,16 @@ impl Workspace {
             .or_else(|| visible.iter().rev().find(|window| window.floating))
             .or_else(|| visible.iter().rev().find(|window| !window.floating))
             .copied()
+    }
+
+    /// 标记 Quake 控制台：浮动、置顶，布局时铺满输出顶部
+    pub fn mark_quake(&mut self, id: u32) {
+        if let Some(window) = self.windows.iter_mut().find(|window| window.id == id) {
+            window.quake = true;
+            window.floating = true;
+            window.last_size = None;
+        }
+        self.raise(id);
     }
 
     /// 切换浮动状态，返回切换后的值
@@ -298,13 +311,18 @@ impl Workspace {
             return Vec::new();
         }
 
-        // 全屏窗口独占，最后渲染
+        // 全屏窗口独占，最后渲染；Quake 控制台仍覆盖在全屏之上
         if let Some(fullscreen) = visible.iter().rev().find(|window| window.fullscreen) {
-            return vec![(fullscreen.clone(), area)];
+            let mut result = vec![(fullscreen.clone(), area)];
+            result.extend(quake_windows(&visible, area));
+            return result;
         }
 
         let tiled: Vec<&Window> = visible.iter().filter(|window| !window.floating).collect();
-        let floating: Vec<&Window> = visible.iter().filter(|window| window.floating).collect();
+        let floating: Vec<&Window> = visible
+            .iter()
+            .filter(|window| window.floating && !window.quake)
+            .collect();
         let mut result = Vec::new();
 
         let inner: Rectangle<i32, Logical> = Rectangle::new(
@@ -351,8 +369,32 @@ impl Workspace {
             ));
         }
 
+        // Quake 控制台最后摆放，渲染时压在所有窗口之上
+        result.extend(quake_windows(&visible, area));
+
         result
     }
+}
+
+/// Quake 控制台几何：输出顶部、整宽、45% 高度
+fn quake_windows(
+    visible: &[Window],
+    area: Rectangle<i32, Logical>,
+) -> Vec<(Window, Rectangle<i32, Logical>)> {
+    let height = (area.size.h * 45 / 100).clamp(220, 560).min(area.size.h);
+    visible
+        .iter()
+        .filter(|window| window.quake)
+        .map(|window| {
+            (
+                window.clone(),
+                Rectangle::new(
+                    Point::from((area.loc.x, area.loc.y)),
+                    Size::from((area.size.w, height)),
+                ),
+            )
+        })
+        .collect()
 }
 
 #[cfg(test)]

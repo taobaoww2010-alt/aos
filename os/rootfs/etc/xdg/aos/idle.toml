@@ -1,0 +1,15 @@
+# AOS 空闲策略
+#
+# 用户覆盖：复制到 ~/.config/aos/idle.toml 后修改（整份替换，不是叠加）。
+# 改动后执行 systemctl --user restart aos-idle。
+
+# 空闲调暗：合成器叠加半透明遮罩（任意输入立即恢复）
+dim = true
+dim_seconds = 240
+
+# 自动锁屏：调暗之后再过一段时间，拉起 aos-lock
+lock = true
+lock_seconds = 300
+
+# 自动挂起：0 表示关闭；需要 logind 可用
+suspend_seconds = 0

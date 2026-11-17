@@ -94,7 +94,59 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
+name = "aos-agent-chat"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "aos-ipc",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "aos-agent-panel"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "aos-ipc",
+ "aos-shell-kit",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "smithay-client-toolkit",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "aos-agentd"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "aos-capture"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "aos-ipc",
+ "aos-shell-kit",
+ "slint",
+ "slint-build",
+ "smithay-client-toolkit",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "aos-clipboard"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -125,6 +177,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "aos-control"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "aos-ipc",
+ "aos-shell-kit",
+ "slint",
+ "slint-build",
+ "smithay-client-toolkit",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "aos-crash"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aos-hud"
 version = "0.1.0"
 dependencies = [
@@ -132,12 +208,27 @@ dependencies = [
  "aos-ipc",
  "aos-shell-kit",
  "chrono",
+ "image",
  "libc",
  "slint",
  "slint-build",
  "smithay-client-toolkit",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "aos-idle"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "aos-ipc",
+ "calloop 0.14.5",
+ "calloop-wayland-source 0.4.1",
+ "tracing",
+ "tracing-subscriber",
+ "wayland-client",
+ "wayland-protocols",
 ]
 
 [[package]]
@@ -184,12 +275,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "aos-menu"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "aos-ipc",
+ "aos-shell-kit",
+ "slint",
+ "slint-build",
+ "smithay-client-toolkit",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "aos-notifyd"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "aos-ipc",
  "aos-shell-kit",
+ "image",
  "serde",
  "serde_json",
  "slint",
@@ -198,6 +304,16 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "zbus",
+]
+
+[[package]]
+name = "aos-security"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -231,6 +347,36 @@ dependencies = [
  "tracing",
  "wayland-client",
  "wayland-protocols-wlr",
+]
+
+[[package]]
+name = "aos-skills"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+]
+
+[[package]]
+name = "aos-update"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "aos-welcome"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "aos-shell-kit",
+ "slint",
+ "slint-build",
+ "smithay-client-toolkit",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

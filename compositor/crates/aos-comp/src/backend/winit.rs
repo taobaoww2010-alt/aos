@@ -4,6 +4,7 @@
 //! 逻辑与 C0 一致，只是整体从 `main.rs` 搬到这里，并补上一个 `wl_output`。
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use ::winit::platform::pump_events::PumpStatus;
 use smithay::backend::input::InputEvent;
@@ -11,6 +12,7 @@ use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::winit::{self, WinitEvent};
 use smithay::output::{Mode, Output, PhysicalProperties, Scale, Subpixel};
+use smithay::reexports::calloop::EventLoop;
 use smithay::reexports::wayland_server::{Display, DisplayHandle, ListeningSocket};
 use smithay::utils::{Physical, Size, Transform};
 use tracing::info;
@@ -82,6 +84,7 @@ pub fn run(
     mut display: Display<AosState>,
     mut state: AosState,
     socket: ListeningSocket,
+    mut idle_loop: EventLoop<'static, AosState>,
 ) -> anyhow::Result<()> {
     let (mut backend, mut event_loop) =
         winit::init::<GlesRenderer>().map_err(|e| anyhow::anyhow!("winit 后端初始化失败：{e}"))?;
@@ -114,6 +117,11 @@ pub fn run(
             request_focus = false;
             backend.window().focus_window();
             force_x11_focus(backend.window());
+        }
+
+        // 排空空闲计时器：有输入时已由 handle_input_event 重置
+        if let Err(error) = idle_loop.dispatch(Duration::ZERO, &mut state) {
+            tracing::warn!(%error, "空闲事件循环出错");
         }
 
         if let PumpStatus::Exit(_) = status {

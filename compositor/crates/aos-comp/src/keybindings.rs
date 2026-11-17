@@ -1,12 +1,12 @@
 //! 合成器内置快捷键
 //!
 //! 键位与语义对齐 Omarchy（Hyprland）：
-//! - Super+Return 终端、Super+Space 启动器、Super+W 关闭
+//! - Super+Return 终端、Super+Space 命令菜单、Super+Shift+Space 启动器、Super+W 关闭
 //! - Super+1..9、0 切工作区；Super+Shift+数字 移窗到工作区
 //! - Super+方向 聚焦；Super+Shift+方向 交换窗口
 //! - Super+T 浮动、Super+F 全屏、Super+J 切换分屏方向
 //! - Super+Tab / Shift+Tab 切工作区，Alt+Tab / Shift+Tab 切窗口
-//! - Super+A Agent 面板，Super+Ctrl+L 锁屏，Super+Shift+D 切换主题，
+//! - Super+A Agent 面板，Super+~ Quake 控制台，Super+Ctrl+L 锁屏，Super+Shift+D 切换主题，
 //!   Ctrl+Alt+Delete 关闭全部窗口
 //!
 //! 快捷键在焦点路由之前处理，命中即拦截，不再转发给客户端。
@@ -33,9 +33,23 @@ pub enum Action {
     ToggleSplit,
     ToggleLauncher,
     ToggleAgentPanel,
+    /// 命令菜单（Install / Setup / Update / Trigger）
+    Menu,
     SpawnTerminal,
     Lock,
     ToggleTheme,
+    /// 打开截图菜单
+    CaptureMenu,
+    /// 直接全屏截图
+    CaptureFullscreen,
+    /// 剪贴板历史面板
+    ClipboardPanel,
+    /// 系统控制中心
+    ControlCenter,
+    /// Quake 下拉终端
+    QuakeConsole,
+    /// 触发最新通知的默认动作
+    LatestNotification,
 }
 
 // X11 keysym 原始值，避免额外依赖
@@ -48,6 +62,12 @@ const KEY_RIGHT: u32 = 0xff53;
 const KEY_0: u32 = 0x30;
 const KEY_1: u32 = 0x31;
 const KEY_9: u32 = 0x39;
+const KEY_C: u32 = 0x63;
+const KEY_V: u32 = 0x76;
+const KEY_COMMA: u32 = 0x2c;
+/// 反引号 ` 与 Shift+` 的波浪号 ~
+const KEY_GRAVE: u32 = 0x60;
+const KEY_ASCII_TILDE: u32 = 0x7e;
 
 /// 把字母 keysym 归一化为小写
 fn lowercase(raw: u32) -> u32 {
@@ -95,6 +115,25 @@ fn resolve_raw(modifiers: &ModifiersState, raw: u32) -> Option<Action> {
     }
 
     if modifiers.logo {
+        // Super+Ctrl+Alt+C：直接全屏截图
+        if modifiers.ctrl && modifiers.alt && lowercase(raw) == KEY_C {
+            return Some(Action::CaptureFullscreen);
+        }
+        // Super+Ctrl+C：截图菜单
+        if modifiers.ctrl && lowercase(raw) == KEY_C && !modifiers.shift {
+            return Some(Action::CaptureMenu);
+        }
+
+        // Super+V：剪贴板历史
+        if lowercase(raw) == KEY_V && !modifiers.ctrl && !modifiers.shift && !modifiers.alt {
+            return Some(Action::ClipboardPanel);
+        }
+
+        // Super+,：操作最新通知
+        if raw == KEY_COMMA && !modifiers.ctrl && !modifiers.shift && !modifiers.alt {
+            return Some(Action::LatestNotification);
+        }
+
         // Super+Ctrl+L：锁屏
         if modifiers.ctrl && lowercase(raw) == 0x6c && !modifiers.shift {
             return Some(Action::Lock);
@@ -107,8 +146,10 @@ fn resolve_raw(modifiers: &ModifiersState, raw: u32) -> Option<Action> {
             }
             return match raw {
                 KEY_TAB => Some(Action::PrevWorkspace),
+                KEY_SPACE => Some(Action::ToggleLauncher),
                 KEY_LEFT => Some(Action::SwapWindow(-1)),
                 KEY_RIGHT => Some(Action::SwapWindow(1)),
+                KEY_GRAVE | KEY_ASCII_TILDE => Some(Action::QuakeConsole),
                 _ => match lowercase(raw) {
                     0x64 => Some(Action::ToggleTheme), // d
                     _ => None,
@@ -124,15 +165,17 @@ fn resolve_raw(modifiers: &ModifiersState, raw: u32) -> Option<Action> {
         return match raw {
             KEY_TAB => Some(Action::NextWorkspace),
             KEY_RETURN => Some(Action::SpawnTerminal),
-            KEY_SPACE => Some(Action::ToggleLauncher),
+            KEY_SPACE => Some(Action::Menu),
             KEY_LEFT => Some(Action::FocusNeighbor(-1)),
             KEY_RIGHT => Some(Action::FocusNeighbor(1)),
+            KEY_GRAVE => Some(Action::QuakeConsole),
             _ => match lowercase(raw) {
                 0x77 => Some(Action::CloseWindow),      // w
                 0x74 => Some(Action::ToggleFloating),   // t
                 0x66 => Some(Action::ToggleFullscreen), // f
                 0x6a => Some(Action::ToggleSplit),      // j
                 0x61 => Some(Action::ToggleAgentPanel), // a
+                0x65 => Some(Action::ControlCenter),    // e
                 _ => None,
             },
         };
@@ -212,11 +255,36 @@ mod tests {
             resolve_raw(&super_mods(), 0x61),
             Some(Action::ToggleAgentPanel)
         );
+        assert_eq!(
+            resolve_raw(&super_mods(), 0x65),
+            Some(Action::ControlCenter)
+        );
     }
 
     #[test]
     fn super_shift_d_toggles_theme() {
         assert_eq!(resolve_raw(&super_shift(), 0x64), Some(Action::ToggleTheme));
+    }
+
+    #[test]
+    fn space_opens_menu_and_shift_space_opens_launcher() {
+        assert_eq!(resolve_raw(&super_mods(), KEY_SPACE), Some(Action::Menu));
+        assert_eq!(
+            resolve_raw(&super_shift(), KEY_SPACE),
+            Some(Action::ToggleLauncher)
+        );
+    }
+
+    #[test]
+    fn super_grave_toggles_quake() {
+        assert_eq!(
+            resolve_raw(&super_mods(), KEY_GRAVE),
+            Some(Action::QuakeConsole)
+        );
+        assert_eq!(
+            resolve_raw(&super_shift(), KEY_ASCII_TILDE),
+            Some(Action::QuakeConsole)
+        );
     }
 
     #[test]

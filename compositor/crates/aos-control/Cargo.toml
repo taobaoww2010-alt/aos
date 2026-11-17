@@ -1,0 +1,22 @@
+[package]
+name = "aos-control"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "AOS 系统控制中心"
+
+[[bin]]
+name = "aos-control"
+path = "src/main.rs"
+
+[dependencies]
+slint.workspace = true
+aos-shell-kit.workspace = true
+aos-ipc.workspace = true
+smithay-client-toolkit.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true

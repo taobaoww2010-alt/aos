@@ -1,0 +1,12 @@
+[Unit]
+Description=AOS Agent 对话后端
+After=aos-comp.service
+PartOf=aos-shell.target
+
+[Service]
+ExecStart=/usr/libexec/aos/aos-agent-chat
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=aos-shell.target

@@ -10,6 +10,18 @@ members = [
     "crates/aos-lock",
     "crates/aos-agent-panel",
     "crates/aos-hud",
+    "crates/aos-idle",
+    "crates/aos-capture",
+    "crates/aos-clipboard",
+    "crates/aos-control",
+    "crates/aos-agentd",
+    "crates/aos-agent-chat",
+    "crates/aos-crash",
+    "crates/aos-skills",
+    "crates/aos-update",
+    "crates/aos-security",
+    "crates/aos-menu",
+    "crates/aos-welcome",
 ]
 
 [workspace.package]

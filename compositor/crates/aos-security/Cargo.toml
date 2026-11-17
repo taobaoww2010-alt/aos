@@ -1,0 +1,16 @@
+[package]
+name = "aos-security"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "AOS 安全默认值 CLI：SSH 开关、定时免密 sudo、防火墙状态"
+
+[[bin]]
+name = "aos-security"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true

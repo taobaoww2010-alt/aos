@@ -1,0 +1,271 @@
+// AOS 命令菜单
+//
+// 由合成器按需拉起（Super+Space）。四组命令来自 /etc/aos/menu.toml，
+// 本进程只负责展示与选择：回车把命令或语义动作交给合成器，Esc 退出。
+
+import { Theme, CornerBrackets } from "../../aos-shell-kit/ui/theme.slint";
+export { Theme }
+
+export struct NavRow {
+    label: string,
+    hint: string,
+}
+
+export struct MenuRow {
+    label: string,
+    hint: string,
+    kind: string,
+}
+
+// 左侧分组
+component NavItem inherits Rectangle {
+    in property <string> label: "";
+    in property <string> hint: "";
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 46px;
+    background: root.active ? Theme.accent.with-alpha(0.12) : transparent;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent-dim : transparent;
+
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 1px;
+
+        Text {
+            text: root.label;
+            color: root.active ? Theme.accent-strong : Theme.fg;
+            font-family: Theme.mono;
+            font-size: 11px;
+            letter-spacing: 2px;
+            height: 22px;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: root.hint;
+            color: Theme.muted;
+            font-family: Theme.mono;
+            font-size: 9px;
+            height: 16px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// 右侧命令行
+component MenuItemRow inherits Rectangle {
+    in property <string> label: "";
+    in property <string> hint: "";
+    in property <string> kind: "";
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 44px;
+    background: root.active ? Theme.accent.with-alpha(0.08) : transparent;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent-dim : Theme.faint;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+
+        Rectangle {
+            width: 4px;
+            background: root.active ? Theme.accent : transparent;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 1px;
+
+            Text {
+                text: root.label;
+                color: root.active ? Theme.accent-strong : Theme.fg;
+                font-family: Theme.mono;
+                font-size: 12px;
+                height: 22px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.hint;
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 9px;
+                height: 16px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        Text {
+            text: root.kind;
+            color: root.active ? Theme.accent-dim : Theme.muted;
+            font-family: Theme.mono;
+            font-size: 9px;
+            letter-spacing: 1px;
+            vertical-alignment: center;
+        }
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Menu inherits Window {
+    in property <string> heading: "AOS // COMMAND";
+    in property <string> subtitle: "";
+    in property <string> badge: "";
+    in property <string> status: "";
+    in-out property <int> section: 0;
+    in-out property <int> selected: 0;
+    in property <[NavRow]> sections: [];
+    in property <[MenuRow]> items: [];
+
+    callback pick-section(int);
+    callback run-item(int);
+    callback dismiss();
+
+    background: transparent;
+
+    // 遮罩：点击面板外关闭
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.bg.with-alpha(0.60);
+
+        TouchArea {
+            clicked => { root.dismiss(); }
+        }
+    }
+
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: Math.max(Theme.bar-height + 24px, (root.height - self.height) / 2);
+        width: 760px;
+        height: 470px;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        VerticalLayout {
+            padding: 14px;
+            spacing: 8px;
+
+            // 标题 / 更新徽标
+            Rectangle {
+                height: 30px;
+                background: transparent;
+
+                HorizontalLayout {
+                    spacing: 10px;
+
+                    Text {
+                        text: root.heading;
+                        color: Theme.accent-strong;
+                        font-family: Theme.mono;
+                        font-size: 13px;
+                        font-weight: 700;
+                        letter-spacing: 3px;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: root.subtitle;
+                        color: Theme.muted;
+                        font-family: Theme.mono;
+                        font-size: 10px;
+                        letter-spacing: 1px;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: root.badge;
+                        color: Theme.accent-dim;
+                        font-family: Theme.mono;
+                        font-size: 10px;
+                        horizontal-stretch: 1;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.faint;
+            }
+
+            HorizontalLayout {
+                spacing: 10px;
+
+                Rectangle {
+                    width: 160px;
+                    background: transparent;
+
+                    VerticalLayout {
+                        spacing: 4px;
+
+                        for entry[index] in root.sections : NavItem {
+                            label: entry.label;
+                            hint: entry.hint;
+                            active: index == root.section;
+                            clicked => { root.pick-section(index); }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: 1px;
+                    background: Theme.faint;
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: transparent;
+                    clip: true;
+
+                    VerticalLayout {
+                        spacing: 2px;
+
+                        for entry[index] in root.items : MenuItemRow {
+                            label: entry.label;
+                            hint: entry.hint;
+                            kind: entry.kind;
+                            active: index == root.selected;
+                            clicked => { root.run-item(index); }
+                        }
+                    }
+                }
+            }
+
+            Text {
+                text: root.status == ""
+                    ? "1-4 分组   ↑↓ 选择   ENTER 执行   ESC 关闭"
+                    : root.status;
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 9px;
+                height: 16px;
+                vertical-alignment: center;
+            }
+        }
+
+        CornerBrackets {
+            width: parent.width;
+            height: parent.height;
+        }
+    }
+}

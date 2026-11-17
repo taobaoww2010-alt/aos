@@ -11,8 +11,10 @@ use smithay::input::keyboard::{FilterResult, Keycode};
 use smithay::input::pointer::{AxisFrame, ButtonEvent, MotionEvent};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::reexports::wayland_server::Resource;
 use smithay::utils::{Logical, Point, Rectangle};
 use smithay::wayland::compositor::{with_states, SurfaceAttributes};
+use smithay::wayland::selection::data_device::set_data_device_focus;
 use smithay::wayland::shell::wlr_layer::Layer;
 
 use crate::ipc_bridge;
@@ -37,11 +39,22 @@ pub fn usable_area(state: &AosState, output: &str) -> Rectangle<i32, Logical> {
     )
 }
 
+/// 把剪贴板选择同步给新的键盘焦点客户端
+///
+/// Smithay 只向「当前获得键盘焦点的客户端」发送 `wl_data_device.selection`，
+/// 不跟着焦点刷新的话，客户端永远收不到别人的复制内容。
+fn sync_clipboard_focus(state: &mut AosState, surface: Option<&WlSurface>) {
+    let client = surface.and_then(|surface| state.display_handle.get_client(surface.id()).ok());
+    let seat = state.seat.clone();
+    set_data_device_focus(&state.display_handle, &seat, client);
+}
+
 /// 设置键盘焦点
 pub fn focus_surface(state: &mut AosState, surface: Option<WlSurface>) {
     let serial = state.next_serial();
     let keyboard = state.keyboard.clone();
     keyboard.set_focus(state, surface.clone(), serial);
+    sync_clipboard_focus(state, surface.as_ref());
 
     let window = surface.as_ref().and_then(|target| {
         state
@@ -52,7 +65,10 @@ pub fn focus_surface(state: &mut AosState, surface: Option<WlSurface>) {
     });
 
     match window {
-        Some(window) => ipc_bridge::broadcast_focus(state, &window),
+        Some(window) => {
+            state.last_focused_window = Some(window.id);
+            ipc_bridge::broadcast_focus(state, &window);
+        }
         None => ipc_bridge::broadcast_focus_cleared(state),
     }
 }
@@ -88,7 +104,10 @@ pub fn on_key(state: &mut AosState, keycode: Keycode, key_state: KeyState, time:
         time,
         |data, modifiers, sym| match keybindings::resolve(modifiers, sym.modified_sym()) {
             Some(action) => {
-                apply_action(data, action);
+                // 按下与松开都会经过过滤器，只在按下时执行一次
+                if key_state == KeyState::Pressed {
+                    apply_action(data, action);
+                }
                 FilterResult::Intercept(())
             }
             None => FilterResult::Forward,
@@ -174,6 +193,13 @@ pub fn apply_action(state: &mut AosState, action: Action) {
         Action::SpawnTerminal => spawn_terminal(),
         Action::Lock => launch::spawn_lock(state),
         Action::ToggleTheme => ipc_bridge::toggle_theme(state),
+        Action::CaptureMenu => launch::spawn_capture(state, &[]),
+        Action::CaptureFullscreen => launch::spawn_capture(state, &["--full"]),
+        Action::ClipboardPanel => launch::spawn_clipboard(state),
+        Action::ControlCenter => launch::toggle_control_center(state),
+        Action::Menu => launch::toggle_menu(state),
+        Action::QuakeConsole => launch::toggle_quake(state),
+        Action::LatestNotification => ipc_bridge::invoke_latest_notification(state),
     }
 }
 
@@ -184,12 +210,14 @@ pub fn on_pointer_motion(state: &mut AosState, location: Point<f64, Logical>) {
         return;
     }
     state.pointer_location = location;
+    tracing::debug!(x = location.x, y = location.y, "指针移动");
     let serial = state.next_serial();
     let time = state.elapsed_ms();
     let pointer = state.pointer.clone();
 
     // 顶栏等 layer surface 位于合成层最上方，先做命中
     if let Some((surface, origin)) = layer_at(state, location) {
+        tracing::debug!(x = location.x, y = location.y, "指针命中 layer surface");
         // Smithay 需要的是 surface 原点（全局坐标），它会把指针位置换算成 surface 局部坐标
         let surface_origin = Point::from((origin.x as f64, origin.y as f64));
         let event = MotionEvent {
@@ -242,7 +270,9 @@ fn layer_at(
             .find(|entry| {
                 let surface = &entry.surface;
                 let origin = state.layer_origin(surface);
-                let size = surface.current_state().size.unwrap_or_default();
+                // 客户端可能还没有提交 buffer，不能用 wl_surface 的 current size，
+                // 必须用合成器下发的 configure 尺寸做命中
+                let size = state.layer_configure_size(surface);
                 let local_x = location.x - origin.x as f64;
                 let local_y = location.y - origin.y as f64;
                 if local_x < 0.0
@@ -341,13 +371,25 @@ pub fn on_pointer_axis(state: &mut AosState, horizontal: f64, vertical: f64) {
 
 /// 把任意后端（winit / libinput）的原始输入翻译成合成器动作
 pub fn handle_input_event<B: InputBackend>(state: &mut AosState, input: InputEvent<B>) {
+    // 有输入就重置空闲计时；锁屏界面上的操作同样算活动
+    let seat = state.seat.clone();
+    if let Some(notifier) = state.idle_notifier.as_mut() {
+        notifier.notify_activity(&seat);
+    }
+
     match input {
         InputEvent::Keyboard { event } => {
             on_key(state, event.key_code(), event.state(), event.time_msec());
         }
         InputEvent::PointerMotionAbsolute { event, .. } => {
-            let position = event.position();
-            on_pointer_motion(state, Point::from((position.x, position.y)));
+            // 绝对设备（VNC 的 Virtio Tablet 等）上报的是设备原始坐标，
+            // 必须按虚拟桌面尺寸做一次 libinput 校准换算，否则会得到上万的值
+            let bounds = state.virtual_bounds();
+            let position = Point::from((
+                event.x_transformed(bounds.w.max(1)),
+                event.y_transformed(bounds.h.max(1)),
+            ));
+            on_pointer_motion(state, position);
         }
         InputEvent::PointerMotion { event } => {
             let delta = event.delta();

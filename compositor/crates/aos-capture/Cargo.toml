@@ -1,0 +1,22 @@
+[package]
+name = "aos-capture"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "AOS 截图与录屏"
+
+[[bin]]
+name = "aos-capture"
+path = "src/main.rs"
+
+[dependencies]
+slint.workspace = true
+aos-shell-kit.workspace = true
+aos-ipc.workspace = true
+smithay-client-toolkit.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true

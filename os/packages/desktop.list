@@ -29,4 +29,16 @@ google-noto-emoji-fonts
 wl-clipboard
 grim
 slurp
+wf-recorder
 brightnessctl
+
+# 默认应用（P0-8）：浏览器 / 文件 / 办公 / 播放 / 图片 / 磁盘
+chromium
+nautilus
+libreoffice-writer
+libreoffice-calc
+libreoffice-impress
+mpv
+imv
+gnome-disk-utility
+xdg-utils

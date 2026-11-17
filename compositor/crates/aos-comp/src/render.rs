@@ -4,15 +4,18 @@
 //! 有 buffer age 的后端只提交变化区域；光标由 winit 后端自己绘制。
 
 use smithay::backend::renderer::damage::OutputDamageTracker;
+use smithay::backend::renderer::element::solid::SolidColorRenderElement;
 use smithay::backend::renderer::element::surface::{
     render_elements_from_surface_tree, WaylandSurfaceRenderElement,
 };
 use smithay::backend::renderer::element::Kind;
-use smithay::backend::renderer::gles::GlesRenderer;
+use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
 use smithay::backend::renderer::utils::draw_render_elements;
-use smithay::backend::renderer::{Color32F, Frame, Renderer, RendererSuper};
+use smithay::backend::renderer::{
+    Bind, Color32F, Frame, ImportAll, Offscreen, Renderer, RendererSuper,
+};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::utils::{Logical, Physical, Point, Rectangle, Size, Transform};
+use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Size, Transform};
 use smithay::wayland::compositor::{
     with_surface_tree_downward, SurfaceAttributes, TraversalAction,
 };
@@ -20,8 +23,18 @@ use smithay::wayland::compositor::{
 use crate::input::usable_area;
 use crate::state::{AosState, LAYER_ORDER};
 
-/// 深色背景（与 `theme.slint` 的深色 `bg` 一致）
-const BACKGROUND_DARK: Color32F = Color32F::new(0.0196, 0.0314, 0.0510, 1.0);
+// 一帧里可能出现的渲染元素：Wayland surface 与纯色遮罩
+smithay::render_elements! {
+    pub OutputRenderElement<R> where R: ImportAll;
+    Surface = WaylandSurfaceRenderElement<R>,
+    Solid = SolidColorRenderElement,
+}
+
+/// 空闲调暗遮罩：半透明黑，覆盖整个输出
+const DIM_COLOR: Color32F = Color32F::new(0.0, 0.0, 0.0, 0.45);
+
+/// 深色背景（与 `theme.slint` 的深色 `bg` 一致，#0d1015）
+const BACKGROUND_DARK: Color32F = Color32F::new(0.0510, 0.0627, 0.0824, 1.0);
 /// 浅色背景（与 `theme.slint` 的浅色 `bg` 一致）
 const BACKGROUND_LIGHT: Color32F = Color32F::new(0.9333, 0.9490, 0.9569, 1.0);
 
@@ -94,15 +107,49 @@ pub fn render<'buffer>(
     Ok(damage)
 }
 
+/// 离屏渲染一帧并回读给挂起的截图请求
+///
+/// DRM 后端没有可直接借用的扫描缓冲，这里新建一个离屏纹理渲染同样的内容，
+/// 再交给 `screencopy::service` 写入客户端缓冲。
+pub(crate) fn render_offscreen(
+    state: &mut AosState,
+    renderer: &mut GlesRenderer,
+    output: &str,
+    viewport: Point<i32, Logical>,
+    size: Size<i32, Physical>,
+) -> anyhow::Result<()> {
+    let buffer_size: Size<i32, Buffer> = Size::from((size.w, size.h));
+    let mut texture: GlesTexture = renderer
+        .create_buffer(smithay::backend::allocator::Fourcc::Argb8888, buffer_size)
+        .map_err(|error| anyhow::anyhow!("创建截图缓冲失败：{error}"))?;
+    let mut framebuffer = renderer
+        .bind(&mut texture)
+        .map_err(|error| anyhow::anyhow!("绑定截图缓冲失败：{error}"))?;
+
+    let elements = collect_elements(state, renderer, output, viewport);
+    let background = background(state);
+    let full = Rectangle::from_size(size);
+
+    {
+        let mut frame = renderer.render(&mut framebuffer, size, Transform::Flipped180)?;
+        frame.clear(background, &[full])?;
+        draw_render_elements(&mut frame, 1.0, &elements, &[full])?;
+        let _ = frame.finish()?;
+    }
+
+    crate::screencopy::service(state, renderer, &framebuffer);
+    Ok(())
+}
+
 /// 收集某个输出的渲染元素
 ///
 /// 窗口与 layer 用虚拟桌面坐标摆放，这里统一减去输出原点，得到输出内的局部坐标。
 pub(crate) fn collect_elements(
-    state: &AosState,
+    state: &mut AosState,
     renderer: &mut GlesRenderer,
     output: &str,
     viewport: Point<i32, Logical>,
-) -> Vec<WaylandSurfaceRenderElement<GlesRenderer>> {
+) -> Vec<OutputRenderElement<GlesRenderer>> {
     let mut elements = Vec::new();
 
     // 锁定时只渲染锁屏 surface，锁屏以下内容既不绘制也不收 frame callback
@@ -112,14 +159,18 @@ pub(crate) fn collect_elements(
             .iter()
             .filter(|entry| entry.output == output)
         {
-            elements.extend(render_elements_from_surface_tree(
-                renderer,
-                entry.surface.wl_surface(),
-                (-viewport.x, -viewport.y),
-                1.0,
-                1.0,
-                Kind::Unspecified,
-            ));
+            elements.extend(
+                render_elements_from_surface_tree(
+                    renderer,
+                    entry.surface.wl_surface(),
+                    (-viewport.x, -viewport.y),
+                    1.0,
+                    1.0,
+                    Kind::Unspecified,
+                )
+                .into_iter()
+                .map(OutputRenderElement::Surface),
+            );
         }
         elements.reverse();
         return elements;
@@ -139,20 +190,44 @@ pub(crate) fn collect_elements(
         {
             let surface = &entry.surface;
             let origin = state.layer_origin(surface);
-            elements.extend(render_elements_from_surface_tree(
-                renderer,
-                surface.wl_surface(),
-                (origin.x - viewport.x, origin.y - viewport.y),
-                1.0,
-                1.0,
-                Kind::Unspecified,
-            ));
+            elements.extend(
+                render_elements_from_surface_tree(
+                    renderer,
+                    surface.wl_surface(),
+                    (origin.x - viewport.x, origin.y - viewport.y),
+                    1.0,
+                    1.0,
+                    Kind::Unspecified,
+                )
+                .into_iter()
+                .map(OutputRenderElement::Surface),
+            );
         }
     }
 
     // `draw_render_elements` 会把传入列表倒序绘制（便于剔除被遮挡元素），
     // 这里先反转，保证「先收集的在下、后收集的在上」。
     elements.reverse();
+
+    // 空闲调暗遮罩压在最上层（包括顶栏与 HUD）
+    if state.dimmed {
+        let size = state
+            .output_rect(output)
+            .map(|rect| rect.size)
+            .unwrap_or_default();
+        state.dim_buffer.update(size, DIM_COLOR);
+        elements.insert(
+            0,
+            OutputRenderElement::Solid(SolidColorRenderElement::from_buffer(
+                &state.dim_buffer,
+                (0, 0),
+                1.0,
+                1.0,
+                Kind::Unspecified,
+            )),
+        );
+    }
+
     elements
 }
 
@@ -193,20 +268,24 @@ fn arranged_windows(
 
 /// 把一个窗口的 surface 树加入渲染元素
 fn push_window(
-    elements: &mut Vec<WaylandSurfaceRenderElement<GlesRenderer>>,
+    elements: &mut Vec<OutputRenderElement<GlesRenderer>>,
     renderer: &mut GlesRenderer,
     window: &crate::workspace::Window,
     rect: Rectangle<i32, Logical>,
     viewport: Point<i32, Logical>,
 ) {
-    elements.extend(render_elements_from_surface_tree(
-        renderer,
-        window.wl_surface(),
-        (rect.loc.x - viewport.x, rect.loc.y - viewport.y),
-        1.0,
-        1.0,
-        Kind::Unspecified,
-    ));
+    elements.extend(
+        render_elements_from_surface_tree(
+            renderer,
+            window.wl_surface(),
+            (rect.loc.x - viewport.x, rect.loc.y - viewport.y),
+            1.0,
+            1.0,
+            Kind::Unspecified,
+        )
+        .into_iter()
+        .map(OutputRenderElement::Surface),
+    );
 }
 
 /// 向所有 surface 发送 frame callback

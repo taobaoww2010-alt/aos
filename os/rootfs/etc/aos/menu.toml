@@ -1,0 +1,171 @@
+# AOS 命令注册表
+#
+# 菜单（Super+Space）按本文件生成四组命令：
+#   INSTALL  应用入口
+#   SETUP    系统设置与工具
+#   UPDATE   系统更新 / 通道 / 固件
+#   TRIGGER  一次性动作
+#
+# 每条命令要么给 command（交给合成器启动），要么给 ipc 语义动作：
+#   launcher / control / agent / theme / lock / notification
+# 修改后无需重新编译；用户可在 ~/.config/aos/menu.toml 放置覆盖配置并用
+# AOS_MENU_CONFIG 指向它。
+
+[menu]
+title = "AOS // COMMAND"
+subtitle = "SUPER+SPACE"
+
+[[section]]
+id = "install"
+label = "INSTALL"
+hint = "应用"
+
+[[section.item]]
+label = "CHROMIUM"
+hint = "网页浏览器"
+command = ["chromium-browser"]
+
+[[section.item]]
+label = "NAUTILUS"
+hint = "文件管理器"
+command = ["nautilus", "--new-window"]
+
+[[section.item]]
+label = "LIBREOFFICE"
+hint = "文档 / 表格 / 演示"
+command = ["libreoffice"]
+
+[[section.item]]
+label = "MPV"
+hint = "音视频播放器"
+command = ["mpv"]
+
+[[section.item]]
+label = "DISK UTILITY"
+hint = "磁盘与分区"
+command = ["gnome-disks"]
+
+[[section.item]]
+label = "LAUNCHER"
+hint = "搜索并启动应用"
+ipc = "launcher"
+
+[[section]]
+id = "setup"
+label = "SETUP"
+hint = "系统"
+
+[[section.item]]
+label = "CONTROL CENTER"
+hint = "音频 / 网络 / 电源 / 安全"
+ipc = "control"
+
+[[section.item]]
+label = "SSH STATUS"
+hint = "公钥登录与防火墙状态"
+command = ["foot", "aos-security", "status"]
+
+[[section.item]]
+label = "SUDO 15 MIN"
+hint = "临时免密 sudo"
+command = ["foot", "sudo", "aos-security", "sudo", "15m"]
+
+[[section.item]]
+label = "TERMINAL"
+hint = "foot"
+command = ["foot"]
+
+[[section.item]]
+label = "EDITOR"
+hint = "vim"
+command = ["foot", "vim"]
+
+[[section.item]]
+label = "DEFAULT APPS"
+hint = "xdg-mime 关联"
+command = ["foot", "sh", "-c", 'for t in inode/directory text/html image/png video/mp4; do printf "%-18s %s\n" "$t" "$(xdg-mime query default "$t")"; done; sleep 5']
+
+[[section.item]]
+label = "THEME"
+hint = "明 / 暗切换"
+ipc = "theme"
+
+[[section]]
+id = "update"
+label = "UPDATE"
+hint = "版本"
+
+[[section.item]]
+label = "CHECK"
+hint = "检查新版本"
+command = ["foot", "sudo", "aos-update", "check"]
+
+[[section.item]]
+label = "UPGRADE"
+hint = "下载并暂存新版本"
+command = ["foot", "sudo", "aos-update", "upgrade"]
+
+[[section.item]]
+label = "ROLLBACK"
+hint = "回滚到上一版本"
+command = ["foot", "sudo", "aos-update", "rollback"]
+
+[[section.item]]
+label = "CHANNEL STABLE"
+hint = "切换到 stable"
+command = ["foot", "sudo", "aos-update", "channel", "stable"]
+
+[[section.item]]
+label = "CHANNEL EDGE"
+hint = "切换到 edge"
+command = ["foot", "sudo", "aos-update", "channel", "edge"]
+
+[[section.item]]
+label = "FIRMWARE"
+hint = "fwupd 固件更新"
+command = ["foot", "sudo", "aos-update", "firmware", "update"]
+
+[[section]]
+id = "trigger"
+label = "TRIGGER"
+hint = "动作"
+
+[[section.item]]
+label = "SCREENSHOT"
+hint = "区域 / 窗口 / 全屏 / 录屏"
+command = ["aos-capture"]
+
+[[section.item]]
+label = "FULLSCREEN SHOT"
+hint = "立即截取全屏"
+command = ["aos-capture", "--full"]
+
+[[section.item]]
+label = "CLIPBOARD"
+hint = "历史记录"
+command = ["aos-clipboard"]
+
+[[section.item]]
+label = "AGENT PANEL"
+hint = "Agent 状态与任务"
+ipc = "agent"
+
+[[section.item]]
+label = "CRASH REPORT"
+hint = "最近崩溃诊断"
+command = ["foot", "aos-crash", "diagnose", "--ai"]
+
+[[section.item]]
+label = "SKILLS"
+hint = "应用 / 插件 / 主题技能"
+command = ["foot", "aos-skills", "list"]
+
+[[section.item]]
+label = "LATEST NOTICE"
+hint = "操作最新通知"
+ipc = "notification"
+
+[[section.item]]
+label = "LOCK"
+hint = "立即锁屏"
+ipc = "lock"

@@ -1,0 +1,141 @@
+// AOS 截图菜单
+//
+// 全屏遮罩 + 居中面板，键盘 1..4 选择，Esc 取消。
+// 实际截图在菜单进程退出后由后台脚本执行，避免遮罩出现在画面里。
+
+import { Theme, CornerBrackets } from "../../aos-shell-kit/ui/theme.slint";
+export { Theme }
+
+export struct CaptureItem {
+    key: string,
+    label: string,
+    detail: string,
+}
+
+export component Capture inherits Window {
+    in property <[CaptureItem]> items: [];
+    in property <int> selected: 0;
+    in property <string> status: "";
+
+    background: transparent;
+
+    Rectangle {
+        width: root.width;
+        height: root.height;
+        background: Theme.bg.with-alpha(0.55);
+    }
+
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: Math.max(Theme.bar-height + 72px, (root.height - self.height) / 3);
+        width: 480px;
+        height: 336px;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        VerticalLayout {
+            padding: Theme.padding;
+            spacing: 6px;
+
+            Rectangle {
+                height: 28px;
+                background: transparent;
+
+                HorizontalLayout {
+                    spacing: 8px;
+
+                    Text {
+                        text: "// CAPTURE";
+                        color: Theme.accent-strong;
+                        font-family: Theme.mono;
+                        font-size: 13px;
+                        font-weight: 700;
+                        letter-spacing: 3px;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: ":: SCREEN";
+                        color: Theme.accent-dim;
+                        font-family: Theme.mono;
+                        font-size: 10px;
+                        letter-spacing: 1px;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        horizontal-alignment: right;
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.faint;
+            }
+
+            for item[i] in root.items : Rectangle {
+                height: 46px;
+                background: i == root.selected ? Theme.accent.with-alpha(0.10) : transparent;
+                border-width: 1px;
+                border-color: i == root.selected ? Theme.accent-dim : transparent;
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 12px;
+
+                    Text {
+                        text: item.key;
+                        width: 22px;
+                        color: i == root.selected ? Theme.accent-strong : Theme.muted;
+                        font-family: Theme.mono;
+                        font-size: 14px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+
+                        Text {
+                            text: item.label;
+                            color: i == root.selected ? Theme.accent-strong : Theme.fg;
+                            font-family: Theme.mono;
+                            font-size: 13px;
+                            letter-spacing: 1px;
+                        }
+
+                        Text {
+                            text: item.detail;
+                            color: Theme.muted;
+                            font-family: Theme.mono;
+                            font-size: 9px;
+                            letter-spacing: 1px;
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.faint;
+            }
+
+            Text {
+                text: root.status == "" ? "[ESC] 取消    [↑↓] 选择    [ENTER] 执行" : root.status;
+                color: root.status == "" ? Theme.muted : Theme.accent;
+                font-family: Theme.mono;
+                font-size: 9px;
+                letter-spacing: 1px;
+                height: 18px;
+                vertical-alignment: center;
+            }
+        }
+
+        CornerBrackets {
+            width: parent.width;
+            height: parent.height;
+        }
+    }
+}

@@ -3,20 +3,8 @@
 // 按 eDEX-UI 右栏（PANEL / NETWORK）复刻：网卡地址与速率、流量曲线、
 // 连接分布（离线状态用线框球占位）、活动连接列表。
 
-import { Theme, PanelHeader, Sparkline, CornerBrackets } from "../../aos-shell-kit/ui/theme.slint";
-
-export struct NetRow {
-    name: string,
-    addr: string,
-    rx: string,
-    tx: string,
-}
-
-export struct ConnRow {
-    local: string,
-    remote: string,
-    state: string,
-}
+import { Theme, PanelHeader, PanelFrame, Sparkline } from "../../aos-shell-kit/ui/theme.slint";
+import { NetRow, ConnRow } from "net_types.slint";
 
 // 线框球：eDEX 的 Location Globe 占位，离线不做 GeoIP
 component WireGlobe inherits Rectangle {
@@ -63,7 +51,8 @@ component WireGlobe inherits Rectangle {
     }
 }
 
-export component HudRight inherits Window {
+// NETWORK 面板：嵌在左侧合并 HUD 的第二列
+export component NetworkPanel inherits Rectangle {
     in property <[NetRow]> interfaces: [];
     in property <string> rx-total: "0 B/s";
     in property <string> tx-total: "0 B/s";
@@ -72,24 +61,13 @@ export component HudRight inherits Window {
     in property <[ConnRow]> connections: [];
     in property <int> connection-count: 0;
 
-    background: Theme.bg;
-
-    Rectangle {
-        x: 0;
-        y: 0;
-        width: 1px;
-        height: root.height;
-        background: Theme.faint;
-    }
+    background: transparent;
 
     VerticalLayout {
         padding: 10px;
         spacing: 6px;
 
-        PanelHeader {
-            section: "PANEL";
-            title: "NETWORK";
-        }
+        // 面板名在顶栏页签中显示
 
         // 网卡与地址
         VerticalLayout {
@@ -158,18 +136,20 @@ export component HudRight inherits Window {
             height: 66px;
             spacing: 2px;
 
-            HorizontalLayout {
+            VerticalLayout {
+                height: 18px;
+                spacing: 0px;
+
                 Text {
                     text: "TRAFFIC";
                     color: Theme.accent;
                     font-family: Theme.mono;
                     font-size: 9px;
                     letter-spacing: 2px;
-                    horizontal-stretch: 1;
                 }
 
                 Text {
-                    text: "RX " + root.rx-total + "   TX " + root.tx-total;
+                    text: "RX " + root.rx-total + "  TX " + root.tx-total;
                     color: Theme.fg;
                     font-family: Theme.mono;
                     font-size: 8px;
@@ -177,13 +157,13 @@ export component HudRight inherits Window {
             }
 
             Sparkline {
-                height: 22px;
+                height: 20px;
                 values: root.rx-history;
                 line-color: Theme.accent;
             }
 
             Sparkline {
-                height: 22px;
+                height: 20px;
                 values: root.tx-history;
                 line-color: Theme.accent-dim;
             }
@@ -230,7 +210,7 @@ export component HudRight inherits Window {
 
             PanelHeader {
                 section: "\{root.connection-count} ACTIVE";
-                title: "CONNECTIONS";
+                title: "CONN";
             }
 
             for conn in root.connections : Rectangle {
@@ -266,12 +246,11 @@ export component HudRight inherits Window {
         }
     }
 
-    CornerBrackets {
+    // 面板外框：与参考图一致的 1px 描边
+    PanelFrame {
         x: 0;
         y: 0;
         width: root.width;
         height: root.height;
-        arm: 10px;
-        line-color: Theme.accent-dim;
     }
 }

@@ -1,0 +1,17 @@
+// NETWORK 列的数据结构
+//
+// 单独放在这里，供 left.slint（合并后的侧栏）与 right.slint 共同引用，
+// 避免两个文件互相 import 造成循环。
+
+export struct NetRow {
+    name: string,
+    addr: string,
+    rx: string,
+    tx: string,
+}
+
+export struct ConnRow {
+    local: string,
+    remote: string,
+    state: string,
+}

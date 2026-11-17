@@ -1,0 +1,18 @@
+[package]
+name = "aos-agentd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "AOS 智能体资讯守护进程：抓取 → 人格化筛选 → 知识库"
+
+[[bin]]
+name = "aos-agentd"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

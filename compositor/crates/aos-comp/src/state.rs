@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use aos_ipc::IpcServer;
+use smithay::backend::renderer::element::solid::SolidColorBuffer;
 use smithay::input::keyboard::KeyboardHandle;
 use smithay::input::pointer::PointerHandle;
 use smithay::input::{Seat, SeatState};
@@ -17,6 +18,7 @@ use smithay::utils::{Logical, Physical, Point, Rectangle, Serial, Size};
 use smithay::wayland::compositor::{with_states, CompositorClientState, CompositorState};
 use smithay::wayland::foreign_toplevel_list::{ForeignToplevelHandle, ForeignToplevelListState};
 use smithay::wayland::fractional_scale::FractionalScaleManagerState;
+use smithay::wayland::idle_notify::IdleNotifierState;
 use smithay::wayland::output::OutputManagerState;
 use smithay::wayland::selection::data_device::DataDeviceState;
 use smithay::wayland::session_lock::{LockSurface, SessionLockManagerState};
@@ -30,6 +32,7 @@ use tracing::info;
 use crate::clipboard::ClipboardHistory;
 use crate::ipc_bridge;
 use crate::screencopy::ScreencopyState;
+use crate::system::SystemBridge;
 use crate::workspace::{Workspace, SWITCH_DURATION_MS};
 
 /// 一个已登记的输出
@@ -63,6 +66,9 @@ pub struct LayerEntry {
     pub layer: Layer,
     /// 所属输出名；`None` 表示尚未绑定（等同主输出）
     pub output: Option<String>,
+    /// 客户端用 `set_size` 请求的尺寸；0 表示该方向铺满。
+    /// 合成器下发 configure 后这份请求会被覆盖，必须单独留存才能重新计算。
+    pub requested: Option<Size<i32, Logical>>,
 }
 
 /// 锁屏客户端在某个输出上创建的 surface
@@ -134,6 +140,13 @@ fn load_theme() -> bool {
         .unwrap_or(true)
 }
 
+/// 读取勿扰模式，默认关闭
+fn load_dnd() -> bool {
+    std::fs::read_to_string(state_dir().join("dnd"))
+        .map(|text| text.trim() == "on")
+        .unwrap_or(false)
+}
+
 impl ClientData for ClientState {
     fn initialized(&self, client_id: ClientId) {
         info!(?client_id, "Wayland 客户端接入");
@@ -146,6 +159,8 @@ impl ClientData for ClientState {
 
 /// 合成器全局状态
 pub struct AosState {
+    /// 用于查询客户端等需要 DisplayHandle 的操作
+    pub display_handle: DisplayHandle,
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
     pub layer_shell_state: WlrLayerShellState,
@@ -205,12 +220,34 @@ pub struct AosState {
     pub lock_child: Option<std::process::Child>,
     /// Agent 面板进程
     pub agent_panel: Option<std::process::Child>,
+    /// 截图菜单 / 剪贴板面板等用完即退的辅助进程
+    pub helpers: Vec<std::process::Child>,
+    /// `ext-idle-notify-v1` 服务端状态，由后端主循环建立后注入
+    pub idle_notifier: Option<IdleNotifierState<Self>>,
+    /// 空闲调暗遮罩是否开启
+    pub dimmed: bool,
+    /// 勿扰模式：只记录历史，不弹卡片
+    pub dnd: bool,
+    /// 最近一次获得键盘焦点的普通窗口，截图菜单等 layer 抢占焦点后仍能定位
+    pub last_focused_window: Option<u32>,
+    /// 调暗遮罩的纯色缓冲；尺寸随输出变化，颜色变化会推进 commit 触发重绘
+    pub dim_buffer: SolidColorBuffer,
     /// 待回读的截图帧
     pub screencopy: ScreencopyState,
     /// 剪贴板历史，读写发生在工作线程
     pub clipboard: std::sync::Arc<std::sync::Mutex<ClipboardHistory>>,
     /// 刚设置的剪贴板选择，需要在本轮 dispatch 结束后再读取
     pub pending_clipboard: Option<(Seat<AosState>, Vec<String>)>,
+    /// 系统控制后端：后台线程 + 状态快照
+    pub system: SystemBridge,
+    /// 控制中心 overlay 进程
+    pub control_center: Option<std::process::Child>,
+    /// 命令菜单 overlay 进程
+    pub menu: Option<std::process::Child>,
+    /// Quake 下拉终端进程
+    pub quake: Option<std::process::Child>,
+    /// 已请求拉起 Quake，等待下一个 toplevel 认领
+    pub quake_pending: bool,
 
     serial: u32,
 }
@@ -228,7 +265,9 @@ impl AosState {
         let fractional_scale_state = FractionalScaleManagerState::new::<Self>(dh);
 
         // 截图协议：只提供 wl_shm 回读，因此对外声明版本 1
-        dh.create_global::<Self, ZwlrScreencopyManagerV1, ()>(1, ());
+        // 截图协议对外声明 v3：wf-recorder 等客户端要求 copy_with_damage，
+        // 只提供 v1 时它们会直接绑定失败
+        dh.create_global::<Self, ZwlrScreencopyManagerV1, ()>(3, ());
 
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(dh, "aos");
@@ -236,6 +275,7 @@ impl AosState {
         let pointer = seat.add_pointer();
 
         Ok(Self {
+            display_handle: dh.clone(),
             compositor_state,
             xdg_shell_state,
             layer_shell_state,
@@ -269,9 +309,20 @@ impl AosState {
             lock_retry_at: None,
             lock_child: None,
             agent_panel: None,
+            helpers: Vec::new(),
+            idle_notifier: None,
+            dimmed: false,
+            dnd: load_dnd(),
+            last_focused_window: None,
+            dim_buffer: SolidColorBuffer::new((0, 0), [0.0, 0.0, 0.0, 0.45]),
             screencopy: ScreencopyState::default(),
             clipboard: std::sync::Arc::new(std::sync::Mutex::new(ClipboardHistory::load())),
             pending_clipboard: None,
+            system: SystemBridge::start(),
+            control_center: None,
+            menu: None,
+            quake: None,
+            quake_pending: false,
             serial: 0,
         })
     }
@@ -417,17 +468,23 @@ impl AosState {
     ///
     /// `requested` 是客户端尺寸请求（configure 时取 pending，摆放时取 current），
     /// 为 0 的轴按可用空间补全：同时锚定上下时高度扣除顶部与底部独占区，
-    /// 这样左右栏会落在顶栏与键盘之间。
+    /// 这样左右栏会落在顶栏与键盘之间。`apply_insets` 为 false 时铺满整个输出，
+    /// overlay 层（区域选择、截图菜单、通知）必须这样处理。
     pub(crate) fn layer_rect_in_output(
         &self,
         output: &str,
         anchor: Anchor,
         requested: Size<i32, Logical>,
+        apply_insets: bool,
     ) -> Rectangle<i32, Logical> {
         let rect = self
             .output_rect(output)
             .unwrap_or_else(|| Rectangle::new(Point::from((0, 0)), self.logical_output_size()));
-        let insets = self.layer_insets(output);
+        let insets = if apply_insets {
+            self.layer_insets(output)
+        } else {
+            Insets::default()
+        };
         let spans_v = anchor.contains(Anchor::TOP) && anchor.contains(Anchor::BOTTOM);
 
         let width = if requested.w > 0 {
@@ -503,6 +560,18 @@ impl AosState {
         let text = if self.theme_dark { "dark" } else { "light" };
         if let Err(error) = std::fs::write(&path, text) {
             tracing::warn!(%error, "写入主题状态失败");
+        }
+    }
+
+    /// 持久化勿扰模式
+    pub fn save_dnd(&self) {
+        let path = state_dir().join("dnd");
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let text = if self.dnd { "on" } else { "off" };
+        if let Err(error) = std::fs::write(&path, text) {
+            tracing::warn!(%error, "写入勿扰状态失败");
         }
     }
 

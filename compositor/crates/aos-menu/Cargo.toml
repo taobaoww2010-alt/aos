@@ -1,0 +1,22 @@
+[package]
+name = "aos-menu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "AOS 命令菜单"
+
+[[bin]]
+name = "aos-menu"
+path = "src/main.rs"
+
+[dependencies]
+slint.workspace = true
+aos-shell-kit.workspace = true
+aos-ipc.workspace = true
+smithay-client-toolkit.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true

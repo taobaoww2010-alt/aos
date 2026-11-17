@@ -1,0 +1,11 @@
+[Unit]
+Description=AOS 定时检查更新（结果缓存给顶栏徽标）
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=1d
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

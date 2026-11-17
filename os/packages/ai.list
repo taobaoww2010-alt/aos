@@ -4,3 +4,5 @@
 tesseract
 ydotool
 wtype
+# OpenCode 用量从 SQLite 会话库读取
+sqlite

@@ -1,0 +1,16 @@
+[Unit]
+Description=AOS 首次启动向导
+# 只在用户还没完成首启设置时拉起；完成标记由向导自己写入
+ConditionPathExists=!%h/.config/aos/welcome.done
+After=aos-comp.service
+PartOf=aos-shell.target
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/aos/aos-welcome
+Environment=WAYLAND_DISPLAY=wayland-1
+Restart=no
+TimeoutStopSec=5
+
+[Install]
+WantedBy=aos-shell.target

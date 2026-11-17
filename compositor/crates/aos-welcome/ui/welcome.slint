@@ -1,0 +1,254 @@
+// AOS 首次启动向导
+//
+// 安装完成后第一次登录时由 aos-welcome.service 拉起：
+// 选择界面主题与默认 Agent，写入用户配置后退出。
+
+import { Theme, CornerBrackets } from "../../aos-shell-kit/ui/theme.slint";
+export { Theme }
+
+component ChoiceRow inherits Rectangle {
+    in property <string> label: "";
+    in property <string> value: "";
+    in property <string> hint: "";
+    in property <bool> active: false;
+    callback picked();
+    callback shift(int);
+
+    height: 62px;
+    background: root.active ? Theme.accent.with-alpha(0.10) : transparent;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent-dim : Theme.faint;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 10px;
+
+        Rectangle {
+            width: 4px;
+            background: root.active ? Theme.accent : transparent;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+
+            Text {
+                text: root.label;
+                color: root.active ? Theme.accent-strong : Theme.fg;
+                font-family: Theme.mono;
+                font-size: 12px;
+                letter-spacing: 2px;
+                height: 22px;
+                vertical-alignment: center;
+            }
+
+            Text {
+                text: root.hint;
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 9px;
+                height: 16px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        Rectangle {
+            width: 148px;
+            height: 30px;
+            background: Theme.bg.with-alpha(0.55);
+            border-width: 1px;
+            border-color: root.active ? Theme.accent-dim : Theme.faint;
+
+            HorizontalLayout {
+                spacing: 2px;
+
+                Rectangle {
+                    width: 26px;
+                    background: transparent;
+
+                    Text {
+                        text: "<";
+                        color: root.active ? Theme.accent : Theme.muted;
+                        font-family: Theme.mono;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    TouchArea {
+                        clicked => { root.shift(-1); }
+                    }
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.value;
+                    color: root.active ? Theme.accent-strong : Theme.fg;
+                    font-family: Theme.mono;
+                    font-size: 11px;
+                    letter-spacing: 1px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                Rectangle {
+                    width: 26px;
+                    background: transparent;
+
+                    Text {
+                        text: ">";
+                        color: root.active ? Theme.accent : Theme.muted;
+                        font-family: Theme.mono;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    TouchArea {
+                        clicked => { root.shift(1); }
+                    }
+                }
+            }
+        }
+    }
+
+    TouchArea {
+        clicked => { root.picked(); }
+    }
+}
+
+export component Welcome inherits Window {
+    in property <string> theme-value: "AOS DEFAULT";
+    in property <string> agent-value: "NONE";
+    in property <int> active-row: 0;
+    in property <string> status: "";
+
+    callback pick-row(int);
+    callback shift(int);
+    callback finish();
+
+    background: transparent;
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.bg.with-alpha(0.72);
+    }
+
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: Math.max(Theme.bar-height + 40px, (root.height - self.height) / 2);
+        width: 640px;
+        height: 380px;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        VerticalLayout {
+            padding: 18px;
+            spacing: 10px;
+
+            Text {
+                text: "AOS // FIRST RUN";
+                color: Theme.accent-strong;
+                font-family: Theme.mono;
+                font-size: 14px;
+                font-weight: 700;
+                letter-spacing: 4px;
+                height: 26px;
+                vertical-alignment: center;
+            }
+
+            Text {
+                text: "WELCOME OPERATOR. 选择界面主题与默认 Agent，稍后可在 SETUP 菜单修改。";
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 10px;
+                letter-spacing: 1px;
+                height: 20px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.faint;
+            }
+
+            ChoiceRow {
+                label: "THEME";
+                hint: "AOS 默认 / 深色高对比 / 浅色";
+                value: root.theme-value;
+                active: root.active-row == 0;
+                picked => { root.pick-row(0); }
+                shift(delta) => { root.shift(delta); }
+            }
+
+            ChoiceRow {
+                label: "AGENT";
+                hint: "默认 AI Agent；未选择时稍后由首启菜单安装";
+                value: root.agent-value;
+                active: root.active-row == 1;
+                picked => { root.pick-row(1); }
+                shift(delta) => { root.shift(delta); }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+                background: transparent;
+
+                Text {
+                    text: root.status;
+                    color: Theme.accent-dim;
+                    font-family: Theme.mono;
+                    font-size: 9px;
+                    vertical-alignment: bottom;
+                    overflow: elide;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 10px;
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: "↑↓ 选择   ←→ 切换   ENTER 完成";
+                    color: Theme.muted;
+                    font-family: Theme.mono;
+                    font-size: 9px;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    width: 132px;
+                    height: 30px;
+                    background: Theme.accent.with-alpha(0.12);
+                    border-width: 1px;
+                    border-color: Theme.accent-dim;
+
+                    Text {
+                        text: "ENTER AOS";
+                        color: Theme.accent-strong;
+                        font-family: Theme.mono;
+                        font-size: 11px;
+                        letter-spacing: 2px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    TouchArea {
+                        clicked => { root.finish(); }
+                    }
+                }
+            }
+        }
+
+        CornerBrackets {
+            width: parent.width;
+            height: parent.height;
+        }
+    }
+}

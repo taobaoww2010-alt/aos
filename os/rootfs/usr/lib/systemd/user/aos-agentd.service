@@ -1,0 +1,13 @@
+[Unit]
+Description=AOS 智能体资讯守护：抓取 → 人格筛选 → 知识库
+# 纯后台服务，不依赖合成器与 Wayland，只挂在用户会话 target 下
+PartOf=aos-shell.target
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/aos/aos-agentd
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=aos-shell.target

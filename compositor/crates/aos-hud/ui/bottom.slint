@@ -1,49 +1,54 @@
-// AOS HUD 底栏：FILESYSTEM + 屏幕键盘
+// AOS HUD 底栏：文件浏览器 + 预览
 //
-// 按 eDEX-UI 底部布局复刻：左侧文件系统 / 磁盘面板（43%），右侧屏幕键盘（57%）。
-// 键位取 eDEX 默认 en-US 布局；点击按键经 IPC 注入焦点窗口。
+// 左侧（43%）是当前目录的列表，右侧（57%）显示选中文件的内容：
+// 文本直接排版，图片等比缩放，音视频给出信息和「在播放器中打开」按钮。
+// 点击行 / 翻页只回调 Rust，由 Rust 读盘并刷新模型。
 
-import { Theme, PanelHeader, Meter, CornerBrackets } from "../../aos-shell-kit/ui/theme.slint";
+import { Theme, PanelHeader, PanelFrame } from "../../aos-shell-kit/ui/theme.slint";
 
-export struct DiskRow {
-    mount: string,
+export struct FileRow {
+    name: string,
     detail: string,
-    used: float,
+    is-dir: bool,
+    selected: bool,
 }
 
-export struct Key {
-    label: string,
-    shifted: string,
-    code: string,
-    wide: float,
-    letter: bool,
-}
+component FileRowItem inherits Rectangle {
+    in property <FileRow> entry;
+    callback activate();
 
-component DiskItem inherits Rectangle {
-    in property <DiskRow> disk;
+    height: 18px;
+    background: entry.selected ? Theme.accent.with-alpha(0.14) : transparent;
 
-    height: 30px;
-    background: transparent;
-
-    Text {
+    // 选中行左侧强调线
+    Rectangle {
+        visible: entry.selected;
         x: 0;
         y: 0;
-        width: parent.width - 96px;
-        height: 14px;
-        text: disk.mount;
-        color: Theme.accent-strong;
+        width: 2px;
+        height: parent.height;
+        background: Theme.accent;
+    }
+
+    Text {
+        x: 7px;
+        y: 0;
+        width: parent.width - 60px;
+        height: parent.height;
+        text: (entry.is-dir ? "> " : "  ") + entry.name;
+        color: entry.is-dir ? Theme.accent-strong : Theme.fg;
         font-family: Theme.mono;
-        font-size: 10px;
+        font-size: 9px;
         vertical-alignment: center;
         overflow: elide;
     }
 
     Text {
-        x: parent.width - 96px;
+        x: parent.width - 52px;
         y: 0;
-        width: 96px;
-        height: 14px;
-        text: disk.detail;
+        width: 46px;
+        height: parent.height;
+        text: entry.detail;
         color: Theme.muted;
         font-family: Theme.mono;
         font-size: 8px;
@@ -51,67 +56,63 @@ component DiskItem inherits Rectangle {
         vertical-alignment: center;
     }
 
-    Meter {
-        x: 0;
-        y: 18px;
-        width: parent.width;
-        value: disk.used;
+    TouchArea {
+        clicked => {
+            root.activate();
+        }
     }
 }
 
-component KeyCap inherits Rectangle {
-    in property <Key> key;
-    in property <length> size: 24px;
-    in property <bool> shift-on: false;
-    in property <bool> caps-on: false;
+// 翻页按钮：只有 16px 高，和路径行对齐
+component PageButton inherits Rectangle {
+    in property <string> glyph: "";
+    in property <bool> active: true;
+
     callback pressed();
 
-    width: key.wide * size;
-    height: 26px;
-    background: (key.code == "SHIFT" && shift-on) || (key.code == "CAPS" && caps-on) ? Theme.accent : Theme.panel-raised;
+    width: 18px;
+    height: 16px;
+    background: Theme.panel-raised;
     border-width: 1px;
-    border-color: Theme.accent-dim;
+    border-color: active ? Theme.border : Theme.faint;
 
     Text {
-        text: caption();
-        color: (key.code == "SHIFT" && shift-on) || (key.code == "CAPS" && caps-on) ? Theme.inverse : Theme.fg;
+        text: root.glyph;
+        color: root.active ? Theme.accent : Theme.faint;
         font-family: Theme.mono;
-        font-size: key.label == "SPACE" ? 8px : 10px;
+        font-size: 8px;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
 
-    pure function caption() -> string {
-        if (shift-on && key.shifted != "") {
-            return key.shifted;
-        }
-        if (key.letter && (shift-on != caps-on)) {
-            return key.code.to-uppercase();
-        }
-        return key.label;
-    }
-
     TouchArea {
         clicked => {
-            root.pressed();
+            if (root.active) {
+                root.pressed();
+            }
         }
     }
 }
 
 export component HudBottom inherits Window {
-    in property <[DiskRow]> disks: [];
-    in property <[Key]> row-numbers: [];
-    in property <[Key]> row-upper: [];
-    in property <[Key]> row-home: [];
-    in property <[Key]> row-lower: [];
-    in property <[Key]> row-space: [];
-    in-out property <bool> shift: false;
-    in-out property <bool> caps: false;
+    in property <[FileRow]> rows: [];
+    in property <string> cwd: "";
+    in property <string> page-label: "";
+    in property <bool> can-prev: false;
+    in property <bool> can-next: false;
+    in property <string> dir-detail: "";
+    // empty | text | image | media | unsupported
+    in property <string> preview-mode: "empty";
+    in property <string> preview-name: "";
+    in property <string> preview-text: "";
+    in property <string> preview-detail: "";
+    in property <image> preview-image;
+    in property <bool> media-playable: false;
 
-    callback key-pressed(string);
+    callback activate(int);
+    callback page(int);
+    callback open-media();
 
-    // 每行按 16.6 个标准键宽排布，键盘区占底栏右侧 57%
-    property <length> key-size: (root.width * 0.57 - 32px) / 16.6;
     property <length> filesystem-width: root.width * 0.43;
 
     background: Theme.bg;
@@ -121,11 +122,10 @@ export component HudBottom inherits Window {
         y: 0;
         width: root.width;
         height: 1px;
-        background: Theme.accent-dim;
-        opacity: 0.6;
+        background: Theme.border;
     }
 
-    // 左侧：磁盘
+    // 左侧：目录列表
     Rectangle {
         x: 0;
         y: 0;
@@ -134,26 +134,62 @@ export component HudBottom inherits Window {
         background: transparent;
 
         VerticalLayout {
-            padding: 10px;
-            spacing: 4px;
+            padding: 8px;
+            spacing: 2px;
 
             PanelHeader {
                 section: "PANEL";
-                title: "FILESYSTEM";
+                title: root.page-label;
             }
 
-            for disk in root.disks : DiskItem {
-                disk: disk;
+            // 当前路径 + 上下翻页
+            HorizontalLayout {
+                height: 16px;
+                spacing: 4px;
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.cwd;
+                    color: Theme.accent-strong;
+                    font-family: Theme.mono;
+                    font-size: 8px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                PageButton {
+                    glyph: "^";
+                    active: root.can-prev;
+                    pressed => {
+                        root.page(-1);
+                    }
+                }
+
+                PageButton {
+                    glyph: "v";
+                    active: root.can-next;
+                    pressed => {
+                        root.page(1);
+                    }
+                }
+            }
+
+            for row[index] in root.rows : FileRowItem {
+                entry: row;
+                activate => {
+                    root.activate(index);
+                }
             }
 
             Text {
                 vertical-stretch: 1;
-                text: "MOUNTS  /proc/mounts + statvfs";
+                text: root.dir-detail;
                 color: Theme.muted;
                 font-family: Theme.mono;
                 font-size: 8px;
                 letter-spacing: 1px;
                 vertical-alignment: bottom;
+                overflow: elide;
             }
         }
     }
@@ -166,135 +202,155 @@ export component HudBottom inherits Window {
         background: Theme.faint;
     }
 
-    // 右侧：屏幕键盘
+    // 右侧：预览
     Rectangle {
-        x: root.filesystem-width;
+        x: root.filesystem-width + 1px;
         y: 0;
-        width: root.width - root.filesystem-width;
+        width: root.width - root.filesystem-width - 1px;
         height: root.height;
         background: transparent;
+        clip: true;
 
-        VerticalLayout {
-            padding: 8px;
-            spacing: 2px;
+        PanelHeader {
+            x: 10px;
+            y: 8px;
+            width: parent.width - 20px;
+            section: "PREVIEW";
+            title: root.preview-name;
+        }
 
-            PanelHeader {
-                section: "INPUT";
-                title: "DVORAK";
-            }
+        // 文本预览
+        Text {
+            visible: root.preview-mode == "text";
+            x: 10px;
+            y: 28px;
+            width: parent.width - 20px;
+            height: parent.height - 50px;
+            text: root.preview-text;
+            color: Theme.fg;
+            font-family: Theme.mono;
+            font-size: 8px;
+            vertical-alignment: top;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+
+        // 图片预览
+        Image {
+            visible: root.preview-mode == "image";
+            x: 10px;
+            y: 28px;
+            width: parent.width - 20px;
+            height: parent.height - 50px;
+            source: root.preview-image;
+            image-fit: contain;
+        }
+
+        // 音视频：面板内不播放，只给信息与启动按钮
+        Rectangle {
+            visible: root.preview-mode == "media";
+            x: 10px;
+            y: 28px;
+            width: parent.width - 20px;
+            height: parent.height - 50px;
+            background: transparent;
 
             VerticalLayout {
-                vertical-stretch: 1;
                 alignment: center;
-                spacing: 2px;
+                spacing: 8px;
 
-                HorizontalLayout {
-                    alignment: center;
-                    spacing: 2px;
+                Text {
+                    text: root.preview-name;
+                    color: Theme.accent-strong;
+                    font-family: Theme.mono;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
 
-                    for cap in root.row-numbers : KeyCap {
-                        key: cap;
-                        size: root.key-size;
-                        shift-on: root.shift;
-                        caps-on: root.caps;
-                        pressed => {
-                            root.handle-key(cap);
+                Text {
+                    text: "MEDIA FILE";
+                    color: Theme.muted;
+                    font-family: Theme.mono;
+                    font-size: 9px;
+                    letter-spacing: 3px;
+                    horizontal-alignment: center;
+                }
+
+                Rectangle {
+                    visible: root.media-playable;
+                    width: 138px;
+                    height: 22px;
+                    background: transparent;
+                    border-width: 1px;
+                    border-color: Theme.accent;
+
+                    Text {
+                        text: "OPEN IN PLAYER";
+                        color: Theme.accent;
+                        font-family: Theme.mono;
+                        font-size: 8px;
+                        letter-spacing: 1px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    TouchArea {
+                        clicked => {
+                            root.open-media();
                         }
                     }
                 }
 
-                HorizontalLayout {
-                    alignment: center;
-                    spacing: 2px;
-
-                    for cap in root.row-upper : KeyCap {
-                        key: cap;
-                        size: root.key-size;
-                        shift-on: root.shift;
-                        caps-on: root.caps;
-                        pressed => {
-                            root.handle-key(cap);
-                        }
-                    }
-                }
-
-                HorizontalLayout {
-                    alignment: center;
-                    spacing: 2px;
-
-                    for cap in root.row-home : KeyCap {
-                        key: cap;
-                        size: root.key-size;
-                        shift-on: root.shift;
-                        caps-on: root.caps;
-                        pressed => {
-                            root.handle-key(cap);
-                        }
-                    }
-                }
-
-                HorizontalLayout {
-                    alignment: center;
-                    spacing: 2px;
-
-                    for cap in root.row-lower : KeyCap {
-                        key: cap;
-                        size: root.key-size;
-                        shift-on: root.shift;
-                        caps-on: root.caps;
-                        pressed => {
-                            root.handle-key(cap);
-                        }
-                    }
-                }
-
-                HorizontalLayout {
-                    alignment: center;
-                    spacing: 2px;
-
-                    for cap in root.row-space : KeyCap {
-                        key: cap;
-                        size: root.key-size;
-                        shift-on: root.shift;
-                        caps-on: root.caps;
-                        pressed => {
-                            root.handle-key(cap);
-                        }
-                    }
+                Text {
+                    visible: !root.media-playable;
+                    text: "NO PLAYER FOUND";
+                    color: Theme.muted;
+                    font-family: Theme.mono;
+                    font-size: 8px;
+                    letter-spacing: 1px;
+                    horizontal-alignment: center;
                 }
             }
         }
+
+        // 空目录 / 二进制 / 解码失败
+        Text {
+            visible: root.preview-mode == "empty" || root.preview-mode == "unsupported";
+            x: 10px;
+            y: 28px;
+            width: parent.width - 20px;
+            height: parent.height - 50px;
+            text: root.preview-text;
+            color: root.preview-mode == "unsupported" ? Theme.danger : Theme.muted;
+            font-family: Theme.mono;
+            font-size: 9px;
+            letter-spacing: 1px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+
+        // 底部状态行：文件类型与大小
+        Text {
+            x: 10px;
+            y: parent.height - 20px;
+            width: parent.width - 20px;
+            height: 12px;
+            text: root.preview-detail;
+            color: Theme.muted;
+            font-family: Theme.mono;
+            font-size: 8px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
     }
 
-    function handle-key(key: Key) {
-        if (key.code == "SHIFT") {
-            root.shift = !root.shift;
-            return;
-        }
-        if (key.code == "CAPS") {
-            root.caps = !root.caps;
-            return;
-        }
-        root.key-pressed(root.output(key));
-        root.shift = false;
-    }
-
-    pure function output(key: Key) -> string {
-        if (root.shift && key.shifted != "") {
-            return key.shifted;
-        }
-        if (key.letter && (root.shift != root.caps)) {
-            return key.code.to-uppercase();
-        }
-        return key.code;
-    }
-
-    CornerBrackets {
+    // 面板外框：与参考图一致的 1px 描边
+    PanelFrame {
         x: 0;
         y: 0;
         width: root.width;
         height: root.height;
-        arm: 10px;
-        line-color: Theme.accent-dim;
     }
 }

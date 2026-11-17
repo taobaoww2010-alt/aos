@@ -87,6 +87,36 @@ impl ClipboardHistory {
         self.flush();
     }
 
+    /// 新的在前，供面板展示
+    pub fn items(&self) -> Vec<aos_ipc::ClipboardItem> {
+        self.entries
+            .iter()
+            .rev()
+            .map(|entry| aos_ipc::ClipboardItem {
+                text: entry.text.clone(),
+                created_at: entry.created_at,
+            })
+            .collect()
+    }
+
+    /// 取第 index 条（新的在前）
+    pub fn get(&self, index: usize) -> Option<String> {
+        self.entries
+            .iter()
+            .rev()
+            .nth(index)
+            .map(|entry| entry.text.clone())
+    }
+
+    /// 删除第 index 条（新的在前）
+    pub fn remove(&mut self, index: usize) -> Option<String> {
+        let position = self.entries.len().checked_sub(index + 1)?;
+        let entry = self.entries.remove(position);
+        self.flush();
+        info!(count = self.entries.len(), "剪贴板历史已删除一条");
+        Some(entry.text)
+    }
+
     fn flush(&self) {
         let Some(path) = &self.path else {
             return;

@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use anyhow::Context;
 use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
 use smithay::backend::allocator::Fourcc;
-use smithay::backend::drm::compositor::{DrmCompositor, FrameFlags};
+use smithay::backend::drm::compositor::{DrmCompositor, FrameFlags, PrimaryPlaneElement};
 use smithay::backend::drm::exporter::gbm::GbmFramebufferExporter;
 use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmNode, DrmSurface};
 use smithay::backend::egl::context::EGLContext;
@@ -55,6 +55,8 @@ struct DrmOutput {
     connector: connector::Handle,
     output: Output,
     compositor: AosCompositor,
+    /// 是否已排入一个尚未完成 page-flip 的帧
+    pending: bool,
 }
 
 /// 一块 GPU 及其输出
@@ -82,6 +84,8 @@ struct LoopData {
     state: AosState,
     backend: DrmBackend,
     socket: ListeningSocket,
+    /// 空闲通知定时器用的独立循环，每帧零超时排空
+    idle_loop: EventLoop<'static, AosState>,
 }
 
 impl DrmBackend {
@@ -125,12 +129,17 @@ impl DrmBackend {
         // 这里只把完成的 CRTC 记下来，由渲染循环回填 swapchain。
         let vblank_crtcs = self.vblank_crtcs.clone();
         if handle
-            .insert_source(notifier, move |event: DrmEvent, _: &mut Option<smithay::backend::drm::DrmEventMetadata>, _| {
-                match event {
-                    DrmEvent::VBlank(crtc) => vblank_crtcs.borrow_mut().push(crtc),
-                    DrmEvent::Error(error) => warn!(%error, "DRM 事件错误"),
-                }
-            })
+            .insert_source(
+                notifier,
+                move |event: DrmEvent,
+                      _: &mut Option<smithay::backend::drm::DrmEventMetadata>,
+                      _| {
+                    match event {
+                        DrmEvent::VBlank(crtc) => vblank_crtcs.borrow_mut().push(crtc),
+                        DrmEvent::Error(error) => warn!(%error, "DRM 事件错误"),
+                    }
+                },
+            )
             .is_err()
         {
             warn!("DRM 事件源注册失败");
@@ -236,10 +245,33 @@ impl DrmBackend {
             return Ok(());
         }
 
+        // 截图请求：先离屏渲染一份同样的画面再回读给客户端
+        if state.screencopy.has_pending() {
+            if let Some(name) = state.primary_name() {
+                if let Some(rect) = state.output_rect(&name) {
+                    let size =
+                        Size::<i32, smithay::utils::Physical>::from((rect.size.w, rect.size.h));
+                    if let Err(error) =
+                        render::render_offscreen(state, renderer, &name, rect.loc, size)
+                    {
+                        debug!(%error, "离屏截图渲染失败");
+                    }
+                }
+            }
+        }
+
         for crtc in completed {
             if let Some(entry) = gpu.outputs.get_mut(&crtc) {
-                if let Err(error) = entry.compositor.frame_submitted() {
-                    debug!(%error, "回填已提交帧失败");
+                match entry.compositor.frame_submitted() {
+                    // 拿到 Some 说明确实完成了一次 flip，可以排下一帧
+                    Ok(Some(())) => {
+                        entry.pending = false;
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        debug!(%error, "回填已提交帧失败");
+                        entry.pending = false;
+                    }
                 }
             }
         }
@@ -249,6 +281,11 @@ impl DrmBackend {
         let mut submitted = false;
 
         for entry in gpu.outputs.values_mut() {
+            // 上一帧还没 flip 完成时不能准备新帧：queue_frame 会覆盖尚未提交的帧，
+            // 这一帧的 damage 就被永久丢掉（HUD 只剩顶部一条正是这个原因）。
+            if entry.pending {
+                continue;
+            }
             let name = entry.output.name();
             let (viewport, _size) = match state.output_rect(&name) {
                 Some(rect) => (rect.loc, rect.size),
@@ -273,6 +310,16 @@ impl DrmBackend {
                 continue;
             }
 
+            // GL 渲染是异步的：没有可导出的 fence 时必须等命令执行完再提交 flip，
+            // 否则可能翻出只画了一半的缓冲（表现为 HUD 只剩顶部一条、其余仍是黑的）。
+            if result.needs_sync() {
+                if let PrimaryPlaneElement::Swapchain(element) = &result.primary_element {
+                    if let Err(error) = element.sync.wait() {
+                        debug!(%error, %name, "等待渲染同步失败");
+                    }
+                }
+            }
+
             // queue_frame 内部会提交原子请求；commit_frame 只用于「提交挂起」的特殊场景，
             // 这里再调一次会因为 next_frame 已被取走而报 EmptyFrame。
             if let Err(error) = entry.compositor.queue_frame(()) {
@@ -280,6 +327,7 @@ impl DrmBackend {
                 entry.compositor.reset_buffer_ages();
                 continue;
             }
+            entry.pending = true;
             submitted = true;
         }
 
@@ -304,6 +352,10 @@ impl LoopData {
 
         ipc_bridge::poll(&mut self.state);
 
+        if let Err(error) = self.idle_loop.dispatch(Duration::ZERO, &mut self.state) {
+            debug!(%error, "空闲事件循环出错");
+        }
+
         let time = self.state.elapsed_ms();
         render::send_frame_callbacks(&self.state, time);
 
@@ -317,6 +369,7 @@ pub fn run(
     display: Display<AosState>,
     state: AosState,
     socket: ListeningSocket,
+    idle_loop: EventLoop<'static, AosState>,
 ) -> anyhow::Result<()> {
     let mut event_loop: EventLoop<'static, LoopData> = EventLoop::try_new()?;
     let handle = event_loop.handle();
@@ -338,6 +391,7 @@ pub fn run(
         state,
         backend,
         socket,
+        idle_loop,
     };
 
     // 会话启停
@@ -605,6 +659,7 @@ fn make_output(
         connector,
         output,
         compositor,
+        pending: false,
     })
 }
 

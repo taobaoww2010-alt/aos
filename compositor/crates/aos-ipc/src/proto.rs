@@ -11,6 +11,33 @@ pub struct SurfaceInfo {
     pub workspace: usize,
 }
 
+/// 一条剪贴板历史
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClipboardItem {
+    pub text: String,
+    /// Unix 毫秒时间戳
+    pub created_at: u64,
+}
+
+/// 一个可连接的 Wi-Fi 网络
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WifiNetwork {
+    pub ssid: String,
+    /// 信号强度 0–100
+    pub signal: u32,
+    pub secure: bool,
+    pub active: bool,
+}
+
+/// 一个已发现/已配对的蓝牙设备
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BluetoothDevice {
+    pub address: String,
+    pub name: String,
+    pub paired: bool,
+    pub connected: bool,
+}
+
 /// 合成器 → Shell 进程的事件
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
@@ -35,10 +62,76 @@ pub enum Event {
     LauncherToggled { visible: bool },
     /// 会话已锁定
     SessionLocked,
+    /// 会话已解锁
+    SessionUnlocked,
+    /// 焦点窗口的几何（相对主输出左上角，供截图工具裁切）
+    FocusedWindowGeometry {
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    },
     /// Agent 状态更新
     AgentStatus { state: String, detail: String },
+    /// Agent 回复正文（由 Agent 核心进程发布，面板追加到对话）
+    AgentReply { text: String },
+    /// 剪贴板历史（新的在前）
+    ClipboardList { items: Vec<ClipboardItem> },
+    /// 勿扰模式开关
+    DndChanged { enabled: bool },
+    /// 请求通知守护触发最新一条通知的默认动作
+    InvokeLatestNotification,
     /// 面板发出的提示词，广播给订阅的 Agent 核心进程
     AgentPrompt { text: String },
+    /// 音量 / 静音 / 麦克风状态
+    AudioChanged {
+        available: bool,
+        volume: u32,
+        muted: bool,
+        mic_muted: bool,
+    },
+    /// 网络状态
+    NetworkChanged {
+        available: bool,
+        wifi_enabled: bool,
+        ethernet: bool,
+        ssid: String,
+        signal: u32,
+        ip: String,
+    },
+    /// 蓝牙适配器状态
+    BluetoothChanged {
+        available: bool,
+        powered: bool,
+        adapter: String,
+    },
+    /// 电池状态
+    BatteryChanged {
+        present: bool,
+        percent: u32,
+        charging: bool,
+    },
+    /// 屏幕亮度
+    BrightnessChanged { available: bool, percent: u32 },
+    /// 可用 Wi-Fi 列表
+    WifiList { items: Vec<WifiNetwork> },
+    /// 蓝牙设备列表
+    BluetoothDevices { items: Vec<BluetoothDevice> },
+    /// 系统操作结果提示（成功/失败短句）
+    SystemNotice { message: String },
+    /// 更新状态（来自 `aos-update status` 的缓存）
+    UpdateStatus {
+        available: bool,
+        version: String,
+        channel: String,
+    },
+    /// 安全状态（SSH / 防火墙 / 免密 sudo）
+    SecurityChanged {
+        ssh_enabled: bool,
+        firewall: bool,
+        sudo_active: bool,
+        sudo_until: String,
+    },
 }
 
 /// Shell 进程 → 合成器的请求
@@ -59,6 +152,26 @@ pub enum Request {
         command: Vec<String>,
     },
     Lock,
+    /// 空闲调暗：合成器在画面上叠加半透明黑色遮罩
+    SetDim {
+        enabled: bool,
+    },
+    /// 查询焦点窗口几何，回复 `FocusedWindowGeometry`
+    QueryFocusedWindow,
+    /// 查询剪贴板历史，回复 `ClipboardList`
+    ClipboardHistory,
+    /// 把第 index 条历史放回剪贴板（新的在前）
+    ClipboardPaste {
+        index: usize,
+    },
+    /// 删除第 index 条历史
+    ClipboardDelete {
+        index: usize,
+    },
+    /// 切换勿扰模式（顶栏铃铛）
+    ToggleDnd,
+    /// 操作最新一条通知：优先触发其默认 action
+    InvokeLatestNotification,
     ToggleAgentPanel,
     /// 切换明暗主题
     ToggleTheme,
@@ -75,8 +188,56 @@ pub enum Request {
         state: String,
         detail: String,
     },
+    /// Agent 核心进程上报回复正文，由合成器转发给面板
+    AgentReply {
+        text: String,
+    },
     AgentPrompt {
         text: String,
+    },
+    /// 查询当前系统状态，回复五类 `*Changed` 事件
+    QuerySystem,
+    /// 打开 / 关闭控制中心
+    ToggleControlCenter,
+    SetVolume {
+        percent: u32,
+    },
+    ToggleMute,
+    ToggleMicMute,
+    SetBrightness {
+        percent: u32,
+    },
+    WifiSetEnabled {
+        enabled: bool,
+    },
+    /// 扫描 Wi-Fi，回复 `WifiList`
+    WifiScan,
+    WifiConnect {
+        ssid: String,
+        password: String,
+    },
+    WifiDisconnect,
+    BluetoothSetEnabled {
+        enabled: bool,
+    },
+    /// 扫描蓝牙设备，回复 `BluetoothDevices`
+    BluetoothScan,
+    /// 已配对则连接/断开，未配对则先配对再连接
+    BluetoothToggleDevice {
+        address: String,
+    },
+    SetPowerProfile {
+        profile: String,
+    },
+    /// lock / logout / suspend / reboot / poweroff
+    PowerAction {
+        action: String,
+    },
+    /// 查询安全状态，回复 `SecurityChanged`
+    QuerySecurity,
+    /// 开启 / 关闭 SSH（仅公钥登录 + 连接限速）
+    SetSsh {
+        enabled: bool,
     },
     Subscribe {
         name: String,
@@ -132,6 +293,63 @@ mod tests {
         };
         let text = serde_json::to_string(&event).unwrap();
         assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
+
+        let request = Request::AgentReply {
+            text: "磁盘使用率 62%".into(),
+        };
+        let text = serde_json::to_string(&request).unwrap();
+        assert_eq!(text, r#"{"type":"AgentReply","text":"磁盘使用率 62%"}"#);
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
+
+        let event = Event::AgentReply {
+            text: "磁盘使用率 62%".into(),
+        };
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
+    }
+
+    #[test]
+    fn idle_messages_roundtrip() {
+        let request = Request::SetDim { enabled: true };
+        let text = serde_json::to_string(&request).unwrap();
+        assert_eq!(text, r#"{"type":"SetDim","enabled":true}"#);
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
+
+        let event = Event::SessionUnlocked;
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
+    }
+
+    #[test]
+    fn capture_messages_roundtrip() {
+        let request = Request::QueryFocusedWindow;
+        let text = serde_json::to_string(&request).unwrap();
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
+
+        let event = Event::FocusedWindowGeometry {
+            x: 12,
+            y: 34,
+            width: 800,
+            height: 600,
+        };
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
+    }
+
+    #[test]
+    fn clipboard_messages_roundtrip() {
+        let request = Request::ClipboardPaste { index: 3 };
+        let text = serde_json::to_string(&request).unwrap();
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
+
+        let event = Event::ClipboardList {
+            items: vec![ClipboardItem {
+                text: "hello".into(),
+                created_at: 1,
+            }],
+        };
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
     }
 
     #[test]
@@ -166,5 +384,81 @@ mod tests {
                 key: "ENTER".into()
             }
         );
+    }
+
+    #[test]
+    fn system_messages_roundtrip() {
+        let request = Request::WifiConnect {
+            ssid: "aos".into(),
+            password: "secret".into(),
+        };
+        let text = serde_json::to_string(&request).unwrap();
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
+
+        let request = Request::PowerAction {
+            action: "reboot".into(),
+        };
+        let text = serde_json::to_string(&request).unwrap();
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
+
+        let event = Event::AudioChanged {
+            available: true,
+            volume: 65,
+            muted: false,
+            mic_muted: true,
+        };
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
+
+        let event = Event::WifiList {
+            items: vec![WifiNetwork {
+                ssid: "aos".into(),
+                signal: 78,
+                secure: true,
+                active: true,
+            }],
+        };
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
+
+        let event = Event::BluetoothDevices {
+            items: vec![BluetoothDevice {
+                address: "AA:BB:CC:DD:EE:FF".into(),
+                name: "耳机".into(),
+                paired: true,
+                connected: false,
+            }],
+        };
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
+    }
+
+    #[test]
+    fn update_security_messages_roundtrip() {
+        let event = Event::UpdateStatus {
+            available: true,
+            version: "0.1.2".into(),
+            channel: "stable".into(),
+        };
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
+
+        let event = Event::SecurityChanged {
+            ssh_enabled: false,
+            firewall: true,
+            sudo_active: true,
+            sudo_until: "2026-11-17T09:00:00+08:00".into(),
+        };
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
+
+        let request = Request::SetSsh { enabled: true };
+        let text = serde_json::to_string(&request).unwrap();
+        assert_eq!(text, r#"{"type":"SetSsh","enabled":true}"#);
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
+
+        let request = Request::QuerySecurity;
+        let text = serde_json::to_string(&request).unwrap();
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
     }
 }
