@@ -1,0 +1,22 @@
+[package]
+name = "aos-theme"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "AOS 主题工具：列出 / 应用主题，以及主题选择器 overlay"
+
+[[bin]]
+name = "aos-theme"
+path = "src/main.rs"
+
+[dependencies]
+slint.workspace = true
+aos-shell-kit.workspace = true
+aos-ipc.workspace = true
+smithay-client-toolkit.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true

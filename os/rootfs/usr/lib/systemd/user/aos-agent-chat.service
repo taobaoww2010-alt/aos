@@ -1,6 +1,7 @@
 [Unit]
 Description=AOS Agent 对话后端
-After=aos-comp.service
+After=aos-comp.service aos-opencode.service
+Wants=aos-opencode.service
 PartOf=aos-shell.target
 
 [Service]

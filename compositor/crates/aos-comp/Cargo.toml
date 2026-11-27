@@ -25,3 +25,6 @@ sd-notify = "0.4"
 
 # 嵌套后端：没有窗口管理器时手动设置 X11 输入焦点
 x11rb = "0.13"
+
+# 主题壁纸解码
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }

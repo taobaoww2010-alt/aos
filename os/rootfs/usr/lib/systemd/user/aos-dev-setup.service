@@ -1,0 +1,13 @@
+[Unit]
+Description=AOS 开发环境默认配置（LazyVim）
+After=aos-comp.service
+PartOf=aos-shell.target
+ConditionPathExists=!%h/.config/nvim/init.lua
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/aos/aos-dev init
+RemainAfterExit=yes
+
+[Install]
+WantedBy=aos-shell.target

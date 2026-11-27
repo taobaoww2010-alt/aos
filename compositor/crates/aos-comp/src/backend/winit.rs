@@ -30,7 +30,7 @@ const BUFFER_AGE: usize = 2;
 /// 创建与当前窗口尺寸匹配的 `wl_output`
 ///
 /// 全局由 `AosState::add_output` 统一创建，这里只准备模式与属性。
-fn create_output(size: Size<i32, Physical>) -> Output {
+fn create_output(size: Size<i32, Physical>, scale: f64) -> Output {
     let output = Output::new(
         "winit".to_string(),
         PhysicalProperties {
@@ -45,7 +45,7 @@ fn create_output(size: Size<i32, Physical>) -> Output {
         refresh: 60_000,
     };
     output.set_preferred(mode);
-    output.change_current_state(Some(mode), None, Some(Scale::Integer(1)), None);
+    output.change_current_state(Some(mode), None, Some(Scale::Integer(scale.round() as i32)), None);
     output
 }
 
@@ -91,11 +91,17 @@ pub fn run(
     info!("winit 嵌套后端初始化完成");
 
     let dh: DisplayHandle = display.handle();
-    let output = create_output(backend.window_size());
-    state.add_output(&dh, output.clone(), 1.0);
+    // 嵌套后端拿不到面板物理尺寸，按窗口分辨率（或 AOS_SCALE）选缩放倍数
+    let size = backend.window_size();
+    let scale = crate::scale::detect((size.w as u32, size.h as u32), (0, 0));
+    let output = create_output(size, scale);
+    state.add_output(&dh, output.clone(), scale);
+
+    // XWayland 事件源挂到每帧排空的 idle 循环上
+    crate::xwayland::start(&mut state, &dh, &idle_loop.handle());
 
     let mut damage_tracker =
-        OutputDamageTracker::new(backend.window_size(), 1.0, Transform::Flipped180);
+        OutputDamageTracker::new(backend.window_size(), scale, Transform::Flipped180);
 
     // Xvfb 这类没有窗口管理器的环境不会把焦点交给新窗口，键盘事件会全部丢给根窗口；
     // 启动时主动设置一次焦点，之后每次指针按下再设置，等价于窗口管理器的点击聚焦。
@@ -136,11 +142,11 @@ pub fn run(
                 size,
                 refresh: 60_000,
             };
-            output.change_current_state(Some(mode), None, Some(Scale::Integer(1)), None);
-            ipc_bridge::broadcast_output(&mut state, size.w, size.h, 1.0);
+            output.change_current_state(Some(mode), None, Some(Scale::Integer(scale.round() as i32)), None);
+            ipc_bridge::broadcast_output(&mut state, size.w, size.h, scale);
             refresh_layer_surfaces(&mut state);
             crate::input::relayout(&mut state);
-            damage_tracker = OutputDamageTracker::new(size, 1.0, Transform::Flipped180);
+            damage_tracker = OutputDamageTracker::new(size, scale, Transform::Flipped180);
         }
 
         state.finish_workspace_anim();

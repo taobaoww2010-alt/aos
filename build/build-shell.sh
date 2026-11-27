@@ -27,11 +27,15 @@ BINARIES=(
   aos-notifyd
   aos-lock
   aos-agent-panel
+  aos-agent-console
+  aos-capsule
   aos-idle
   aos-capture
   aos-clipboard
   aos-control
+  aos-glance
   aos-menu
+  aos-theme
   aos-welcome
   aos-agentd
   aos-agent-chat

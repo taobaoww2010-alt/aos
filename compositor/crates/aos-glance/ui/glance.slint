@@ -1,0 +1,521 @@
+// AOS 速览面板：世界时钟 / 天气 / 日历
+//
+// 一块全屏 overlay，三列并排：左侧七城时间，中间当前天气与四天预报，
+// 右侧 6×7 月历。所有文案与数值由 Rust 侧算好后传入，Slint 只负责排版。
+
+import { Theme, CornerBrackets, Tr } from "../../aos-shell-kit/ui/theme.slint";
+
+export { Theme, Tr }
+
+export struct ClockRow {
+    city: string,
+    zone: string,
+    time: string,
+    day: string,
+    today: bool,
+}
+
+export struct DayRow {
+    label: string,
+    date: string,
+    glyph: string,
+    condition: string,
+    range: string,
+}
+
+export struct CalCell {
+    day: string,
+    in-month: bool,
+    today: bool,
+    weekend: bool,
+}
+
+export struct CalWeek {
+    cells: [CalCell],
+}
+
+component SectionTitle inherits Text {
+    height: 14px;
+    color: Theme.accent;
+    font-family: Theme.mono;
+    font-size: 9px;
+    letter-spacing: 2px;
+    vertical-alignment: center;
+}
+
+component Hairline inherits Rectangle {
+    height: 1px;
+    background: Theme.faint;
+}
+
+component NavButton inherits Rectangle {
+    in property <string> label: "";
+    in property <length> button-width: 24px;
+    callback pressed();
+
+    width: button-width;
+    height: 20px;
+    background: transparent;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    Text {
+        text: root.label;
+        color: Theme.accent;
+        font-family: Theme.mono;
+        font-size: 8px;
+        letter-spacing: 1px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        clicked => {
+            root.pressed();
+        }
+    }
+}
+
+component CalendarCell inherits Rectangle {
+    in property <CalCell> cell;
+
+    height: 34px;
+    background: cell.today ? Theme.accent : transparent;
+
+    Text {
+        text: cell.day;
+        color: cell.today ? Theme.inverse : (cell.in-month ? (cell.weekend ? Theme.accent-dim : Theme.fg) : Theme.faint);
+        font-family: Theme.mono;
+        font-size: 10px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component Glance inherits Window {
+    in property <[ClockRow]> clocks: [];
+    in property <string> weather-place: "";
+    in property <string> weather-updated: "";
+    in property <string> weather-temp: "--°";
+    in property <string> weather-glyph: "";
+    in property <string> weather-condition: "";
+    in property <string> weather-meta: "";
+    in property <[DayRow]> forecast: [];
+    in property <string> month-label: "";
+    in property <[string]> weekdays: [];
+    in property <[CalWeek]> weeks: [];
+    in property <string> today-label: "";
+    in property <string> hint: "";
+
+    callback shift-month(int);
+    callback goto-today();
+    callback dismiss();
+
+    background: transparent;
+
+    // 遮罩：点击面板外关闭
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.bg.with-alpha(0.72);
+
+        TouchArea {
+            clicked => {
+                root.dismiss();
+            }
+        }
+    }
+
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: Math.max(Theme.bar-height + 16px, (root.height - self.height) / 2);
+        width: 980px;
+        height: 560px;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+
+            // 标题
+            Rectangle {
+                height: 24px;
+                background: transparent;
+
+                HorizontalLayout {
+                    spacing: 8px;
+
+                    Text {
+                        text: Tr.en ? "// AOS GLANCE" : "// AOS 速览";
+                        color: Theme.accent-strong;
+                        font-family: Theme.mono;
+                        font-size: 13px;
+                        font-weight: 700;
+                        letter-spacing: 3px;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: root.hint;
+                        color: Theme.muted;
+                        font-family: Theme.mono;
+                        font-size: 8px;
+                        letter-spacing: 1px;
+                        horizontal-stretch: 1;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            Hairline { }
+
+            HorizontalLayout {
+                spacing: 14px;
+                vertical-stretch: 1;
+
+                // 世界时钟
+                Rectangle {
+                    width: 250px;
+                    background: transparent;
+
+                    VerticalLayout {
+                        spacing: 2px;
+
+                        SectionTitle {
+                            text: Tr.en ? "WORLD CLOCK" : "世界时钟";
+                        }
+
+                        for row in root.clocks : Rectangle {
+                            height: 44px;
+                            background: transparent;
+
+                            Text {
+                                x: 0;
+                                y: 3px;
+                                width: parent.width - 58px;
+                                height: 14px;
+                                text: row.city;
+                                color: row.today ? Theme.accent-strong : Theme.fg;
+                                font-family: Theme.mono;
+                                font-size: 10px;
+                                letter-spacing: 1px;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                x: parent.width - 58px;
+                                y: 3px;
+                                width: 58px;
+                                height: 14px;
+                                text: row.zone;
+                                color: Theme.muted;
+                                font-family: Theme.mono;
+                                font-size: 8px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                x: 0;
+                                y: 18px;
+                                width: parent.width - 46px;
+                                height: 20px;
+                                text: row.time;
+                                color: row.today ? Theme.accent : Theme.fg;
+                                font-family: Theme.mono;
+                                font-size: 16px;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                x: parent.width - 46px;
+                                y: 18px;
+                                width: 46px;
+                                height: 20px;
+                                text: row.day;
+                                color: row.today ? Theme.accent-strong : Theme.muted;
+                                font-family: Theme.mono;
+                                font-size: 8px;
+                                letter-spacing: 1px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: 1px;
+                    vertical-stretch: 1;
+                    background: Theme.faint;
+                }
+
+                // 天气
+                Rectangle {
+                    width: 288px;
+                    background: transparent;
+
+                    VerticalLayout {
+                        spacing: 3px;
+
+                        HorizontalLayout {
+                            height: 16px;
+                            spacing: 6px;
+
+                            SectionTitle {
+                                text: Tr.en ? "WEATHER" : "天气";
+                            }
+
+                            Text {
+                                text: root.weather-place;
+                                color: Theme.muted;
+                                font-family: Theme.mono;
+                                font-size: 8px;
+                                letter-spacing: 1px;
+                                horizontal-stretch: 1;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        HorizontalLayout {
+                            height: 58px;
+                            spacing: 6px;
+
+                            Text {
+                                text: root.weather-temp;
+                                color: Theme.accent-strong;
+                                font-family: Theme.mono;
+                                font-size: 40px;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: root.weather-glyph;
+                                color: Theme.accent;
+                                font-family: Theme.mono;
+                                font-size: 12px;
+                                letter-spacing: 2px;
+                                horizontal-stretch: 1;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        Text {
+                            height: 18px;
+                            text: root.weather-condition;
+                            color: Theme.fg;
+                            font-family: Theme.mono;
+                            font-size: 11px;
+                            letter-spacing: 1px;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            height: 16px;
+                            text: root.weather-meta;
+                            color: Theme.muted;
+                            font-family: Theme.mono;
+                            font-size: 8px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        Hairline { }
+
+                        SectionTitle {
+                            text: Tr.en ? "FORECAST" : "预报";
+                        }
+
+                        for day in root.forecast : Rectangle {
+                            height: 22px;
+                            background: transparent;
+
+                            Text {
+                                x: 0;
+                                width: 42px;
+                                height: parent.height;
+                                text: day.label;
+                                color: Theme.accent-dim;
+                                font-family: Theme.mono;
+                                font-size: 8px;
+                                letter-spacing: 1px;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                x: 42px;
+                                width: 42px;
+                                height: parent.height;
+                                text: day.date;
+                                color: Theme.muted;
+                                font-family: Theme.mono;
+                                font-size: 8px;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                x: 84px;
+                                width: 48px;
+                                height: parent.height;
+                                text: day.glyph;
+                                color: Theme.accent;
+                                font-family: Theme.mono;
+                                font-size: 8px;
+                                letter-spacing: 1px;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                x: 132px;
+                                width: parent.width - 132px - 78px;
+                                height: parent.height;
+                                text: day.condition;
+                                color: Theme.fg;
+                                font-family: Theme.mono;
+                                font-size: 8px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            Text {
+                                x: parent.width - 78px;
+                                width: 78px;
+                                height: parent.height;
+                                text: day.range;
+                                color: Theme.fg;
+                                font-family: Theme.mono;
+                                font-size: 8px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        Text {
+                            vertical-stretch: 1;
+                            text: root.weather-updated;
+                            color: Theme.muted;
+                            font-family: Theme.mono;
+                            font-size: 8px;
+                            letter-spacing: 1px;
+                            vertical-alignment: bottom;
+                            overflow: elide;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: 1px;
+                    vertical-stretch: 1;
+                    background: Theme.faint;
+                }
+
+                // 日历
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: transparent;
+
+                    VerticalLayout {
+                        spacing: 4px;
+
+                        HorizontalLayout {
+                            height: 22px;
+                            spacing: 6px;
+
+                            SectionTitle {
+                                text: Tr.en ? "CALENDAR" : "日历";
+                            }
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                background: transparent;
+                            }
+
+                            NavButton {
+                                label: "<";
+                                pressed => {
+                                    root.shift-month(-1);
+                                }
+                            }
+
+                            Text {
+                                width: 112px;
+                                text: root.month-label;
+                                color: Theme.accent-strong;
+                                font-family: Theme.mono;
+                                font-size: 10px;
+                                letter-spacing: 1px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+
+                            NavButton {
+                                label: ">";
+                                pressed => {
+                                    root.shift-month(1);
+                                }
+                            }
+
+                            NavButton {
+                                label: root.today-label;
+                                button-width: 54px;
+                                pressed => {
+                                    root.goto-today();
+                                }
+                            }
+                        }
+
+                        Hairline { }
+
+                        HorizontalLayout {
+                            height: 16px;
+                            spacing: 2px;
+
+                            for name in root.weekdays : Text {
+                                horizontal-stretch: 1;
+                                height: parent.height;
+                                text: name;
+                                color: Theme.muted;
+                                font-family: Theme.mono;
+                                font-size: 8px;
+                                letter-spacing: 1px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        for week in root.weeks : HorizontalLayout {
+                            spacing: 2px;
+                            height: 34px;
+
+                            for day in week.cells : CalendarCell {
+                                horizontal-stretch: 1;
+                                cell: day;
+                            }
+                        }
+
+                        Text {
+                            vertical-stretch: 1;
+                            text: Tr.en ? "MON FIRST  ·  TODAY HIGHLIGHTED" : "周一为首日  ·  今天高亮";
+                            color: Theme.muted;
+                            font-family: Theme.mono;
+                            font-size: 8px;
+                            letter-spacing: 1px;
+                            vertical-alignment: bottom;
+                        }
+                    }
+                }
+            }
+        }
+
+        CornerBrackets {
+            width: parent.width;
+            height: parent.height;
+        }
+    }
+}

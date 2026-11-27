@@ -1,0 +1,16 @@
+[Unit]
+Description=AOS OpenCode 引擎
+After=aos-comp.service
+PartOf=aos-shell.target
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/aos/aos-opencode
+Restart=on-failure
+RestartSec=2
+# 引擎只服务本机会话；模型密钥由 OpenCode 自己的 0600 auth.json 保存
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=aos-shell.target

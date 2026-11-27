@@ -3,8 +3,8 @@
 // 安装完成后第一次登录时由 aos-welcome.service 拉起：
 // 选择界面主题与默认 Agent，写入用户配置后退出。
 
-import { Theme, CornerBrackets } from "../../aos-shell-kit/ui/theme.slint";
-export { Theme }
+import { Theme, Tr, CornerBrackets } from "../../aos-shell-kit/ui/theme.slint";
+export { Theme, Tr }
 
 component ChoiceRow inherits Rectangle {
     in property <string> label: "";
@@ -35,10 +35,9 @@ component ChoiceRow inherits Rectangle {
 
             Text {
                 text: root.label;
-                color: root.active ? Theme.accent-strong : Theme.fg;
-                font-family: Theme.mono;
-                font-size: 12px;
-                letter-spacing: 2px;
+                color: root.active ? Theme.fg : Theme.fg;
+                font-family: Theme.ui;
+                font-size: 14px;
                 height: 22px;
                 vertical-alignment: center;
             }
@@ -46,8 +45,8 @@ component ChoiceRow inherits Rectangle {
             Text {
                 text: root.hint;
                 color: Theme.muted;
-                font-family: Theme.mono;
-                font-size: 9px;
+                font-family: Theme.ui;
+                font-size: 11px;
                 height: 16px;
                 vertical-alignment: center;
                 overflow: elide;
@@ -85,10 +84,9 @@ component ChoiceRow inherits Rectangle {
                 Text {
                     horizontal-stretch: 1;
                     text: root.value;
-                    color: root.active ? Theme.accent-strong : Theme.fg;
-                    font-family: Theme.mono;
-                    font-size: 11px;
-                    letter-spacing: 1px;
+                    color: root.active ? Theme.fg : Theme.fg;
+                    font-family: Theme.ui;
+                    font-size: 12px;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                     overflow: elide;
@@ -152,22 +150,23 @@ export component Welcome inherits Window {
             spacing: 10px;
 
             Text {
-                text: "AOS // FIRST RUN";
-                color: Theme.accent-strong;
-                font-family: Theme.mono;
-                font-size: 14px;
-                font-weight: 700;
-                letter-spacing: 4px;
-                height: 26px;
+                text: Tr.en ? "First Run" : "首次启动";
+                color: Theme.fg;
+                font-family: Theme.display;
+                font-size: 20px;
+                font-weight: 600;
+                letter-spacing: 1px;
+                height: 30px;
                 vertical-alignment: center;
             }
 
             Text {
-                text: "WELCOME OPERATOR. 选择界面主题与默认 Agent，稍后可在 SETUP 菜单修改。";
+                text: Tr.en
+                    ? "WELCOME OPERATOR. Choose a UI theme and default agent; you can change them later in the SETUP menu."
+                    : "欢迎，操作员。选择界面主题与默认 Agent，稍后可在 SETUP 菜单修改。";
                 color: Theme.muted;
-                font-family: Theme.mono;
-                font-size: 10px;
-                letter-spacing: 1px;
+                font-family: Theme.ui;
+                font-size: 11px;
                 height: 20px;
                 vertical-alignment: center;
                 overflow: elide;
@@ -179,8 +178,10 @@ export component Welcome inherits Window {
             }
 
             ChoiceRow {
-                label: "THEME";
-                hint: "AOS 默认 / 深色高对比 / 浅色";
+                label: Tr.en ? "THEME" : "主题";
+                hint: Tr.en
+                    ? "AOS default / dark high contrast / light"
+                    : "AOS 默认 / 深色高对比 / 浅色";
                 value: root.theme-value;
                 active: root.active-row == 0;
                 picked => { root.pick-row(0); }
@@ -188,8 +189,10 @@ export component Welcome inherits Window {
             }
 
             ChoiceRow {
-                label: "AGENT";
-                hint: "默认 AI Agent；未选择时稍后由首启菜单安装";
+                label: Tr.en ? "AGENT" : "智能体";
+                hint: Tr.en
+                    ? "Default AI agent; if none is chosen it can be installed later from the first-run menu"
+                    : "默认 AI Agent；未选择时稍后由首启菜单安装";
                 value: root.agent-value;
                 active: root.active-row == 1;
                 picked => { root.pick-row(1); }
@@ -202,9 +205,9 @@ export component Welcome inherits Window {
 
                 Text {
                     text: root.status;
-                    color: Theme.accent-dim;
-                    font-family: Theme.mono;
-                    font-size: 9px;
+                    color: Theme.muted;
+                    font-family: Theme.ui;
+                    font-size: 11px;
                     vertical-alignment: bottom;
                     overflow: elide;
                 }
@@ -215,10 +218,12 @@ export component Welcome inherits Window {
 
                 Text {
                     horizontal-stretch: 1;
-                    text: "↑↓ 选择   ←→ 切换   ENTER 完成";
+                    text: Tr.en
+                        ? "↑↓ SELECT   ←→ SWITCH   ENTER DONE"
+                        : "↑↓ 选择   ←→ 切换   ENTER 完成";
                     color: Theme.muted;
-                    font-family: Theme.mono;
-                    font-size: 9px;
+                    font-family: Theme.ui;
+                    font-size: 11px;
                     vertical-alignment: center;
                 }
 
@@ -230,7 +235,7 @@ export component Welcome inherits Window {
                     border-color: Theme.accent-dim;
 
                     Text {
-                        text: "ENTER AOS";
+                        text: Tr.en ? "ENTER AOS" : "进入 AOS";
                         color: Theme.accent-strong;
                         font-family: Theme.mono;
                         font-size: 11px;

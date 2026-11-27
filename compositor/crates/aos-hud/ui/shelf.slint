@@ -1,0 +1,160 @@
+// AOS 舞台底部的文件架
+//
+// 展示 ~/AOS/Shelf 里的真实文件（最多 6 个），右侧「＋」打开文件抽屉。
+// 点击 chip 用默认应用打开；拖放后续接入 wl_data_device。
+
+import { Theme, Tr } from "../../aos-shell-kit/ui/theme.slint";
+export { Theme, Tr }
+
+export struct ShelfItem {
+    name: string,
+    size: string,
+    path: string,
+}
+
+component ShelfChip inherits Rectangle {
+    in property <ShelfItem> item;
+
+    callback picked();
+
+    height: 26px;
+    width: 132px;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: 6px;
+    background: rgba(21, 26, 34, 0.6);
+    clip: true;
+
+    Text {
+        x: 10px;
+        y: 0;
+        width: parent.width - 62px;
+        height: parent.height;
+        text: root.item.name;
+        color: Theme.fg;
+        font-family: Theme.mono;
+        font-size: 11px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Text {
+        x: parent.width - 58px;
+        y: 0;
+        width: 50px;
+        height: parent.height;
+        text: root.item.size;
+        color: Theme.muted;
+        font-family: Theme.mono;
+        font-size: 10px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.picked();
+        }
+    }
+}
+
+// 圆形「＋」：打开文件抽屉
+component AddButton inherits Rectangle {
+    callback clicked();
+
+    width: 26px;
+    height: 26px;
+    border-radius: 13px;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.signal : Theme.border;
+    background: transparent;
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: "+";
+        color: touch.has-hover ? Theme.signal : Theme.muted;
+        font-family: Theme.mono;
+        font-size: 14px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component HudShelf inherits Window {
+    // 舞台起点：左栏宽度
+    in property <length> inset-left: 0px;
+    in property <[ShelfItem]> items: [];
+    in property <int> extra: 0;
+
+    callback open(string);
+    callback add();
+
+    background: transparent;
+
+    Rectangle {
+        x: root.inset-left;
+        width: parent.width - root.inset-left;
+        height: parent.height;
+        background: Theme.bg;
+    }
+
+    HorizontalLayout {
+        padding-left: root.inset-left + 14px;
+        padding-right: 12px;
+        spacing: 6px;
+
+        Text {
+            text: Tr.en ? "Shelf" : "文件架";
+            color: Theme.muted;
+            font-family: Theme.ui;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+
+        for item in root.items: ShelfChip {
+            item: item;
+            picked => {
+                root.open(item.path);
+            }
+        }
+
+        Text {
+            visible: root.extra > 0;
+            text: "+" + root.extra;
+            color: Theme.muted;
+            font-family: Theme.mono;
+            font-size: 10px;
+            vertical-alignment: center;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 20px;
+            background: transparent;
+        }
+
+        Text {
+            visible: root.items.length == 0;
+            text: Tr.en ? "Drop files or click +" : "拖入文件或点 + 添加";
+            color: Theme.muted;
+            font-family: Theme.ui;
+            font-size: 10px;
+            vertical-alignment: center;
+        }
+
+        AddButton {
+            clicked => {
+                root.add();
+            }
+        }
+    }
+}

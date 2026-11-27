@@ -3,8 +3,8 @@
 // 音频 / 网络 / 蓝牙 / 显示 / 电源 / 安全六个面板。所有操作经 IPC 交给合成器执行，
 // 本进程只显示状态与收集输入；缺失硬件的子系统显示 N/A。
 
-import { Theme, CornerBrackets } from "../../aos-shell-kit/ui/theme.slint";
-export { Theme }
+import { Theme, CornerBrackets, Tr } from "../../aos-shell-kit/ui/theme.slint";
+export { Theme, Tr }
 
 export struct WifiRow {
     ssid: string,
@@ -166,6 +166,14 @@ export component Control inherits Window {
     in property <string> ssid: "";
     in property <int> signal: 0;
     in property <string> ip: "";
+    in property <string> dns: "";
+    in property <string> gateway: "";
+    in property <string> band: "";
+    in property <bool> portal: false;
+    in property <string> speed-text: "";
+    in property <bool> qr-visible: false;
+    in property <image> qr-image;
+    in property <string> qr-text: "";
     in property <[WifiRow]> wifi-items: [];
     in property <bool> password-prompt: false;
     in property <string> pending-ssid: "";
@@ -192,6 +200,15 @@ export component Control inherits Window {
     in property <bool> sudo-active: false;
     in property <string> sudo-until: "";
 
+    // Tailscale
+    in property <bool> ts-installed: false;
+    in property <bool> ts-running: false;
+    in property <bool> ts-logged-in: false;
+    in property <string> ts-ip: "";
+    in property <string> ts-host: "";
+    in property <int> ts-peers: 0;
+    in property <string> ts-exit-node: "";
+
     // 操作
     callback volume-set(int);
     callback toggle-mute();
@@ -203,11 +220,19 @@ export component Control inherits Window {
     callback wifi-connect(string, string);
     callback wifi-cancel();
     callback wifi-disconnect();
+    callback speed-test();
+    callback wifi-share();
+    callback open-portal();
+    callback close-qr();
     callback bt-toggle(bool);
     callback bt-scan();
     callback bt-pick(string);
     callback power-action(string);
     callback ssh-toggle();
+    callback tailscale-connect();
+    callback tailscale-disconnect();
+    callback tailscale-exit-node();
+    callback tailscale-receive();
     callback dismiss();
 
     background: transparent;
@@ -245,7 +270,7 @@ export component Control inherits Window {
                     spacing: 8px;
 
                     Text {
-                        text: "// AOS CONTROL";
+                        text: Tr.en ? "// AOS CONTROL" : "// AOS 控制中心";
                         color: Theme.accent-strong;
                         font-family: Theme.mono;
                         font-size: 13px;
@@ -284,39 +309,45 @@ export component Control inherits Window {
                         spacing: 2px;
 
                         NavItem {
-                            label: "AUDIO";
+                            label: Tr.en ? "AUDIO" : "音频";
                             active: root.tab == 0;
                             clicked => { root.tab = 0; }
                         }
 
                         NavItem {
-                            label: "NETWORK";
+                            label: Tr.en ? "NETWORK" : "网络";
                             active: root.tab == 1;
                             clicked => { root.tab = 1; }
                         }
 
                         NavItem {
-                            label: "BLUETOOTH";
+                            label: Tr.en ? "BLUETOOTH" : "蓝牙";
                             active: root.tab == 2;
                             clicked => { root.tab = 2; }
                         }
 
                         NavItem {
-                            label: "DISPLAY";
+                            label: Tr.en ? "DISPLAY" : "显示";
                             active: root.tab == 3;
                             clicked => { root.tab = 3; }
                         }
 
                         NavItem {
-                            label: "POWER";
+                            label: Tr.en ? "POWER" : "电源";
                             active: root.tab == 4;
                             clicked => { root.tab = 4; }
                         }
 
                         NavItem {
-                            label: "SECURITY";
+                            label: Tr.en ? "SECURITY" : "安全";
                             active: root.tab == 5;
                             clicked => { root.tab = 5; }
+                        }
+
+                        NavItem {
+                            label: "TAILSCALE";
+                            active: root.tab == 6;
+                            clicked => { root.tab = 6; }
                         }
                     }
                 }
@@ -336,7 +367,7 @@ export component Control inherits Window {
                             spacing: 10px;
 
                             Text {
-                                text: "VOLUME";
+                                text: Tr.en ? "VOLUME" : "音量";
                                 color: Theme.muted;
                                 font-family: Theme.mono;
                                 font-size: 10px;
@@ -346,7 +377,9 @@ export component Control inherits Window {
 
                             Text {
                                 text: root.audio-available
-                                    ? (root.muted ? "MUTE" : "\{root.volume}%")
+                                    ? (root.muted
+                                        ? (Tr.en ? "MUTE" : "静音")
+                                        : "\{root.volume}%")
                                     : "N/A";
                                 color: root.audio-available ? Theme.muted : Theme.accent-strong;
                                 font-family: Theme.mono;
@@ -377,13 +410,13 @@ export component Control inherits Window {
                                 }
 
                                 ActionButton {
-                                    label: "MUTE";
+                                    label: Tr.en ? "MUTE" : "静音";
                                     active: root.muted;
                                     clicked => { root.toggle-mute(); }
                                 }
 
                                 ActionButton {
-                                    label: "MIC";
+                                    label: Tr.en ? "MIC" : "麦克风";
                                     active: root.mic-muted;
                                     clicked => { root.toggle-mic(); }
                                 }
@@ -391,8 +424,8 @@ export component Control inherits Window {
 
                             SectionTitle {
                                 text: root.audio-available
-                                    ? "OUTPUT // DEFAULT SINK"
-                                    : "NO AUDIO DEVICE // N/A";
+                                    ? (Tr.en ? "OUTPUT // DEFAULT SINK" : "输出 // 默认设备")
+                                    : (Tr.en ? "NO AUDIO DEVICE // N/A" : "无音频设备 // N/A");
                             }
                         }
                     }
@@ -411,18 +444,20 @@ export component Control inherits Window {
                                 spacing: 6px;
 
                                 ActionButton {
-                                    label: root.wifi-enabled ? "WI-FI ON" : "WI-FI OFF";
+                                    label: root.wifi-enabled
+                                        ? (Tr.en ? "WI-FI ON" : "WI-FI 开")
+                                        : (Tr.en ? "WI-FI OFF" : "WI-FI 关");
                                     active: root.wifi-enabled;
                                     clicked => { root.wifi-toggle(!root.wifi-enabled); }
                                 }
 
                                 ActionButton {
-                                    label: "SCAN";
+                                    label: Tr.en ? "SCAN" : "扫描";
                                     clicked => { root.wifi-scan(); }
                                 }
 
                                 ActionButton {
-                                    label: "DISCONNECT";
+                                    label: Tr.en ? "DISCONNECT" : "断开";
                                     danger: true;
                                     clicked => { root.wifi-disconnect(); }
                                 }
@@ -430,14 +465,22 @@ export component Control inherits Window {
 
                             SectionTitle {
                                 text: root.ssid != ""
-                                    ? (root.ethernet ? "LINK // ETHERNET + WI-FI" : "LINK // WI-FI")
-                                    : (root.ethernet ? "LINK // ETHERNET" : "LINK // OFFLINE");
+                                    ? (root.ethernet
+                                        ? (Tr.en ? "LINK // ETHERNET + WI-FI" : "链路 // 以太网 + WI-FI")
+                                        : (Tr.en ? "LINK // WI-FI" : "链路 // WI-FI"))
+                                    : (root.ethernet
+                                        ? (Tr.en ? "LINK // ETHERNET" : "链路 // 以太网")
+                                        : (Tr.en ? "LINK // OFFLINE" : "链路 // 离线"));
                             }
 
                             Text {
                                 text: root.network-available
-                                    ? "SSID: \{root.ssid == "" ? "--" : root.ssid}     SIGNAL: \{root.signal}%     IP: \{root.ip == "" ? "--" : root.ip}"
-                                    : "N/A // 无法读取 NetworkManager 状态";
+                                    ? (Tr.en
+                                        ? "SSID: \{root.ssid == "" ? "--" : root.ssid}     SIGNAL: \{root.signal}%     IP: \{root.ip == "" ? "--" : root.ip}"
+                                        : "SSID：\{root.ssid == "" ? "--" : root.ssid}     信号：\{root.signal}%     IP：\{root.ip == "" ? "--" : root.ip}")
+                                    : (Tr.en
+                                        ? "N/A // cannot read NetworkManager state"
+                                        : "N/A // 无法读取 NetworkManager 状态");
                                 color: root.network-available ? Theme.fg : Theme.muted;
                                 font-family: Theme.mono;
                                 font-size: 11px;
@@ -451,8 +494,54 @@ export component Control inherits Window {
                                 background: Theme.faint;
                             }
 
+                            Text {
+                                text: Tr.en
+                                    ? "DNS: \{root.dns == "" ? "--" : root.dns}   GW: \{root.gateway == "" ? "--" : root.gateway}   BAND: \{root.band == "" ? "--" : root.band}"
+                                    : "DNS：\{root.dns == "" ? "--" : root.dns}   网关：\{root.gateway == "" ? "--" : root.gateway}   频段：\{root.band == "" ? "--" : root.band}";
+                                color: Theme.fg;
+                                font-family: Theme.mono;
+                                font-size: 10px;
+                                height: 18px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            HorizontalLayout {
+                                spacing: 6px;
+
+                                ActionButton {
+                                    label: Tr.en ? "SPEED" : "测速";
+                                    clicked => { root.speed-test(); }
+                                }
+
+                                ActionButton {
+                                    label: Tr.en ? "SHARE QR" : "分享二维码";
+                                    button-width: 96px;
+                                    clicked => { root.wifi-share(); }
+                                }
+
+                                ActionButton {
+                                    label: Tr.en ? "LOGIN" : "门户登录";
+                                    active: root.portal;
+                                    danger: root.portal;
+                                    button-width: 96px;
+                                    clicked => { root.open-portal(); }
+                                }
+
+                                Text {
+                                    text: root.speed-text;
+                                    color: Theme.accent-strong;
+                                    font-family: Theme.mono;
+                                    font-size: 10px;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: right;
+                                    overflow: elide;
+                                }
+                            }
+
                             SectionTitle {
-                                text: "AVAILABLE NETWORKS";
+                                text: Tr.en ? "AVAILABLE NETWORKS" : "可用网络";
                             }
 
                             for row in root.wifi-items : ListRow {
@@ -464,7 +553,9 @@ export component Control inherits Window {
 
                             Text {
                                 visible: root.wifi-items.length == 0;
-                                text: "没有扫描到网络（虚拟机通常没有无线网卡）";
+                                text: Tr.en
+                                    ? "No networks found (virtual machines usually have no wireless adapter)"
+                                    : "没有扫描到网络（虚拟机通常没有无线网卡）";
                                 color: Theme.muted;
                                 font-family: Theme.mono;
                                 font-size: 10px;
@@ -485,7 +576,7 @@ export component Control inherits Window {
                                     spacing: 8px;
 
                                     Text {
-                                        text: "连接到 " + root.pending-ssid;
+                                        text: (Tr.en ? "Connect to " : "连接到 ") + root.pending-ssid;
                                         color: Theme.accent-strong;
                                         font-family: Theme.mono;
                                         font-size: 11px;
@@ -514,7 +605,7 @@ export component Control inherits Window {
                                         spacing: 6px;
 
                                         ActionButton {
-                                            label: "CONNECT";
+                                            label: Tr.en ? "CONNECT" : "连接";
                                             active: true;
                                             clicked => {
                                                 root.wifi-connect(root.pending-ssid, root.password);
@@ -522,7 +613,7 @@ export component Control inherits Window {
                                         }
 
                                         ActionButton {
-                                            label: "CANCEL";
+                                            label: Tr.en ? "CANCEL" : "取消";
                                             clicked => { root.wifi-cancel(); }
                                         }
                                     }
@@ -545,21 +636,23 @@ export component Control inherits Window {
                                 spacing: 6px;
 
                                 ActionButton {
-                                    label: root.bt-powered ? "BT ON" : "BT OFF";
+                                    label: root.bt-powered
+                                        ? (Tr.en ? "BT ON" : "BT 开")
+                                        : (Tr.en ? "BT OFF" : "BT 关");
                                     active: root.bt-powered;
                                     clicked => { root.bt-toggle(!root.bt-powered); }
                                 }
 
                                 ActionButton {
-                                    label: "SCAN";
+                                    label: Tr.en ? "SCAN" : "扫描";
                                     clicked => { root.bt-scan(); }
                                 }
                             }
 
                             SectionTitle {
                                 text: root.bt-available
-                                    ? "ADAPTER // " + root.bt-adapter
-                                    : "NO ADAPTER // N/A";
+                                    ? (Tr.en ? "ADAPTER // " : "适配器 // ") + root.bt-adapter
+                                    : (Tr.en ? "NO ADAPTER // N/A" : "无适配器 // N/A");
                             }
 
                             for row in root.bt-items : ListRow {
@@ -572,8 +665,12 @@ export component Control inherits Window {
                             Text {
                                 visible: root.bt-items.length == 0;
                                 text: root.bt-available
-                                    ? "没有已发现设备，点击 SCAN 开始扫描"
-                                    : "虚拟机未提供蓝牙适配器";
+                                    ? (Tr.en
+                                        ? "No devices found, click SCAN to search"
+                                        : "没有已发现设备，点击扫描开始搜索")
+                                    : (Tr.en
+                                        ? "The virtual machine provides no Bluetooth adapter"
+                                        : "虚拟机未提供蓝牙适配器");
                                 color: Theme.muted;
                                 font-family: Theme.mono;
                                 font-size: 10px;
@@ -594,7 +691,7 @@ export component Control inherits Window {
                             spacing: 10px;
 
                             Text {
-                                text: "BRIGHTNESS";
+                                text: Tr.en ? "BRIGHTNESS" : "亮度";
                                 color: Theme.muted;
                                 font-family: Theme.mono;
                                 font-size: 10px;
@@ -653,8 +750,8 @@ export component Control inherits Window {
 
                             SectionTitle {
                                 text: root.brightness-available
-                                    ? "PANEL // BACKLIGHT"
-                                    : "NO BACKLIGHT // N/A";
+                                    ? (Tr.en ? "PANEL // BACKLIGHT" : "面板 // 背光")
+                                    : (Tr.en ? "NO BACKLIGHT // N/A" : "无背光 // N/A");
                             }
                         }
                     }
@@ -670,13 +767,17 @@ export component Control inherits Window {
                             spacing: 10px;
 
                             SectionTitle {
-                                text: "BATTERY";
+                                text: Tr.en ? "BATTERY" : "电池";
                             }
 
                             Text {
                                 text: root.battery-present
-                                    ? "\{root.battery-percent}%  " + (root.battery-charging ? "CHARGING" : "DISCHARGING")
-                                    : "无电池 // 台式机或虚拟机";
+                                    ? "\{root.battery-percent}%  " + (Tr.en
+                                        ? (root.battery-charging ? "CHARGING" : "DISCHARGING")
+                                        : (root.battery-charging ? "充电中" : "放电中"))
+                                    : (Tr.en
+                                        ? "No battery // desktop or virtual machine"
+                                        : "无电池 // 台式机或虚拟机");
                                 color: root.battery-present ? Theme.accent-strong : Theme.muted;
                                 font-family: Theme.mono;
                                 font-size: 22px;
@@ -686,27 +787,27 @@ export component Control inherits Window {
 
                             SectionTitle {
                                 text: root.power-profile == ""
-                                    ? "POWER PROFILE // N/A"
-                                    : "POWER PROFILE // " + root.power-profile;
+                                    ? (Tr.en ? "POWER PROFILE // N/A" : "电源模式 // N/A")
+                                    : (Tr.en ? "POWER PROFILE // " : "电源模式 // ") + root.power-profile;
                             }
 
                             HorizontalLayout {
                                 spacing: 6px;
 
                                 ActionButton {
-                                    label: "SAVER";
+                                    label: Tr.en ? "SAVER" : "节能";
                                     active: root.power-profile == "power-saver";
                                     clicked => { root.power-action("profile:power-saver"); }
                                 }
 
                                 ActionButton {
-                                    label: "BALANCED";
+                                    label: Tr.en ? "BALANCED" : "均衡";
                                     active: root.power-profile == "balanced";
                                     clicked => { root.power-action("profile:balanced"); }
                                 }
 
                                 ActionButton {
-                                    label: "PERFORMANCE";
+                                    label: Tr.en ? "PERFORMANCE" : "性能";
                                     active: root.power-profile == "performance";
                                     clicked => { root.power-action("profile:performance"); }
                                 }
@@ -718,35 +819,35 @@ export component Control inherits Window {
                             }
 
                             SectionTitle {
-                                text: "SESSION";
+                                text: Tr.en ? "SESSION" : "会话";
                             }
 
                             HorizontalLayout {
                                 spacing: 6px;
 
                                 ActionButton {
-                                    label: "LOCK";
+                                    label: Tr.en ? "LOCK" : "锁定";
                                     clicked => { root.power-action("lock"); }
                                 }
 
                                 ActionButton {
-                                    label: "LOGOUT";
+                                    label: Tr.en ? "LOGOUT" : "注销";
                                     clicked => { root.power-action("logout"); }
                                 }
 
                                 ActionButton {
-                                    label: "SUSPEND";
+                                    label: Tr.en ? "SUSPEND" : "挂起";
                                     clicked => { root.power-action("suspend"); }
                                 }
 
                                 ActionButton {
-                                    label: "REBOOT";
+                                    label: Tr.en ? "REBOOT" : "重启";
                                     danger: true;
                                     clicked => { root.power-action("reboot"); }
                                 }
 
                                 ActionButton {
-                                    label: "POWER OFF";
+                                    label: Tr.en ? "POWER OFF" : "关机";
                                     danger: true;
                                     button-width: 96px;
                                     clicked => { root.power-action("poweroff"); }
@@ -754,7 +855,9 @@ export component Control inherits Window {
                             }
 
                             Text {
-                                text: "危险操作需在 3 秒内再次点击确认";
+                                text: Tr.en
+                                    ? "Dangerous actions require a second click within 3 seconds"
+                                    : "危险操作需在 3 秒内再次点击确认";
                                 color: Theme.muted;
                                 font-family: Theme.mono;
                                 font-size: 9px;
@@ -775,11 +878,15 @@ export component Control inherits Window {
                             spacing: 10px;
 
                             SectionTitle {
-                                text: "SSH // 仅公钥 + 连接限速";
+                                text: Tr.en
+                                    ? "SSH // public key only + connection rate limit"
+                                    : "SSH // 仅公钥 + 连接限速";
                             }
 
                             Text {
-                                text: root.ssh-enabled ? "SSH 已开启" : "SSH 已关闭";
+                                text: root.ssh-enabled
+                                    ? (Tr.en ? "SSH enabled" : "SSH 已开启")
+                                    : (Tr.en ? "SSH disabled" : "SSH 已关闭");
                                 color: root.ssh-enabled ? Theme.accent-strong : Theme.muted;
                                 font-family: Theme.mono;
                                 font-size: 22px;
@@ -791,7 +898,9 @@ export component Control inherits Window {
                                 spacing: 6px;
 
                                 ActionButton {
-                                    label: root.ssh-enabled ? "DISABLE SSH" : "ENABLE SSH";
+                                    label: root.ssh-enabled
+                                        ? (Tr.en ? "DISABLE SSH" : "关闭 SSH")
+                                        : (Tr.en ? "ENABLE SSH" : "启用 SSH");
                                     active: root.ssh-enabled;
                                     button-width: 110px;
                                     clicked => { root.ssh-toggle(); }
@@ -799,7 +908,9 @@ export component Control inherits Window {
                             }
 
                             Text {
-                                text: "开启后仅允许公钥登录；把公钥写入 ~/.ssh/authorized_keys";
+                                text: Tr.en
+                                    ? "Only public key login is allowed; add keys to ~/.ssh/authorized_keys"
+                                    : "开启后仅允许公钥登录；把公钥写入 ~/.ssh/authorized_keys";
                                 color: Theme.muted;
                                 font-family: Theme.mono;
                                 font-size: 9px;
@@ -813,13 +924,17 @@ export component Control inherits Window {
                             }
 
                             SectionTitle {
-                                text: "FIREWALL // 默认拒绝入站";
+                                text: Tr.en
+                                    ? "FIREWALL // deny inbound by default"
+                                    : "FIREWALL // 默认拒绝入站";
                             }
 
                             Text {
                                 text: root.firewall-running
-                                    ? "firewalld 运行中，未显式放行的入站连接被拒绝"
-                                    : "firewalld 未运行";
+                                    ? (Tr.en
+                                        ? "firewalld is running; inbound connections not explicitly allowed are rejected"
+                                        : "firewalld 运行中，未显式放行的入站连接被拒绝")
+                                    : (Tr.en ? "firewalld is not running" : "firewalld 未运行");
                                 color: root.firewall-running ? Theme.fg : Theme.muted;
                                 font-family: Theme.mono;
                                 font-size: 12px;
@@ -833,15 +948,19 @@ export component Control inherits Window {
                             }
 
                             SectionTitle {
-                                text: "SUDO // 免密";
+                                text: Tr.en ? "SUDO // passwordless" : "SUDO // 免密";
                             }
 
                             Text {
                                 text: root.sudo-active
                                     ? (root.sudo-until == ""
-                                        ? "免密 sudo 已开启（永久）"
-                                        : "免密 sudo 开启至 " + root.sudo-until)
-                                    : "免密 sudo 关闭（默认需要密码）";
+                                        ? (Tr.en
+                                            ? "Passwordless sudo is enabled (permanent)"
+                                            : "免密 sudo 已开启（永久）")
+                                        : (Tr.en ? "Passwordless sudo enabled until " : "免密 sudo 开启至 ") + root.sudo-until)
+                                    : (Tr.en
+                                        ? "Passwordless sudo is off (password required by default)"
+                                        : "免密 sudo 关闭（默认需要密码）");
                                 color: root.sudo-active ? Theme.accent-strong : Theme.fg;
                                 font-family: Theme.mono;
                                 font-size: 12px;
@@ -850,12 +969,109 @@ export component Control inherits Window {
                             }
 
                             Text {
-                                text: "临时免密：sudo aos-security sudo 15m|1h|1d";
+                                text: Tr.en
+                                    ? "Temporary: sudo aos-security sudo 15m|1h|1d"
+                                    : "临时免密：sudo aos-security sudo 15m|1h|1d";
                                 color: Theme.muted;
                                 font-family: Theme.mono;
                                 font-size: 9px;
                                 height: 18px;
                                 vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    // ---------- Tailscale ----------
+                    Rectangle {
+                        visible: root.tab == 6;
+                        width: parent.width;
+                        height: parent.height;
+                        background: transparent;
+
+                        VerticalLayout {
+                            spacing: 8px;
+
+                            SectionTitle {
+                                text: Tr.en ? "TAILSCALE // mesh VPN" : "TAILSCALE // 网状 VPN";
+                            }
+
+                            Text {
+                                text: !root.ts-installed
+                                    ? (Tr.en ? "Not installed" : "未安装")
+                                    : (!root.ts-running
+                                        ? (Tr.en ? "Service stopped" : "服务未运行")
+                                        : (!root.ts-logged-in
+                                            ? (Tr.en ? "Daemon running · not logged in" : "服务运行中 · 未登录")
+                                            : (Tr.en ? "Connected" : "已连接")));
+                                color: root.ts-logged-in ? Theme.accent-strong : Theme.muted;
+                                font-family: Theme.mono;
+                                font-size: 20px;
+                                height: 30px;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: "TAILNET: \{root.ts-ip == "" ? "--" : root.ts-ip}   HOST: \{root.ts-host == "" ? "--" : root.ts-host}   PEERS: \{root.ts-peers}";
+                                color: Theme.fg;
+                                font-family: Theme.mono;
+                                font-size: 10px;
+                                height: 18px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            Text {
+                                text: "EXIT NODE: \{root.ts-exit-node == "" ? "--" : root.ts-exit-node}";
+                                color: Theme.fg;
+                                font-family: Theme.mono;
+                                font-size: 10px;
+                                height: 18px;
+                                vertical-alignment: center;
+                            }
+
+                            HorizontalLayout {
+                                spacing: 6px;
+
+                                ActionButton {
+                                    label: Tr.en ? "CONNECT" : "连接";
+                                    active: root.ts-logged-in;
+                                    button-width: 90px;
+                                    clicked => { root.tailscale-connect(); }
+                                }
+
+                                ActionButton {
+                                    label: Tr.en ? "DISCONNECT" : "断开";
+                                    button-width: 100px;
+                                    clicked => { root.tailscale-disconnect(); }
+                                }
+
+                                ActionButton {
+                                    label: Tr.en ? "EXIT NODE" : "出口节点";
+                                    button-width: 100px;
+                                    clicked => { root.tailscale-exit-node(); }
+                                }
+
+                                ActionButton {
+                                    label: Tr.en ? "RECEIVE" : "接收";
+                                    button-width: 90px;
+                                    clicked => { root.tailscale-receive(); }
+                                }
+                            }
+
+                            Rectangle {
+                                height: 1px;
+                                background: Theme.faint;
+                            }
+
+                            Text {
+                                text: Tr.en
+                                    ? "CONNECT opens a terminal: auth URL first, then tailscale up. Files land in ~/Downloads/taildrop."
+                                    : "连接会在终端里打开认证链接；Taildrop 文件收到 ~/Downloads/taildrop。";
+                                color: Theme.muted;
+                                font-family: Theme.mono;
+                                font-size: 9px;
+                                height: 32px;
+                                wrap: word-wrap;
                             }
                         }
                     }
@@ -866,6 +1082,61 @@ export component Control inherits Window {
         CornerBrackets {
             width: parent.width;
             height: parent.height;
+        }
+    }
+
+    // Wi-Fi 分享二维码
+    Rectangle {
+        visible: root.qr-visible;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: 300px;
+        height: 360px;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.accent-dim;
+
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+
+            Text {
+                text: Tr.en ? "// SHARE WI-FI" : "// 分享 WI-FI";
+                color: Theme.accent-strong;
+                font-family: Theme.mono;
+                font-size: 12px;
+                font-weight: 700;
+                letter-spacing: 2px;
+                height: 20px;
+            }
+
+            Rectangle {
+                background: #ffffff;
+                height: 220px;
+
+                Image {
+                    source: root.qr-image;
+                    width: parent.width;
+                    height: parent.height;
+                    image-fit: contain;
+                }
+            }
+
+            Text {
+                text: root.qr-text;
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 8px;
+                height: 32px;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+
+            ActionButton {
+                label: Tr.en ? "CLOSE" : "关闭";
+                button-width: 90px;
+                clicked => { root.close-qr(); }
+            }
         }
     }
 }

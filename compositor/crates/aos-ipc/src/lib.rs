@@ -10,9 +10,12 @@ use std::path::{Path, PathBuf};
 mod client;
 mod proto;
 mod server;
+pub mod theme;
 
 pub use client::IpcClient;
-pub use proto::{BluetoothDevice, ClipboardItem, Event, Request, SurfaceInfo, WifiNetwork};
+pub use proto::{
+    AgentTraceItem, BluetoothDevice, ClipboardItem, Event, Request, SurfaceInfo, WifiNetwork,
+};
 pub use server::IpcServer;
 
 /// 默认 socket 路径。

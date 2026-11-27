@@ -1,0 +1,60 @@
+// AOS 全宽底栏：版本 / 三栏模式 / 时间与链路状态
+import { Theme, Tr } from "../../aos-shell-kit/ui/theme.slint";
+
+export { Theme, Tr }
+
+export component HudStatus inherits Window {
+    in property <string> clock: "00:00:00";
+    in property <string> date: "";
+    in property <string> version: "0.1.0";
+    // 有线 / 无线 / 离线
+    in property <string> link: "";
+
+    background: Theme.panel;
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: 1px;
+        background: Theme.border;
+    }
+
+    Text {
+        x: 18px;
+        y: 0;
+        height: root.height;
+        text: "AOS " + root.version + (Tr.en ? "  ·  M13 NIGHTLY" : "  ·  M13 夜间构建");
+        color: Theme.muted;
+        font-family: Theme.mono;
+        font-size: 10px;
+        vertical-alignment: center;
+    }
+
+    Text {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        text: Tr.en ? "◆ AGENT FIELD    ▣ TERMINAL    ◈ COPILOT" : "◆ 智能体场    ▣ 终端    ◈ 副驾";
+        color: Theme.muted;
+        font-family: Theme.mono;
+        font-size: 10px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    Text {
+        x: root.width - 218px;
+        y: 0;
+        width: 200px;
+        height: root.height;
+        text: root.date + "  " + root.clock + (root.link == "" ? "" : "  ·  " + root.link);
+        color: Theme.muted;
+        font-family: Theme.mono;
+        font-size: 10px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}

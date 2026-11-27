@@ -1,0 +1,22 @@
+[package]
+name = "aos-capsule"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "AOS 底部输入胶囊：把指令交给 Agent 副驾"
+
+[[bin]]
+name = "aos-capsule"
+path = "src/main.rs"
+
+[dependencies]
+slint.workspace = true
+aos-shell-kit.workspace = true
+aos-ipc.workspace = true
+smithay-client-toolkit.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true

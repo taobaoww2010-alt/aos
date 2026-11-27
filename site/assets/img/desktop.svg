@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" role="img" aria-label="AOS 桌面：左侧智能体场、中部终端与文件管理器、右侧副驾面板">
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1a1b26"/><stop offset="1" stop-color="#11121a"/></linearGradient>
+  <radialGradient id="halo" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#7dcfff" stop-opacity=".32"/><stop offset="1" stop-color="#7dcfff" stop-opacity="0"/></radialGradient>
+  <linearGradient id="scan" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7dcfff" stop-opacity=".28"/><stop offset="1" stop-color="#7dcfff" stop-opacity="0"/></linearGradient>
+</defs>
+<rect width="1600" height="1000" fill="url(#bg)"/>
+<g font-family="ui-monospace,Menlo,'PingFang SC',monospace">
+  <!-- top bar -->
+  <rect width="1600" height="40" fill="#14151f"/>
+  <line x1="0" y1="40" x2="1600" y2="40" stroke="#3b4261"/>
+  <text x="18" y="26" fill="#7dcfff" font-size="13" font-weight="700">AOS</text>
+  <text x="58" y="26" fill="#a9b1d6" font-size="12">▦ 面板   系统   终端   主终端   网络</text>
+  <text x="620" y="26" fill="#9ece6a" font-size="11">● 有线</text>
+  <text x="1582" y="26" fill="#6b7394" font-size="12" text-anchor="end">01:12:32  ◐</text>
+  <!-- column dividers -->
+  <line x1="470" y1="40" x2="470" y2="962" stroke="#3b4261"/>
+  <line x1="1130" y1="40" x2="1130" y2="962" stroke="#3b4261"/>
+
+  <!-- ===== LEFT: agent field ===== -->
+  <text x="20" y="66" fill="#7dcfff" font-size="13" font-weight="700" letter-spacing="1">AOS // 智能体场</text>
+  <text x="20" y="86" fill="#6b7394" font-size="11">时间 01:12:32  ·  运行 12:35</text>
+  <line x1="20" y1="98" x2="450" y2="98" stroke="#24283b"/>
+  <circle cx="235" cy="170" r="72" fill="url(#halo)"/>
+  <line x1="235" y1="170" x2="355" y2="130" stroke="#3b4261" stroke-dasharray="4 4"/>
+  <line x1="235" y1="170" x2="115" y2="255" stroke="#3b4261" stroke-dasharray="4 4"/>
+  <line x1="355" y1="130" x2="115" y2="255" stroke="#3b4261" stroke-dasharray="4 4"/>
+  <circle cx="235" cy="170" r="28" fill="#1f2130" stroke="#7dcfff" stroke-width="2"/>
+  <circle cx="235" cy="170" r="8" fill="#7dcfff"/>
+  <text x="235" y="216" fill="#c0caf5" font-size="12" font-weight="700" text-anchor="middle">ATLAS</text>
+  <text x="235" y="232" fill="#6b7394" font-size="9" text-anchor="middle">ORCHESTRATOR</text>
+  <circle cx="355" cy="130" r="18" fill="#1f2130" stroke="#bb9af7" stroke-width="2"/>
+  <circle cx="355" cy="130" r="5" fill="#bb9af7"/>
+  <text x="355" y="166" fill="#bb9af7" font-size="10" text-anchor="middle">SCOUT</text>
+  <circle cx="115" cy="255" r="18" fill="#1f2130" stroke="#9ece6a" stroke-width="2"/>
+  <circle cx="115" cy="255" r="5" fill="#9ece6a"/>
+  <text x="115" y="291" fill="#9ece6a" font-size="10" text-anchor="middle">MAKER</text>
+  <!-- knowledge flow -->
+  <text x="20" y="342" fill="#a9b1d6" font-size="12">知识流</text>
+  <text x="450" y="342" fill="#6b7394" font-size="10" text-anchor="end">7 入 · 28 隔离</text>
+  <rect x="20" y="354" width="430" height="8" fill="#24283b"/>
+  <rect x="20" y="354" width="86" height="8" fill="#7dcfff"/>
+  <!-- radar -->
+  <circle cx="235" cy="530" r="100" fill="#161722" stroke="#2b2f45"/>
+  <circle cx="235" cy="530" r="66" fill="none" stroke="#2b2f45"/>
+  <circle cx="235" cy="530" r="33" fill="none" stroke="#2b2f45"/>
+  <line x1="135" y1="530" x2="335" y2="530" stroke="#2b2f45"/>
+  <line x1="235" y1="430" x2="235" y2="630" stroke="#2b2f45"/>
+  <path d="M235 530 L235 430 A100 100 0 0 1 306 454 Z" fill="url(#scan)"/>
+  <circle cx="290" cy="480" r="4" fill="#7dcfff"/>
+  <circle cx="198" cy="578" r="3" fill="#9ece6a"/>
+  <circle cx="266" cy="586" r="3" fill="#e0af68"/>
+  <text x="235" y="652" fill="#6b7394" font-size="9" text-anchor="middle">SCAN / 360°</text>
+  <!-- gauges -->
+  <path d="M83 760 A42 42 0 0 1 167 760" fill="none" stroke="#2b2f45" stroke-width="8"/>
+  <path d="M83 760 A42 42 0 0 1 140 730" fill="none" stroke="#7dcfff" stroke-width="8"/>
+  <line x1="125" y1="760" x2="150" y2="735" stroke="#c0caf5" stroke-width="2"/>
+  <text x="125" y="782" fill="#6b7394" font-size="9" text-anchor="middle">核心</text>
+  <text x="125" y="798" fill="#c0caf5" font-size="11" text-anchor="middle">72%</text>
+  <path d="M303 760 A42 42 0 0 1 387 760" fill="none" stroke="#2b2f45" stroke-width="8"/>
+  <path d="M303 760 A42 42 0 0 1 380 745" fill="none" stroke="#9ece6a" stroke-width="8"/>
+  <line x1="345" y1="760" x2="375" y2="740" stroke="#c0caf5" stroke-width="2"/>
+  <text x="345" y="782" fill="#6b7394" font-size="9" text-anchor="middle">负载</text>
+  <text x="345" y="798" fill="#c0caf5" font-size="11" text-anchor="middle">1.0</text>
+  <!-- system log -->
+  <line x1="20" y1="818" x2="450" y2="818" stroke="#24283b"/>
+  <text x="20" y="840" fill="#6b7394" font-size="10">SYSTEM LOG</text>
+  <text x="20" y="862" fill="#9ece6a" font-size="10">● Rust 1.100.0 released</text>
+  <text x="20" y="880" fill="#a9b1d6" font-size="10">Lwn · ATLAS · 33%</text>
+  <text x="20" y="898" fill="#6b7394" font-size="10">context bridge · watching</text>
+  <text x="20" y="916" fill="#6b7394" font-size="10">observe: focus-window=on</text>
+  <text x="20" y="934" fill="#6b7394" font-size="10">agent: opencode (not installed)</text>
+
+  <!-- ===== CENTER: terminal + files ===== -->
+  <rect x="470" y="40" width="660" height="36" fill="#24283b"/>
+  <text x="490" y="63" fill="#a9b1d6" font-size="12">▣ 终端 — 主终端</text>
+  <text x="1120" y="63" fill="#6b7394" font-size="10" text-anchor="end">−  □  ×</text>
+  <text x="490" y="94" fill="#c0caf5" font-size="11">$ curl -fss -o /var/cache/aos-agent-chat</text>
+  <text x="490" y="118" fill="#c0caf5" font-size="11">$ chmod 755 /var/home/aos/bin</text>
+  <text x="490" y="142" fill="#c0caf5" font-size="11">$ systemctl --user enable --now aos-agent</text>
+  <text x="490" y="166" fill="#9ece6a" font-size="11">● aos-agent.service — active</text>
+  <text x="490" y="198" fill="#c0caf5" font-size="11">$ pgrep -af opencode</text>
+  <text x="490" y="222" fill="#e0af68" font-size="11">419556 [opencode] &lt;defunct&gt;</text>
+  <text x="490" y="254" fill="#c0caf5" font-size="11">$ mv /home/aos/b chat/</text>
+  <text x="490" y="286" fill="#9ece6a" font-size="11"># ascii-ok</text>
+  <text x="490" y="318" fill="#c0caf5" font-size="11">$ journalctl --user -u aos-agent -n 5</text>
+  <text x="490" y="342" fill="#6b7394" font-size="11">… watching context bridge</text>
+  <text x="490" y="366" fill="#6b7394" font-size="11">… ready for delegation</text>
+  <rect x="490" y="382" width="8" height="14" fill="#7dcfff"/>
+  <line x1="470" y1="560" x2="1130" y2="560" stroke="#3b4261"/>
+  <rect x="470" y="560" width="660" height="36" fill="#24283b"/>
+  <text x="490" y="583" fill="#a9b1d6" font-size="12">▤ 面板 /var/home/aos</text>
+  <text x="1110" y="583" fill="#6b7394" font-size="10" text-anchor="end">10 项</text>
+  <text x="490" y="616" fill="#6b7394" font-size="10">名称                          大小</text>
+  <text x="490" y="644" fill="#a9b1d6" font-size="11">▸ Pictures</text>
+  <text x="490" y="670" fill="#a9b1d6" font-size="11">▸ .config</text>
+  <text x="490" y="696" fill="#c0caf5" font-size="11">≡ d.sh                        9938</text>
+  <text x="490" y="722" fill="#c0caf5" font-size="11">≡ d3.sh                       9998</text>
+  <text x="490" y="748" fill="#c0caf5" font-size="11">≡ m10-check.sh                2848</text>
+  <text x="490" y="774" fill="#c0caf5" font-size="11">≡ m10-probe.sh                3688</text>
+  <text x="490" y="800" fill="#6b7394" font-size="11">≡ README.md                    —</text>
+  <line x1="850" y1="596" x2="850" y2="962" stroke="#24283b"/>
+  <text x="870" y="620" fill="#6b7394" font-size="10">预览</text>
+  <rect x="870" y="636" width="240" height="180" fill="#161722" stroke="#2b2f45"/>
+  <text x="990" y="742" fill="#6b7394" font-size="22" text-anchor="middle">▦</text>
+  <text x="990" y="768" fill="#a9b1d6" font-size="10" text-anchor="middle">m10-probe.sh</text>
+  <text x="870" y="852" fill="#6b7394" font-size="10">上级 · 目录 · 文件</text>
+
+  <!-- ===== RIGHT: co-pilot ===== -->
+  <text x="1150" y="66" fill="#7dcfff" font-size="14" font-weight="700">副驾</text>
+  <rect x="1518" y="52" width="62" height="20" fill="none" stroke="#3b4261"/>
+  <text x="1549" y="66" fill="#a9b1d6" font-size="10" text-anchor="middle">观察</text>
+  <text x="1150" y="86" fill="#6b7394" font-size="10">CO-PILOT · 空闲</text>
+  <line x1="1150" y1="98" x2="1580" y2="98" stroke="#24283b"/>
+  <text x="1150" y="124" fill="#9ece6a" font-size="11">:: 回复已返回</text>
+  <text x="1150" y="156" fill="#6b7394" font-size="10" letter-spacing="1">任务</text>
+  <text x="1150" y="178" fill="#a9b1d6" font-size="12">当前没有任务</text>
+  <rect x="1150" y="192" width="136" height="30" fill="#1f2130" stroke="#3b4261"/>
+  <text x="1218" y="212" fill="#c0caf5" font-size="11" text-anchor="middle">暂停</text>
+  <rect x="1296" y="192" width="136" height="30" fill="#1f2130" stroke="#3b4261"/>
+  <text x="1364" y="212" fill="#c0caf5" font-size="11" text-anchor="middle">我来</text>
+  <rect x="1442" y="192" width="136" height="30" fill="#1f2130" stroke="#7dcfff"/>
+  <text x="1510" y="212" fill="#7dcfff" font-size="11" text-anchor="middle">交还</text>
+  <line x1="1150" y1="240" x2="1580" y2="240" stroke="#24283b"/>
+  <text x="1150" y="264" fill="#6b7394" font-size="10" letter-spacing="1">观察</text>
+  <text x="1150" y="286" fill="#a9b1d6" font-size="11">读取焦点窗口上下文</text>
+  <rect x="1518" y="274" width="62" height="20" fill="#9ece6a"/>
+  <text x="1549" y="288" fill="#13141c" font-size="10" font-weight="700" text-anchor="middle">ON</text>
+  <line x1="1150" y1="310" x2="1580" y2="310" stroke="#24283b"/>
+  <text x="1150" y="334" fill="#6b7394" font-size="10" letter-spacing="1">用量</text>
+  <text x="1150" y="358" fill="#6b7394" font-size="10">AGENT</text><text x="1580" y="358" fill="#e0af68" font-size="10" text-anchor="end">OPENCODE · 未安装</text>
+  <text x="1150" y="380" fill="#6b7394" font-size="10">ACCOUNT</text><text x="1580" y="380" fill="#a9b1d6" font-size="10" text-anchor="end">N/A</text>
+  <text x="1150" y="402" fill="#6b7394" font-size="10">TOKENS</text><text x="1580" y="402" fill="#a9b1d6" font-size="10" text-anchor="end">0 · 0 SESS</text>
+  <text x="1150" y="424" fill="#6b7394" font-size="10">QUOTA</text><text x="1580" y="424" fill="#a9b1d6" font-size="10" text-anchor="end">N/A</text>
+  <text x="1150" y="446" fill="#6b7394" font-size="10">RESET</text><text x="1580" y="446" fill="#a9b1d6" font-size="10" text-anchor="end">N/A</text>
+  <text x="1150" y="468" fill="#6b7394" font-size="10">LAST</text><text x="1580" y="468" fill="#a9b1d6" font-size="10" text-anchor="end">N/A</text>
+  <text x="1150" y="492" fill="#6b7394" font-size="10">INSTALL</text><text x="1580" y="492" fill="#7dcfff" font-size="9" text-anchor="end">aos-agent --install opencode</text>
+  <line x1="1150" y1="508" x2="1580" y2="508" stroke="#24283b"/>
+  <text x="1150" y="534" fill="#7dcfff" font-size="11">&gt; hello</text>
+  <text x="1150" y="556" fill="#a9b1d6" font-size="10">:: FAKE-OPENCODE: run hello</text>
+  <text x="1150" y="582" fill="#7dcfff" font-size="11">&gt; long task</text>
+  <text x="1150" y="604" fill="#6b7394" font-size="10">:: … 已暂停当前任务，</text>
+  <text x="1150" y="620" fill="#6b7394" font-size="10">    对话记录保留。</text>
+  <text x="1150" y="646" fill="#7dcfff" font-size="11">&gt; ctx test</text>
+  <text x="1150" y="668" fill="#a9b1d6" font-size="10">:: run [AOS 上下文]</text>
+  <text x="1150" y="684" fill="#6b7394" font-size="10">    窗口: foot / bash ctx test</text>
+  <rect x="1150" y="840" width="430" height="48" fill="#161722" stroke="#3b4261"/>
+  <text x="1164" y="870" fill="#7dcfff" font-size="12">&gt;</text>
+  <text x="1182" y="870" fill="#6b7394" font-size="11">输入提示词</text>
+  <rect x="1300" y="858" width="8" height="14" fill="#7dcfff"/>
+  <text x="1580" y="914" fill="#6b7394" font-size="9" text-anchor="end">[ENTER] 发送   [ESC] 收起</text>
+
+  <!-- bottom bar -->
+  <rect x="0" y="962" width="1600" height="38" fill="#14151f"/>
+  <line x1="0" y1="962" x2="1600" y2="962" stroke="#3b4261"/>
+  <text x="18" y="986" fill="#6b7394" font-size="10">AOS 0.1 · M6 NIGHTLY</text>
+  <text x="800" y="986" fill="#6b7394" font-size="10" text-anchor="middle">◆ 智能体场    ▣ 终端    ◈ 副驾</text>
+  <text x="1582" y="986" fill="#6b7394" font-size="10" text-anchor="end">01:12:32 · 有线</text>
+</g>
+</svg>

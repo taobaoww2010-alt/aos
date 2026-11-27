@@ -25,9 +25,10 @@ const SCAN_TIMEOUT: Duration = Duration::from_secs(8);
 const SECURITY_INTERVAL: Duration = Duration::from_secs(15);
 /// 更新状态轮询间隔（读 `aos-update` 的检查缓存，不访问网络）
 const UPDATE_INTERVAL: Duration = Duration::from_secs(600);
+/// Tailscale 状态轮询周期
+const TAILSCALE_INTERVAL: Duration = Duration::from_secs(15);
 /// 安全 / 更新查询允许稍长的执行时间（要起外部进程）
 const QUERY_TIMEOUT: Duration = Duration::from_secs(6);
-
 /// 一份系统状态快照
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SystemSnapshot {
@@ -41,6 +42,14 @@ pub struct SystemSnapshot {
     pub ssid: String,
     pub signal: u32,
     pub ip: String,
+    /// 默认 DNS，多个用逗号连接
+    pub dns: String,
+    /// 默认网关
+    pub gateway: String,
+    /// 活动 Wi-Fi 的频段与信道，如 `5 GHz · ch 44`
+    pub band: String,
+    /// NetworkManager 判定为门户 / 受限网络
+    pub portal: bool,
     pub bluetooth_available: bool,
     pub bluetooth_powered: bool,
     pub bluetooth_adapter: String,
@@ -69,6 +78,18 @@ pub struct SecuritySnapshot {
     pub sudo_until: String,
 }
 
+/// Tailscale 状态，来自 `aos-tailscale status --json`
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TailscaleSnapshot {
+    pub installed: bool,
+    pub running: bool,
+    pub logged_in: bool,
+    pub ip: String,
+    pub hostname: String,
+    pub peers: u32,
+    pub exit_node: String,
+}
+
 /// 这些结构只解析我们自己 CLI 的输出，未知字段忽略
 #[derive(Debug, Deserialize)]
 struct UpdateJson {
@@ -88,6 +109,24 @@ struct SecurityJson {
     sudo_until: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct TailscaleJson {
+    #[serde(default)]
+    installed: bool,
+    #[serde(default)]
+    running: bool,
+    #[serde(default)]
+    logged_in: bool,
+    #[serde(default)]
+    ip: String,
+    #[serde(default)]
+    hostname: String,
+    #[serde(default)]
+    peers: u32,
+    #[serde(default)]
+    exit_node: String,
+}
+
 /// 主循环发给后台线程的指令
 enum SystemCommand {
     SetVolume(u32),
@@ -104,6 +143,8 @@ enum SystemCommand {
     SetPowerProfile(String),
     Power(String),
     SetSsh(bool),
+    SpeedTest,
+    WifiShare,
 }
 
 /// 后台线程回传的更新
@@ -114,6 +155,9 @@ enum Update {
     Notice(String),
     UpdateInfo(UpdateInfo),
     Security(SecuritySnapshot),
+    Tailscale(TailscaleSnapshot),
+    Speed { down_kbps: u32, latency_ms: u32 },
+    Qr { text: String, path: String },
 }
 
 /// 与后台线程的桥
@@ -126,6 +170,7 @@ pub struct SystemBridge {
     pub update: UpdateInfo,
     /// 最近一次安全状态
     pub security: SecuritySnapshot,
+    pub tailscale: TailscaleSnapshot,
 }
 
 impl SystemBridge {
@@ -145,6 +190,7 @@ impl SystemBridge {
             snapshot: SystemSnapshot::default(),
             update: UpdateInfo::default(),
             security: SecuritySnapshot::default(),
+            tailscale: TailscaleSnapshot::default(),
         }
     }
 }
@@ -153,6 +199,7 @@ fn worker(rx: Receiver<SystemCommand>, tx: Sender<Update>) {
     let mut last = SystemSnapshot::default();
     let mut next_security = Instant::now();
     let mut next_update = Instant::now();
+    let mut next_tailscale = Instant::now();
     loop {
         let command = match rx.recv_timeout(REFRESH_INTERVAL) {
             Ok(command) => Some(command),
@@ -181,6 +228,12 @@ fn worker(rx: Receiver<SystemCommand>, tx: Sender<Update>) {
             next_update = now + UPDATE_INTERVAL;
             if let Some(info) = read_update() {
                 let _ = tx.send(Update::UpdateInfo(info));
+            }
+        }
+        if now >= next_tailscale {
+            next_tailscale = now + TAILSCALE_INTERVAL;
+            if let Some(snapshot) = read_tailscale() {
+                let _ = tx.send(Update::Tailscale(snapshot));
             }
         }
     }
@@ -360,7 +413,193 @@ fn execute(command: SystemCommand, tx: &Sender<Update>) {
                 let _ = tx.send(Update::Security(security));
             }
         }
+        SystemCommand::SpeedTest => {
+            let url = speedtest_url();
+            match run_timeout(
+                "curl",
+                &[
+                    "-sS",
+                    "-o",
+                    "/dev/null",
+                    "-w",
+                    "%{speed_download} %{time_starttransfer}",
+                    "--max-time",
+                    "20",
+                    &url,
+                ],
+                Duration::from_secs(25),
+            ) {
+                Some((true, stdout, _)) => {
+                    let mut parts = stdout.split_whitespace();
+                    let bytes_per_second = parts.next().and_then(|v| v.parse::<f64>().ok());
+                    let first_byte = parts.next().and_then(|v| v.parse::<f64>().ok());
+                    match (bytes_per_second, first_byte) {
+                        (Some(speed), Some(latency)) => {
+                            let _ = tx.send(Update::Speed {
+                                down_kbps: (speed * 8.0 / 1000.0) as u32,
+                                latency_ms: (latency * 1000.0) as u32,
+                            });
+                        }
+                        _ => notice(tx, "测速结果解析失败"),
+                    }
+                }
+                Some((false, _, stderr)) => {
+                    notice(tx, &format!("测速失败：{}", first_line(&stderr)))
+                }
+                None => notice(tx, "测速超时"),
+            }
+        }
+        SystemCommand::WifiShare => share_wifi(tx),
     }
+}
+
+/// 生成分享二维码：优先当前 Wi-Fi，其次最近使用的已保存 Wi-Fi
+fn share_wifi(tx: &Sender<Update>) {
+    let (ssid, psk) = match active_wifi() {
+        Some(ssid) => (
+            ssid,
+            active_connection_name()
+                .and_then(wifi_psk)
+                .unwrap_or_default(),
+        ),
+        None => match saved_wifi() {
+            Some(pair) => pair,
+            None => {
+                notice(tx, "当前没有 Wi-Fi 连接，无法分享");
+                return;
+            }
+        },
+    };
+
+    let text = if psk.is_empty() {
+        format!("WIFI:T:nopass;S:{};;", escape_wifi(&ssid))
+    } else {
+        format!(
+            "WIFI:T:WPA;S:{};P:{};;",
+            escape_wifi(&ssid),
+            escape_wifi(&psk)
+        )
+    };
+
+    let path = qr_path();
+    if !run_ok(
+        "qrencode",
+        &["-o", &path, "-t", "png", "-s", "6", "-m", "2", &text],
+    ) {
+        notice(tx, "生成二维码失败（qrencode 不可用）");
+        return;
+    }
+    let _ = tx.send(Update::Qr { text, path });
+}
+
+/// 当前活动的 Wi-Fi SSID
+fn active_wifi() -> Option<String> {
+    let text = run_stdout(
+        "nmcli",
+        &["-t", "-f", "ACTIVE,SSID", "device", "wifi", "list"],
+    )?;
+    text.lines().find_map(|line| {
+        let fields = split_escaped(line);
+        if fields.len() >= 2 && fields[0] == "yes" {
+            Some(fields[1].clone())
+        } else {
+            None
+        }
+    })
+}
+
+/// 已保存 Wi-Fi 的口令；开放网络为空
+fn wifi_psk(name: String) -> Option<String> {
+    run_stdout(
+        "nmcli",
+        &[
+            "-s",
+            "-g",
+            "802-11-wireless-security.psk",
+            "connection",
+            "show",
+            &name,
+        ],
+    )
+    .map(|text| text.trim().to_string())
+}
+
+/// 最近使用过的已保存 Wi-Fi：(SSID, 口令)
+fn saved_wifi() -> Option<(String, String)> {
+    let text = run_stdout(
+        "nmcli",
+        &["-t", "-f", "NAME,TYPE,TIMESTAMP", "connection", "show"],
+    )?;
+    let mut best: Option<(i64, String)> = None;
+    for line in text.lines() {
+        let fields = split_escaped(line);
+        if fields.len() < 3 || fields[1] != "802-11-wireless" {
+            continue;
+        }
+        let timestamp = fields[2].parse::<i64>().unwrap_or(0);
+        if best.as_ref().is_none_or(|(best, _)| timestamp > *best) {
+            best = Some((timestamp, fields[0].clone()));
+        }
+    }
+    let (_, name) = best?;
+    let ssid = run_stdout(
+        "nmcli",
+        &[
+            "-s",
+            "-g",
+            "802-11-wireless.ssid",
+            "connection",
+            "show",
+            &name,
+        ],
+    )
+    .map(|text| text.trim().to_string())
+    .filter(|text| !text.is_empty())
+    .unwrap_or_else(|| name.clone());
+    let psk = wifi_psk(name).unwrap_or_default();
+    Some((ssid, psk))
+}
+
+/// 当前活动的 Wi-Fi 连接名
+fn active_connection_name() -> Option<String> {
+    let text = run_stdout(
+        "nmcli",
+        &["-t", "-f", "NAME,TYPE", "connection", "show", "--active"],
+    )?;
+    text.lines().find_map(|line| {
+        let fields = split_escaped(line);
+        if fields.len() >= 2 && fields[1] == "802-11-wireless" {
+            Some(fields[0].clone())
+        } else {
+            None
+        }
+    })
+}
+
+/// WIFI 二维码规范：转义 `\ ; , : "`
+fn escape_wifi(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        if matches!(ch, '\\' | ';' | ',' | ':' | '"') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn qr_path() -> String {
+    let dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into());
+    let dir = std::path::Path::new(&dir).join("aos");
+    let _ = std::fs::create_dir_all(&dir);
+    dir.join("wifi-qr.png").to_string_lossy().into_owned()
+}
+
+/// 测速地址，可用 `AOS_SPEEDTEST_URL` 覆盖
+fn speedtest_url() -> String {
+    // 2 MB 足够估算下行；慢速链路上也不会在 20 秒内传不完
+    std::env::var("AOS_SPEEDTEST_URL")
+        .unwrap_or_else(|_| "https://speed.cloudflare.com/__down?bytes=2000000".to_string())
 }
 
 fn set_volume(target: &str, percent: u32, tx: &Sender<Update>, label: &str) {
@@ -428,6 +667,7 @@ fn read_snapshot() -> SystemSnapshot {
             .unwrap_or_default()
             .to_string();
     }
+    read_network_detail(&mut snapshot);
 
     if let Some(text) = run_stdout("bluetoothctl", &["show"]) {
         if text.contains("Controller") {
@@ -488,6 +728,20 @@ fn read_security() -> Option<SecuritySnapshot> {
         firewall_running: parsed.firewall_running,
         sudo_active: parsed.sudo_active,
         sudo_until: parsed.sudo_until.unwrap_or_default(),
+    })
+}
+
+/// 读取 Tailscale 状态；脚本不存在时返回 None（降级为不显示）
+fn read_tailscale() -> Option<TailscaleSnapshot> {
+    let parsed: TailscaleJson = read_json("aos-tailscale", &["status", "--json"])?;
+    Some(TailscaleSnapshot {
+        installed: parsed.installed,
+        running: parsed.running,
+        logged_in: parsed.logged_in,
+        ip: parsed.ip,
+        hostname: parsed.hostname,
+        peers: parsed.peers,
+        exit_node: parsed.exit_node,
     })
 }
 
@@ -650,6 +904,91 @@ fn read_bluetooth_devices() -> Vec<BluetoothDevice> {
     items
 }
 
+/// 读取 DNS / 网关 / 频段 / 门户状态
+fn read_network_detail(snapshot: &mut SystemSnapshot) {
+    if let Some(text) = run_stdout("nmcli", &["networking", "connectivity"]) {
+        let state = text.trim();
+        snapshot.portal = matches!(state, "portal" | "limited");
+    }
+
+    let Some(device) = active_network_device() else {
+        return;
+    };
+    let Some(text) = run_stdout(
+        "nmcli",
+        &["-t", "-f", "IP4.DNS,IP4.GATEWAY", "device", "show", &device],
+    ) else {
+        return;
+    };
+    let mut dns = Vec::new();
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        if key.starts_with("IP4.DNS") {
+            if !value.is_empty() {
+                dns.push(value.to_string());
+            }
+        } else if key == "IP4.GATEWAY" {
+            snapshot.gateway = value.to_string();
+        }
+    }
+    snapshot.dns = dns.join(",");
+    snapshot.band = wifi_band().unwrap_or_default();
+}
+
+/// 已连接的网络设备，Wi-Fi 优先
+fn active_network_device() -> Option<String> {
+    let text = run_stdout(
+        "nmcli",
+        &["-t", "-f", "DEVICE,TYPE,STATE", "device", "status"],
+    )?;
+    let mut ethernet = None;
+    for line in text.lines() {
+        let fields = split_escaped(line);
+        if fields.len() < 3 || fields[2] != "connected" {
+            continue;
+        }
+        match fields[1].as_str() {
+            "wifi" => return Some(fields[0].clone()),
+            "ethernet" => ethernet = Some(fields[0].clone()),
+            _ => {}
+        }
+    }
+    ethernet
+}
+
+/// 活动 Wi-Fi 的频段与信道
+fn wifi_band() -> Option<String> {
+    let text = run_stdout(
+        "nmcli",
+        &["-t", "-f", "IN-USE,FREQ,CHAN", "device", "wifi", "list"],
+    )?;
+    for line in text.lines() {
+        let fields = split_escaped(line);
+        if fields.len() < 3 || (fields[0] != "*" && fields[0] != "yes") {
+            continue;
+        }
+        let Ok(freq) = fields[1].trim_end_matches(" MHz").parse::<u32>() else {
+            continue;
+        };
+        let band = if freq < 3000 {
+            "2.4 GHz"
+        } else if freq < 5925 {
+            "5 GHz"
+        } else {
+            "6 GHz"
+        };
+        let channel = fields[2].trim();
+        return Some(if channel.is_empty() || channel == "--" {
+            band.to_string()
+        } else {
+            format!("{band} · ch {channel}")
+        });
+    }
+    None
+}
+
 /// 执行命令并返回 stdout（仅成功时）
 fn run_stdout(program: &str, args: &[&str]) -> Option<String> {
     match run_timeout(program, args, CMD_TIMEOUT) {
@@ -731,6 +1070,22 @@ pub fn poll(state: &mut AosState) {
                     broadcast_security(state);
                 }
             }
+            Update::Tailscale(tailscale) => {
+                if state.system.tailscale != tailscale {
+                    state.system.tailscale = tailscale.clone();
+                    broadcast_tailscale(state, &tailscale);
+                }
+            }
+            Update::Speed {
+                down_kbps,
+                latency_ms,
+            } => {
+                state.ipc.broadcast(&Event::SpeedResult {
+                    down_kbps,
+                    latency_ms,
+                });
+            }
+            Update::Qr { text, path } => state.ipc.broadcast(&Event::WifiQr { text, path }),
         }
     }
 }
@@ -753,6 +1108,13 @@ fn broadcast_diff(state: &mut AosState, previous: &SystemSnapshot) {
         || current.ip != previous.ip
     {
         broadcast_network(state, &current);
+    }
+    if current.dns != previous.dns
+        || current.gateway != previous.gateway
+        || current.band != previous.band
+        || current.portal != previous.portal
+    {
+        broadcast_network_detail(state, &current);
     }
     if current.bluetooth_available != previous.bluetooth_available
         || current.bluetooth_powered != previous.bluetooth_powered
@@ -790,6 +1152,15 @@ fn broadcast_network(state: &mut AosState, snapshot: &SystemSnapshot) {
         ssid: snapshot.ssid.clone(),
         signal: snapshot.signal,
         ip: snapshot.ip.clone(),
+    });
+}
+
+fn broadcast_network_detail(state: &mut AosState, snapshot: &SystemSnapshot) {
+    state.ipc.broadcast(&Event::NetworkDetail {
+        dns: snapshot.dns.clone(),
+        gateway: snapshot.gateway.clone(),
+        band: snapshot.band.clone(),
+        portal: snapshot.portal,
     });
 }
 
@@ -835,12 +1206,27 @@ fn broadcast_security(state: &mut AosState) {
     });
 }
 
+fn broadcast_tailscale(state: &mut AosState, tailscale: &TailscaleSnapshot) {
+    state.ipc.broadcast(&Event::TailscaleChanged {
+        installed: tailscale.installed,
+        running: tailscale.running,
+        logged_in: tailscale.logged_in,
+        ip: tailscale.ip.clone(),
+        hostname: tailscale.hostname.clone(),
+        peers: tailscale.peers,
+        exit_node: tailscale.exit_node.clone(),
+    });
+}
+
 /// 给新订阅者补发完整系统状态
 pub fn broadcast_all(state: &mut AosState) {
     let snapshot = state.system.snapshot.clone();
     broadcast_audio(state, &snapshot);
     broadcast_network(state, &snapshot);
+    broadcast_network_detail(state, &snapshot);
     broadcast_bluetooth(state, &snapshot);
+    let tailscale = state.system.tailscale.clone();
+    broadcast_tailscale(state, &tailscale);
     broadcast_battery(state, &snapshot);
     broadcast_brightness(state, &snapshot);
     broadcast_update(state);
@@ -861,6 +1247,8 @@ pub fn handle_request(state: &mut AosState, request: &Request) -> bool {
             password: password.clone(),
         },
         Request::WifiDisconnect => SystemCommand::WifiDisconnect,
+        Request::SpeedTest => SystemCommand::SpeedTest,
+        Request::WifiShare => SystemCommand::WifiShare,
         Request::BluetoothSetEnabled { enabled } => SystemCommand::BluetoothSetEnabled(*enabled),
         Request::BluetoothScan => SystemCommand::BluetoothScan,
         Request::BluetoothToggleDevice { address } => {
@@ -909,5 +1297,11 @@ mod tests {
         assert_eq!(parse_volume("Volume: 0.65\n"), Some((65, false)));
         assert_eq!(parse_volume("Volume: 0.30 [MUTED]\n"), Some((30, true)));
         assert_eq!(parse_volume("Translate ID error"), None);
+    }
+
+    #[test]
+    fn wifi_qr_escapes_special_chars() {
+        assert_eq!(escape_wifi("aos"), "aos");
+        assert_eq!(escape_wifi("a;b,c:d\"e\\f"), r#"a\;b\,c\:d\"e\\f"#);
     }
 }

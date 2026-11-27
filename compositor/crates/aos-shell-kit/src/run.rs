@@ -4,6 +4,7 @@
 //! 驱动 calloop 事件循环，并把 Wayland / IPC 事件翻译成 [`ShellEvent`]。
 
 use std::rc::Rc;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -37,6 +38,8 @@ use wayland_client::protocol::wl_seat;
 use wayland_client::protocol::wl_shm::Format;
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Connection, Dispatch, QueueHandle};
+use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_manager_v3::ZwpTextInputManagerV3;
+use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_v3::{self, ZwpTextInputV3};
 
 use crate::app::{ShellAction, ShellApp, ShellEvent};
 use crate::platform::AosPlatform;
@@ -89,9 +92,20 @@ struct State {
     window: Rc<MinimalSoftwareWindow>,
     keyboard: Option<WlKeyboard>,
     pointer: Option<WlPointer>,
+    /// 输入法上下文；只有 `wants_text_input()` 的组件才创建
+    text_input: Option<ZwpTextInputV3>,
+    /// 是否已向输入法发送 enable
+    ime_enabled: bool,
+    /// 上次同步给输入法的光标矩形
+    ime_cursor: Option<(i32, i32, i32, i32)>,
+    /// 输入法在一帧内累积的改动，`done` 时一次性交给组件
+    pending_preedit: Option<String>,
+    pending_commit: Option<String>,
     modifiers: Modifiers,
     keyboard_focus: bool,
     configured: bool,
+    /// 输出缩放倍数：缓冲区按逻辑尺寸 × 该值渲染
+    scale: i32,
     width: u32,
     height: u32,
     /// 上次同步给 Slint 的窗口尺寸，避免每轮都触发重绘
@@ -103,10 +117,91 @@ struct State {
     applied_region: Option<Option<(i32, i32, i32, i32)>>,
 }
 
+/// 主输出逻辑尺寸缓存
+///
+/// 三栏布局按屏幕宽度的比例切分，`ShellApp::size` / `exclusive_zone` /
+/// `margin` 需要知道实际屏幕尺寸。`run` 在创建 layer surface 前探测一次。
+static SCREEN_SIZE: OnceLock<(i32, i32)> = OnceLock::new();
+
+/// 主输出逻辑尺寸；未探测到（例如无 Wayland 输出）时按 1024×768 处理
+pub fn screen_size() -> (i32, i32) {
+    SCREEN_SIZE.get().copied().unwrap_or((1024, 768))
+}
+
+/// 通过一次独立的 Wayland 往返读取主输出的逻辑尺寸与缩放倍数
+fn probe_output() -> Option<(i32, i32, i32)> {
+    use wayland_client::globals::{registry_queue_init, GlobalListContents};
+    use wayland_client::protocol::wl_output;
+    use wayland_client::protocol::wl_registry;
+
+    struct Probe {
+        physical: Option<(i32, i32)>,
+        scale: i32,
+    }
+
+    impl Dispatch<wl_output::WlOutput, ()> for Probe {
+        fn event(
+            state: &mut Self,
+            _proxy: &wl_output::WlOutput,
+            event: wl_output::Event,
+            _data: &(),
+            _conn: &Connection,
+            _qh: &QueueHandle<Self>,
+        ) {
+            match event {
+                wl_output::Event::Mode { width, height, .. } => {
+                    state.physical = Some((width, height));
+                }
+                wl_output::Event::Scale { factor } => {
+                    state.scale = factor.max(1);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Probe {
+        fn event(
+            _state: &mut Self,
+            _proxy: &wl_registry::WlRegistry,
+            _event: <wl_registry::WlRegistry as wayland_client::Proxy>::Event,
+            _data: &GlobalListContents,
+            _conn: &Connection,
+            _qh: &QueueHandle<Self>,
+        ) {
+        }
+    }
+
+    let conn = Connection::connect_to_env().ok()?;
+    let (globals, mut queue) = registry_queue_init::<Probe>(&conn).ok()?;
+    let qh = queue.handle();
+    let _output = globals
+        .bind::<wl_output::WlOutput, _, _>(&qh, 1..=4, ())
+        .ok()?;
+    let mut probe = Probe {
+        physical: None,
+        scale: 1,
+    };
+    queue.roundtrip(&mut probe).ok()?;
+    // probe 连接用完即弃，服务端会随之清理 wl_output
+    let (width, height) = probe.physical?;
+    let scale = probe.scale.max(1);
+    Some((width / scale, height / scale, scale))
+}
+
 /// 启动一个 Shell 组件
 pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
+    // 缩放倍数与逻辑屏幕尺寸必须在创建 Slint 组件之前确定：
+    // 界面里的字号、间距都是逻辑像素，由 Slint 按缩放倍数换算成物理像素。
+    let (screen_w, screen_h, scale) = probe_output().unwrap_or((1024, 768, 1));
+    let _ = SCREEN_SIZE.set((screen_w, screen_h));
+
     // 每帧从 SlotPool 取新缓冲，必须用 NewBuffer 让 Slint 全量重绘
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    // Slint 没有直接设置缩放的公开接口，通过 ScaleFactorChanged 事件下发初始缩放
+    window.dispatch_event(SlintWindowEvent::ScaleFactorChanged {
+        scale_factor: scale as f32,
+    });
     slint::platform::set_platform(Box::new(AosPlatform::new(window.clone())))
         .map_err(|e| anyhow::anyhow!("Slint 平台初始化失败：{e}"))?;
     let ui = A::build_ui();
@@ -122,10 +217,24 @@ pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
     let layer_shell = LayerShell::bind(&globals, &qh)?;
     let registry_state = RegistryState::new(&globals);
 
+    // 只有真正有文本输入的组件才绑定输入法，避免 fcitx5 为纯展示层抢键盘
+    let text_input = if A::wants_text_input() {
+        seat_state.seats().next().and_then(|seat| {
+            globals
+                .bind::<ZwpTextInputManagerV3, _, _>(&qh, 1..=1, ())
+                .ok()
+                .map(|manager| manager.get_text_input(&seat, &qh, ()))
+        })
+    } else {
+        None
+    };
+
     // 覆盖 4K 双缓冲所需的空间
     let mut pool = SlotPool::new(64 * 1024 * 1024, &shm)?;
 
     let surface = compositor_state.create_surface(&qh);
+    // 缓冲按缩放倍数放大，合成器据此还原成逻辑尺寸
+    surface.set_buffer_scale(scale);
     let layer = layer_shell.create_layer_surface(
         &qh,
         surface.clone(),
@@ -137,6 +246,10 @@ pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
     layer.set_anchor(A::anchor());
     let (width, height) = A::size();
     layer.set_size(width, height);
+    let (top, right, bottom, left) = A::margin();
+    if (top, right, bottom, left) != (0, 0, 0, 0) {
+        layer.set_margin(top, right, bottom, left);
+    }
     layer.set_exclusive_zone(A::exclusive_zone());
     layer.set_keyboard_interactivity(A::keyboard_interactivity());
 
@@ -161,9 +274,15 @@ pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
         window: window.clone(),
         keyboard: None,
         pointer: None,
+        text_input,
+        ime_enabled: false,
+        ime_cursor: None,
+        pending_preedit: None,
+        pending_commit: None,
         modifiers: Modifiers::default(),
         keyboard_focus: false,
         configured: false,
+        scale,
         width: width.max(1),
         height: height.max(1),
         last_size: None,
@@ -191,8 +310,12 @@ pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
         }
 
         if state.configured {
+            // configure 下发的是逻辑尺寸，缓冲按缩放倍数的物理像素渲染
+            let scale = state.scale.max(1) as u32;
+            let phys_w = state.width * scale;
+            let phys_h = state.height * scale;
             // set_size 会请求重绘，尺寸没变时不要每轮都调用
-            let size = slint::PhysicalSize::new(state.width, state.height);
+            let size = slint::PhysicalSize::new(phys_w, phys_h);
             if state.last_size != Some(size) {
                 state.last_size = Some(size);
                 window.set_size(size);
@@ -200,7 +323,7 @@ pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
 
             // 先渲染到内存暂存区；只有真的需要重绘时才创建 wl_shm 缓冲，
             // 避免空闲时每轮都 create/destroy buffer（会引发 delete_id 事件风暴）
-            let pixels_len = state.width as usize * state.height as usize;
+            let pixels_len = phys_w as usize * phys_h as usize;
             if state.pixels.len() != pixels_len {
                 state.pixels = vec![AosPixel([0; 4]); pixels_len];
             }
@@ -209,15 +332,15 @@ pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
             window.draw_if_needed(|renderer| {
                 // NewBuffer 模式下缓冲内容是未定义的；先清零，透明 overlay 才能正确叠加
                 state.pixels.fill(AosPixel([0; 4]));
-                renderer.render(&mut state.pixels, state.width as usize);
+                renderer.render(&mut state.pixels, phys_w as usize);
                 dirty = true;
             });
 
             if dirty {
                 let (buffer, canvas) = pool.create_buffer(
-                    state.width as i32,
-                    state.height as i32,
-                    state.width as i32 * 4,
+                    phys_w as i32,
+                    phys_h as i32,
+                    phys_w as i32 * 4,
                     Format::Argb8888,
                 )?;
                 let destination: &mut [AosPixel] = unsafe {
@@ -227,7 +350,7 @@ pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
                 buffer.attach_to(&state.surface)?;
                 state
                     .surface
-                    .damage_buffer(0, 0, state.width as i32, state.height as i32);
+                    .damage_buffer(0, 0, phys_w as i32, phys_h as i32);
                 state.surface.commit();
             }
         }
@@ -247,6 +370,34 @@ pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
             }
             if app.on_event(&ui, event) == ShellAction::Exit {
                 return Ok(());
+            }
+        }
+
+        // 输入法生命周期：焦点进入时 enable 并同步光标矩形，
+        // 失焦时 disable，让 fcitx5 立刻释放键盘 grab。
+        if let Some(text_input) = state.text_input.as_ref() {
+            if state.keyboard_focus {
+                let cursor = app.text_cursor().unwrap_or((0, 0, 0, 0));
+                if !state.ime_enabled {
+                    state.ime_enabled = true;
+                    state.ime_cursor = Some(cursor);
+                    text_input.enable();
+                    if cursor != (0, 0, 0, 0) {
+                        let (x, y, width, height) = cursor;
+                        text_input.set_cursor_rectangle(x, y, width, height);
+                    }
+                    text_input.commit();
+                } else if state.ime_cursor != Some(cursor) {
+                    state.ime_cursor = Some(cursor);
+                    let (x, y, width, height) = cursor;
+                    text_input.set_cursor_rectangle(x, y, width, height);
+                    text_input.commit();
+                }
+            } else if state.ime_enabled {
+                state.ime_enabled = false;
+                state.ime_cursor = None;
+                text_input.disable();
+                text_input.commit();
             }
         }
 
@@ -570,6 +721,49 @@ impl PointerHandler for State {
         }
     }
 }
+impl Dispatch<ZwpTextInputManagerV3, ()> for State {
+    fn event(
+        _state: &mut Self,
+        _proxy: &ZwpTextInputManagerV3,
+        _event: <ZwpTextInputManagerV3 as wayland_client::Proxy>::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+/// 输入法事件：`preedit_string` / `commit_string` 先累积，`done` 时成帧下发，
+/// 组件只需处理「预编辑变化」和「上屏」两个语义事件。
+impl Dispatch<ZwpTextInputV3, ()> for State {
+    fn event(
+        state: &mut Self,
+        _proxy: &ZwpTextInputV3,
+        event: <ZwpTextInputV3 as wayland_client::Proxy>::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+    ) {
+        match event {
+            zwp_text_input_v3::Event::PreeditString { text, .. } => {
+                state.pending_preedit = Some(text.unwrap_or_default());
+            }
+            zwp_text_input_v3::Event::CommitString { text } => {
+                state.pending_commit = Some(text.unwrap_or_default());
+            }
+            zwp_text_input_v3::Event::Done { .. } => {
+                if let Some(preedit) = state.pending_preedit.take() {
+                    state.events.push(ShellEvent::Preedit(preedit));
+                }
+                if let Some(commit) = state.pending_commit.take() {
+                    state.events.push(ShellEvent::Commit(commit));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 delegate_registry!(State);
 delegate_compositor!(State);
 delegate_output!(State);

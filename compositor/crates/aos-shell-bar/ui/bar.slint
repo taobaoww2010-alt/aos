@@ -1,65 +1,25 @@
-// AOS 顶栏
+// AOS 顶栏（观测台）
 //
-// 视觉：eDEX-UI tron-disrupted 的页签条——每块面板一个「PANEL / 名称」页签，
-// 左列 SYSTEM、第二列 NETWORK、右侧 TERMINAL 占据剩余宽度，最右是工作区与时钟。
+// 44px 单层：左侧 AOS 标识与工作区，中间窗口标题 + 信号轨（Agent 活动），
+// 右侧系统状态与时钟。深空底、发丝分隔、单一信号色。
 
-import { Theme } from "../../aos-shell-kit/ui/theme.slint";
-// 供 Rust 侧通过 `ui.global::<Theme>()` 切换明暗主题
-export { Theme }
+import { Theme, Tr } from "../../aos-shell-kit/ui/theme.slint";
+// 供 Rust 侧通过 `ui.global::<Theme>()` 切换明暗主题、`ui.global::<Tr>()` 切换语言
+export { Theme, Tr }
 
-// 单个页签：左侧 PANEL，右侧面板名（可带主终端标题）
-component TabHeader inherits Rectangle {
-    in property <string> name: "";
-    in property <string> detail: "";
-    in property <bool> active: false;
-
-    background: active ? Theme.panel-raised : Theme.bg;
-    border-width: 1px;
-    border-color: Theme.border;
-
-    Text {
-        x: 10px;
-        y: 0;
-        height: parent.height;
-        text: "PANEL";
-        color: Theme.muted;
-        font-family: Theme.mono;
-        font-size: 9px;
-        letter-spacing: 2px;
-        vertical-alignment: center;
-    }
-
-    Text {
-        x: parent.width - self.width - 10px;
-        y: 0;
-        height: parent.height;
-        text: name + (detail == "" ? "" : "   " + detail);
-        color: active ? Theme.accent-strong : Theme.fg;
-        font-family: Theme.mono;
-        font-size: 10px;
-        letter-spacing: 2px;
-        vertical-alignment: center;
-    }
-}
-
-// 顶栏状态小格：点击打开控制中心
+// 状态文字：有状态时用主文字色，否则静音；点击打开控制中心
 component StatusChip inherits Rectangle {
     in property <string> label: "";
     in property <bool> active: false;
+    in property <color> tone: Theme.muted;
 
-    width: 74px;
-    height: 18px;
-    background: active ? Theme.accent : transparent;
-    border-width: 1px;
-    border-color: active ? Theme.accent : Theme.border;
+    background: transparent;
 
     Text {
         text: root.label;
-        color: root.active ? Theme.inverse : Theme.muted;
-        font-family: Theme.mono;
-        font-size: 8px;
-        letter-spacing: 1px;
-        horizontal-alignment: center;
+        color: root.active ? root.tone : Theme.muted;
+        font-family: Theme.data;
+        font-size: 11px;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -69,6 +29,64 @@ component StatusChip inherits Rectangle {
     }
 
     callback clicked();
+}
+
+// 副驾状态点：空闲静音 / 忙碌信号色 / 等待授权警告色
+component CopilotChip inherits Rectangle {
+    in property <string> mode: "idle";
+    in property <string> label: "IDLE";
+
+    background: transparent;
+
+    HorizontalLayout {
+        spacing: 7px;
+
+        VerticalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: root.mode == "waiting"
+                    ? Theme.warning
+                    : (root.mode == "busy" ? Theme.signal : (root.mode == "idle" ? Theme.muted : Theme.accent));
+            }
+        }
+
+        Text {
+            text: root.label;
+            color: root.mode == "idle" ? Theme.muted : Theme.fg;
+            font-family: Theme.data;
+            font-size: 11px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    callback clicked();
+}
+
+// 信号轨：Agent 当前活动的唯一视觉信号
+// busy 时满亮、waiting 时警告色呼吸（用透明度区分）、idle 时只剩微光
+component SignalRail inherits Rectangle {
+    in property <string> mode: "idle";
+
+    height: 2px;
+    background: Theme.signal-quiet;
+    opacity: root.mode == "idle" ? 0.25 : 0.45;
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        width: 72px;
+        height: parent.height;
+        background: @linear-gradient(90deg, transparent 0%, #f0b45f 50%, transparent 100%);
+        opacity: root.mode == "idle" ? 0.0 : (root.mode == "waiting" ? 0.65 : 1.0);
+    }
 }
 
 export component Bar inherits Window {
@@ -89,136 +107,72 @@ export component Bar inherits Window {
     in property <bool> battery-present: false;
     in property <int> battery-percent: 0;
     in property <bool> battery-charging: false;
-    in property <bool> agent-running: false;
+    in property <string> copilot-mode: "idle";
+    in property <string> copilot-label: "IDLE";
+    in property <bool> tailscale-active: false;
     in property <bool> update-available: false;
-    in property <string> update-label: "UPD";
+    in property <string> update-label: Tr.en ? "UPD" : "更新";
 
     callback switch-workspace(int);
     callback toggle-dnd();
     callback open-control();
+    callback open-agent();
 
     background: Theme.bg;
 
+    Rectangle {
+        x: 0;
+        y: root.height - 1px;
+        width: root.width;
+        height: 1px;
+        background: Theme.faint;
+    }
+
     HorizontalLayout {
-        TabHeader {
-            width: 180px;
-            name: "SYSTEM";
+        padding-left: 20px;
+        padding-right: 18px;
+        spacing: 18px;
+
+        // 标识：衬线字标
+        Text {
+            text: "AOS";
+            color: Theme.fg;
+            font-family: Theme.display;
+            font-size: 16px;
+            font-weight: 600;
+            letter-spacing: 2px;
+            vertical-alignment: center;
         }
 
-        TabHeader {
-            width: 160px;
-            name: "NETWORK";
-        }
-
-        TabHeader {
-            horizontal-stretch: 1;
-            active: true;
-            name: "TERMINAL";
-            detail: root.window-title == "" ? "MAIN - bash" : "MAIN - " + root.window-title;
-        }
-
-        // 系统状态区：点击任一格打开控制中心
+        // 工作区：当前项用信号色文字 + 下划线
         HorizontalLayout {
             alignment: center;
-            spacing: 4px;
-            padding-right: 8px;
-
-            StatusChip {
-                visible: root.audio-available;
-                width: 62px;
-                label: root.muted ? "MUTE" : "VOL " + root.volume;
-                active: root.muted;
-                clicked => { root.open-control(); }
-            }
-
-            StatusChip {
-                visible: root.network-available;
-                width: 82px;
-                label: root.network-label;
-                clicked => { root.open-control(); }
-            }
-
-            StatusChip {
-                visible: root.bt-available;
-                width: 52px;
-                label: root.bt-powered ? "BT" : "BT OFF";
-                active: root.bt-powered;
-                clicked => { root.open-control(); }
-            }
-
-            StatusChip {
-                visible: root.battery-present;
-                width: 74px;
-                label: "BAT " + root.battery-percent + (root.battery-charging ? "+" : "");
-                clicked => { root.open-control(); }
-            }
-
-            StatusChip {
-                visible: root.agent-running;
-                width: 46px;
-                label: "AGT";
-                active: true;
-                clicked => { root.open-control(); }
-            }
-
-            StatusChip {
-                visible: root.update-available;
-                width: 88px;
-                label: root.update-label;
-                active: true;
-                clicked => { root.open-control(); }
-            }
-        }
-
-        // 勿扰铃铛：开启时反色
-        VerticalLayout {
-            alignment: center;
-            padding-right: 8px;
-
-            Rectangle {
-                width: 40px;
-                height: 18px;
-                background: root.dnd ? Theme.accent : transparent;
-                border-width: 1px;
-                border-color: root.dnd ? Theme.accent : Theme.border;
-
-                Text {
-                    text: "DND";
-                    color: root.dnd ? Theme.inverse : Theme.muted;
-                    font-family: Theme.mono;
-                    font-size: 8px;
-                    letter-spacing: 1px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-
-                TouchArea {
-                    clicked => { root.toggle-dnd(); }
-                }
-            }
-        }
-
-        // 工作区指示：紧凑方框，当前项反色
-        HorizontalLayout {
-            alignment: center;
-            spacing: 1px;
-            padding-left: 8px;
-            padding-right: 8px;
+            spacing: 2px;
 
             for index in root.workspaces : Rectangle {
-                width: 18px;
-                height: 18px;
-                background: index == root.workspace ? Theme.accent : transparent;
-                border-width: 1px;
-                border-color: index == root.workspace ? Theme.accent : Theme.border;
+                width: 24px;
+                height: 26px;
+                background: transparent;
 
                 Text {
+                    y: 0;
+                    height: parent.height - 4px;
+                    width: parent.width;
                     text: index < 9 ? "0\{index + 1}" : "\{index + 1}";
-                    color: index == root.workspace ? Theme.inverse : Theme.muted;
-                    font-family: Theme.mono;
-                    font-size: 8px;
+                    color: index == root.workspace ? Theme.signal : Theme.muted;
+                    font-family: Theme.data;
+                    font-size: 10px;
                     horizontal-alignment: center;
                     vertical-alignment: center;
+                }
+
+                Rectangle {
+                    x: 5px;
+                    y: parent.height - 3px;
+                    width: parent.width - 10px;
+                    height: 2px;
+                    background: Theme.signal;
+                    opacity: index == root.workspace ? 1.0 : 0.0;
                 }
 
                 TouchArea {
@@ -227,28 +181,109 @@ export component Bar inherits Window {
             }
         }
 
-        // 时钟
+        // 中间：窗口标题 + 信号轨
         VerticalLayout {
+            horizontal-stretch: 1;
             alignment: center;
-            padding-right: 10px;
+            spacing: 5px;
 
-            Rectangle {
-                width: 84px;
-                height: 20px;
-                background: transparent;
-                border-width: 1px;
-                border-color: Theme.border;
-
-                Text {
-                    text: "[ " + root.clock + " ]";
-                    color: Theme.accent-strong;
-                    font-family: Theme.mono;
-                    font-size: Theme.font-size;
-                    letter-spacing: 2px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
+            Text {
+                text: root.window-title == ""
+                    ? ("opencode · " + (root.copilot-mode == "busy"
+                        ? (Tr.en ? "running" : "执行中")
+                        : root.copilot-mode == "waiting"
+                        ? (Tr.en ? "approval" : "待授权")
+                        : root.copilot-mode == "paused"
+                        ? (Tr.en ? "paused" : "已暂停")
+                        : root.copilot-mode == "manual"
+                        ? (Tr.en ? "manual" : "你接管")
+                        : root.copilot-mode == "error"
+                        ? (Tr.en ? "error" : "错误")
+                        : (Tr.en ? "idle" : "空闲")))
+                    : root.window-title;
+                color: Theme.fg;
+                font-family: Theme.ui;
+                font-size: 13px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
             }
+
+            SignalRail {
+                width: 220px;
+                mode: root.copilot-mode;
+            }
+        }
+
+        // 系统状态
+        HorizontalLayout {
+            alignment: center;
+            spacing: 16px;
+
+            StatusChip {
+                visible: root.audio-available;
+                label: root.muted ? "MUTE" : "vol \{root.volume}%";
+                active: root.muted;
+                tone: Theme.warning;
+                clicked => { root.open-control(); }
+            }
+
+            StatusChip {
+                visible: root.network-available;
+                label: root.network-label;
+                active: true;
+                tone: Theme.fg;
+                clicked => { root.open-control(); }
+            }
+
+            StatusChip {
+                visible: root.bt-available;
+                label: "bt";
+                active: root.bt-powered;
+                tone: Theme.accent;
+                clicked => { root.open-control(); }
+            }
+
+            StatusChip {
+                visible: root.battery-present;
+                label: root.battery-charging ? "\{root.battery-percent}% +" : "\{root.battery-percent}%";
+                active: root.battery-percent <= 20;
+                tone: Theme.warning;
+                clicked => { root.open-control(); }
+            }
+
+            StatusChip {
+                visible: root.update-available;
+                label: root.update-label;
+                active: true;
+                tone: Theme.signal;
+                clicked => { root.open-control(); }
+            }
+
+            StatusChip {
+                label: "⚙";
+                active: true;
+                tone: Theme.muted;
+                clicked => { root.open-control(); }
+            }
+
+            CopilotChip {
+                mode: root.copilot-mode;
+                label: root.copilot-mode == "idle"
+                    ? (Tr.en ? "idle" : "空闲")
+                    : (Tr.en ? "working" : "工作中");
+                clicked => { root.open-agent(); }
+            }
+        }
+
+        // 时钟：衬线数字，给顶栏一个稳定锚点
+        Text {
+            text: root.clock;
+            color: Theme.fg;
+            font-family: Theme.display;
+            font-size: 15px;
+            letter-spacing: 1px;
+            vertical-alignment: center;
         }
     }
 }

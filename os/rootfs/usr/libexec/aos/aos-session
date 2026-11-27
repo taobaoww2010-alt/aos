@@ -18,8 +18,15 @@ export XDG_SESSION_DESKTOP=aos
 export XDG_SESSION_TYPE=wayland
 export MOZ_ENABLE_WAYLAND=1
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+# 用户级 D-Bus：fcitx5 / fcitx5-remote / 通知服务都依赖它。
+# 未显式提供地址时使用 user manager 的私有总线。
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+# XWayland 固定占用 :0（Smithay 在干净会话里取首个空闲显示号）。
+# 终端等 user 服务不是合成器 spawn 的，需要在这里显式注入，X11 应用才能直接运行。
+export DISPLAY="${DISPLAY:-:0}"
 
 if [ -x /usr/libexec/aos/aos-comp ]; then
+    /usr/bin/systemctl --user import-environment DBUS_SESSION_BUS_ADDRESS DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
     exec /usr/bin/systemctl --user --wait start aos-shell.target
 fi
 

@@ -2,8 +2,8 @@
 //
 // Super+V 打开，输入即过滤，回车把选中条目放回剪贴板。
 
-import { Theme, CornerBrackets } from "../../aos-shell-kit/ui/theme.slint";
-export { Theme }
+import { Theme, Tr, CornerBrackets } from "../../aos-shell-kit/ui/theme.slint";
+export { Theme, Tr }
 
 export struct ClipEntry {
     index: int,
@@ -17,6 +17,9 @@ export component Clipboard inherits Window {
     in property <string> filter: "";
     in property <string> status: "";
     in property <int> total: 0;
+    in property <string> empty-hint: "";
+
+    callback activate(int);
 
     background: transparent;
 
@@ -47,7 +50,7 @@ export component Clipboard inherits Window {
                     spacing: 8px;
 
                     Text {
-                        text: "// CLIPBOARD";
+                        text: Tr.en ? "// CLIPBOARD" : "// 剪贴板";
                         color: Theme.accent-strong;
                         font-family: Theme.mono;
                         font-size: 13px;
@@ -57,7 +60,7 @@ export component Clipboard inherits Window {
                     }
 
                     Text {
-                        text: ":: HISTORY " + root.total;
+                        text: (Tr.en ? ":: HISTORY " : ":: 历史 ") + root.total;
                         color: Theme.accent-dim;
                         font-family: Theme.mono;
                         font-size: 10px;
@@ -94,7 +97,7 @@ export component Clipboard inherits Window {
                     }
 
                     Text {
-                        text: root.filter == "" ? "输入以检索…" : root.filter;
+                        text: root.filter == "" ? (Tr.en ? "Type to search…" : "输入以检索…") : root.filter;
                         color: root.filter == "" ? Theme.muted : Theme.fg;
                         font-family: Theme.mono;
                         font-size: 12px;
@@ -143,6 +146,24 @@ export component Clipboard inherits Window {
                         vertical-alignment: center;
                     }
                 }
+
+                TouchArea {
+                    clicked => {
+                        root.activate(entry.index - 1);
+                    }
+                }
+            }
+
+            Text {
+                visible: root.total == 0;
+                height: 64px;
+                text: root.empty-hint;
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 10px;
+                letter-spacing: 1px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
             }
 
             Rectangle {
@@ -151,7 +172,7 @@ export component Clipboard inherits Window {
             }
 
             Text {
-                text: root.status == "" ? "[↑↓] 选择   [ENTER] 粘贴   [DEL] 删除   [ESC] 退出" : root.status;
+                text: root.status == "" ? (Tr.en ? "[↑↓] Select   [ENTER] Paste   [DEL] Delete   [ESC] Exit" : "[↑↓] 选择   [ENTER] 粘贴   [DEL] 删除   [ESC] 退出") : root.status;
                 color: root.status == "" ? Theme.muted : Theme.accent;
                 font-family: Theme.mono;
                 font-size: 9px;

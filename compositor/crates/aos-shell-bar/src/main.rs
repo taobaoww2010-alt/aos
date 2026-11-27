@@ -9,11 +9,22 @@ use std::sync::mpsc::{self, Receiver, Sender};
 
 use aos_ipc::{Event, IpcClient, Request};
 use aos_shell_kit::app::{ShellAction, ShellApp, ShellEvent};
+use aos_shell_kit::i18n::{self, Lang};
 use aos_shell_kit::theme::BAR_HEIGHT;
 use slint::ComponentHandle;
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};
 
 const CLOCK_LABEL: &str = "%H:%M";
+
+/// 最近一次网络状态，语言切换时用来重算顶栏文案
+#[derive(Default)]
+struct NetworkState {
+    available: bool,
+    wifi_enabled: bool,
+    ethernet: bool,
+    ssid: String,
+    signal: i32,
+}
 
 struct BarApp {
     ipc: Option<IpcClient>,
@@ -22,6 +33,11 @@ struct BarApp {
     tx: Sender<Request>,
     rx: Receiver<Request>,
     wired: bool,
+    lang: Lang,
+    network: NetworkState,
+    update_version: String,
+    /// 副驾状态：idle / observe / busy / waiting / paused / manual / error
+    copilot_mode: String,
 }
 
 impl BarApp {
@@ -33,7 +49,131 @@ impl BarApp {
             tx,
             rx,
             wired: false,
+            lang: i18n::current(),
+            network: NetworkState::default(),
+            update_version: String::new(),
+            copilot_mode: "idle".to_string(),
         }
+    }
+
+    /// 语言文件变化时立即切换 Slint 侧文案，并重算 Rust 侧生成的文字
+    fn sync_lang(&mut self, ui: &Bar) {
+        let current = i18n::current();
+        if current == self.lang {
+            return;
+        }
+        self.lang = current;
+        ui.global::<Tr>().set_en(current.is_en());
+        self.apply_network_label(ui);
+        self.apply_update_label(ui);
+        self.apply_copilot_label(ui);
+    }
+
+    /// 副驾状态点文案，随语言热切换
+    fn copilot_label(&self) -> String {
+        let en = self.lang.is_en();
+        let label = match self.copilot_mode.as_str() {
+            "observe" => {
+                if en {
+                    "OBSERVE"
+                } else {
+                    "观察"
+                }
+            }
+            "busy" => {
+                if en {
+                    "RUNNING"
+                } else {
+                    "执行"
+                }
+            }
+            "waiting" => {
+                if en {
+                    "WAITING"
+                } else {
+                    "待授权"
+                }
+            }
+            "paused" => {
+                if en {
+                    "PAUSED"
+                } else {
+                    "暂停"
+                }
+            }
+            "manual" => {
+                if en {
+                    "MANUAL"
+                } else {
+                    "你接管"
+                }
+            }
+            "error" => {
+                if en {
+                    "ERROR"
+                } else {
+                    "错误"
+                }
+            }
+            _ => {
+                if en {
+                    "IDLE"
+                } else {
+                    "空闲"
+                }
+            }
+        };
+        label.to_string()
+    }
+
+    fn apply_copilot_label(&self, ui: &Bar) {
+        ui.set_copilot_label(self.copilot_label().as_str().into());
+    }
+
+    fn network_label(&self) -> String {
+        let net = &self.network;
+        let en = self.lang.is_en();
+        if !net.available {
+            "--".to_string()
+        } else if !net.ssid.is_empty() {
+            format!("WIFI {}", net.signal)
+        } else if net.ethernet {
+            if en {
+                "ETH".to_string()
+            } else {
+                "有线".to_string()
+            }
+        } else if net.wifi_enabled {
+            if en {
+                "NET --".to_string()
+            } else {
+                "网络 --".to_string()
+            }
+        } else if en {
+            "NET OFF".to_string()
+        } else {
+            "网络关".to_string()
+        }
+    }
+
+    fn apply_network_label(&self, ui: &Bar) {
+        ui.set_network_label(self.network_label().as_str().into());
+    }
+
+    fn apply_update_label(&self, ui: &Bar) {
+        let en = self.lang.is_en();
+        let label = if self.update_version.is_empty() {
+            if en {
+                "UPD".to_string()
+            } else {
+                "更新".to_string()
+            }
+        } else if en {
+            format!("UPD {}", self.update_version)
+        } else {
+            format!("更新 {}", self.update_version)
+        };
+        ui.set_update_label(label.as_str().into());
     }
 
     /// 绑定 Slint 回调；回调只往 channel 里塞请求
@@ -58,6 +198,11 @@ impl BarApp {
         ui.on_open_control(move || {
             tracing::debug!("顶栏打开控制中心");
             let _ = control_tx.send(Request::ToggleControlCenter);
+        });
+        let agent_tx = self.tx.clone();
+        ui.on_open_agent(move || {
+            tracing::debug!("顶栏打开副驾侧坞");
+            let _ = agent_tx.send(Request::ToggleAgentPanel);
         });
     }
 
@@ -108,8 +253,8 @@ impl BarApp {
                     };
                     ui.set_window_title(label.as_str().into());
                 }
-                Event::ThemeChanged { dark } => {
-                    ui.global::<Theme>().set_dark(dark);
+                Event::ThemeChanged { theme } => {
+                    aos_shell_kit::apply_theme!(ui, &theme);
                 }
                 Event::DndChanged { enabled } => {
                     ui.set_dnd(enabled);
@@ -132,19 +277,15 @@ impl BarApp {
                     signal,
                     ..
                 } => {
-                    let label = if !available {
-                        "--".to_string()
-                    } else if !ssid.is_empty() {
-                        format!("WIFI {signal}")
-                    } else if ethernet {
-                        "ETH".to_string()
-                    } else if wifi_enabled {
-                        "NET --".to_string()
-                    } else {
-                        "NET OFF".to_string()
+                    self.network = NetworkState {
+                        available,
+                        wifi_enabled,
+                        ethernet,
+                        ssid,
+                        signal: signal as i32,
                     };
                     ui.set_network_available(available);
-                    ui.set_network_label(label.as_str().into());
+                    self.apply_network_label(ui);
                 }
                 Event::BluetoothChanged {
                     available, powered, ..
@@ -161,20 +302,20 @@ impl BarApp {
                     ui.set_battery_percent(percent as i32);
                     ui.set_battery_charging(charging);
                 }
-                Event::AgentStatus { state, .. } => {
-                    let running = !matches!(state.as_str(), "" | "idle" | "done" | "stopped");
-                    ui.set_agent_running(running);
+                Event::CopilotState { mode, .. } => {
+                    self.copilot_mode = mode;
+                    ui.set_copilot_mode(self.copilot_mode.as_str().into());
+                    self.apply_copilot_label(ui);
                 }
                 Event::UpdateStatus {
                     available, version, ..
                 } => {
                     ui.set_update_available(available);
-                    let label = if version.is_empty() {
-                        "UPD".to_string()
-                    } else {
-                        format!("UPD {version}")
-                    };
-                    ui.set_update_label(label.as_str().into());
+                    self.update_version = version;
+                    self.apply_update_label(ui);
+                }
+                Event::TailscaleChanged { logged_in, .. } => {
+                    ui.set_tailscale_active(logged_in);
                 }
                 _ => {}
             }
@@ -196,7 +337,10 @@ impl ShellApp for BarApp {
     type Ui = Bar;
 
     fn build_ui() -> Bar {
-        Bar::new().expect("创建顶栏 UI 失败")
+        let ui = Bar::new().expect("创建顶栏 UI 失败");
+        // UI 建好后立即按当前语言置位，首帧就是正确语言
+        ui.global::<Tr>().set_en(i18n::current().is_en());
+        ui
     }
 
     fn namespace() -> &'static str {
@@ -226,6 +370,7 @@ impl ShellApp for BarApp {
     fn on_event(&mut self, ui: &Bar, event: ShellEvent) -> ShellAction {
         match event {
             ShellEvent::Tick => {
+                self.sync_lang(ui);
                 self.wire(ui);
                 if self.ipc.is_none() {
                     self.ensure_ipc();

@@ -7,16 +7,21 @@
 
 mod backend;
 mod clipboard;
+mod cursor;
 mod handlers;
 mod input;
 mod ipc_bridge;
 mod keybindings;
 mod launch;
+mod locale;
 mod render;
+mod scale;
 mod screencopy;
 mod state;
 mod system;
+mod virtual_pointer;
 mod workspace;
+mod xwayland;
 
 use aos_ipc::IpcServer;
 use smithay::reexports::calloop::EventLoop;
@@ -61,6 +66,14 @@ fn main() -> anyhow::Result<()> {
 
     let ipc = IpcServer::bind(aos_ipc::default_socket_path())?;
     let mut state = AosState::new(&dh, ipc)?;
+
+    // 主题决定终端配色；启动时写一次，之后每次切换主题都会重写
+    if let Err(error) = aos_ipc::theme::apply_terminal(&state.theme, state.theme_dark) {
+        warn!(%error, "写入终端配色失败");
+    }
+    state.reload_wallpaper();
+    // 副驾默认常驻右上；Super+A 仍可切换，Child 句柄留在 state 里
+    launch::toggle_agent_panel(&mut state);
 
     // 空闲通知的定时器需要一个独立靠 AOS 状态分发的 calloop 循环，
     // 两个后端都在主循环里以零超时排空它。

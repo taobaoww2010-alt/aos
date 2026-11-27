@@ -3,8 +3,8 @@
 // 由合成器按需拉起（Super+Space）。四组命令来自 /etc/aos/menu.toml，
 // 本进程只负责展示与选择：回车把命令或语义动作交给合成器，Esc 退出。
 
-import { Theme, CornerBrackets } from "../../aos-shell-kit/ui/theme.slint";
-export { Theme }
+import { Theme, Tr, CornerBrackets } from "../../aos-shell-kit/ui/theme.slint";
+export { Theme, Tr }
 
 export struct NavRow {
     label: string,
@@ -124,7 +124,7 @@ component MenuItemRow inherits Rectangle {
 }
 
 export component Menu inherits Window {
-    in property <string> heading: "AOS // COMMAND";
+    in property <string> heading: Tr.en ? "AOS // COMMAND" : "AOS // 命令";
     in property <string> subtitle: "";
     in property <string> badge: "";
     in property <string> status: "";
@@ -247,13 +247,26 @@ export component Menu inherits Window {
                             active: index == root.selected;
                             clicked => { root.run-item(index); }
                         }
+
+                        if root.items.length == 0 : Text {
+                            text: Tr.en ? ":: NO COMMANDS" : ":: 暂无命令";
+                            color: Theme.muted;
+                            font-family: Theme.mono;
+                            font-size: 12px;
+                            letter-spacing: 2px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            height: 120px;
+                        }
                     }
                 }
             }
 
             Text {
                 text: root.status == ""
-                    ? "1-4 分组   ↑↓ 选择   ENTER 执行   ESC 关闭"
+                    ? (Tr.en
+                        ? "1-4 GROUP   ↑↓ SELECT   ENTER RUN   ESC CLOSE"
+                        : "1-4 分组   ↑↓ 选择   ENTER 执行   ESC 关闭")
                     : root.status;
                 color: Theme.muted;
                 font-family: Theme.mono;

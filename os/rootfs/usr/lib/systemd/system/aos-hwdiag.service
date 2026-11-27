@@ -1,0 +1,15 @@
+[Unit]
+Description=AOS 触摸/SPI 硬件取证（一次性，落盘到 ESP）
+Documentation=file:/boot/efi/aos-diag.txt
+After=local-fs.target
+ConditionPathExists=!/var/lib/aos/hwdiag.done
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/aos/aos-hwdiag
+StandardOutput=journal
+StandardError=journal
+TimeoutStartSec=180
+
+[Install]
+WantedBy=multi-user.target

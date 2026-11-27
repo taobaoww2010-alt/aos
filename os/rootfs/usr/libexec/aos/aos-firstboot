@@ -1,24 +1,106 @@
 #!/bin/bash
-# 首次启动准备：仅在系统没有任何普通用户时创建演示账号
+# 首次启动准备：创建安装器指定的管理员账号，否则在无普通用户时创建演示账号
 #
 # bootc 镜像本身不带普通用户，而 greetd 需要可登录账号。
-# 通过 ISO / Anaconda 安装时用户已由安装向导创建，这里直接跳过；
-# 只有直接启动镜像（U 盘 live / 虚拟机演示）才创建 aos/aos。
+# 安装器把调试信息写进目标系统的 /boot，首次启动在这里落成真实账号；
+# 直接启动镜像（U 盘 live / 虚拟机演示）则创建 aos/aos。
 
-set -euo pipefail
+set -uo pipefail
+
+# 串口有输出时同步打一份，便于无登录环境排查首启问题
+if [[ -w /dev/ttyS0 ]]; then
+    exec >>/dev/ttyS0 2>&1
+fi
+
+log() { echo "aos-firstboot: $*"; }
+
+# 只把系统里真实存在的组加进账号：bootc 镜像里 seat 可能只存在于 /usr/lib/group
+ensure_user() {
+    local user=$1 hash=$2 groups="" g
+    for g in wheel seat; do
+        if getent group "$g" >/dev/null 2>&1; then
+            groups="${groups:+$groups,}$g"
+        fi
+    done
+    if [[ -n "$groups" ]]; then
+        useradd --create-home --groups "$groups" --shell /bin/bash -p "$hash" "$user" && return 0
+    fi
+    useradd --create-home --shell /bin/bash -p "$hash" "$user" && return 0
+    useradd --create-home --shell /bin/bash "$user"
+}
+
+# 安装器写下的首启配置可能落在 /boot，也可能落在 ESP 挂到 /boot/efi 的情况
+CONF=""
+for c in /boot/aos-install.conf /boot/efi/aos-install.conf /etc/aos/owner.conf; do
+    if [[ -f "$c" ]]; then
+        CONF="$c"
+        break
+    fi
+done
+log "config=${CONF:-none}"
+
+if [[ -n "$CONF" ]]; then
+    # shellcheck disable=SC1090
+    . "$CONF" || log "读取 $CONF 失败"
+
+    if [[ -n "${AOS_LANG:-}" ]]; then
+        echo "LANG=$AOS_LANG" > /etc/locale.conf || log "写 locale.conf 失败"
+    fi
+    if [[ -n "${AOS_KEYBOARD:-}" ]]; then
+        echo "KEYMAP=$AOS_KEYBOARD" > /etc/vconsole.conf || log "写 vconsole.conf 失败"
+        if mkdir -p /etc/X11/xorg.conf.d; then
+            printf 'Section "InputClass"\n    Identifier "system-keyboard"\n    MatchIsKeyboard "on"\n    Option "XkbLayout" "%s"\nEndSection\n' \
+                "$AOS_KEYBOARD" > /etc/X11/xorg.conf.d/00-keyboard.conf \
+                || log "写键盘配置失败"
+        fi
+    fi
+    if [[ -n "${AOS_TIMEZONE:-}" && -f "/usr/share/zoneinfo/$AOS_TIMEZONE" ]]; then
+        ln -sf "/usr/share/zoneinfo/$AOS_TIMEZONE" /etc/localtime \
+            || log "设置时区失败"
+    fi
+
+    if [[ -n "${AOS_OWNER_USER:-}" && -n "${AOS_OWNER_HASH:-}" ]]; then
+        if getent passwd "$AOS_OWNER_USER" >/dev/null; then
+            usermod -p "$AOS_OWNER_HASH" "$AOS_OWNER_USER" \
+                || log "usermod $AOS_OWNER_USER 失败"
+            log "updated password for $AOS_OWNER_USER"
+        else
+            ensure_user "$AOS_OWNER_USER" "$AOS_OWNER_HASH" \
+                || log "useradd $AOS_OWNER_USER 失败"
+            log "created $AOS_OWNER_USER"
+        fi
+        chmod 0644 /etc/passwd /etc/group || true
+        chmod 0000 /etc/shadow /etc/gshadow || true
+    else
+        log "配置里缺少 AOS_OWNER_USER/AOS_OWNER_HASH"
+    fi
+
+    # 配置里有口令散列，所有可能的位置都清掉（/etc 副本曾漏删，导致安装配置一直留在系统里）
+    rm -f "$CONF" /etc/aos/owner.conf /boot/aos-install.conf /boot/efi/aos-install.conf || true
+    log "removed install config"
+fi
 
 # 安装器创建的用户 uid 从 1000 起；有任何一个就认为系统已初始化
 if getent passwd | awk -F: '$3 >= 1000 && $3 < 65000 { found = 1 } END { exit !found }'; then
+    log "owner account present, done"
     exit 0
 fi
 
 # 只加 /etc/group 里真实存在的组：video/render 在 bootc 镜像里只存在于
 # /usr/lib/group，useradd 读不到会直接失败；DRM 设备由 seatd 以 root 身份代开，
 # 不依赖 video 组权限。
-useradd --create-home --groups wheel,seat --shell /bin/bash aos
-echo 'aos:aos' | chpasswd
+useradd --create-home --groups wheel,seat --shell /bin/bash aos \
+    || useradd --create-home --shell /bin/bash aos \
+    || log "useradd aos 失败"
+
+if HASH=$(openssl passwd -6 aos 2>/dev/null) && [[ -n "$HASH" ]]; then
+    usermod -p "$HASH" aos || log "设置演示口令失败"
+else
+    echo 'aos:aos' | chpasswd || log "设置演示口令失败"
+fi
+log "demo account aos ready"
 
 # useradd 会以当前 umask 重写账号库，这里恢复成 Fedora 默认权限，
 # 否则普通用户读不到 /etc/passwd，会话内 D-Bus 起不来。
-chmod 0644 /etc/passwd /etc/group
-chmod 0000 /etc/shadow /etc/gshadow
+chmod 0644 /etc/passwd /etc/group || true
+chmod 0000 /etc/shadow /etc/gshadow || true

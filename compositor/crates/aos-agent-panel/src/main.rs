@@ -7,10 +7,13 @@
 slint::include_modules!();
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use aos_ipc::{Event, IpcClient, Request};
 use aos_shell_kit::app::{ShellAction, ShellApp, ShellEvent};
+use aos_shell_kit::i18n::{self, Lang};
+use aos_shell_kit::theme::{copilot_height, copilot_width, float_gap, BAR_HEIGHT};
 use serde_json::Value;
 use slint::{ComponentHandle, ModelRc, VecModel};
 use smithay_client_toolkit::seat::keyboard::{Keysym, Modifiers};
@@ -23,32 +26,85 @@ const USAGE_INTERVAL: Duration = Duration::from_secs(5);
 
 struct PanelApp {
     ipc: Option<IpcClient>,
+    /// 界面语言：每个事件入口与 `~/.config/aos/locale` 比对一次，支持热切换
+    lang: Lang,
     /// (角色, 文本)，角色为 `>` 或 `::`
     transcript: Vec<(String, String)>,
     query: String,
     status: String,
     detail: String,
-    had_focus: bool,
+    /// 副驾状态：idle / observe / busy / waiting / paused / manual / error
+    copilot_mode: String,
+    copilot_task: String,
+    copilot_detail: String,
+    observe: bool,
+    /// Slint 回调发来的请求，主循环统一转给合成器
+    tx: Sender<Request>,
+    rx: Receiver<Request>,
+    wired: bool,
     usage: Vec<UsageItem>,
     usage_note: String,
     /// 用量行签名，用来判断是否需要重绘
     usage_sig: String,
     usage_at: Option<Instant>,
+    /// 任务卡：步骤 / 进度
+    step_index: u32,
+    step_total: u32,
+    step_done: u32,
+    step_title: String,
+    /// 授权卡
+    perm_id: String,
+    perm_title: String,
+    perm_detail: String,
+    /// 排队卡
+    queue_task: String,
+    /// 真实计时
+    runtime: String,
+    busy_since: Option<Instant>,
+    runtime_secs: u64,
+    /// 引擎上报的用量，覆盖 TOKENS 行
+    engine_usage: Option<(u64, u64, f64, u32)>,
+    /// 流式回复的 part id
+    stream_id: Option<String>,
+    /// 授权按钮回调共享的 permission id
+    perm_id_handle: Option<std::rc::Rc<std::cell::RefCell<String>>>,
 }
 
 impl PanelApp {
     fn new() -> Self {
+        let (tx, rx) = mpsc::channel();
         Self {
             ipc: None,
+            lang: i18n::current(),
             transcript: Vec::new(),
             query: String::new(),
             status: "OFFLINE".to_string(),
             detail: String::new(),
-            had_focus: false,
+            copilot_mode: "idle".to_string(),
+            copilot_task: String::new(),
+            copilot_detail: String::new(),
+            observe: false,
+            tx,
+            rx,
+            wired: false,
             usage: Vec::new(),
             usage_note: String::new(),
             usage_sig: String::new(),
             usage_at: None,
+            step_index: 0,
+            step_total: 0,
+            step_done: 0,
+            step_title: String::new(),
+            perm_id: String::new(),
+            perm_title: String::new(),
+            perm_detail: String::new(),
+            queue_task: String::new(),
+            runtime: "00:00".to_string(),
+            busy_since: None,
+            runtime_secs: 0,
+            engine_usage: None,
+            stream_id: None,
+            perm_id_handle: None,
         }
     }
 
@@ -79,9 +135,234 @@ impl PanelApp {
         ui.set_messages(ModelRc::new(VecModel::from(items)));
         ui.set_query(self.query.as_str().into());
         ui.set_status(self.status.as_str().into());
+        ui.set_status_label(self.status_label().into());
         ui.set_detail(self.detail.as_str().into());
+        ui.set_copilot_mode(self.copilot_mode.as_str().into());
+        ui.set_copilot_label(self.copilot_label().into());
+        ui.set_copilot_task(self.copilot_task.as_str().into());
+        ui.set_copilot_detail(self.copilot_detail.as_str().into());
+        ui.set_observe(self.observe);
         ui.set_usage(ModelRc::new(VecModel::from(self.usage.clone())));
         ui.set_usage_note(self.usage_note.as_str().into());
+        ui.set_task_progress(if self.step_total > 0 {
+            self.step_done as f32 / self.step_total as f32
+        } else {
+            0.0
+        });
+        ui.set_task_step(self.step_label().into());
+        ui.set_perm_id(self.perm_id.as_str().into());
+        ui.set_perm_title(self.perm_title.as_str().into());
+        ui.set_perm_path(self.perm_detail.as_str().into());
+        ui.set_queue_task(self.queue_task.as_str().into());
+        ui.set_runtime(self.runtime.as_str().into());
+    }
+
+    /// 任务卡第二行：有步骤时显示「步骤 n/m · 标题」，否则显示副驾详情
+    fn step_label(&self) -> String {
+        // 暂停 / 接管 / 出错时展示控制结果，不保留上一轮的步骤文案
+        if matches!(self.copilot_mode.as_str(), "paused" | "manual" | "error") {
+            return self.copilot_detail.clone();
+        }
+        if self.step_total > 0 {
+            format!(
+                "{} {}/{} · {}",
+                if self.lang.is_en() { "step" } else { "步骤" },
+                self.step_index,
+                self.step_total,
+                self.step_title
+            )
+        } else if !self.step_title.is_empty() {
+            self.step_title.clone()
+        } else {
+            self.copilot_detail.clone()
+        }
+    }
+
+    /// 副驾模式的中英文标签
+    fn copilot_label(&self) -> String {
+        let en = self.lang.is_en();
+        let label = match self.copilot_mode.as_str() {
+            "observe" => {
+                if en {
+                    "OBSERVE"
+                } else {
+                    "观察"
+                }
+            }
+            "busy" => {
+                if en {
+                    "RUNNING"
+                } else {
+                    "执行中"
+                }
+            }
+            "waiting" => {
+                if en {
+                    "WAITING"
+                } else {
+                    "待授权"
+                }
+            }
+            "paused" => {
+                if en {
+                    "PAUSED"
+                } else {
+                    "已暂停"
+                }
+            }
+            "manual" => {
+                if en {
+                    "MANUAL"
+                } else {
+                    "你接管"
+                }
+            }
+            "error" => {
+                if en {
+                    "ERROR"
+                } else {
+                    "错误"
+                }
+            }
+            _ => {
+                if en {
+                    "IDLE"
+                } else {
+                    "空闲"
+                }
+            }
+        };
+        label.to_string()
+    }
+
+    /// 绑定侧坞按钮：只往 channel 里塞请求
+    fn wire(&mut self, ui: &Panel) {
+        if self.wired {
+            return;
+        }
+        self.wired = true;
+        let observe_tx = self.tx.clone();
+        ui.on_set_observe(move |enabled| {
+            let _ = observe_tx.send(Request::SetCopilotObserve { enabled });
+        });
+        let pause_tx = self.tx.clone();
+        ui.on_pause_task(move || {
+            let _ = pause_tx.send(Request::AgentControl {
+                action: "pause".to_string(),
+            });
+        });
+        let takeover_tx = self.tx.clone();
+        ui.on_takeover_task(move || {
+            let _ = takeover_tx.send(Request::AgentControl {
+                action: "takeover".to_string(),
+            });
+        });
+        let handback_tx = self.tx.clone();
+        ui.on_handback_task(move || {
+            let _ = handback_tx.send(Request::AgentControl {
+                action: "handback".to_string(),
+            });
+        });
+        let allow_tx = self.tx.clone();
+        let allow_id = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+        let allow_id_ui = allow_id.clone();
+        ui.on_allow_once(move || {
+            let id = allow_id_ui.borrow().clone();
+            if !id.is_empty() {
+                let _ = allow_tx.send(Request::AgentPermissionReply {
+                    id,
+                    response: "once".to_string(),
+                });
+            }
+        });
+        let deny_tx = self.tx.clone();
+        let deny_id = allow_id.clone();
+        ui.on_deny_once(move || {
+            let id = deny_id.borrow().clone();
+            if !id.is_empty() {
+                let _ = deny_tx.send(Request::AgentPermissionReply {
+                    id,
+                    response: "reject".to_string(),
+                });
+            }
+        });
+        let log_tx = self.tx.clone();
+        ui.on_view_log(move || {
+            let _ = log_tx.send(Request::ToggleAgentConsole);
+        });
+        // 把当前 permission id 同步给回调闭包
+        self.perm_id_handle = Some(allow_id);
+    }
+
+    fn flush_actions(&mut self) {
+        while let Ok(request) = self.rx.try_recv() {
+            if let Some(client) = self.ipc.as_mut() {
+                if let Err(error) = client.send(&request) {
+                    tracing::warn!(%error, "发送侧坞请求失败");
+                    self.ipc = None;
+                    break;
+                }
+            }
+        }
+    }
+
+    /// 状态标签按语言展示，原始状态保留给配色判断
+    fn status_label(&self) -> String {
+        let en = self.lang.is_en();
+        let label = match self.status.as_str() {
+            "OFFLINE" => {
+                if en {
+                    "OFFLINE"
+                } else {
+                    "离线"
+                }
+            }
+            "READY" => {
+                if en {
+                    "READY"
+                } else {
+                    "就绪"
+                }
+            }
+            "BUSY" => {
+                if en {
+                    "BUSY"
+                } else {
+                    "处理中"
+                }
+            }
+            "ERROR" => {
+                if en {
+                    "ERROR"
+                } else {
+                    "错误"
+                }
+            }
+            "SENT" => {
+                if en {
+                    "SENT"
+                } else {
+                    "已发送"
+                }
+            }
+            other => other,
+        };
+        label.to_string()
+    }
+
+    /// 语言热切换：`~/.config/aos/locale` 变化后立即刷新界面
+    fn sync_lang(&mut self, ui: &Panel) {
+        let lang = i18n::current();
+        if lang == self.lang {
+            return;
+        }
+        self.lang = lang;
+        ui.global::<Tr>().set_en(lang.is_en());
+        // 用量提示与 READY/MISSING 也要跟着换语言，清掉缓存签名强制重建
+        self.usage_at = None;
+        self.usage_sig.clear();
+        self.refresh_usage();
+        self.render(ui);
     }
 
     /// 读取 agentd 的用量快照；返回是否需要重绘
@@ -100,13 +381,32 @@ impl PanelApp {
         let (mut usage, note) = match text.as_deref().and_then(|text| {
             serde_json::from_str::<Value>(text)
                 .ok()
-                .map(|report| usage_rows(&report))
+                .map(|report| usage_rows(&report, self.lang))
         }) {
             Some((rows, note)) => (rows, note),
-            None => (Vec::new(), "aos-agentd 未运行或尚未生成用量".to_string()),
+            None => (
+                Vec::new(),
+                if self.lang.is_en() {
+                    "aos-agentd is not running or has not produced usage yet".to_string()
+                } else {
+                    "aos-agentd 未运行或尚未生成用量".to_string()
+                },
+            ),
         };
         if let Some(item) = crash_item() {
             usage.push(item);
+        }
+        // 引擎上报的用量优先覆盖 TOKENS 行
+        if let Some((input, output, cost, sessions)) = self.engine_usage {
+            let mut value = format!("{} · {sessions} SESS", format_tokens(input + output));
+            if cost > 0.0 {
+                value.push_str(&format!(" · ${cost:.2}"));
+            }
+            if let Some(row) = usage.iter_mut().find(|row| row.label.as_str() == "TOKENS") {
+                row.value = value.into();
+            } else {
+                usage.push(usage_item("TOKENS", value));
+            }
         }
 
         let mut signature = note.clone();
@@ -134,11 +434,19 @@ impl PanelApp {
                 Ok(()) => tracing::info!(len = text.len(), "发送 Agent 提示词"),
                 Err(error) => {
                     tracing::warn!(%error, "发送提示词失败");
-                    self.detail = "IPC 发送失败".to_string();
+                    self.detail = if self.lang.is_en() {
+                        "IPC send failed".to_string()
+                    } else {
+                        "IPC 发送失败".to_string()
+                    };
                 }
             },
             None => {
-                self.detail = "IPC 未连接".to_string();
+                self.detail = if self.lang.is_en() {
+                    "IPC not connected".to_string()
+                } else {
+                    "IPC 未连接".to_string()
+                };
                 self.render(ui);
                 return;
             }
@@ -147,7 +455,11 @@ impl PanelApp {
         self.transcript.push((">".to_string(), text));
         self.query.clear();
         self.status = "SENT".to_string();
-        self.detail = "等待 Agent 回复…".to_string();
+        self.detail = if self.lang.is_en() {
+            "Waiting for the agent reply…".to_string()
+        } else {
+            "等待 Agent 回复…".to_string()
+        };
         self.render(ui);
     }
 
@@ -182,6 +494,20 @@ impl PanelApp {
         ShellAction::Continue
     }
 
+    /// 刷新真实计时；返回是否变化
+    fn tick_runtime(&mut self) -> bool {
+        let Some(since) = self.busy_since else {
+            return false;
+        };
+        let secs = since.elapsed().as_secs();
+        if secs == self.runtime_secs {
+            return false;
+        }
+        self.runtime_secs = secs;
+        self.runtime = format!("{:02}:{:02}", secs / 60, secs % 60);
+        true
+    }
+
     /// 拉取 IPC 事件，返回是否需要重绘
     fn poll_ipc(&mut self, ui: &Panel) -> bool {
         let Some(client) = self.ipc.as_mut() else {
@@ -196,17 +522,100 @@ impl PanelApp {
                     dirty = true;
                 }
                 Event::AgentReply { text } => {
-                    self.transcript.push(("::".to_string(), text));
+                    if self.stream_id.take().is_some() {
+                        if let Some(last) = self.transcript.last_mut() {
+                            last.1 = text;
+                        } else {
+                            self.transcript.push(("::".to_string(), text));
+                        }
+                    } else {
+                        self.transcript.push(("::".to_string(), text));
+                    }
+                    trim_transcript(&mut self.transcript);
+                    dirty = true;
+                }
+                Event::AgentDelta { id, text } => {
+                    if self.stream_id.as_deref() == Some(id.as_str()) {
+                        if let Some(last) = self.transcript.last_mut() {
+                            last.1.push_str(&text);
+                        }
+                    } else {
+                        self.transcript.push(("::".to_string(), text));
+                        self.stream_id = Some(id);
+                        trim_transcript(&mut self.transcript);
+                    }
+                    dirty = true;
+                }
+                Event::AgentStep {
+                    index,
+                    total,
+                    done,
+                    title,
+                    state: _,
+                } => {
+                    self.step_index = index;
+                    self.step_total = total;
+                    self.step_done = done;
+                    self.step_title = title;
+                    dirty = true;
+                }
+                Event::AgentPermission { id, title, detail } => {
+                    self.perm_id = id.clone();
+                    self.perm_title = title;
+                    self.perm_detail = detail;
+                    if let Some(handle) = &self.perm_id_handle {
+                        *handle.borrow_mut() = id;
+                    }
+                    dirty = true;
+                }
+                Event::AgentQueue { task } => {
+                    self.queue_task = task;
+                    dirty = true;
+                }
+                Event::AgentUsage {
+                    input,
+                    output,
+                    cost,
+                    sessions,
+                } => {
+                    self.engine_usage = Some((input, output, cost, sessions));
+                    // 立即重建 USAGE 区块
+                    self.usage_at = None;
+                    self.usage_sig.clear();
+                    dirty = true;
+                }
+                Event::CopilotState { mode, task, detail } => {
+                    let busy = matches!(mode.as_str(), "busy" | "waiting" | "retry");
+                    if busy && self.busy_since.is_none() {
+                        self.busy_since = Some(Instant::now());
+                        self.runtime_secs = 0;
+                    } else if !busy {
+                        self.busy_since = None;
+                        self.runtime = "00:00".to_string();
+                        self.runtime_secs = 0;
+                    }
+                    self.copilot_mode = mode;
+                    self.copilot_task = task;
+                    self.copilot_detail = detail;
+                    dirty = true;
+                }
+                Event::CopilotObserve { enabled } => {
+                    self.observe = enabled;
                     dirty = true;
                 }
                 Event::AgentPrompt { .. } => {
                     // 自己发出的提示词会回环，已在本地面板展示
                 }
-                Event::ThemeChanged { dark } => {
-                    ui.global::<Theme>().set_dark(dark);
+                Event::ThemeChanged { theme } => {
+                    aos_shell_kit::apply_theme!(ui, &theme);
                 }
                 _ => {}
             }
+        }
+        // 合成器重启会让旧连接静默失效：丢掉它，下一轮 Tick 重新订阅
+        if self.ipc.as_ref().map(IpcClient::is_closed).unwrap_or(false) {
+            tracing::warn!("合成器 IPC 已断开，准备重连");
+            self.ipc = None;
         }
         dirty
     }
@@ -216,7 +625,10 @@ impl ShellApp for PanelApp {
     type Ui = Panel;
 
     fn build_ui() -> Panel {
-        Panel::new().expect("创建 Agent 面板 UI 失败")
+        let ui = Panel::new().expect("创建 Agent 面板 UI 失败");
+        // UI 创建后立即套用界面语言
+        ui.global::<Tr>().set_en(i18n::current().is_en());
+        ui
     }
 
     fn namespace() -> &'static str {
@@ -228,7 +640,8 @@ impl ShellApp for PanelApp {
     }
 
     fn anchor() -> Anchor {
-        Anchor::TOP | Anchor::BOTTOM | Anchor::RIGHT
+        // 右侧悬浮卡片：只锚右上，不参与平铺区计算
+        Anchor::TOP | Anchor::RIGHT
     }
 
     fn exclusive_zone() -> i32 {
@@ -236,37 +649,36 @@ impl ShellApp for PanelApp {
     }
 
     fn size() -> (u32, u32) {
-        // 宽度固定，高度由合成器补全
-        (420, 0)
+        (copilot_width() as u32, copilot_height() as u32)
+    }
+
+    fn margin() -> (i32, i32, i32, i32) {
+        (BAR_HEIGHT + float_gap(), float_gap(), 0, 0)
     }
 
     fn keyboard_interactivity() -> KeyboardInteractivity {
-        KeyboardInteractivity::Exclusive
+        // 副驾常驻在右上：点击后再取键盘，启动时不抢终端的输入焦点
+        KeyboardInteractivity::OnDemand
     }
 
     fn on_event(&mut self, ui: &Panel, event: ShellEvent) -> ShellAction {
+        // 事件入口统一比对语言文件，支持运行中热切换
+        self.sync_lang(ui);
         match event {
             ShellEvent::Key {
                 keysym,
                 text,
                 modifiers,
             } => self.on_key(ui, keysym, text, modifiers),
-            ShellEvent::KeyboardFocus(true) => {
-                self.had_focus = true;
-                ShellAction::Continue
-            }
-            ShellEvent::KeyboardFocus(false) => {
-                // 失焦即关闭，避免面板压在应用上
-                if self.had_focus {
-                    ShellAction::Exit
-                } else {
-                    ShellAction::Continue
-                }
-            }
+            // 非模态侧坞失焦不退出：用户去操作别的窗口时它应继续待命
+            ShellEvent::KeyboardFocus(_) => ShellAction::Continue,
             ShellEvent::Tick => {
                 self.ensure_ipc();
+                self.wire(ui);
+                self.flush_actions();
                 let usage_dirty = self.refresh_usage();
-                if self.poll_ipc(ui) || usage_dirty {
+                let timed = self.tick_runtime();
+                if self.poll_ipc(ui) || usage_dirty || timed {
                     self.render(ui);
                 }
                 ShellAction::Continue
@@ -281,8 +693,15 @@ impl ShellApp for PanelApp {
     }
 }
 
-fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
+/// 只保留最近的对话条，流式追加时也调用
+fn trim_transcript(transcript: &mut Vec<(String, String)>) {
+    if transcript.len() > MAX_MESSAGES {
+        let drop = transcript.len() - MAX_MESSAGES;
+        transcript.drain(..drop);
+    }
+}
+
+fn main() -> anyhow::Result<()> {    tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
@@ -308,7 +727,7 @@ fn state_dir() -> Option<PathBuf> {
 }
 
 /// 从 usage.json 取展示行：首启选择优先，其次第一个已安装的 Agent
-fn usage_rows(report: &Value) -> (Vec<UsageItem>, String) {
+fn usage_rows(report: &Value, lang: Lang) -> (Vec<UsageItem>, String) {
     let selected = report
         .get("selected")
         .and_then(Value::as_str)
@@ -330,7 +749,14 @@ fn usage_rows(report: &Value) -> (Vec<UsageItem>, String) {
         .or_else(|| agents.first());
 
     let Some(agent) = chosen else {
-        return (Vec::new(), "没有可用的 Agent 配置".to_string());
+        return (
+            Vec::new(),
+            if lang.is_en() {
+                "No agent configuration available".to_string()
+            } else {
+                "没有可用的 Agent 配置".to_string()
+            },
+        );
     };
 
     let installed = agent["installed"].as_bool().unwrap_or(false);
@@ -353,7 +779,20 @@ fn usage_rows(report: &Value) -> (Vec<UsageItem>, String) {
     let mut rows = vec![
         usage_item(
             "AGENT",
-            format!("{name} · {}", if installed { "READY" } else { "MISSING" }),
+            format!(
+                "{name} · {}",
+                if installed {
+                    if lang.is_en() {
+                        "READY"
+                    } else {
+                        "就绪"
+                    }
+                } else if lang.is_en() {
+                    "MISSING"
+                } else {
+                    "未安装"
+                }
+            ),
         ),
         usage_item("ACCOUNT", account),
         usage_item("TOKENS", token_line),
@@ -408,5 +847,48 @@ fn format_tokens(tokens: u64) -> String {
         format!("{:.1}K", tokens as f64 / 1_000.0)
     } else {
         tokens.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app_in(mode: &str, detail: &str) -> PanelApp {
+        let mut app = PanelApp::new();
+        app.copilot_mode = mode.to_string();
+        app.copilot_detail = detail.to_string();
+        app.step_total = 3;
+        app.step_index = 2;
+        app.step_title = "推理".to_string();
+        app
+    }
+
+    #[test]
+    fn paused_shows_control_result_not_stale_step() {
+        let app = app_in("paused", "已暂停当前任务");
+        assert_eq!(app.step_label(), "已暂停当前任务");
+    }
+
+    #[test]
+    fn manual_shows_takeover_detail() {
+        let app = app_in("manual", "由你接管");
+        assert_eq!(app.step_label(), "由你接管");
+    }
+
+    #[test]
+    fn busy_keeps_step_line() {
+        let app = app_in("busy", "opencode 正在处理…");
+        assert_eq!(app.step_label(), "步骤 2/3 · 推理");
+    }
+
+    #[test]
+    fn paused_label_is_translated() {
+        let mut app = PanelApp::new();
+        app.copilot_mode = "paused".into();
+        app.lang = Lang::Zh;
+        assert_eq!(app.copilot_label(), "已暂停");
+        app.copilot_mode = "manual".into();
+        assert_eq!(app.copilot_label(), "你接管");
     }
 }

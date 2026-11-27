@@ -88,6 +88,18 @@ impl AgentStore {
         self.known.len()
     }
 
+    /// 最近接受的条目（新到旧，最多 `limit` 条）
+    pub fn latest(&self, limit: usize) -> Vec<StoredItem> {
+        let mut items: Vec<StoredItem> = self.known.values().cloned().collect();
+        items.sort_by(|a, b| {
+            b.accepted_at
+                .cmp(&a.accepted_at)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        items.truncate(limit);
+        items
+    }
+
     pub fn ingest(
         &mut self,
         agent: &AgentConfig,
@@ -198,6 +210,13 @@ pub struct FieldAgent {
     pub conflicts: usize,
     pub last_item: String,
     pub last_fetch: String,
+    /// 性格四轴，UI 用于雷达与节奏展示
+    pub interest: f32,
+    pub trust: f32,
+    pub rhythm: f32,
+    pub risk: f32,
+    /// 最近接受的条目（新到旧，最多 5 条）
+    pub recent: Vec<StoredItem>,
 }
 
 #[derive(Debug, Serialize)]
@@ -336,6 +355,11 @@ mod tests {
             conflicts: 0,
             last_item: "Rust 发布".into(),
             last_fetch: now(),
+            interest: 0.8,
+            trust: 0.5,
+            rhythm: 0.5,
+            risk: 0.2,
+            recent: Vec::new(),
         }];
         write_field(&dir, &agents).unwrap();
 

@@ -1,0 +1,4 @@
+#!/bin/sh
+# AOS：合成器尚未暴露 linux-dmabuf，Xwayland 的 GBM/glamor 初始化会失败。
+# 强制走 wl_shm + 软件渲染；后续接入 dmabuf 后可去掉本包装。
+exec /usr/bin/Xwayland -shm -glamor off "$@"

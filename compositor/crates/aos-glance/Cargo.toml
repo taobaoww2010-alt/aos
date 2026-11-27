@@ -1,0 +1,26 @@
+[package]
+name = "aos-glance"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "AOS 速览面板：世界时钟 / 天气 / 日历"
+
+[[bin]]
+name = "aos-glance"
+path = "src/main.rs"
+
+[dependencies]
+slint.workspace = true
+aos-shell-kit.workspace = true
+aos-ipc.workspace = true
+smithay-client-toolkit.workspace = true
+chrono.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow.workspace = true
+# 世界时钟临时切换 TZ 后调用 localtime_r
+libc.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true

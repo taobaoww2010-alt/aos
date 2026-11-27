@@ -3,9 +3,9 @@
 // 全屏半透明遮罩 + 居中面板。视觉延续顶栏的 eDEX-UI tron 风格：
 // 双层描边、四角角标、网格底纹、分段标题与方括号标签。
 
-import { Theme, CornerBrackets, GridBackdrop, Scanlines } from "../../aos-shell-kit/ui/theme.slint";
+import { Theme, Tr, CornerBrackets, GridBackdrop, Scanlines } from "../../aos-shell-kit/ui/theme.slint";
 // 供 Rust 侧通过 `ui.global::<Theme>()` 切换明暗主题
-export { Theme }
+export { Theme, Tr }
 
 export struct AppItem {
     name: string,
@@ -16,6 +16,8 @@ export component Launcher inherits Window {
     in property <string> query: "";
     in property <[AppItem]> items: [];
     in property <int> selected: 0;
+    // 过滤后的条目总数（items 只是当前可见的一页）
+    in property <int> total: 0;
 
     background: transparent;
 
@@ -107,7 +109,7 @@ export component Launcher inherits Window {
                     }
 
                     Text {
-                        text: "LAUNCHER";
+                        text: Tr.en ? "LAUNCHER" : "启动器";
                         color: Theme.accent-strong;
                         font-family: Theme.mono;
                         font-size: 12px;
@@ -117,7 +119,7 @@ export component Launcher inherits Window {
                     }
 
                     Text {
-                        text: ":: SYS_MENU";
+                        text: Tr.en ? ":: SYS_MENU" : ":: 系统菜单";
                         color: Theme.accent-dim;
                         font-family: Theme.mono;
                         font-size: 10px;
@@ -126,7 +128,9 @@ export component Launcher inherits Window {
                     }
 
                     Text {
-                        text: "[ \{root.items.length} ENTRIES ]";
+                        text: Tr.en
+                            ? "[\{root.total} ENTRIES]"
+                            : "[\{root.total} 项]";
                         color: Theme.muted;
                         font-family: Theme.mono;
                         font-size: 10px;
@@ -171,7 +175,9 @@ export component Launcher inherits Window {
                     }
 
                     Text {
-                        text: root.query == "" ? "输入应用名称" : root.query;
+                        text: root.query == ""
+                            ? (Tr.en ? "Type an app name" : "输入应用名称")
+                            : root.query;
                         color: root.query == "" ? Theme.muted : Theme.accent-strong;
                         font-family: Theme.mono;
                         font-size: 16px;
@@ -191,7 +197,7 @@ export component Launcher inherits Window {
                     }
 
                     Text {
-                        text: "[FILTER]";
+                        text: Tr.en ? "[FILTER]" : "[筛选]";
                         color: Theme.muted;
                         font-family: Theme.mono;
                         font-size: 9px;
@@ -277,7 +283,7 @@ export component Launcher inherits Window {
                     }
 
                     if root.items.length == 0 : Text {
-                        text: ":: NO MATCH";
+                        text: Tr.en ? ":: NO MATCH" : ":: 无匹配结果";
                         color: Theme.muted;
                         font-family: Theme.mono;
                         font-size: 12px;
@@ -301,7 +307,9 @@ export component Launcher inherits Window {
                 background: Theme.panel;
 
                 Text {
-                    text: "[↑↓] SELECT    [ENTER] LAUNCH    [ESC] CLOSE";
+                    text: Tr.en
+                        ? "[↑↓] SELECT    [ENTER] LAUNCH    [ESC] CLOSE"
+                        : "[↑↓] 选择    [ENTER] 启动    [ESC] 关闭";
                     color: Theme.muted;
                     font-family: Theme.mono;
                     font-size: 10px;

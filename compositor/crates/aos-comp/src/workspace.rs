@@ -1,13 +1,18 @@
 //! 工作区与窗口模型
 //!
 //! 交互语义参照 Omarchy（Hyprland）：10 个工作区、Super+数字切换、
-//! Super+Shift+数字移窗、平铺 / 浮动 / 全屏、Super+J 切换分屏方向。
-//! 合成器是工作区状态的唯一权威，Shell 进程只通过 IPC 读取。
+//! Super+Shift+数字移窗、浮动 / 全屏、Super+Tab 切换窗口顺序。
+//! 主桌面不做分屏：每个平铺窗口独占整屏，按聚焦顺序叠放，
+//! 需要多窗口并看时用浮动层。合成器是工作区状态的唯一权威，Shell 进程只通过 IPC 读取。
 
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, Rectangle, Size};
 use smithay::wayland::compositor::with_states;
 use smithay::wayland::shell::xdg::{ToplevelSurface, XdgToplevelSurfaceData};
+use smithay::xwayland::xwm::X11Surface;
+
+use crate::input::FocusTarget;
 
 /// 工作区数量（Super+1..9 与 Super+0，对应 Omarchy 的 10 个工作区）
 pub const WORKSPACE_COUNT: usize = 10;
@@ -15,26 +20,36 @@ pub const WORKSPACE_COUNT: usize = 10;
 /// 工作区切换动画时长（毫秒）
 pub const SWITCH_DURATION_MS: u128 = 220;
 
-/// 平铺窗口之间的间隙
-const GAP: i32 = 8;
-
 /// 平铺区域四周留白
 const OUTER: i32 = 8;
 
-/// 平铺方向，Super+J 切换
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Split {
-    /// 横向排布（左右分屏）
-    Row,
-    /// 纵向排布（上下分屏）
-    Column,
+/// 窗口背后的客户端表面：原生 Wayland 或 XWayland
+#[derive(Clone)]
+pub enum WindowSurface {
+    Wayland(ToplevelSurface),
+    X11(X11Surface),
+}
+
+impl WindowSurface {
+    pub fn send_close(&self) {
+        match self {
+            Self::Wayland(surface) => surface.send_close(),
+            Self::X11(surface) => {
+                if let Err(error) = surface.close() {
+                    tracing::warn!(%error, "关闭 X11 窗口失败");
+                }
+            }
+        }
+    }
 }
 
 /// 一个受管窗口
 #[derive(Clone)]
 pub struct Window {
     pub id: u32,
-    pub surface: ToplevelSurface,
+    pub surface: WindowSurface,
+    /// 对应的 Wayland surface；XWayland 窗口在 xwayland-shell 关联后取得
+    wl_surface: WlSurface,
     pub workspace: usize,
     /// 所属输出名；窗口固定在其输出上平铺
     pub output: String,
@@ -48,25 +63,89 @@ pub struct Window {
 
 impl Window {
     pub fn wl_surface(&self) -> &WlSurface {
-        self.surface.wl_surface()
+        &self.wl_surface
+    }
+
+    /// 交给键盘 / 指针焦点系统的目标
+    pub fn focus_target(&self) -> FocusTarget {
+        match &self.surface {
+            WindowSurface::Wayland(surface) => FocusTarget::Wayland(surface.wl_surface().clone()),
+            WindowSurface::X11(surface) => FocusTarget::X11(surface.clone()),
+        }
+    }
+
+    /// 下发平铺尺寸与全屏状态
+    pub fn configure(&self, size: Size<i32, Logical>, fullscreen: bool) {
+        match &self.surface {
+            WindowSurface::Wayland(surface) => {
+                surface.with_pending_state(|pending| {
+                    pending.states.set(State::Activated);
+                    if fullscreen {
+                        pending.states.set(State::Fullscreen);
+                    } else {
+                        pending.states.unset(State::Fullscreen);
+                    }
+                    pending.size = Some(size);
+                });
+                surface.send_configure();
+            }
+            WindowSurface::X11(surface) => {
+                let _ = surface.set_activated(true);
+                let _ = surface.set_fullscreen(fullscreen);
+                let _ = surface.configure(Rectangle::new(Point::from((0, 0)), size));
+            }
+        }
+    }
+
+    /// 只同步激活 / 全屏状态，不改尺寸
+    pub fn sync_state(&self, fullscreen: bool) {
+        match &self.surface {
+            WindowSurface::Wayland(surface) => {
+                surface.with_pending_state(|pending| {
+                    pending.states.set(State::Activated);
+                    if fullscreen {
+                        pending.states.set(State::Fullscreen);
+                    } else {
+                        pending.states.unset(State::Fullscreen);
+                    }
+                });
+                surface.send_configure();
+            }
+            WindowSurface::X11(surface) => {
+                let _ = surface.set_activated(true);
+                let _ = surface.set_fullscreen(fullscreen);
+            }
+        }
     }
 
     /// 客户端设置的标题
     pub fn title(&self) -> Option<String> {
-        with_states(self.surface.wl_surface(), |states| {
-            let attributes = states.data_map.get::<XdgToplevelSurfaceData>()?;
-            let attributes = attributes.lock().ok()?;
-            attributes.title.clone()
-        })
+        match &self.surface {
+            WindowSurface::Wayland(_) => with_states(&self.wl_surface, |states| {
+                let attributes = states.data_map.get::<XdgToplevelSurfaceData>()?;
+                let attributes = attributes.lock().ok()?;
+                attributes.title.clone()
+            }),
+            WindowSurface::X11(surface) => {
+                let title = surface.title();
+                (!title.is_empty()).then_some(title)
+            }
+        }
     }
 
     /// 客户端设置的 app_id
     pub fn app_id(&self) -> Option<String> {
-        with_states(self.surface.wl_surface(), |states| {
-            let attributes = states.data_map.get::<XdgToplevelSurfaceData>()?;
-            let attributes = attributes.lock().ok()?;
-            attributes.app_id.clone()
-        })
+        match &self.surface {
+            WindowSurface::Wayland(_) => with_states(&self.wl_surface, |states| {
+                let attributes = states.data_map.get::<XdgToplevelSurfaceData>()?;
+                let attributes = attributes.lock().ok()?;
+                attributes.app_id.clone()
+            }),
+            WindowSurface::X11(surface) => {
+                let class = surface.class();
+                (!class.is_empty()).then_some(class)
+            }
+        }
     }
 }
 
@@ -75,7 +154,6 @@ pub struct Workspace {
     windows: Vec<Window>,
     current: usize,
     next_id: u32,
-    split: Split,
 }
 
 impl Workspace {
@@ -84,17 +162,27 @@ impl Workspace {
             windows: Vec::new(),
             current: 0,
             next_id: 1,
-            split: Split::Row,
         }
     }
 
     /// 新窗口归属当前工作区与创建时所在的输出
     pub fn add(&mut self, surface: ToplevelSurface, output: String) -> u32 {
+        let wl_surface = surface.wl_surface().clone();
+        self.push(WindowSurface::Wayland(surface), wl_surface, output)
+    }
+
+    /// 登记一个 XWayland 窗口
+    pub fn add_x11(&mut self, surface: X11Surface, wl_surface: WlSurface, output: String) -> u32 {
+        self.push(WindowSurface::X11(surface), wl_surface, output)
+    }
+
+    fn push(&mut self, surface: WindowSurface, wl_surface: WlSurface, output: String) -> u32 {
         let id = self.next_id;
         self.next_id += 1;
         self.windows.push(Window {
             id,
             surface,
+            wl_surface,
             workspace: self.current,
             output,
             floating: false,
@@ -203,18 +291,6 @@ impl Workspace {
         window.fullscreen = !window.fullscreen;
         window.last_size = None;
         Some(window.fullscreen)
-    }
-
-    /// 切换平铺方向
-    pub fn toggle_split(&mut self) -> Split {
-        self.split = match self.split {
-            Split::Row => Split::Column,
-            Split::Column => Split::Row,
-        };
-        for window in &mut self.windows {
-            window.last_size = None;
-        }
-        self.split
     }
 
     /// 把窗口移到指定工作区
@@ -333,28 +409,10 @@ impl Workspace {
             )),
         );
 
-        let count = tiled.len() as i32;
-        if count > 0 {
-            let gap_total = GAP * (count - 1);
-            for (index, window) in tiled.iter().enumerate() {
-                let rect = match self.split {
-                    Split::Row => {
-                        let width = ((inner.size.w - gap_total) / count).max(120);
-                        Rectangle::new(
-                            Point::from((inner.loc.x + (width + GAP) * index as i32, inner.loc.y)),
-                            Size::from((width, inner.size.h)),
-                        )
-                    }
-                    Split::Column => {
-                        let height = ((inner.size.h - gap_total) / count).max(80);
-                        Rectangle::new(
-                            Point::from((inner.loc.x, inner.loc.y + (height + GAP) * index as i32)),
-                            Size::from((inner.size.w, height)),
-                        )
-                    }
-                };
-                result.push(((*window).clone(), rect));
-            }
+        // 主桌面不切分：每个平铺窗口独占整屏，按聚焦顺序叠放（最近聚焦在最上）。
+        // 需要并排查看时用浮动层（Super+T）或分到不同工作区。
+        for window in &tiled {
+            result.push(((*window).clone(), inner));
         }
 
         for (index, window) in floating.iter().enumerate() {

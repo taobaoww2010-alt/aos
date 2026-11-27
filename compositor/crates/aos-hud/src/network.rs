@@ -11,6 +11,9 @@ use std::time::Instant;
 pub struct NetSample {
     pub rx_total: f64,
     pub tx_total: f64,
+    /// 网卡累计收 / 发字节（不含 loopback）
+    pub rx_bytes: u64,
+    pub tx_bytes: u64,
 }
 
 struct Counters {
@@ -43,10 +46,14 @@ impl Sampler {
 
         let mut rx_total = 0.0;
         let mut tx_total = 0.0;
+        let mut rx_bytes = 0_u64;
+        let mut tx_bytes = 0_u64;
         for (name, current) in &counters {
             if name == "lo" {
                 continue;
             }
+            rx_bytes += current.rx;
+            tx_bytes += current.tx;
             if let Some(prev) = self.prev.get(name) {
                 rx_total += current.rx.saturating_sub(prev.rx) as f64 / elapsed;
                 tx_total += current.tx.saturating_sub(prev.tx) as f64 / elapsed;
@@ -55,7 +62,12 @@ impl Sampler {
 
         self.prev = counters;
         self.prev_at = Some(now);
-        NetSample { rx_total, tx_total }
+        NetSample {
+            rx_total,
+            tx_total,
+            rx_bytes,
+            tx_bytes,
+        }
     }
 }
 

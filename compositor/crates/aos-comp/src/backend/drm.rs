@@ -394,6 +394,11 @@ pub fn run(
         idle_loop,
     };
 
+    // XWayland 事件源挂到每帧排空的 idle 循环上
+    let dh = data.display.handle();
+    let idle_handle = data.idle_loop.handle();
+    crate::xwayland::start(&mut data.state, &dh, &idle_handle);
+
     // 会话启停
     handle
         .insert_source(
@@ -562,6 +567,13 @@ fn build_outputs(
             }
         };
 
+        // 按面板物理尺寸决定缩放倍数：高 DPI 屏若按 1:1 渲染，字号与光标都会小到看不清
+        let (mm_width, mm_height) = conn.size().unwrap_or((0, 0));
+        let scale = crate::scale::detect(
+            (mode.size().0 as u32, mode.size().1 as u32),
+            (mm_width as u32, mm_height as u32),
+        );
+
         let entry = match make_output(
             &gbm,
             gpu.node,
@@ -571,6 +583,7 @@ fn build_outputs(
             surface,
             &renderer_formats,
             cursor_size,
+            scale,
         ) {
             Ok(entry) => entry,
             Err(error) => {
@@ -583,9 +596,10 @@ fn build_outputs(
             name = entry.output.name(),
             width = mode.size().0,
             height = mode.size().1,
+            scale,
             "输出已启用"
         );
-        state.add_output(dh, entry.output.clone(), 1.0);
+        state.add_output(dh, entry.output.clone(), scale);
         gpu.outputs.insert(crtc_handle, entry);
     }
 }
@@ -611,6 +625,7 @@ fn make_output(
     surface: DrmSurface,
     renderer_formats: &smithay::backend::allocator::format::FormatSet,
     cursor_size: Size<u32, smithay::utils::Buffer>,
+    scale: f64,
 ) -> anyhow::Result<DrmOutput> {
     let name = conn.interface().as_str().to_string();
     let (mm_width, mm_height) = conn.size().unwrap_or((0, 0));
@@ -633,7 +648,7 @@ fn make_output(
     output.change_current_state(
         Some(wl_mode),
         None,
-        Some(smithay::output::Scale::Integer(1)),
+        Some(smithay::output::Scale::Integer(scale.round() as i32)),
         None,
     );
 

@@ -1,7 +1,7 @@
 [Unit]
-Description=AOS HUD 左栏（SYSTEM 监控）
-After=aos-comp.service aos-hud-bottom.service
-Requires=aos-comp.service aos-hud-bottom.service
+Description=AOS HUD 左栏（智能体场）
+After=aos-comp.service
+Requires=aos-comp.service
 PartOf=aos-shell.target
 
 [Service]

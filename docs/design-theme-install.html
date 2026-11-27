@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>AOS 社区主题安装 · 设计稿</title>
+<style>
+  :root{
+    --base: clamp(12px, 1.55vh, 16px);
+    --display: calc(var(--base) * 2.4);
+    --title: calc(var(--base) * 1.6);
+    --body: var(--base);
+    --meta: max(11px, calc(var(--base) * 0.9));
+    --data: calc(var(--base) * 0.95);
+    --u: clamp(6px, 0.85vh, 10px);
+    --s1: var(--u); --s2: calc(var(--u) * 2); --s3: calc(var(--u) * 3);
+    --radius: calc(var(--base) * 0.55);
+    --serif: "Songti SC", "Noto Serif CJK SC", serif;
+    --ui: "PingFang SC", "Noto Sans CJK SC", sans-serif;
+    --mono: "IBM Plex Mono", "SF Mono", Menlo, monospace;
+    --ink:#e6e8ee; --dim:#8a93a6; --line:#2a3140; --faint:#1c2230;
+    --bg:#0b0e14; --panel:#0f1218; --signal:#f0b45f; --ok:#9ece6a; --warn:#e0af68; --bad:#f7768e;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{font-family:var(--ui); font-size:var(--body); line-height:1.5; color:var(--ink);
+    background:var(--bg); overflow:hidden; -webkit-font-smoothing:antialiased}
+
+  /* 背景：虚化的主题画廊 */
+  .backdrop{position:fixed; inset:0;
+    background:
+      radial-gradient(900px 500px at 70% 5%, rgba(125,207,255,.06), transparent 60%),
+      radial-gradient(700px 420px at 12% 95%, rgba(240,180,95,.05), transparent 60%),
+      var(--bg)}
+  .ghost-gallery{
+    position:fixed; inset:5vh 6vw; border:1px solid var(--faint); border-radius:calc(var(--radius)*1.4);
+    background:rgba(12,16,23,.9); filter:blur(3px); opacity:.5;
+    display:grid; grid-template-columns:repeat(4,1fr); gap:var(--s2); padding:var(--s3);
+  }
+  .ghost-gallery div{border:1px solid var(--faint); border-radius:calc(var(--radius)*1.1);
+    background:linear-gradient(160deg, #141a24, #0a0d13); height:calc(var(--u)*10)}
+  .veil{position:fixed; inset:0; background:rgba(6,9,14,.62); backdrop-filter:blur(5px)}
+
+  /* 安装弹层 */
+  .modal{
+    position:fixed; z-index:3; left:50%; top:50%; transform:translate(-50%,-50%);
+    width:min(46vw, 720px); min-width:560px;
+    background:linear-gradient(180deg, rgba(19,24,33,.99), rgba(11,14,20,.99));
+    border:1px solid var(--line); border-radius:calc(var(--radius)*1.3);
+    box-shadow:0 40px 120px rgba(0,0,0,.7); overflow:hidden;
+    display:flex; flex-direction:column;
+  }
+  .m-head{padding:var(--s3) var(--s3) var(--s2); border-bottom:1px solid var(--faint);
+    display:flex; align-items:flex-end; gap:var(--s2)}
+  .m-head h1{font-family:var(--serif); font-size:var(--title); font-weight:600}
+  .m-head .sub{color:var(--dim); font-size:var(--meta); padding-bottom:3px}
+  .m-head .esc{margin-left:auto; font-family:var(--mono); font-size:var(--meta); color:var(--dim);
+    border:1px solid var(--line); border-radius:4px; padding:1px 7px}
+
+  .m-body{padding:var(--s3); display:flex; flex-direction:column; gap:var(--s2)}
+
+  .url-row{display:flex; gap:var(--s1)}
+  .url{
+    flex:1; height:calc(var(--u)*4.2); border:1px solid var(--line);
+    border-radius:calc(var(--radius)*.9); background:rgba(8,11,16,.8);
+    display:flex; align-items:center; padding:0 var(--s2); gap:var(--s1);
+    font-family:var(--mono); font-size:var(--data); color:var(--ink);
+  }
+  .url .ph{color:var(--dim)}
+  .url .caret{width:1px; height:1.1em; background:var(--signal)}
+  .fetch{
+    height:calc(var(--u)*4.2); padding:0 var(--s2); border-radius:calc(var(--radius)*.9);
+    border:1px solid var(--line); background:transparent; color:var(--ink);
+    font-family:var(--ui); font-size:var(--meta);
+  }
+
+  .steps{display:flex; align-items:center; gap:var(--s1); font-size:var(--meta); color:var(--dim)}
+  .step{display:flex; align-items:center; gap:5px}
+  .step .dot{width:7px; height:7px; border-radius:50%; background:var(--faint)}
+  .step.done .dot{background:var(--ok)}
+  .step.on .dot{background:var(--signal); box-shadow:0 0 0 3px rgba(240,180,95,.12)}
+  .step.on{color:var(--ink)}
+  .sep{flex:1; height:1px; background:var(--faint)}
+
+  .preview-row{display:flex; gap:var(--s2)}
+  .thumb{
+    width:38%; aspect-ratio:16/10; border:1px solid var(--line);
+    border-radius:calc(var(--radius)); background:linear-gradient(160deg,#1c2431,#0a0d13);
+    position:relative; overflow:hidden; flex:0 0 auto;
+  }
+  .thumb .mini{position:absolute; inset:14% 12% 0; border:1px solid rgba(255,255,255,.10);
+    border-top-left-radius:5px; border-top-right-radius:5px; background:rgba(8,10,15,.7);
+    display:flex; flex-direction:column}
+  .thumb .mbar{height:10%; background:rgba(255,255,255,.06)}
+  .thumb .mrow{flex:1; display:flex}
+  .thumb .rail{width:26%; border-right:1px solid rgba(255,255,255,.08); padding:4px 3px}
+  .thumb .rail i{display:block; height:2px; background:var(--signal); width:60%; border-radius:2px}
+  .thumb .main{flex:1; padding:4px; display:flex; gap:3px}
+  .thumb .win{flex:1; border:1px solid rgba(255,255,255,.10); border-radius:2px}
+  .thumb .over{width:30%; border:1px solid rgba(240,180,95,.5); border-radius:3px}
+
+  .meta{flex:1; display:flex; flex-direction:column; gap:calc(var(--u)*.5)}
+  .meta .name{font-family:var(--serif); font-size:calc(var(--base)*1.25); font-weight:600}
+  .meta .row{display:flex; justify-content:space-between; font-size:var(--meta)}
+  .meta .k{color:var(--dim)}
+  .meta .v{font-family:var(--mono); color:var(--ink)}
+  .pill{font-family:var(--mono); font-size:max(11px,calc(var(--base)*.75)); color:var(--dim);
+    border:1px solid var(--line); border-radius:999px; padding:1px 7px}
+
+  /* 校验清单 */
+  .checks{border:1px solid var(--faint); border-radius:calc(var(--radius)); background:rgba(8,11,16,.5);
+    padding:var(--s2); display:flex; flex-direction:column; gap:calc(var(--u)*.7)}
+  .checks .h{font-size:var(--meta); color:var(--dim); margin-bottom:2px}
+  .check-row{display:flex; align-items:baseline; gap:var(--s1); font-size:var(--meta)}
+  .check-row .ok{color:var(--ok); font-family:var(--mono)}
+  .check-row .no{color:var(--bad); font-family:var(--mono)}
+  .check-row .t{color:var(--ink)}
+  .check-row .d{color:var(--dim); margin-left:auto; font-family:var(--mono); font-size:max(11px,calc(var(--base)*.75))}
+
+  .note{display:flex; gap:var(--s1); align-items:baseline; font-size:var(--meta); color:var(--dim)}
+  .note b{color:var(--warn); font-weight:500; white-space:nowrap}
+
+  .m-foot{display:flex; gap:var(--s1); padding:var(--s2) var(--s3) var(--s3)}
+  .btn{
+    height:calc(var(--u)*4); border-radius:calc(var(--radius)*.9);
+    border:1px solid var(--line); background:transparent; color:var(--ink);
+    font-family:var(--ui); font-size:var(--meta); padding:0 var(--s2);
+  }
+  .btn.primary{flex:1; border-color:var(--signal); background:var(--signal); color:#0b0e14; font-weight:500}
+  .btn.ghost{color:var(--dim)}
+</style>
+</head>
+<body>
+<div class="backdrop"></div>
+<div class="ghost-gallery">
+  <div></div><div></div><div></div><div></div>
+  <div></div><div></div><div></div><div></div>
+  <div></div><div></div><div></div><div></div>
+</div>
+<div class="veil"></div>
+
+<div class="modal">
+  <div class="m-head">
+    <h1>安装社区主题</h1>
+    <div class="sub">从 Git 仓库拉取 · 只保留外观</div>
+    <span class="esc">Esc</span>
+  </div>
+
+  <div class="m-body">
+    <div class="url-row">
+      <div class="url">
+        <span class="ph">https://github.com/</span>
+        <span>leaflessbranch/aos-midnight-theme</span>
+        <span class="caret"></span>
+      </div>
+      <button class="fetch">重新校验</button>
+    </div>
+
+    <div class="steps">
+      <div class="step done"><span class="dot"></span>拉取仓库</div>
+      <div class="sep"></div>
+      <div class="step done"><span class="dot"></span>校验内容</div>
+      <div class="sep"></div>
+      <div class="step on"><span class="dot"></span>预览</div>
+      <div class="sep"></div>
+      <div class="step"><span class="dot"></span>安装</div>
+    </div>
+
+    <div class="preview-row">
+      <div class="thumb">
+        <div class="mini">
+          <div class="mbar"></div>
+          <div class="mrow"><div class="rail"><i></i></div>
+            <div class="main"><div class="win"></div><div class="over"></div></div></div>
+        </div>
+      </div>
+      <div class="meta">
+        <div class="name">Midnight</div>
+        <div class="row"><span class="k">作者</span><span class="v">leaflessbranch</span></div>
+        <div class="row"><span class="k">变体</span><span class="v">暗 / 明</span></div>
+        <div class="row"><span class="k">大小</span><span class="v">2.4 MB</span></div>
+        <div class="row"><span class="k">许可</span><span class="v">MIT</span></div>
+        <div class="row" style="margin-top:2px"><span class="pill">colors.toml</span><span class="pill">wallpapers ×3</span></div>
+      </div>
+    </div>
+
+    <div class="checks">
+      <div class="h">安装前校验</div>
+      <div class="check-row"><span class="ok">✓</span><span class="t">主题名合法</span><span class="d">midnight</span></div>
+      <div class="check-row"><span class="ok">✓</span><span class="t">色板完整（16 色 ANSI + 语义色）</span><span class="d">colors.toml</span></div>
+      <div class="check-row"><span class="ok">✓</span><span class="t">壁纸与预览图</span><span class="d">3 张 · webp</span></div>
+      <div class="check-row"><span class="no">✕</span><span class="t">可执行内容（.sh / .lua / 终端配置 / vscode.json）</span><span class="d">已剔除 2 个</span></div>
+    </div>
+
+    <div class="note">
+      <b>安全原则</b>
+      <span>安装别人的主题只会改变外观，不会改变系统运行什么。可执行文件一律丢弃，其余配置在你机器上重新生成。</span>
+    </div>
+  </div>
+
+  <div class="m-foot">
+    <button class="btn ghost">查看文件清单</button>
+    <button class="btn primary">安装 Midnight</button>
+    <button class="btn">取消</button>
+  </div>
+</div>
+</body>
+</html>

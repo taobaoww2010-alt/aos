@@ -17,6 +17,9 @@ fuzzel
 xdg-desktop-portal
 xdg-desktop-portal-wlr
 xwayland-satellite
+xorg-x11-server-Xwayland
+xterm
+xclip
 
 # 图形与字体
 mesa-dri-drivers
@@ -32,9 +35,10 @@ slurp
 wf-recorder
 brightnessctl
 
-# 默认应用（P0-8）：浏览器 / 文件 / 办公 / 播放 / 图片 / 磁盘
+# 默认应用（P0-8）：浏览器 / 文件 / 文本 / 办公 / 播放 / 图片 / 磁盘
 chromium
 nautilus
+gnome-text-editor
 libreoffice-writer
 libreoffice-calc
 libreoffice-impress

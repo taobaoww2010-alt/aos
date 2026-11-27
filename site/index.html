@@ -9,8 +9,16 @@
 <meta property="og:description" content="自研 Rust 合成器、原子镜像更新、Agent 星座。AOS 0.1 正在成型。" />
 <meta property="og:type" content="website" />
 <meta name="theme-color" content="#1a1b26" id="metaTheme" />
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2313141c'/%3E%3Cpath d='M9 23 16 9l7 14' stroke='%237dcfff' stroke-width='2' fill='none'/%3E%3Cpath d='M12 19h8' stroke='%237dcfff' stroke-width='2'/%3E%3C/svg%3E" />
-<link rel="stylesheet" href="assets/css/style.css" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2313141c'/%3E%3Cpath d='M9 23 16 9l7 14' stroke='%237dcfff' stroke-width='2' fill='none'/%3E%3Cpath d='M12 19h8' stroke='%237dcfff' stroke-width='2' fill='none'/%3E%3C/svg%3E" />
+<!-- 字体自托管：Geist 负责正文与标题，JetBrains Mono 负责终端/标签 -->
+<link rel="preload" href="assets/fonts/geist.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="stylesheet" href="assets/css/style.css?v=20261119" />
+<noscript>
+  <style>
+    .reveal, .stagger { opacity: 1 !important; transform: none !important; }
+    .typed::after { display: none !important; }
+  </style>
+</noscript>
 <script>
   try {
     var saved = localStorage.getItem('aos-theme');
@@ -29,8 +37,13 @@
       <a href="#about">关于</a>
       <a href="#interface">界面</a>
       <a href="#features">特性</a>
-      <a href="#architecture">架构</a>
+      <a href="#plugins">插件</a>
+      <a href="#agents">Agent</a>
+      <a href="#themes">主题</a>
+      <a href="#developers">开发者</a>
+      <a href="#channels">通道</a>
       <a href="#roadmap">路线图</a>
+      <a href="#community">社区</a>
     </nav>
     <div class="hdr__right">
       <button class="theme-btn" id="themeBtn" type="button" aria-label="切换主题，快捷键 T">
@@ -39,9 +52,44 @@
         <kbd>T</kbd>
       </button>
       <a class="btn btn--primary btn--sm" href="#install">获取 AOS</a>
+      <button class="hdr__burger" id="menuBtn" type="button" aria-label="打开菜单" aria-expanded="false" aria-controls="drawer">
+        <span aria-hidden="true"></span><span aria-hidden="true"></span>
+      </button>
     </div>
   </div>
 </header>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__backdrop" data-close="1"></div>
+  <div class="drawer__panel" role="dialog" aria-modal="true" aria-label="站点导航">
+    <div class="drawer__head">
+      <span>AOS // MENU</span>
+      <button class="drawer__close" id="drawerClose" type="button" aria-label="关闭菜单">×</button>
+    </div>
+    <nav class="drawer__nav" aria-label="移动端导航">
+      <a href="#about">关于</a>
+      <a href="#interface">界面</a>
+      <a href="#features">特性</a>
+      <a href="#plugins">插件</a>
+      <a href="#agents">Agent</a>
+      <a href="#themes">主题</a>
+      <a href="#developers">开发者</a>
+      <a href="#channels">通道</a>
+      <a href="#architecture">架构</a>
+      <a href="#roadmap">路线图</a>
+      <a href="#install">下载 1.1</a>
+      <a href="#community">社区</a>
+    </nav>
+    <div class="drawer__foot">
+      <button class="theme-btn" id="themeBtnMobile" type="button">
+        <span class="theme-btn__label">主题</span>
+        <span class="theme-btn__name" id="themeNameMobile">Tokyo Night</span>
+        <kbd>T</kbd>
+      </button>
+      <a class="btn btn--primary" href="#install">获取 AOS</a>
+    </div>
+  </div>
+</div>
 
 <main id="home">
   <!-- HERO -->
@@ -49,7 +97,7 @@
     <div class="hero__top">
       <a class="pill" href="#roadmap">
         <span class="pill__dot" aria-hidden="true"></span>
-        AOS 0.1 · M6 夜间构建 · 加密安装验收中
+        AOS 1.1 · ISO 安装 · 默认 LUKS 加密 · 2–5 分钟离线装好
         <span class="pill__arrow" aria-hidden="true">→</span>
       </a>
       <div class="wordmark" aria-hidden="true"><span>AOS</span></div>
@@ -76,7 +124,7 @@
 
     <div class="hero__media reveal">
       <figure class="media">
-        <img src="assets/img/desktop.png" alt="AOS 桌面：顶栏页签、左侧 Agent 星座与知识流、中间终端、底栏文件浏览器" width="1024" height="768" />
+        <img src="assets/img/desktop.svg" alt="AOS 桌面：顶栏页签、左侧 Agent 星座与知识流、中间终端、底栏文件浏览器" width="1600" height="1000" />
         <figcaption>
           <span>AOS DESKTOP · M6 NIGHTLY</span>
           <span>QEMU / 1024×768</span>
@@ -115,7 +163,7 @@
   </section>
 
   <!-- INTERFACE -->
-  <section class="sec sec--band" id="interface">
+  <section class="sec" id="interface">
     <div class="wrap">
       <div class="sec__head">
         <p class="kicker">02 / 界面</p>
@@ -133,7 +181,7 @@
 
         <div class="showcase__stage">
           <div class="shot is-active" id="panel-desktop" role="tabpanel" aria-labelledby="tab-desktop">
-            <img src="assets/img/desktop.png" alt="AOS 桌面全貌" width="1024" height="768" loading="lazy" />
+            <img src="assets/img/desktop.svg" alt="AOS 桌面全貌" width="1600" height="1000" loading="lazy" />
             <div class="shot__note">
               <p class="shot__id">DESKTOP / 01</p>
               <h3>桌面即工作台</h3>
@@ -141,7 +189,7 @@
             </div>
           </div>
           <div class="shot" id="panel-welcome" role="tabpanel" aria-labelledby="tab-welcome" hidden>
-            <img src="assets/img/welcome.png" alt="AOS 首启向导，选择主题与默认 Agent" width="1024" height="768" loading="lazy" />
+            <img src="assets/img/welcome.svg" alt="AOS 首启向导，选择主题与默认 Agent" width="1600" height="1000" loading="lazy" />
             <div class="shot__note">
               <p class="shot__id">FIRST RUN / 02</p>
               <h3>首次开机，两步就位</h3>
@@ -149,7 +197,7 @@
             </div>
           </div>
           <div class="shot shot--narrow" id="panel-agent" role="tabpanel" aria-labelledby="tab-agent" hidden>
-            <img src="assets/img/agent.png" alt="AOS Agent 详情面板：ATLAS 编排器、任务进度、四轴性格与权限" width="413" height="656" loading="lazy" />
+            <img src="assets/img/agent.svg" alt="AOS Agent 详情面板：ATLAS 编排器、任务进度、四轴性格与权限" width="700" height="1080" loading="lazy" />
             <div class="shot__note">
               <p class="shot__id">AGENT FIELD / 03</p>
               <h3>Agent 现场，不是聊天框</h3>
@@ -157,7 +205,7 @@
             </div>
           </div>
           <div class="shot" id="panel-menu" role="tabpanel" aria-labelledby="tab-menu" hidden>
-            <img src="assets/img/menu.png" alt="AOS 命令菜单，含 INSTALL / SETUP / UPDATE / TRIGGER 四组" width="1024" height="768" loading="lazy" />
+            <img src="assets/img/menu.svg" alt="AOS 命令菜单，含 INSTALL / SETUP / UPDATE / TRIGGER 四组" width="1600" height="1000" loading="lazy" />
             <div class="shot__note">
               <p class="shot__id">COMMAND MENU / 04</p>
               <h3>一个入口，四个分组</h3>
@@ -211,7 +259,7 @@
         <article class="feat reveal" style="--d:.2s">
           <p class="feat__id">06</p>
           <h3>安全是默认值</h3>
-          <p>firewalld 默认拒绝入站，SSH 默认关闭、按需一键开启，安装即 LUKS 全盘加密，sudo 可限时免密。</p>
+          <p>firewalld 默认拒绝入站，SSH 默认关闭、按需一键开启，sudo 可限时免密。</p>
           <p class="feat__tags"><span>FIREWALLD</span><span>LUKS</span><span>SSH OFF</span></p>
         </article>
       </div>
@@ -223,12 +271,62 @@
     </div>
   </section>
 
+  <!-- PLUGINS -->
+  <section class="sec" id="plugins">
+    <div class="wrap">
+      <div class="sec__head">
+        <p class="kicker">04 / 插件</p>
+        <h2 class="h2">每个部件，都能换一个</h2>
+        <p class="sec__lede">AOS 把选择权留给你。Agent、主题、终端、Shell 组件都是可替换的部件，不是写死的答案。找到想要的，装上；不合适，换掉。</p>
+      </div>
+
+      <div class="feat-grid">
+        <article class="feat reveal">
+          <p class="feat__id">PLUGIN / 01</p>
+          <h3>Agent 插槽</h3>
+          <p>首启选择默认 Agent，之后随时在 SETUP 菜单更换。编排器、侦察兵、执行者各司其职，也可以接上你自己的。</p>
+          <p class="feat__tags"><span>ATLAS</span><span>SCOUT</span><span>MAKER</span></p>
+        </article>
+        <article class="feat reveal" style="--d:.04s">
+          <p class="feat__id">PLUGIN / 02</p>
+          <h3>主题引擎</h3>
+          <p>一套主题同时改掉终端、栏、通知与壁纸。内置 8 套，按 <kbd>T</kbd> 轮换，配置文件是纯文本，Agent 也能替你写一套。</p>
+          <p class="feat__tags"><span>8 THEMES</span><span>TEXT CONFIG</span></p>
+        </article>
+        <article class="feat reveal" style="--d:.08s">
+          <p class="feat__id">PLUGIN / 03</p>
+          <h3>终端与 Shell</h3>
+          <p>终端、状态栏、启动器都是独立组件。换掉任何一个，键盘快捷键保持不变，工作台不会因为改了一个部件而散架。</p>
+          <p class="feat__tags"><span>TERMINAL</span><span>BAR</span><span>LAUNCHER</span></p>
+        </article>
+        <article class="feat reveal" style="--d:.12s">
+          <p class="feat__id">PLUGIN / 04</p>
+          <h3>命令菜单</h3>
+          <p><kbd>Super</kbd> + <kbd>Space</kbd> 一个入口，安装、设置、更新、触发四组动作。新装的组件会自己注册进来，不需要手动改菜单。</p>
+          <p class="feat__tags"><span>INSTALL</span><span>SETUP</span><span>UPDATE</span><span>TRIGGER</span></p>
+        </article>
+        <article class="feat reveal" style="--d:.16s">
+          <p class="feat__id">PLUGIN / 05</p>
+          <h3>更新通道</h3>
+          <p>stable 与 edge 两条通道随时切换。每次更新都是整块镜像替换，升级失败一条命令回到上一版，不会因为装错插件把系统弄坏。</p>
+          <p class="feat__tags"><span>BOOTC</span><span>ATOMIC</span><span>ROLLBACK</span></p>
+        </article>
+      </div>
+
+      <div class="theme-note reveal">
+        <span class="theme-note__dot" aria-hidden="true"></span>
+        所有部件通过纯文本配置连接 —— 你能读，也能改，Agent 同样能读、能改。
+      </div>
+    </div>
+  </section>
+
+
   <!-- AGENT -->
-  <section class="sec sec--band" id="agents">
+  <section class="sec" id="agents">
     <div class="wrap">
       <div class="split split--media">
         <div>
-          <p class="kicker">04 / AGENT</p>
+          <p class="kicker">05 / AGENT</p>
           <h2 class="h2">Agent 应该在系统里，而不是浏览器标签里</h2>
           <div class="agent-points">
             <div><h3>首启就选</h3><p>开箱选择默认 Agent——Claude、Codex、OpenCode 或 Qwen，登录后直接开始工作。</p></div>
@@ -237,9 +335,265 @@
           </div>
         </div>
         <figure class="media media--portrait reveal">
-          <img src="assets/img/agent.png" alt="Agent 详情面板" width="413" height="656" loading="lazy" />
+          <img src="assets/img/agent.svg" alt="Agent 详情面板" width="700" height="1080" loading="lazy" />
           <figcaption><span>AGENT / ATLAS</span><span>72% CTX</span></figcaption>
         </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- THEMES -->
+  <section class="sec" id="themes">
+    <div class="wrap">
+      <div class="sec__head">
+        <p class="kicker">06 / 主题</p>
+        <h2 class="h2">换一个主题，整个系统跟着换</h2>
+        <p class="sec__lede">主题会同时改掉终端、状态栏、通知与壁纸。这个网站也穿同一套主题 —— 点一个试试，或者按 <kbd>T</kbd> 轮换。</p>
+      </div>
+
+      <div class="swatches reveal" id="themeGallery" role="group" aria-label="选择主题">
+        <button class="swatch is-active" type="button" data-theme-id="tokyo-night" aria-pressed="true">
+          <span class="swatch__colors" style="--c1:#1a1b26;--c2:#7dcfff;--c3:#bb9af7"></span>
+          <span class="swatch__name">Tokyo Night</span>
+        </button>
+        <button class="swatch" type="button" data-theme-id="mocha" aria-pressed="false">
+          <span class="swatch__colors" style="--c1:#1e1e2e;--c2:#89dceb;--c3:#cba6f7"></span>
+          <span class="swatch__name">Catppuccin Mocha</span>
+        </button>
+        <button class="swatch" type="button" data-theme-id="gruvbox" aria-pressed="false">
+          <span class="swatch__colors" style="--c1:#282828;--c2:#83a598;--c3:#fabd2f"></span>
+          <span class="swatch__name">Gruvbox</span>
+        </button>
+        <button class="swatch" type="button" data-theme-id="latte" aria-pressed="false">
+          <span class="swatch__colors" style="--c1:#eff1f5;--c2:#1e66f5;--c3:#8839ef"></span>
+          <span class="swatch__name">Catppuccin Latte</span>
+        </button>
+        <button class="swatch" type="button" data-theme-id="rose" aria-pressed="false">
+          <span class="swatch__colors" style="--c1:#fde8e3;--c2:#e3566b;--c3:#40a02b"></span>
+          <span class="swatch__name">Catppuccin Rose</span>
+        </button>
+        <button class="swatch" type="button" data-theme-id="everforest" aria-pressed="false">
+          <span class="swatch__colors" style="--c1:#2d353b;--c2:#a7c080;--c3:#83c092"></span>
+          <span class="swatch__name">Everforest</span>
+        </button>
+        <button class="swatch" type="button" data-theme-id="dracula" aria-pressed="false">
+          <span class="swatch__colors" style="--c1:#282a36;--c2:#bd93f9;--c3:#50fa7b"></span>
+          <span class="swatch__name">Dracula</span>
+        </button>
+        <button class="swatch" type="button" data-theme-id="nord" aria-pressed="false">
+          <span class="swatch__colors" style="--c1:#2e3440;--c2:#88c0d0;--c3:#a3be8c"></span>
+          <span class="swatch__name">Nord</span>
+        </button>
+      </div>
+
+      <div class="theme-note reveal">
+        <span class="theme-note__dot" aria-hidden="true"></span>
+        当前主题：<b id="themeNoteGallery">Tokyo Night</b> · 主题是纯文本文件，喜欢的话可以让 Agent 照着你的配色再写一套。
+      </div>
+    </div>
+  </section>
+
+  <!-- DEVELOPERS -->
+  <section class="sec" id="developers">
+    <div class="wrap">
+      <div class="sec__head">
+        <p class="kicker">07 / 开发者</p>
+        <h2 class="h2">为写代码的人，留一台看得懂的电脑</h2>
+        <p class="sec__lede">你熟悉的工具，装好就能一起工作。带上项目，选顺手的编辑器与终端，直接开工。系统本身也是透明的：配置是文本，过程能查，改坏了能退回去。</p>
+      </div>
+
+      <div class="agent-points reveal">
+        <div>
+          <h3>你的编辑器，你说了算</h3>
+          <p>默认 Neovim，其他编辑器随时可装并设为系统默认。配置全部是纯文本，放在看得见的地方，Agent 可以直接读懂并修改。</p>
+        </div>
+        <div>
+          <h3>你的语言栈，各取所需</h3>
+          <p>Rust、Node、Python、Go 等开发环境从菜单安装，版本按项目隔离。每个项目用它需要的那套，不会互相打架。</p>
+        </div>
+        <div>
+          <h3>你的终端，快捷键不变</h3>
+          <p>终端与 Shell 是独立部件，换掉默认终端后键盘映射保持一致。工具链、会话管理、容器与版本控制工具一并可用。</p>
+        </div>
+      </div>
+
+      <div class="theme-note reveal">
+        <span class="theme-note__dot" aria-hidden="true"></span>
+        还准备了不少顺手的东西：会话保持 · 容器工具 · Git 图形界面 · 系统监控
+      </div>
+    </div>
+  </section>
+
+
+
+  <!-- PRINCIPLE -->
+  <section class="sec" id="principle">
+    <div class="wrap">
+      <div class="sec__head">
+        <p class="kicker">08 / 原则</p>
+        <h2 class="h2">用户永远握着方向盘</h2>
+        <p class="sec__lede">智能体是副驾，不是自动驾驶。传统操作是主路径，智能体是加速器和兜底。</p>
+      </div>
+      <blockquote class="creed reveal">
+        <span class="creed__mark" aria-hidden="true">◈</span>
+        <p>用户想自己干的时候，它必须<span class="creed__dim">消失得干干净净</span>；用户想委托的时候，它必须<span class="creed__lit">交代得明明白白</span>。</p>
+      </blockquote>
+      <div class="modes">
+        <article class="mode reveal">
+          <p class="mode__id">01 / 用户驱动</p>
+          <h3>直操模式</h3>
+          <p>聊天、浏览、看视频、写代码。界面就是普通桌面，快捷键、窗口、鼠标全部照旧。</p>
+        </article>
+        <article class="mode reveal" style="--d:.05s">
+          <p class="mode__id">02 / 智能体驱动</p>
+          <h3>委托模式</h3>
+          <p>用户说目标，智能体在后台或独立工作区执行。你把事情交出去，不必盯着它做。</p>
+        </article>
+        <article class="mode reveal" style="--d:.1s">
+          <p class="mode__id">03 / 并肩协作</p>
+          <h3>混合模式</h3>
+          <p>你在做自己的事，智能体在旁边做辅助——摘要、整理、盯着某个变化。</p>
+        </article>
+      </div>
+      <p class="mode__foot reveal">三种模式并存，而非二选一。切换只靠一个动作，不打开另一个「AI 应用」。</p>
+    </div>
+  </section>
+
+  <!-- BOUNDARIES -->
+  <section class="sec" id="boundaries">
+    <div class="wrap">
+      <div class="sec__head">
+        <p class="kicker">09 / 边界</p>
+        <h2 class="h2">按场景划边界</h2>
+        <p class="sec__lede">每个场景里，什么归你、什么归它、哪条线不能碰，都提前写清楚。</p>
+      </div>
+      <div class="bounds reveal">
+        <div class="bounds__head"><span>场景</span><span>用户自己做</span><span>智能体的角色</span><span>红线</span></div>
+        <div class="bounds__row"><span class="bounds__scene">聊天软件</span><span>读消息、回复</span><span>起草回复、汇总未读、提取待办</span><span class="bounds__red">不自动发送，不替你说话</span></div>
+        <div class="bounds__row"><span class="bounds__scene">浏览网页</span><span>自己点、自己看</span><span>侧栏摘要、对比标签页、收集资料</span><span class="bounds__red">不抢标签页、不改你的浏览路径</span></div>
+        <div class="bounds__row"><span class="bounds__scene">看视频</span><span>全屏沉浸</span><span>生成章节 / 笔记、自动勿扰</span><span class="bounds__red">完全不打扰，不弹任何东西</span></div>
+        <div class="bounds__row"><span class="bounds__scene">写代码 / 文档</span><span>自己编辑</span><span>建议、检查、批量改写（需确认）</span><span class="bounds__red">不注入键盘输入到焦点窗口</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- RULES -->
+  <section class="sec" id="rules">
+    <div class="wrap">
+      <div class="sec__head">
+        <p class="kicker">10 / 规则</p>
+        <h2 class="h2">四条铁律</h2>
+        <p class="sec__lede">这些不是建议，是写进系统的行为约束。</p>
+      </div>
+      <ol class="rules">
+        <li class="reveal"><span class="rules__n">01</span><div><h3>不抢焦点</h3><p>智能体的任何动作都不能移动光标、切换窗口、抢键盘。用户正在输入时，它只能排队。</p></div></li>
+        <li class="reveal" style="--d:.04s"><span class="rules__n">02</span><div><h3>观察需要授权且可见</h3><p>读取当前窗口内容要按应用 / 工作区显式开启，顶栏有「观察中」指示，随时可关。默认不读。</p></div></li>
+        <li class="reveal" style="--d:.08s"><span class="rules__n">03</span><div><h3>打扰分级</h3><p>状态条 → 徽标 → 轻提示 → 模态，只有不可逆操作才允许最后一级；全屏视频 / 游戏自动进入勿扰。</p></div></li>
+        <li class="reveal" style="--d:.12s"><span class="rules__n">04</span><div><h3>随时接管</h3><p>任务卡常驻「暂停 / 我来 / 交还」，一个快捷键就能拿回控制权。它必须立刻让出，不许「等这一步做完」。</p></div></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- WORKSPACE -->
+  <section class="sec" id="workspace">
+    <div class="wrap">
+      <div class="sec__head">
+        <p class="kicker">11 / 工作区</p>
+        <h2 class="h2">把「工作区」变成契约</h2>
+        <p class="sec__lede">你永远知道哪块是自己的地盘，不需要靠自律去防着它。</p>
+      </div>
+      <div class="zones">
+        <article class="zone reveal">
+          <p class="zone__label">HUMAN / 人类工作区</p>
+          <h3>你的地盘</h3>
+          <p>智能体默认只读或不可见，你完全自主。</p>
+        </article>
+        <div class="zone__flow" aria-hidden="true">⇄</div>
+        <article class="zone zone--agent reveal" style="--d:.06s">
+          <p class="zone__label">AGENT / 智能体工作区</p>
+          <h3>它的地盘</h3>
+          <p>它在那儿开窗口、跑流程、整理资料，随便折腾。</p>
+        </article>
+      </div>
+      <p class="zone__foot reveal">流动是显式的：把任务从 A 拖到 B、或说「你来接着做」，才发生交接。</p>
+
+      <div class="forms">
+        <p class="forms__title">AOS 上的具体形态</p>
+        <div class="forms__grid">
+          <div class="form reveal"><span class="form__i">01</span><p><b>唤起式意图栏</b>不存在常驻聊天窗，用时唤起。</p></div>
+          <div class="form reveal" style="--d:.04s"><span class="form__i">02</span><p><b>非模态侧坞</b>可贴边、可隐藏，不遮挡内容。</p></div>
+          <div class="form reveal" style="--d:.08s"><span class="form__i">03</span><p><b>任务卡</b>明确状态与暂停 / 我来 / 交还按钮。</p></div>
+          <div class="form reveal" style="--d:.12s"><span class="form__i">04</span><p><b>全屏自动 DND</b>产出进入队列，退出后再提示。</p></div>
+          <div class="form reveal" style="--d:.16s"><span class="form__i">05</span><p><b>副驾状态点</b>空闲 / 观察 / 执行 / 待授权，点开即任务台。</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CHANNELS -->
+  <section class="sec" id="channels">
+    <div class="wrap">
+      <div class="sec__head">
+        <p class="kicker">12 / 通道</p>
+        <h2 class="h2">交流不是一条聊天流</h2>
+        <p class="sec__lede">你不是在「和智能体聊天」，而是在下达委托、监督执行。三种通道各司其职。</p>
+      </div>
+
+      <div class="bounds bounds--3 reveal">
+        <div class="bounds__head"><span>通道</span><span>用来做什么</span><span>形态</span></div>
+        <div class="bounds__row"><span class="bounds__scene">意图栏</span><span>发起任务、改范围</span><span>全局唤起，一句话 + 结构化标签</span></div>
+        <div class="bounds__row"><span class="bounds__scene">任务卡按钮</span><span>监督与纠偏</span><span>批准 / 否决 / 重试 / 换方案 / 回滚</span></div>
+        <div class="bounds__row"><span class="bounds__scene">对话线程</span><span>消歧、探索、协商</span><span>挂在某个任务卡里，不是全局聊天窗</span></div>
+      </div>
+      <p class="zone__foot reveal">日常 80% 的「交流」其实是第二类——点按钮，而不是打字。</p>
+
+      <div class="subhead reveal"><p class="kicker">意图栏 / INTENT BAR</p><h3>一句话，先解析，再执行</h3></div>
+      <div class="intent reveal">
+        <div class="intent__bar">
+          <span class="intent__key">SUPER + SPACE</span>
+          <span class="intent__name">全局唤起 · 输入一句话</span>
+        </div>
+        <div class="intent__body">
+          <p class="intent__in"><span>❯</span>把这周的会议纪要整理成一页周报，发给组里</p>
+          <div class="intent__meta">
+            <div><span>范围</span>本周日历</div>
+            <div><span>数据</span>会议纪要 ×5</div>
+            <div><span>动作</span>生成文档 → 发送飞书</div>
+            <div><span>风险</span><b>中</b></div>
+          </div>
+          <div class="intent__acts"><b>执行 ↵</b><span>调整范围</span><span>取消 ESC</span></div>
+        </div>
+      </div>
+
+      <div class="convs">
+        <div class="conv reveal"><code>&gt;</code><div><h4>前缀分流</h4><p>走确定性命令，不经过模型；<code>/</code> 触发技能，<code>@</code> 引用窗口或文件。</p></div></div>
+        <div class="conv reveal" style="--d:.05s"><code>◎</code><div><h4>指代可解析</h4><p>「这个」「刚才那个」靠可见的上下文 chip 落地，而不是靠猜。</p></div></div>
+        <div class="conv reveal" style="--d:.1s"><code>⇩</code><div><h4>拖拽即上下文</h4><p>把窗口、文件、截图拖进意图栏，等于说「基于这个做」。</p></div></div>
+      </div>
+
+      <div class="subhead reveal"><p class="kicker">对话 / CONVERSATION</p><h3>只在三种情况展开</h3></div>
+      <ol class="rules rules--compact">
+        <li class="reveal"><span class="rules__n">01</span><div><h3>意图有歧义</h3><p>给出 2–3 个可点选项，而不是开放式追问。</p></div></li>
+        <li class="reveal" style="--d:.04s"><span class="rules__n">02</span><div><h3>需要协商方案</h3><p>例如「先做 A 还是先做 B」。</p></div></li>
+        <li class="reveal" style="--d:.08s"><span class="rules__n">03</span><div><h3>用户在探索</h3><p>研究、对比、brainstorming——这时对话本身就是产物。</p></div></li>
+      </ol>
+      <p class="zone__foot reveal">对话是任务的一种，不是桌面的一层。它绑定到具体任务，不污染全局。</p>
+
+      <div class="split reveal" style="margin-top:64px">
+        <div>
+          <p class="kicker">输出 / OUTPUT</p>
+          <h3 class="sub-h">回答是一张卡，不是一段字</h3>
+          <p class="body">计划卡、diff、预览、表格、动作流。用户用「批准 / 改这里 / 重来」回应，闭环是「委托 → 观察 → 校正」，而不是「提问 → 读长文 → 再提问」。</p>
+        </div>
+        <div>
+          <p class="kicker">沉淀 / MEMORY</p>
+          <h3 class="sub-h">交流一次，长期生效</h3>
+          <p class="body">每次纠正（改范围、否掉某步、换格式）都能一键变成偏好规则——「以后周报都发给组里，不含内部会」。下次不用再说。</p>
+        </div>
+      </div>
+
+      <div class="closing reveal">
+        <p>落地顺序建议：先做<b>意图栏 + 任务卡按钮</b>（覆盖大多数交流），对话线程最后做，且只作为任务卡内的一个附加入口。</p>
       </div>
     </div>
   </section>
@@ -248,7 +602,7 @@
   <section class="sec" id="architecture">
     <div class="wrap">
       <div class="sec__head">
-        <p class="kicker">05 / 架构</p>
+        <p class="kicker">13 / 架构</p>
         <h2 class="h2">合成器自己写，镜像整块换</h2>
         <p class="sec__lede">AOS 不是发行版拼盘：图形栈用 Rust 从零实现，系统层沿用 Fedora bootc 的原子镜像模型。</p>
       </div>
@@ -277,11 +631,11 @@
         <article class="arch__item reveal" style="--d:.12s">
           <p class="arch__label">LAYER 03 / SYSTEM</p>
           <h3>aos-os</h3>
-          <p>Fedora bootc 镜像打包整套桌面，ISO 由 bootc-image-builder 产出，支持 LUKS 与无人值守安装。</p>
+          <p>Fedora bootc 镜像打包整套桌面，安装介质由图形安装器驱动（无显示时回退文本界面），支持整盘与并存安装与 Intel Mac。</p>
           <dl>
             <dt>基础</dt><dd>Fedora bootc</dd>
             <dt>更新</dt><dd>bootc / ostree</dd>
-            <dt>安装</dt><dd>Anaconda ISO</dd>
+            <dt>安装</dt><dd>自研 TUI 安装器</dd>
           </dl>
         </article>
       </div>
@@ -296,11 +650,55 @@
     </div>
   </section>
 
-  <!-- ROADMAP -->
-  <section class="sec sec--band" id="roadmap">
+  <!-- NUMBERS -->
+  <section class="sec" id="stats">
     <div class="wrap">
       <div class="sec__head">
-        <p class="kicker">06 / 路线图</p>
+        <p class="kicker">14 / 数字</p>
+        <h2 class="h2">用数字看清 AOS</h2>
+        <p class="sec__lede">一个操作系统由什么构成，用这六个数字说得明明白白。</p>
+      </div>
+
+      <div class="num-grid">
+        <article class="num reveal" style="--i:0">
+          <span class="num__big">16</span>
+          <span class="num__label">核心组件</span>
+          <span class="num__sub">桌面、顶栏、菜单与默认应用全内置</span>
+        </article>
+        <article class="num reveal" style="--i:1">
+          <span class="num__big">4</span>
+          <span class="num__label">可选 Agent</span>
+          <span class="num__sub">Claude · Codex · OpenCode · Qwen</span>
+        </article>
+        <article class="num reveal" style="--i:2">
+          <span class="num__big">3</span>
+          <span class="num__label">架构层</span>
+          <span class="num__sub">合成器 · Shell · 原子镜像</span>
+        </article>
+        <article class="num reveal" style="--i:3">
+          <span class="num__big">2</span>
+          <span class="num__label">更新通道</span>
+          <span class="num__sub">stable · edge，随时切换</span>
+        </article>
+        <article class="num reveal" style="--i:4">
+          <span class="num__big">1</span>
+          <span class="num__label">自研合成器</span>
+          <span class="num__sub">Rust 编写的 Wayland 合成器</span>
+        </article>
+        <article class="num reveal" style="--i:5">
+          <span class="num__big">0.1</span>
+          <span class="num__label">当前版本</span>
+          <span class="num__sub">M6 完成，图形安装器上线</span>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ROADMAP -->
+  <section class="sec" id="roadmap">
+    <div class="wrap">
+      <div class="sec__head">
+        <p class="kicker">15 / 路线图</p>
         <h2 class="h2">0.1 之前，还剩什么</h2>
         <p class="sec__lede">P0 收尾中，P1 排队。完整进度看板维护在仓库的 ROADMAP.md。</p>
       </div>
@@ -308,7 +706,7 @@
       <ol class="road">
         <li class="is-done reveal"><span class="road__dot"></span><div><p class="road__id">M0 — M2</p><h3>桌面基础闭环</h3><p>eDEX 布局、空闲锁屏、截图录屏、剪贴板、通知、系统控制中心</p></div><span class="status status--done">DONE</span></li>
         <li class="is-done reveal" style="--d:.04s"><span class="road__dot"></span><div><p class="road__id">M5</p><h3>菜单与默认应用</h3><p>命令菜单、默认应用关联、磁盘工具与终端选择</p></div><span class="status status--done">DONE</span></li>
-        <li class="is-active reveal" style="--d:.08s"><span class="road__dot"></span><div><p class="road__id">M6</p><h3>安装器与首个发行版</h3><p>ISO 产出完成，LUKS 加密链路验收中，随后发布 0.1 与校验和</p></div><span class="status status--active">ACTIVE</span></li>
+        <li class="is-active reveal" style="--d:.08s"><span class="road__dot"></span><div><p class="road__id">M6</p><h3>安装器与首个发行版</h3><p>图形/文本双安装器完成，支持整盘与并存安装，0.1 镜像已发布并附校验和</p></div><span class="status status--active">ACTIVE</span></li>
         <li class="reveal" style="--d:.12s"><span class="road__dot"></span><div><p class="road__id">M3 / M4</p><h3>主题 · 更新 · XWayland</h3><p>主题包与切换、bootc 更新回滚验收、xwayland-satellite 集成</p></div><span class="status">NEXT</span></li>
         <li class="reveal" style="--d:.16s"><span class="road__dot"></span><div><p class="road__id">M7 — M11 / P1</p><h3>Agent 时代能力</h3><p>Agent 懒安装与用量面板、开发环境、本地化输入法、网络与远程分享</p></div><span class="status">PLANNED</span></li>
       </ol>
@@ -319,19 +717,19 @@
   <section class="sec" id="install">
     <div class="wrap">
       <div class="sec__head">
-        <p class="kicker">07 / 获取</p>
-        <h2 class="h2">0.1 镜像准备中</h2>
-        <p class="sec__lede">首个可安装版本正在做最后的加密安装验收。发布时同时提供 ISO、SHA256SUMS 与校验命令。</p>
+        <p class="kicker">16 / 获取</p>
+        <h2 class="h2">下载 1.1 ISO</h2>
+        <p class="sec__lede">3.8 GB 的可启动 ISO，用 Etcher / Rufus / dd 写入 U 盘。启动后回答几个问题，2–5 分钟离线装好；可与 Windows 并存，Intel Mac 也能装。</p>
       </div>
 
       <div class="install">
         <article class="install__card install__card--main reveal">
           <p class="install__label">FULL INSTALL / x86_64</p>
-          <h3>AOS 0.1</h3>
-          <p>写入 U 盘，启动后完成加密安装，重启即是完整桌面。可并行安装，也可整盘替换。</p>
+          <h3>AOS 1.1</h3>
+          <p>写入 U 盘，启动后回答语言、键盘、时区、磁盘与账户，默认开启 LUKS 全盘加密，重启即是完整桌面。</p>
           <div class="install__meta">
-            <span>版本<b>0.1</b></span>
-            <span>体积<b>≈ 3.3 GB</b></span>
+            <span>版本<b>1.1</b></span>
+            <span>体积<b>≈ 3.8 GB</b></span>
             <span>基础<b>Fedora 44 / bootc</b></span>
             <span>架构<b>x86_64</b></span>
           </div>
@@ -340,9 +738,51 @@
             <li>Chromium、LibreOffice、mpv 等默认应用</li>
             <li>中文界面与本地化基础环境</li>
             <li>首启向导：主题与 Agent 选择</li>
+            <li>可与 Windows 并存安装，不改动原系统</li>
+            <li>支持 Intel Mac：开机按住 Option 选 EFI Boot</li>
+            <li>Intel Mac 无线（Broadcom wl 驱动）已内置</li>
           </ul>
-          <button class="btn btn--primary" type="button" disabled aria-disabled="true">ISO 即将提供</button>
-          <p class="install__note">发布后这里会直接给出下载、SHA-256 与签名。</p>
+          <a class="btn btn--primary" href="https://www.daoyi.xin/downloads/aos/aos-1.1.iso">下载 ISO 1.1 (3.8 GB)</a>
+          <p class="install__note">SHA-256：<code>fdea4ce3…c9f62b</code> · <a href="https://www.daoyi.xin/downloads/aos/aos-1.1.iso.sha256">完整校验和</a></p>
+        </article>
+
+        <article class="install__card reveal" style="--d:.03s">
+          <p class="install__label">FLASH / UEFI</p>
+          <h3>写入 U 盘</h3>
+          <p>和 Omarchy 一样：用 Etcher、Rufus 或 <code>dd</code> 把 ISO 整盘写入 U 盘，不需要额外写盘器。</p>
+          <div class="install__meta">
+            <span>U 盘<b>≥ 8 GB</b></span>
+            <span>启动<b>UEFI</b></span>
+            <span>安装<b>离线 2–5 分钟</b></span>
+            <span>加密<b>默认 LUKS2</b></span>
+          </div>
+          <ul class="install__list">
+            <li>Etcher：选择 ISO → 选择 U 盘 → Flash</li>
+            <li>Rufus：分区类型 GPT，目标系统 UEFI，写入方式选 DD</li>
+            <li>macOS / Linux：<code>dd if=aos-1.1.iso of=/dev/rdiskN bs=8m</code></li>
+          </ul>
+          <a class="btn btn--primary" href="https://etcher.balena.io/">下载 balenaEtcher</a>
+          <p class="install__note"><a href="https://www.daoyi.xin/downloads/aos/INSTALL.md">完整安装文档</a> · 含 macOS / Windows 双启动与虚拟机试装</p>
+        </article>
+
+        <article class="install__card reveal" style="--d:.04s">
+          <p class="install__label">WINDOWS / NO USB</p>
+          <h3>Windows 免 U 盘安装</h3>
+          <p>在 Windows 里运行安装向导：自动下载 ISO、压缩 C 盘或 D 盘并创建临时分区，重启直接进入 AOS 安装器。</p>
+          <div class="install__meta">
+            <span>系统<b>Windows 10/11</b></span>
+            <span>空间<b>≥ 29 GB 空闲</b></span>
+            <span>启动<b>UEFI + GPT</b></span>
+            <span>加密<b>默认 LUKS2</b></span>
+          </div>
+          <ul class="install__list">
+            <li>无需 U 盘；不写盘，不改动 Windows 分区内容</li>
+            <li>自动暂停 BitLocker，下次进入 Windows 自动恢复</li>
+            <li>使用 Fedora 签名 shim，Secure Boot 可保持开启</li>
+            <li>安装完成后自动删除临时分区并扩容根分区</li>
+          </ul>
+          <a class="btn btn--primary" href="https://www.daoyi.xin/downloads/aos/aos-install.exe">下载 Windows 安装向导</a>
+          <p class="install__note">右键「以管理员身份运行」· 完整说明见 INSTALL.md</p>
         </article>
 
         <article class="install__card reveal" style="--d:.05s">
@@ -351,12 +791,14 @@
           <p>仓库内的 build 脚本可以在 QEMU 中直接启动夜间镜像，不需要改动你的主力机器。</p>
           <div class="term">
             <div class="term__head"><span>BUILD / RUN</span><span>aos@fedora</span></div>
-            <pre><code><span class="c-dim"># 构建镜像与 ISO</span>
-$ ./build/build-image.sh
-$ ./build/build-iso.sh
+            <pre><code><span class="c-dim"># 构建预装根镜像与 ISO</span>
+$ sudo ./build/build-root-image.sh
+$ sudo ./build/build-installer.sh
 
-<span class="c-dim"># 在 QEMU 中启动</span>
-$ ./build/make-disk.sh</code></pre>
+<span class="c-dim"># 在 QEMU 中从 ISO 启动</span>
+$ qemu-system-x86_64 -enable-kvm -m 4096 -smp 4 \
+    -cdrom build/output/installer/aos-1.1.iso \
+    -drive file=disk.qcow2,if=virtio,format=qcow2 -vga std</code></pre>
           </div>
         </article>
 
@@ -376,22 +818,83 @@ $ bootc rollback</code></pre>
       </div>
     </div>
   </section>
+
+  <!-- COMMUNITY -->
+  <section class="sec" id="community">
+    <div class="wrap">
+      <div class="sec__head">
+        <p class="kicker">17 / 社区</p>
+        <h2 class="h2">一起把电脑变回自己的</h2>
+        <p class="sec__lede">AOS 还在早期。试用、反馈、提想法，每一步都算数。这里列出参与的方式，具体链接等渠道就绪后补上。</p>
+      </div>
+
+      <div class="feat-grid">
+        <article class="feat reveal">
+          <p class="feat__id">GET INVOLVED / 01</p>
+          <h3>试用与反馈</h3>
+          <p>装上 0.1 镜像，把遇到的问题、别扭的地方、想要的功能告诉我们。真实的反馈比完美的设想更有用。</p>
+          <p class="feat__tags"><span>0.1 IMAGE</span><span>FEEDBACK</span></p>
+        </article>
+        <article class="feat reveal" style="--d:.04s">
+          <p class="feat__id">GET INVOLVED / 02</p>
+          <h3>贡献代码与主题</h3>
+          <p>合成器、Shell、Agent、主题、插件，都是独立的部件。从你最熟的那一块开始，改好了就能被别人用上。</p>
+          <p class="feat__tags"><span>RUST</span><span>SHELL</span><span>THEMES</span></p>
+        </article>
+        <article class="feat reveal" style="--d:.08s">
+          <p class="feat__id">GET INVOLVED / 03</p>
+          <h3>分享你的配置</h3>
+          <p>把主题、Agent 人设、工作流配置分享出来。一个人调好的细节，可以让所有人少走一段弯路。</p>
+          <p class="feat__tags"><span>DOTFILES</span><span>PRESETS</span></p>
+        </article>
+      </div>
+
+      <div class="closing reveal">
+        <p>原则很简单：<b>用户永远握着方向盘，Agent 是副驾，不是自动驾驶。</b> 我们做的是把方向盘交还给你 —— 如果你也想搭一程，欢迎加入。</p>
+      </div>
+    </div>
+  </section>
+
 </main>
 
 <footer class="ftr">
-  <div class="wrap ftr__inner">
+  <div class="wrap ftr__grid">
     <div class="ftr__brand">
       <svg viewBox="0 0 32 32" width="18" height="18" aria-hidden="true"><path d="M9 23 16 9l7 14" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 19h8" stroke="currentColor" stroke-width="2"/></svg>
-      <span>AOS</span>
-      <span class="ftr__sub">道易 · daoyi.xin</span>
+      <span class="ftr__brand__name">AOS</span>
+      <p class="ftr__sub">道易 · daoyi.xin<br/>面向 Agent 时代的桌面操作系统</p>
     </div>
-    <nav class="ftr__nav" aria-label="页脚导航">
-      <a href="#about">关于</a><a href="#interface">界面</a><a href="#features">特性</a><a href="#architecture">架构</a><a href="#roadmap">路线图</a><a href="#install">获取</a>
+    <nav class="ftr__col" aria-label="产品">
+      <h4 class="ftr__col__title">产品</h4>
+      <a href="#about">关于 AOS</a>
+      <a href="#interface">界面</a>
+      <a href="#features">特性</a>
+      <a href="#plugins">插件</a>
+      <a href="#agents">Agent</a>
+      <a href="#themes">主题</a>
     </nav>
-    <p class="ftr__meta">© 2026 AOS · 基于 Fedora bootc 构建 · 按 T 换主题</p>
+    <nav class="ftr__col" aria-label="技术">
+      <h4 class="ftr__col__title">技术</h4>
+      <a href="#developers">开发者</a>
+      <a href="#architecture">架构</a>
+      <a href="#roadmap">路线图</a>
+      <a href="#install">获取与安装</a>
+    </nav>
+    <nav class="ftr__col" aria-label="理念">
+      <h4 class="ftr__col__title">理念</h4>
+      <a href="#principle">原则</a>
+      <a href="#boundaries">边界</a>
+      <a href="#rules">规则</a>
+      <a href="#workspace">工作区</a>
+      <a href="#channels">通道</a>
+      <a href="#community">社区</a>
+    </nav>
+  </div>
+  <div class="wrap ftr__meta">
+    <span>© 2026 AOS · 基于 Fedora bootc 构建 · 按 T 换主题</span>
   </div>
 </footer>
 
-<script src="assets/js/main.js" defer></script>
+<script src="assets/js/main.js?v=20261119" defer></script>
 </body>
 </html>

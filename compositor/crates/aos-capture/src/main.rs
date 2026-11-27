@@ -14,6 +14,7 @@ use std::process::{Command, Stdio};
 
 use aos_ipc::{Event, IpcClient, Request};
 use aos_shell_kit::app::{ShellAction, ShellApp, ShellEvent};
+use aos_shell_kit::i18n::{self, Lang};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use smithay_client_toolkit::seat::keyboard::{Keysym, Modifiers};
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};
@@ -29,8 +30,12 @@ fn capture_prefix() -> &'static str {
 }
 
 /// 保存成功后写剪贴板并发通知
-fn after_capture() -> &'static str {
-    r#" && wl-copy --type image/png < "$file" && notify-send "截图已保存" "$file""#
+fn after_capture(lang: Lang) -> &'static str {
+    if lang.is_en() {
+        r#" && wl-copy --type image/png < "$file" && notify-send "Screenshot saved" "$file""#
+    } else {
+        r#" && wl-copy --type image/png < "$file" && notify-send "截图已保存" "$file""#
+    }
 }
 
 /// 运行一个后台 shell 片段；父进程（菜单）立即退出，片段被 init 接管
@@ -45,27 +50,27 @@ fn spawn_script(script: String) {
     }
 }
 
-fn capture_full() {
+fn capture_full(lang: Lang) {
     spawn_script(format!(
         "{HIDE_DELAY}{prefix}grim \"$file\"{after}",
         prefix = capture_prefix(),
-        after = after_capture()
+        after = after_capture(lang)
     ));
 }
 
-fn capture_region() {
+fn capture_region(lang: Lang) {
     spawn_script(format!(
         "{HIDE_DELAY}{prefix}g=$(slurp) || exit 0; [ -n \"$g\" ] || exit 0; grim -g \"$g\" \"$file\"{after}",
         prefix = capture_prefix(),
-        after = after_capture()
+        after = after_capture(lang)
     ));
 }
 
-fn capture_window(x: i32, y: i32, width: i32, height: i32) {
+fn capture_window(lang: Lang, x: i32, y: i32, width: i32, height: i32) {
     spawn_script(format!(
         "{HIDE_DELAY}{prefix}grim -g \"{x},{y} {width}x{height}\" \"$file\"{after}",
         prefix = capture_prefix(),
-        after = after_capture()
+        after = after_capture(lang)
     ));
 }
 
@@ -123,12 +128,23 @@ fn stop_recording() {
     tracing::info!(pid, "停止录屏");
 }
 
+/// 按语言取文案
+fn pick(lang: Lang, zh: &'static str, en: &'static str) -> &'static str {
+    if lang.is_en() {
+        en
+    } else {
+        zh
+    }
+}
+
 struct CaptureApp {
     selected: usize,
     ipc: Option<IpcClient>,
     /// 已发出窗口查询，等合成器回复几何
     pending_window: bool,
     status: String,
+    /// 界面语言（Tick 中与 `i18n::current()` 比较以便热切换）
+    lang: Lang,
 }
 
 impl CaptureApp {
@@ -138,7 +154,18 @@ impl CaptureApp {
             ipc: None,
             pending_window: false,
             status: String::new(),
+            lang: i18n::current(),
         }
+    }
+
+    /// 语言热切换：`Super+I` 改写 locale 后下一轮生效
+    fn sync_lang(&mut self, ui: &Capture) {
+        let lang = i18n::current();
+        if lang == self.lang {
+            return;
+        }
+        self.lang = lang;
+        ui.global::<Tr>().set_en(lang.is_en());
     }
 
     fn ensure_ipc(&mut self) {
@@ -162,7 +189,7 @@ impl CaptureApp {
         };
         for event in client.poll() {
             match event {
-                Event::ThemeChanged { dark } => ui.global::<Theme>().set_dark(dark),
+                Event::ThemeChanged { theme } => aos_shell_kit::apply_theme!(ui, &theme),
                 Event::FocusedWindowGeometry {
                     x,
                     y,
@@ -174,11 +201,16 @@ impl CaptureApp {
                     }
                     self.pending_window = false;
                     if width <= 0 || height <= 0 {
-                        self.status = "没有可截图的焦点窗口".into();
+                        self.status = pick(
+                            self.lang,
+                            "没有可截图的焦点窗口",
+                            "No focused window to capture",
+                        )
+                        .into();
                         continue;
                     }
                     tracing::info!(x, y, width, height, "截图焦点窗口");
-                    capture_window(x, y, width, height);
+                    capture_window(self.lang, x, y, width, height);
                     std::process::exit(0);
                 }
                 _ => {}
@@ -188,14 +220,47 @@ impl CaptureApp {
 
     fn items(&self) -> Vec<CaptureItem> {
         let recording = recording_pid().is_some();
+        let lang = self.lang;
         vec![
-            item("1", "区域截图", "SLURP 选择范围 · GRIM 保存"),
-            item("2", "窗口截图", "截取当前焦点窗口"),
-            item("3", "全屏截图", "保存并复制到剪贴板"),
+            item(
+                "1",
+                pick(lang, "区域截图", "Region"),
+                pick(
+                    lang,
+                    "SLURP 选择范围 · GRIM 保存",
+                    "SLURP select area · GRIM save",
+                ),
+            ),
+            item(
+                "2",
+                pick(lang, "窗口截图", "Window"),
+                pick(lang, "截取当前焦点窗口", "Capture focused window"),
+            ),
+            item(
+                "3",
+                pick(lang, "全屏截图", "Full screen"),
+                pick(lang, "保存并复制到剪贴板", "Save and copy to clipboard"),
+            ),
             if recording {
-                item("4", "停止录屏", "结束 WF-RECORDER 并写入 MP4")
+                item(
+                    "4",
+                    pick(lang, "停止录屏", "Stop recording"),
+                    pick(
+                        lang,
+                        "结束 WF-RECORDER 并写入 MP4",
+                        "Stop WF-RECORDER and write MP4",
+                    ),
+                )
             } else {
-                item("4", "开始录屏", "WF-RECORDER 录制当前输出")
+                item(
+                    "4",
+                    pick(lang, "开始录屏", "Start recording"),
+                    pick(
+                        lang,
+                        "WF-RECORDER 录制当前输出",
+                        "Record current output with WF-RECORDER",
+                    ),
+                )
             },
         ]
     }
@@ -209,29 +274,33 @@ impl CaptureApp {
     fn activate(&mut self) {
         match self.selected {
             0 => {
-                capture_region();
+                capture_region(self.lang);
                 std::process::exit(0);
             }
             1 => {
                 self.ensure_ipc();
                 self.pending_window = true;
-                self.status = "读取窗口位置…".into();
+                self.status = pick(self.lang, "读取窗口位置…", "Reading window geometry…").into();
                 match self.ipc.as_mut() {
                     Some(client) => {
                         if let Err(error) = client.send(&Request::QueryFocusedWindow) {
                             tracing::warn!(%error, "查询焦点窗口失败");
                             self.pending_window = false;
-                            self.status = "无法连接合成器".into();
+                            self.status =
+                                pick(self.lang, "无法连接合成器", "Cannot connect to compositor")
+                                    .into();
                         }
                     }
                     None => {
                         self.pending_window = false;
-                        self.status = "无法连接合成器".into();
+                        self.status =
+                            pick(self.lang, "无法连接合成器", "Cannot connect to compositor")
+                                .into();
                     }
                 }
             }
             2 => {
-                capture_full();
+                capture_full(self.lang);
                 std::process::exit(0);
             }
             3 => {
@@ -304,7 +373,9 @@ impl ShellApp for CaptureApp {
     type Ui = Capture;
 
     fn build_ui() -> Capture {
-        Capture::new().expect("创建截图 UI 失败")
+        let ui = Capture::new().expect("创建截图 UI 失败");
+        ui.global::<Tr>().set_en(i18n::current().is_en());
+        ui
     }
 
     fn namespace() -> &'static str {
@@ -339,6 +410,7 @@ impl ShellApp for CaptureApp {
                 modifiers,
             } => self.on_key(ui, keysym, text, modifiers),
             ShellEvent::Tick => {
+                self.sync_lang(ui);
                 self.ensure_ipc();
                 self.poll_ipc(ui);
                 self.render(ui);
@@ -362,7 +434,7 @@ fn main() -> anyhow::Result<()> {
         .init();
 
     if std::env::args().any(|arg| arg == "--full") {
-        capture_full();
+        capture_full(i18n::current());
         return Ok(());
     }
 

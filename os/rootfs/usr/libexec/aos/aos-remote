@@ -1,0 +1,72 @@
+#!/bin/bash
+# AOS 远程桌面（wayvnc over SSH）
+#
+# 用法：
+#   aos-remote start    启动 wayvnc，只监听 127.0.0.1:5900
+#   aos-remote stop     停止
+#   aos-remote status   进程、端口与 SSH 隧道提示
+#
+# 不把 5900 暴露到局域网：先 `aos-security ssh on`，客户端用
+#   ssh -L 5900:127.0.0.1:5900 <用户>@<主机>
+# 再连 localhost:5900。wayvnc 的输入需要合成器提供虚拟指针协议。
+
+set -euo pipefail
+
+UNIT=aos-remote
+ADDR=127.0.0.1
+PORT=5900
+WAYLAND=${WAYLAND_DISPLAY:-wayland-1}
+
+listening() {
+    ss -ltn 2>/dev/null | awk '{print $4}' | grep -q "^$ADDR:$PORT$"
+}
+
+start() {
+    if ! command -v wayvnc >/dev/null 2>&1; then
+        printf 'wayvnc 未安装\n' >&2
+        exit 1
+    fi
+    if systemctl --user is-active --quiet "$UNIT"; then
+        printf '已在运行\n'
+        status
+        return
+    fi
+    systemctl --user reset-failed "$UNIT" >/dev/null 2>&1 || true
+    systemd-run --user --unit="$UNIT" --collect \
+        --setenv=WAYLAND_DISPLAY="$WAYLAND" \
+        wayvnc "$ADDR" "$PORT" >/dev/null
+    sleep 1
+    status
+}
+
+stop() {
+    systemctl --user stop "$UNIT" >/dev/null 2>&1 || true
+    printf '已停止\n'
+}
+
+status() {
+    if systemctl --user is-active --quiet "$UNIT"; then
+        printf 'service: running\n'
+    else
+        printf 'service: stopped\n'
+    fi
+    if listening; then
+        printf 'listen: %s:%s\n' "$ADDR" "$PORT"
+    else
+        printf 'listen: none\n'
+    fi
+    local host
+    host=$(hostname -I 2>/dev/null | awk '{print $1}')
+    printf 'tunnel: ssh -L %s:127.0.0.1:%s %s@%s\n' "$PORT" "$PORT" "${USER:-aos}" "${host:-<host>}"
+    printf 'client: vncviewer 127.0.0.1:%s\n' "$PORT"
+}
+
+case "${1:-status}" in
+    start) start ;;
+    stop) stop ;;
+    status) status ;;
+    *)
+        printf '用法: aos-remote [start|stop|status]\n' >&2
+        exit 2
+        ;;
+esac

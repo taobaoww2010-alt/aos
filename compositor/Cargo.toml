@@ -9,6 +9,8 @@ members = [
     "crates/aos-notifyd",
     "crates/aos-lock",
     "crates/aos-agent-panel",
+    "crates/aos-agent-console",
+    "crates/aos-capsule",
     "crates/aos-hud",
     "crates/aos-idle",
     "crates/aos-capture",
@@ -21,7 +23,9 @@ members = [
     "crates/aos-update",
     "crates/aos-security",
     "crates/aos-menu",
+    "crates/aos-theme",
     "crates/aos-welcome",
+    "crates/aos-glance",
 ]
 
 [workspace.package]
@@ -42,6 +46,7 @@ smithay = { version = "0.7", default-features = false, features = [
     "desktop",
     "renderer_gl",
     "wayland_frontend",
+    "xwayland",
 ] }
 # 与 Smithay 的 winit 后端同版本，只为了拿 PumpStatus
 winit = { version = "0.30", default-features = false, features = [

@@ -1,0 +1,56 @@
+# AOS 主题：dracula
+# 配色来自 Dracula（https://draculatheme.com，MIT）。
+
+name = "dracula"
+mono = "Adwaita Mono"
+mono-fallback = "DejaVu Sans Mono"
+font-size = 12
+padding = 12
+
+[dark]
+bg = "#282a36"
+panel = "#282a36"
+panel-raised = "#343746"
+fg = "#f8f8f2"
+muted = "#6272a4"
+faint = "#44475a"
+border = "#52556b"
+accent = "#bd93f9"
+accent-strong = "#ff79c6"
+accent-dim = "#8be9fd"
+grid = "#303341"
+inverse = "#282a36"
+danger = "#ff5555"
+
+[light]
+bg = "#f8f8f2"
+panel = "#ffffff"
+panel-raised = "#f1f0ea"
+fg = "#282a36"
+muted = "#6272a4"
+faint = "#e2e0d8"
+border = "#c9c7be"
+accent = "#7c5cbf"
+accent-strong = "#191a21"
+accent-dim = "#6a4fb0"
+grid = "#eeece4"
+inverse = "#ffffff"
+danger = "#c62828"
+
+[terminal]
+regular0 = "#21222c"
+regular1 = "#ff5555"
+regular2 = "#50fa7b"
+regular3 = "#f1fa8c"
+regular4 = "#bd93f9"
+regular5 = "#ff79c6"
+regular6 = "#8be9fd"
+regular7 = "#f8f8f2"
+bright0 = "#6272a4"
+bright1 = "#ff6e6e"
+bright2 = "#69ff94"
+bright3 = "#ffffa5"
+bright4 = "#d6acff"
+bright5 = "#ff92df"
+bright6 = "#a4ffff"
+bright7 = "#ffffff"

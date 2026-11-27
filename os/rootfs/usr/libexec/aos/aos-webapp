@@ -1,0 +1,184 @@
+#!/bin/bash
+# AOS 网页应用（Web Apps / PWA 基础版）
+#
+# 用法：
+#   aos-webapp list                    列出已安装网页应用
+#   aos-webapp add <url|preset> [名称] 生成 ~/.local/share/applications 下的桌面文件
+#   aos-webapp remove <slug|名称>      删除桌面文件
+#   aos-webapp open <slug|名称>        直接以 --app 窗口打开
+#   aos-webapp presets                 查看内置预置（slug / 名称 / URL）
+#
+# 复用镜像内 Chromium 的 --app 模式，不引入 Electron/PWA 运行时；
+# 生成的桌面文件带 X-AOS-Webapp=true 标记，启动器扫描后即可检索。
+
+set -euo pipefail
+
+BROWSER=${AOS_WEBAPP_BROWSER:-chromium-browser}
+APP_DIR=${AOS_WEBAPP_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/applications}
+PREFIX=aos-webapp
+
+# slug|显示名|URL
+PRESETS=(
+    "m365|Microsoft 365|https://www.office.com/"
+    "word|Microsoft Word|https://www.office.com/launch/word"
+    "excel|Microsoft Excel|https://www.office.com/launch/excel"
+    "powerpoint|Microsoft PowerPoint|https://www.office.com/launch/powerpoint"
+    "onedrive|Microsoft OneDrive|https://www.office.com/launch/onedrive"
+    "outlook|Microsoft Outlook|https://outlook.office.com/mail/"
+    "teams|Microsoft Teams|https://teams.microsoft.com/"
+    "notion|Notion|https://www.notion.so/"
+    "figma|Figma|https://www.figma.com/"
+    "slack|Slack|https://app.slack.com/client"
+    "discord|Discord|https://discord.com/app"
+    "gmail|Gmail|https://mail.google.com/"
+    "gcal|Google Calendar|https://calendar.google.com/"
+    "gdrive|Google Drive|https://drive.google.com/"
+    "github|GitHub|https://github.com/"
+    "chatgpt|ChatGPT|https://chatgpt.com/"
+    "claude|Claude|https://claude.ai/"
+    "youtube|YouTube|https://www.youtube.com/"
+    "spotify|Spotify|https://open.spotify.com/"
+)
+
+slugify() {
+    local text=$1 slug
+    slug=$(printf '%s' "$text" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')
+    [[ -n $slug ]] || slug=webapp
+    printf '%s' "$slug"
+}
+
+preset_url() {
+    local entry
+    for entry in "${PRESETS[@]}"; do
+        [[ ${entry%%|*} == "$1" ]] || continue
+        printf '%s' "${entry##*|}"
+        return 0
+    done
+    return 1
+}
+
+preset_name() {
+    local entry
+    for entry in "${PRESETS[@]}"; do
+        [[ ${entry%%|*} == "$1" ]] || continue
+        entry=${entry#*|}
+        printf '%s' "${entry%%|*}"
+        return 0
+    done
+    return 1
+}
+
+desktop_path() {
+    printf '%s/%s-%s.desktop' "$APP_DIR" "$PREFIX" "$1"
+}
+
+# 在已安装条目里按 slug 或显示名查找，输出 slug
+find_installed() {
+    local want=$1 file name slug
+    [[ -d $APP_DIR ]] || return 1
+    for file in "$APP_DIR/$PREFIX-"*.desktop; do
+        [[ -f $file ]] || continue
+        slug=${file##*/}
+        slug=${slug#"$PREFIX"-}
+        slug=${slug%.desktop}
+        [[ $slug == "$want" ]] && { printf '%s' "$slug"; return 0; }
+        name=$(sed -n 's/^Name=//p' "$file" | head -1)
+        [[ ${name,,} == "${want,,}" ]] && { printf '%s' "$slug"; return 0; }
+    done
+    return 1
+}
+
+add() {
+    local spec=${1:-} name=${2:-} url slug
+    [[ -n $spec ]] || { printf '用法: aos-webapp add <url|preset> [名称]\n' >&2; exit 2; }
+    if url=$(preset_url "$spec"); then
+        [[ -n $name ]] || name=$(preset_name "$spec")
+        slug=$(slugify "$spec")
+    else
+        url=$spec
+        if [[ ! $url =~ ^https?:// ]]; then
+            printf 'URL 需要以 http:// 或 https:// 开头：%s\n' "$url" >&2
+            exit 2
+        fi
+        if [[ -z $name ]]; then
+            name=$(printf '%s' "$url" | sed -E 's#^https?://##; s#/.*$##')
+        fi
+        slug=$(slugify "$name")
+    fi
+    # 已存在同名条目时沿用原 slug，避免重复生成
+    if existing=$(find_installed "$slug"); then
+        slug=$existing
+    fi
+
+    mkdir -p "$APP_DIR"
+    local exec_url=${url//%/%%}
+    cat >"$(desktop_path "$slug")" <<EOF
+[Desktop Entry]
+Type=Application
+Name=$name
+Comment=Web App · ${url#*://}
+Exec=$BROWSER --app=$exec_url --class=$PREFIX-$slug
+Terminal=false
+Categories=Network;WebBrowser;
+Icon=chromium-browser
+X-AOS-Webapp=true
+EOF
+    printf '已添加 %s -> %s\n' "$name" "$(desktop_path "$slug")"
+}
+
+remove() {
+    local want=${1:-} slug
+    [[ -n $want ]] || { printf '用法: aos-webapp remove <slug|名称>\n' >&2; exit 2; }
+    if ! slug=$(find_installed "$want"); then
+        printf '没有找到网页应用：%s\n' "$want" >&2
+        exit 1
+    fi
+    rm -f "$(desktop_path "$slug")"
+    printf '已删除 %s\n' "$slug"
+}
+
+list() {
+    local file found=0
+    [[ -d $APP_DIR ]] || true
+    for file in "$APP_DIR/$PREFIX-"*.desktop; do
+        [[ -f $file ]] || continue
+        grep -q '^X-AOS-Webapp=true$' "$file" || continue
+        printf '%-14s %s\n' \
+            "$(basename "$file" | sed -e "s/^$PREFIX-//" -e 's/\.desktop$//')" \
+            "$(sed -n 's/^Name=//p' "$file" | head -1)"
+        found=1
+    done
+    if [[ $found == 0 ]]; then
+        printf '还没有网页应用：aos-webapp add <url|preset>\n'
+    fi
+}
+
+open_app() {
+    local want=${1:-} slug url
+    [[ -n $want ]] || { printf '用法: aos-webapp open <slug|名称>\n' >&2; exit 2; }
+    if ! slug=$(find_installed "$want"); then
+        printf '没有找到网页应用：%s\n' "$want" >&2
+        exit 1
+    fi
+    url=$(sed -n "s/^Exec=.*--app=//p" "$(desktop_path "$slug")" | head -1 | sed 's/ --class=.*$//; s/%%/%/g')
+    exec "$BROWSER" --app="$url" --class="$PREFIX-$slug"
+}
+
+presets() {
+    local entry
+    for entry in "${PRESETS[@]}"; do
+        printf '%-12s %-20s %s\n' "${entry%%|*}" "$(preset_name "${entry%%|*}")" "${entry##*|}"
+    done
+}
+
+case "${1:-list}" in
+    list) list ;;
+    add) add "${2:-}" "${3:-}" ;;
+    remove) remove "${2:-}" ;;
+    open) open_app "${2:-}" ;;
+    presets) presets ;;
+    *)
+        printf '用法: aos-webapp [list|add|remove|open|presets]\n' >&2
+        exit 2
+        ;;
+esac

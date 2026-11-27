@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>AOS 观测台 · 设计稿</title>
+<style>
+  :root{
+    --bg:#0b0e14; --panel:#0f1218; --raised:#151a22;
+    --line:#262d38; --faint:#1b2028;
+    --ink:#e6e8ee; --dim:#8a93a6;
+    --signal:#f0b45f; --signal-q:#5a4a2e;
+    --cyan:#7dcfff; --warn:#e0af68; --ok:#9ece6a; --bad:#f7768e;
+
+    --base: clamp(12px, 1.55vh, 16px);
+    --display: calc(var(--base) * 2.4);
+    --title: calc(var(--base) * 1.6);
+    --heading: calc(var(--base) * 1.25);
+    --body: var(--base);
+    --meta: max(11px, calc(var(--base) * 0.9));
+    --data: calc(var(--base) * 0.95);
+
+    --u: clamp(6px, 0.85vh, 10px);
+    --s1: var(--u); --s2: calc(var(--u) * 2); --s3: calc(var(--u) * 3);
+
+    --bar-h: clamp(40px, 5vh, 56px);
+    --rail-w: clamp(260px, 21vw, 380px);
+    --copilot-w: clamp(360px, 30vw, 520px);
+    --input-w: clamp(520px, 46vw, 860px);
+    --radius: calc(var(--base) * 0.55);
+
+    --serif: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", serif;
+    --ui: "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+    --mono: "IBM Plex Mono", "SF Mono", Menlo, monospace;
+  }
+  *{box-sizing:border-box; margin:0; padding:0}
+  html,body{height:100%}
+  body{
+    background:var(--bg); color:var(--ink); font-family:var(--ui);
+    font-size:var(--body); line-height:1.5; overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  body::before{
+    content:""; position:fixed; inset:0; pointer-events:none; z-index:0;
+    background:
+      radial-gradient(1200px 620px at 68% -10%, rgba(125,207,255,.06), transparent 60%),
+      radial-gradient(900px 540px at 12% 110%, rgba(240,180,95,.05), transparent 60%),
+      url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .035 0'/></filter><rect width='120' height='120' filter='url(%23n)'/></svg>");
+  }
+  .shell{position:relative; z-index:1; height:100%; display:flex; flex-direction:column}
+
+  /* ── 顶栏 ─────────────────────────────── */
+  .bar{
+    height:var(--bar-h); flex:0 0 var(--bar-h);
+    display:flex; align-items:center; gap:var(--s3);
+    padding:0 var(--s3); border-bottom:1px solid var(--faint);
+    background:linear-gradient(180deg, rgba(15,18,24,.9), rgba(11,14,20,.75));
+  }
+  .logo{font-family:var(--serif); font-weight:600; font-size:calc(var(--base) * 1.15); letter-spacing:.12em}
+  .ws{display:flex; gap:3px; align-items:center}
+  .ws span{
+    width:calc(var(--u) * 2.6); text-align:center; font-family:var(--mono);
+    font-size:max(11px, calc(var(--base) * .8)); color:var(--dim); position:relative; padding-bottom:4px;
+  }
+  .ws span.on{color:var(--signal)}
+  .ws span.on::after{
+    content:""; position:absolute; left:18%; right:18%; bottom:0; height:2px; background:var(--signal);
+  }
+  .bar-center{
+    flex:1; display:flex; flex-direction:column; align-items:center; gap:calc(var(--u) * .5);
+  }
+  .bar-title{font-size:var(--body); color:var(--ink)}
+  .signal-rail{width:16vw; height:2px; background:var(--signal-q); position:relative; opacity:.55}
+  .signal-rail::after{
+    content:""; position:absolute; left:50%; top:0; width:5vw; height:2px; transform:translateX(-50%);
+    background:linear-gradient(90deg, transparent, var(--signal), transparent);
+  }
+  .bar-right{display:flex; align-items:center; gap:var(--s2); font-family:var(--mono); font-size:var(--meta); color:var(--dim)}
+  .dot{width:6px; height:6px; border-radius:50%; background:var(--dim); display:inline-block; margin-right:6px; vertical-align:middle}
+  .dot.live{background:var(--signal); box-shadow:0 0 0 3px rgba(240,180,95,.12)}
+  .clock{font-family:var(--serif); font-size:calc(var(--base) * 1.05); color:var(--ink); letter-spacing:.04em}
+
+  /* ── 主体 ─────────────────────────────── */
+  .body{flex:1; min-height:0; display:flex; position:relative}
+
+  /* 左栏 */
+  .rail{
+    width:var(--rail-w); flex:0 0 var(--rail-w);
+    border-right:1px solid var(--faint); background:rgba(15,18,24,.55);
+    padding:var(--s1) var(--s2) var(--s2); display:flex; flex-direction:column; gap:calc(var(--u) * 1.2);
+    overflow-y:auto; scrollbar-width:none;
+  }
+  .rail::-webkit-scrollbar{display:none}
+  .rail-h{display:flex; align-items:baseline; justify-content:space-between}
+  .rail-h h2{font-family:var(--serif); font-size:var(--title); font-weight:600; letter-spacing:.02em}
+  .rail-h .tag{font-family:var(--mono); font-size:var(--meta); color:var(--dim)}
+
+  .card{
+    border:1px solid var(--faint); border-radius:var(--radius);
+    background:linear-gradient(180deg, rgba(21,26,34,.55), rgba(15,18,24,.35));
+    padding:calc(var(--u) * 1.3) var(--s2);
+  }
+  .card h3{
+    font-family:var(--ui); font-size:var(--meta); font-weight:500; color:var(--dim);
+    letter-spacing:.02em; margin-bottom:calc(var(--u) * .8);
+  }
+  .row{display:flex; align-items:baseline; justify-content:space-between; gap:var(--s1)}
+  .k{color:var(--dim); font-size:var(--meta)}
+  .v{font-family:var(--mono); font-size:var(--data); color:var(--ink)}
+  .v.big{font-family:var(--serif); font-size:calc(var(--base) * 1.45); font-weight:600}
+  .v.sig{color:var(--signal)}
+  .muted{color:var(--dim)}
+
+  .agent-line{display:flex; align-items:center; gap:var(--s1); margin-top:calc(var(--u) * .6)}
+  .agent-line .task{font-size:var(--body); color:var(--ink); flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .agent-line .time{font-family:var(--mono); font-size:var(--meta); color:var(--signal)}
+
+  .spark{width:100%; height:calc(var(--u) * 4.2); display:block; margin:calc(var(--u) * .4) 0}
+  .meter{height:3px; background:var(--faint); border-radius:2px; overflow:hidden; margin-top:calc(var(--u) * .7)}
+  .meter i{display:block; height:100%; background:var(--signal); width:42%}
+  .meter.cyan i{background:var(--cyan); width:64%}
+  .kv{display:flex; gap:var(--s2); margin-top:calc(var(--u) * .5)}
+  .kv div{flex:1}
+  .kv .v{font-size:calc(var(--base) * 1.15)}
+
+  .flow{display:flex; align-items:center; gap:var(--s2); margin-top:calc(var(--u) * .4)}
+  .flow .arrow{font-family:var(--mono); font-size:var(--heading); color:var(--cyan)}
+  .flow .arrow.out{color:var(--signal)}
+  .flow .num{font-family:var(--mono); font-size:calc(var(--base) * 1.3); color:var(--ink)}
+  .flow .lbl{font-size:var(--meta); color:var(--dim); display:block}
+
+  .btn{
+    margin-top:var(--s1); width:100%; height:calc(var(--u) * 3.4);
+    border:1px solid var(--line); border-radius:calc(var(--radius) * .8);
+    background:transparent; color:var(--ink); font-family:var(--ui); font-size:var(--meta);
+    cursor:pointer;
+  }
+  .btn:hover{border-color:var(--signal); color:var(--signal)}
+
+  /* 主舞台 */
+  .stage{flex:1; min-width:0; position:relative; padding:var(--s2) var(--s3) var(--s3); display:flex; flex-direction:column; gap:var(--s2)}
+  .tabs{display:flex; align-items:center; gap:var(--s2); font-size:var(--body); color:var(--dim)}
+  .tab{padding-bottom:calc(var(--u) * .6); border-bottom:2px solid transparent; cursor:default}
+  .tab.on{color:var(--ink); border-color:var(--signal)}
+  .tabs .right{margin-left:auto; font-family:var(--mono); font-size:var(--meta); color:var(--dim)}
+
+  .surface{
+    flex:1; min-height:0; border:1px solid var(--line); border-radius:var(--radius);
+    background:linear-gradient(180deg, rgba(10,13,19,.92), rgba(8,10,15,.96));
+    padding:var(--s2) var(--s2); font-family:var(--mono); font-size:var(--data); line-height:1.75;
+    overflow:hidden;
+  }
+  .surface .prompt{color:var(--cyan)}
+  .surface .out{color:#c9d1e0}
+  .surface .warnline{color:var(--warn)}
+  .surface .sig{color:var(--signal)}
+  .cursor{display:inline-block; width:7px; height:1em; background:var(--signal); vertical-align:-2px; animation:blink 1.2s steps(2) infinite}
+  @keyframes blink{50%{opacity:0}}
+
+  .shelf{
+    display:flex; gap:var(--s1); align-items:center; height:calc(var(--u) * 4.6);
+    font-size:var(--meta); color:var(--dim);
+  }
+  .chip{
+    display:flex; align-items:center; gap:6px; padding:0 var(--s1);
+    height:calc(var(--u) * 3.2); border:1px solid var(--line); border-radius:calc(var(--radius) * .7);
+    font-family:var(--mono); font-size:var(--meta); color:var(--ink); background:rgba(21,26,34,.6);
+  }
+  .chip em{font-style:normal; color:var(--dim)}
+
+  /* 输入胶囊 */
+  .inputwrap{display:flex; justify-content:center; padding-bottom:calc(var(--u) * .6)}
+  .input{
+    width:var(--input-w); height:clamp(48px, 6.5vh, 64px);
+    border:1px solid var(--line); border-radius:calc(var(--radius) * 1.6);
+    background:rgba(15,18,24,.92); display:flex; align-items:center; gap:var(--s2);
+    padding:0 var(--s2); box-shadow:0 10px 30px rgba(0,0,0,.35);
+  }
+  .input .ph{flex:1; color:var(--dim); font-size:var(--body)}
+  .icon{
+    width:calc(var(--u) * 3.2); height:calc(var(--u) * 3.2); border-radius:50%;
+    display:grid; place-items:center; border:1px solid var(--line); color:var(--dim);
+    font-family:var(--mono); font-size:var(--meta);
+  }
+  .icon.mic{border-color:var(--signal); color:var(--signal); box-shadow:0 0 0 4px rgba(240,180,95,.10)}
+  .model{
+    font-family:var(--mono); font-size:var(--meta); color:var(--dim);
+    border:1px dashed var(--line); border-radius:calc(var(--radius) * .7); padding:2px 8px;
+  }
+
+  /* 副驾浮层 */
+  .copilot{
+    position:absolute; top:calc(var(--bar-h) + 2vh); right:calc(var(--s3) * 1.2);
+    width:var(--copilot-w); height:72vh; z-index:5;
+    background:linear-gradient(180deg, rgba(21,26,34,.94), rgba(12,15,21,.96));
+    border:1px solid var(--line); border-radius:calc(var(--radius) * 1.2);
+    box-shadow:0 24px 70px rgba(0,0,0,.55);
+    display:flex; flex-direction:column; overflow:hidden;
+    backdrop-filter:blur(14px);
+  }
+  .cp-h{
+    display:flex; align-items:center; gap:var(--s1);
+    padding:var(--s2); border-bottom:1px solid var(--faint);
+  }
+  .cp-h .title{font-family:var(--serif); font-size:var(--title); font-weight:600}
+  .cp-h .state{font-family:var(--mono); font-size:var(--meta); color:var(--signal); margin-left:auto}
+  .cp-h .dots{color:var(--dim); font-family:var(--mono); letter-spacing:2px}
+  .agents{display:flex; gap:6px; padding:var(--s2) var(--s2) 0; flex-wrap:wrap}
+  .agent{
+    font-family:var(--mono); font-size:var(--meta); color:var(--dim);
+    border:1px solid var(--faint); border-radius:999px; padding:3px 10px;
+  }
+  .agent.on{color:var(--ink); border-color:var(--signal-q); background:rgba(240,180,95,.08)}
+  .cp-body{padding:var(--s2); display:flex; flex-direction:column; gap:var(--s2); overflow:hidden}
+  .task{
+    border:1px solid var(--line); border-left:2px solid var(--signal);
+    border-radius:var(--radius); padding:var(--s2); background:rgba(15,18,24,.6);
+  }
+  .task .th{display:flex; justify-content:space-between; align-items:baseline; gap:var(--s1)}
+  .task .tt{font-size:var(--body); color:var(--ink)}
+  .task .tm{font-family:var(--mono); font-size:var(--meta); color:var(--signal)}
+  .task .step{font-family:var(--mono); font-size:var(--meta); color:var(--dim); margin-top:calc(var(--u) * .6)}
+  .track{height:3px; background:var(--faint); margin-top:calc(var(--u) * .8); border-radius:2px; overflow:hidden}
+  .track i{display:block; height:100%; width:62%; background:var(--signal)}
+  .task .acts{display:flex; gap:6px; margin-top:var(--s1)}
+  .act{
+    flex:1; height:calc(var(--u) * 3); border:1px solid var(--line); border-radius:calc(var(--radius) * .7);
+    background:transparent; color:var(--ink); font-size:var(--meta); font-family:var(--ui);
+  }
+  .act.primary{border-color:var(--signal-q); background:rgba(240,180,95,.10); color:var(--signal)}
+  .perm{
+    border:1px solid rgba(224,175,104,.45); background:rgba(224,175,104,.07);
+    border-radius:var(--radius); padding:var(--s2);
+  }
+  .perm .pt{font-size:var(--meta); color:var(--warn); font-weight:500}
+  .perm code{display:block; margin-top:var(--s1); font-family:var(--mono); font-size:var(--meta); color:var(--ink)}
+  .perm .acts{margin-top:var(--s1)}
+  .cp-foot{margin-top:auto; padding:var(--s2); border-top:1px solid var(--faint); display:flex; gap:var(--s1); align-items:center}
+  .cp-foot .mini{flex:1; height:calc(var(--u) * 3.4); border:1px solid var(--faint); border-radius:calc(var(--radius) * .8);
+    background:rgba(11,14,20,.6); color:var(--dim); font-size:var(--meta); padding:0 var(--s1); display:flex; align-items:center}
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- 顶栏 -->
+  <header class="bar">
+    <div class="logo">AOS</div>
+    <div class="ws">
+      <span class="on">01</span><span>02</span><span>03</span><span>04</span><span>05</span>
+      <span>06</span><span>07</span><span>08</span><span>09</span><span>10</span>
+    </div>
+    <div class="bar-center">
+      <div class="bar-title">opencode · 会话 3</div>
+      <div class="signal-rail"></div>
+    </div>
+    <div class="bar-right">
+      <span>有线</span><span>vol 42%</span><span>bt</span><span>84%</span>
+      <span><i class="dot live"></i>工作中</span>
+      <span class="clock">18:42</span>
+    </div>
+  </header>
+
+  <div class="body">
+
+    <!-- 左栏：观测 -->
+    <aside class="rail">
+      <div class="rail-h">
+        <h2>观测</h2>
+        <span class="tag">LIVE</span>
+      </div>
+
+      <section class="card">
+        <h3>智能体</h3>
+        <div class="row"><span class="v big sig">工作中</span><span class="time" style="font-family:var(--mono);font-size:var(--meta);color:var(--signal)">00:42</span></div>
+        <div class="agent-line">
+          <span class="dot live"></span>
+          <span class="task">整理本周会议纪要并生成周报</span>
+        </div>
+        <div class="row" style="margin-top:calc(var(--u)*.7)">
+          <span class="k">队列</span><span class="v">2 个任务</span>
+        </div>
+        <div class="row" style="margin-top:2px">
+          <span class="k">权限</span><span class="v" style="color:var(--warn)">等待确认</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h3>本地 GPU</h3>
+        <div class="row"><span class="v big">62%</span><span class="k">62°C · 38W</span></div>
+        <svg class="spark" viewBox="0 0 100 24" preserveAspectRatio="none">
+          <polyline points="0,18 8,16 16,17 24,12 32,14 40,9 48,11 56,7 64,10 72,6 80,8 88,5 96,7 100,6"
+            fill="none" stroke="#f0b45f" stroke-width="1.2" />
+          <polyline points="0,18 8,16 16,17 24,12 32,14 40,9 48,11 56,7 64,10 72,6 80,8 88,5 96,7 100,6 100,24 0,24"
+            fill="rgba(240,180,95,.08)" stroke="none"/>
+        </svg>
+        <div class="row"><span class="k">显存</span><span class="v">4.1 / 8.0 GB</span></div>
+        <div class="meter"><i></i></div>
+      </section>
+
+      <section class="card">
+        <h3>TOKEN</h3>
+        <div class="kv">
+          <div><span class="k">输入</span><div class="v sig">↑ 12.4k</div></div>
+          <div><span class="k">输出</span><div class="v">↓ 3.8k</div></div>
+        </div>
+        <div class="row" style="margin-top:calc(var(--u)*.7)"><span class="k">今日花费</span><span class="v">¥0.42 / ¥5.00</span></div>
+        <div class="meter cyan"><i></i></div>
+      </section>
+
+      <section class="card">
+        <h3>上下文流量</h3>
+        <div class="flow">
+          <div><span class="arrow out">↑</span> <span class="num">128</span><span class="lbl">发出 / 分钟</span></div>
+          <div><span class="arrow">↓</span> <span class="num">96</span><span class="lbl">接收 / 分钟</span></div>
+        </div>
+        <div class="row" style="margin-top:calc(var(--u)*.6)">
+          <span class="k">出 / 入</span><span class="v">1.2 MB / 3.6 MB</span>
+        </div>
+        <div class="row" style="margin-top:2px"><span class="k">重试</span><span class="v">0</span></div>
+      </section>
+
+      <section class="card">
+        <h3>知识库</h3>
+        <div class="row"><span class="v big">1,284</span><span class="k">今日 +37</span></div>
+        <div class="row" style="margin-top:calc(var(--u)*.5)">
+          <span class="k">来源 12 · 采集规则 4</span>
+        </div>
+        <button class="btn">管理来源与采集原则</button>
+      </section>
+    </aside>
+
+    <!-- 主舞台 -->
+    <main class="stage">
+      <div class="tabs">
+        <span class="tab on">终端</span>
+        <span class="tab">浏览器</span>
+        <span class="tab">媒体</span>
+        <span class="tab">文件</span>
+        <span class="right">文件架 2 · Super+F 选择文件</span>
+      </div>
+
+      <div class="surface">
+        <div><span class="prompt">aos@air</span> <span class="muted">~</span> <span class="sig">$</span> opencode run "整理本周会议纪要"</div>
+        <div class="out">&nbsp;</div>
+        <div class="out"><span class="sig">›</span> 读取 sources/meetings/*.md …… 12 个文件</div>
+        <div class="out"><span class="sig">›</span> 摘要：3 个主题，7 项待办，2 个风险</div>
+        <div class="out"><span class="sig">›</span> 生成 reports/weekly-47.md</div>
+        <div class="warnline">! 需要写入 reports/ —— 等待你在副驾确认</div>
+        <div class="out">&nbsp;</div>
+        <div><span class="prompt">aos@air</span> <span class="muted">~</span> <span class="sig">$</span> <span class="cursor"></span></div>
+      </div>
+
+      <div class="shelf">
+        <span class="k">文件架</span>
+        <span class="chip">weekly-46.md <em>· 12 KB</em></span>
+        <span class="chip">meeting-47.m4a <em>· 8.4 MB</em></span>
+        <span class="k" style="margin-left:auto">拖入文件或点 + 添加</span>
+      </div>
+
+      <div class="inputwrap">
+        <div class="input">
+          <span class="icon">＋</span>
+          <span class="ph">输入指令，或按住 Ctrl+Space 说话…</span>
+          <span class="model">whisper-small · piper-zh</span>
+          <span class="icon mic">◉</span>
+          <span class="icon">⏎</span>
+        </div>
+      </div>
+    </main>
+
+    <!-- 副驾浮层 -->
+    <section class="copilot">
+      <div class="cp-h">
+        <span class="title">副驾</span>
+        <span class="state">工作中 00:42</span>
+        <span class="dots">⋯</span>
+      </div>
+
+      <div class="agents">
+        <span class="agent on">opencode</span>
+        <span class="agent">claude code</span>
+        <span class="agent">gemini</span>
+        <span class="agent">本地 qwen</span>
+      </div>
+
+      <div class="cp-body">
+        <div class="task">
+          <div class="th">
+            <span class="tt">整理本周会议纪要并生成周报</span>
+            <span class="tm">62%</span>
+          </div>
+          <div class="step">步骤 3/5 · 汇总待办</div>
+          <div class="track"><i></i></div>
+          <div class="acts">
+            <button class="act">暂停</button>
+            <button class="act">我来</button>
+            <button class="act primary">查看日志</button>
+          </div>
+        </div>
+
+        <div class="perm">
+          <div class="pt">等待授权 · 写入工作区</div>
+          <code>reports/weekly-47.md  (新建)</code>
+          <div class="acts">
+            <button class="act">拒绝</button>
+            <button class="act primary">允许本次</button>
+          </div>
+        </div>
+
+        <div class="task" style="border-left-color:var(--faint)">
+          <div class="th">
+            <span class="tt">检查依赖更新</span>
+            <span class="tm muted">排队</span>
+          </div>
+          <div class="step">等待当前任务完成</div>
+        </div>
+      </div>
+
+      <div class="cp-foot">
+        <div class="mini">交给副驾一个任务…</div>
+        <span class="icon">🎙</span>
+      </div>
+    </section>
+
+  </div>
+</div>
+</body>
+</html>

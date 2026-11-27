@@ -27,6 +27,10 @@ pub enum ShellEvent {
     },
     /// 键盘焦点变化
     KeyboardFocus(bool),
+    /// 输入法组合中的预编辑文本；空串表示组合结束
+    Preedit(String),
+    /// 输入法上屏的最终文本
+    Commit(String),
     /// 退出
     Quit,
 }
@@ -60,6 +64,11 @@ pub trait ShellApp {
     /// 初始尺寸，宽或高为 0 表示由 compositor 补全
     fn size() -> (u32, u32);
 
+    /// 相对锚定边的外边距（上、右、下、左），用于让出顶栏/底栏/侧栏区域
+    fn margin() -> (i32, i32, i32, i32) {
+        (0, 0, 0, 0)
+    }
+
     fn keyboard_interactivity() -> KeyboardInteractivity {
         KeyboardInteractivity::None
     }
@@ -76,6 +85,19 @@ pub trait ShellApp {
     /// `None` 表示整个 surface 都可点击；通知层只让卡片所在列接收指针，
     /// 其余透明区域保持点击穿透。
     fn input_region(&self) -> Option<(i32, i32, i32, i32)> {
+        None
+    }
+
+    /// 是否接收输入法（`zwp_text_input_v3`）事件
+    ///
+    /// 只有真正带文本输入框的组件返回 `true`；否则 fcitx5 会为纯展示的
+    /// 层表面启动组合，抢占键盘。
+    fn wants_text_input() -> bool {
+        false
+    }
+
+    /// 光标矩形（surface 局部坐标，x/y/宽/高），供输入法定位候选窗
+    fn text_cursor(&self) -> Option<(i32, i32, i32, i32)> {
         None
     }
 

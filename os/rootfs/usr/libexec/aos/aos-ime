@@ -1,0 +1,242 @@
+#!/bin/bash
+# AOS 输入法与界面语言
+#
+# 用法：
+#   aos-ime init     初始化 fcitx5 用户配置与候选窗主题（aos-ime.service 启动前执行）
+#   aos-ime theme    按当前 AOS 明暗主题切换候选窗配色
+#   aos-ime toggle   翻转界面语言（zh / en），与合成器 Super+I 共用同一文件
+#   aos-ime status   打印语言、fcitx5 进程与 fcitx5-remote 状态
+#
+# 候选窗配色不能只改同一个主题文件：classicui 在启动时解析主题并缓存，
+# 运行中改文件后 `fcitx5-remote -r` 也不会重载主题。因此预先生成
+# aos-dark / aos-light 两套主题，切换时改 classicui.conf 的 Theme 并重启
+# 输入法前端（只在明暗真正变化时重启一次）。
+
+set -euo pipefail
+
+CONFIG_DIR=${XDG_CONFIG_HOME:-$HOME/.config}
+STATE_DIR=${XDG_STATE_HOME:-$HOME/.local/state}
+DATA_DIR=${XDG_DATA_HOME:-$HOME/.local/share}
+
+AOS_DIR=$CONFIG_DIR/aos
+LOCALE_FILE=$AOS_DIR/locale
+FCITX_DIR=$CONFIG_DIR/fcitx5
+THEME_ROOT=$DATA_DIR/fcitx5/themes
+THEME_MODE_FILE=$STATE_DIR/aos/theme
+THEME_APPLIED_FILE=$STATE_DIR/aos/ime-theme
+DEFAULT_DIR=/usr/share/aos/fcitx5
+
+ensure_locale() {
+    mkdir -p "$AOS_DIR"
+    if [[ ! -f $LOCALE_FILE ]]; then
+        printf 'zh' > "$LOCALE_FILE"
+    fi
+}
+
+current_locale() {
+    if [[ -f $LOCALE_FILE ]]; then
+        tr -d '[:space:]' < "$LOCALE_FILE"
+    else
+        printf 'zh'
+    fi
+}
+
+theme_mode() {
+    if [[ -f $THEME_MODE_FILE ]]; then
+        case "$(tr -d '[:space:]' < "$THEME_MODE_FILE")" in
+            light|Light|LIGHT|false) printf 'light' ;;
+            *) printf 'dark' ;;
+        esac
+    else
+        printf 'dark'
+    fi
+}
+
+write_light_theme() {
+    local dir=$THEME_ROOT/aos-light
+    mkdir -p "$dir"
+    cat > "$dir/theme.conf" <<'THEME'
+[Metadata]
+Name=AOS Light
+Version=1
+Author=AOS
+Description=AOS light candidate window
+ScaleWithDPI=True
+
+[InputPanel]
+NormalColor=#1b222c
+HighlightCandidateColor=#ffffff
+HighlightColor=#0b6f97
+HighlightBackgroundColor=#0b6f97
+Spacing=6
+
+[InputPanel/Background]
+Color=#eef2f4
+BorderColor=#c2ccd6
+BorderWidth=1
+
+[InputPanel/Highlight]
+Color=#0b6f97
+
+[Menu]
+NormalColor=#1b222c
+HighlightCandidateColor=#ffffff
+HighlightColor=#0b6f97
+HighlightBackgroundColor=#0b6f97
+
+[Menu/Background]
+Color=#eef2f4
+BorderColor=#c2ccd6
+THEME
+}
+
+write_dark_theme() {
+    local dir=$THEME_ROOT/aos-dark
+    mkdir -p "$dir"
+    cat > "$dir/theme.conf" <<'THEME'
+[Metadata]
+Name=AOS Dark
+Version=1
+Author=AOS
+Description=AOS dark candidate window
+ScaleWithDPI=True
+
+[InputPanel]
+NormalColor=#a8ced0
+HighlightCandidateColor=#0d1015
+HighlightColor=#4fd6ff
+HighlightBackgroundColor=#4fd6ff
+Spacing=6
+
+[InputPanel/Background]
+Color=#0d1015
+BorderColor=#394648
+BorderWidth=1
+
+[InputPanel/Highlight]
+Color=#4fd6ff
+
+[Menu]
+NormalColor=#a8ced0
+HighlightCandidateColor=#0d1015
+HighlightColor=#4fd6ff
+HighlightBackgroundColor=#4fd6ff
+
+[Menu/Background]
+Color=#0d1015
+BorderColor=#394648
+THEME
+}
+
+render_themes() {
+    write_light_theme
+    write_dark_theme
+}
+
+apply_theme_conf() {
+    local mode=$1
+    local conf=$FCITX_DIR/conf/classicui.conf
+    mkdir -p "$FCITX_DIR/conf" "$(dirname "$THEME_APPLIED_FILE")"
+    if [[ ! -f $conf ]]; then
+        cp "$DEFAULT_DIR/conf/classicui.conf" "$conf"
+    fi
+    if grep -q '^Theme=' "$conf"; then
+        sed -i "s/^Theme=.*/Theme=aos-$mode/" "$conf"
+    else
+        printf 'Theme=aos-%s\n' "$mode" >> "$conf"
+    fi
+    printf '%s' "$mode" > "$THEME_APPLIED_FILE"
+}
+
+reload_fcitx5() {
+    pgrep -x fcitx5 >/dev/null 2>&1 || return 0
+    # classicui 只在启动时解析主题：结束进程，由 systemd（Restart=always）
+    # 拉起新实例。不依赖用户级 D-Bus，合成器子进程也能可靠执行。
+    pkill -x fcitx5 >/dev/null 2>&1 || true
+    local _i
+    for _i in 1 2 3 4 5 6 7 8 9 10; do
+        sleep 0.3
+        if pgrep -x fcitx5 >/dev/null 2>&1; then
+            return 0
+        fi
+    done
+    return 0
+}
+
+init() {
+    mkdir -p "$FCITX_DIR/conf"
+    if [[ ! -f $FCITX_DIR/profile ]]; then
+        cp "$DEFAULT_DIR/profile" "$FCITX_DIR/profile"
+    fi
+    # 预置的组件配置（classicui、cloudpinyin 等）：缺失才复制，不覆盖用户改动
+    local conf name
+    for conf in "$DEFAULT_DIR"/conf/*.conf; do
+        [[ -e $conf ]] || continue
+        name=$(basename "$conf")
+        if [[ ! -f $FCITX_DIR/conf/$name ]]; then
+            cp "$conf" "$FCITX_DIR/conf/$name"
+        fi
+    done
+    ensure_locale
+    render_themes
+    apply_theme_conf "$(theme_mode)"
+}
+
+theme() {
+    local mode
+    mode=$(theme_mode)
+    render_themes
+    local applied=""
+    if [[ -f $THEME_APPLIED_FILE ]]; then
+        applied=$(tr -d '[:space:]' < "$THEME_APPLIED_FILE")
+    fi
+    apply_theme_conf "$mode"
+    if [[ $applied != "$mode" ]]; then
+        reload_fcitx5
+    fi
+}
+
+toggle() {
+    ensure_locale
+    local next
+    if [[ $(current_locale) == en ]]; then
+        next=zh
+    else
+        next=en
+    fi
+    printf '%s' "$next" > "$LOCALE_FILE"
+    printf 'lang=%s\n' "$next"
+}
+
+status() {
+    local lang mode running remote
+    lang=$(current_locale)
+    mode=$(theme_mode)
+    if pgrep -x fcitx5 >/dev/null 2>&1; then
+        running=active
+    else
+        running=inactive
+    fi
+    if command -v fcitx5-remote >/dev/null 2>&1; then
+        remote=$(fcitx5-remote 2>/dev/null || printf 'n/a')
+    else
+        remote=missing
+    fi
+    printf 'locale: %s\n' "$lang"
+    printf 'theme: %s\n' "$mode"
+    printf 'fcitx5: %s\n' "$running"
+    printf 'ime-state: %s\n' "$remote"
+    printf 'profile: %s\n' "$FCITX_DIR/profile"
+    printf 'theme-conf: %s\n' "$THEME_ROOT/aos-$mode/theme.conf"
+}
+
+case "${1:-status}" in
+    init) init ;;
+    theme) theme ;;
+    toggle) toggle ;;
+    status) status ;;
+    *)
+        printf '用法: aos-ime [init|theme|toggle|status]\n' >&2
+        exit 2
+        ;;
+esac

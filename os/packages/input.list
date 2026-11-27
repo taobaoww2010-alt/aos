@@ -1,0 +1,10 @@
+# 中文输入法（M9）
+#
+# fcitx5 通过合成器提供的 zwp_text_input_v3 + zwp_input_method_v2 工作，
+# 覆盖 foot / GTK4 / Qt6 等 Wayland 原生客户端；gtk / qt 子包提供
+# GTK_IM_MODULE / QT_IM_MODULE 兼容路径，configtool 用于手动调整。
+fcitx5
+fcitx5-chinese-addons
+fcitx5-gtk
+fcitx5-qt
+fcitx5-configtool

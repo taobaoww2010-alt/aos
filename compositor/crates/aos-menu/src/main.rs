@@ -12,6 +12,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 
 use aos_ipc::{Event, IpcClient, Request};
 use aos_shell_kit::app::{ShellAction, ShellApp, ShellEvent};
+use aos_shell_kit::i18n::{self, Lang};
 use registry::Registry;
 use slint::{ComponentHandle, ModelRc, VecModel};
 use smithay_client_toolkit::seat::keyboard::Keysym;
@@ -24,15 +25,27 @@ enum Out {
     Close,
 }
 
+/// 需要跟随语言切换重绘的状态提示
+enum Status {
+    None,
+    /// 条目没有 command/ipc 可执行
+    NoAction(String),
+    /// 未连接到合成器
+    IpcDown,
+    /// 请求已发送但合成器未响应
+    NoResponse,
+}
+
 struct MenuApp {
     registry: Registry,
     /// 当前分组
     section: usize,
     /// 当前分组里选中的命令
     selected: usize,
-    /// 右上角更新徽标
-    badge: String,
-    status: String,
+    /// 右上角更新徽标：是否有更新、版本、通道
+    update: Option<(bool, String, String)>,
+    status: Status,
+    lang: Lang,
     ipc: Option<IpcClient>,
     tx: Sender<Out>,
     rx: Receiver<Out>,
@@ -49,14 +62,25 @@ impl MenuApp {
             registry,
             section: 0,
             selected: 0,
-            badge: String::new(),
-            status: String::new(),
+            update: None,
+            status: Status::None,
+            lang: i18n::current(),
             ipc: None,
             tx,
             rx,
             wired: false,
             dirty: true,
             closing: false,
+        }
+    }
+
+    /// 比对 locale 文件，变化时热切换界面语言并重建带提示的行
+    fn sync_lang(&mut self, ui: &Menu) {
+        let lang = i18n::current();
+        if lang != self.lang {
+            self.lang = lang;
+            ui.global::<Tr>().set_en(lang.is_en());
+            self.dirty = true;
         }
     }
 
@@ -110,13 +134,9 @@ impl MenuApp {
                     version,
                     channel,
                 } => {
-                    self.badge = if available {
-                        format!("UPDATE {version} // {channel}")
-                    } else {
-                        format!("UP TO DATE // {channel}")
-                    };
+                    self.update = Some((available, version, channel));
                 }
-                Event::ThemeChanged { dark } => ui.global::<Theme>().set_dark(dark),
+                Event::ThemeChanged { theme } => aos_shell_kit::apply_theme!(ui, &theme),
                 _ => {}
             }
         }
@@ -175,6 +195,7 @@ impl MenuApp {
         let request = match item.ipc.as_str() {
             "launcher" => Request::ToggleLauncher,
             "control" => Request::ToggleControlCenter,
+            "glance" => Request::ToggleGlance,
             "agent" => Request::ToggleAgentPanel,
             "theme" => Request::ToggleTheme,
             "lock" => Request::Lock,
@@ -183,13 +204,13 @@ impl MenuApp {
                 command: item.command.clone(),
             },
             _ => {
-                self.status = format!("{} 没有可执行动作", item.label);
+                self.status = Status::NoAction(item.label.clone());
                 return;
             }
         };
 
         let Some(client) = self.ipc.as_mut() else {
-            self.status = "IPC 未连接，无法执行".into();
+            self.status = Status::IpcDown;
             return;
         };
         match client.send(&request) {
@@ -199,7 +220,7 @@ impl MenuApp {
             }
             Err(error) => {
                 tracing::warn!(%error, "发送命令失败");
-                self.status = "合成器未响应".into();
+                self.status = Status::NoResponse;
                 self.ipc = None;
             }
         }
@@ -216,10 +237,62 @@ impl MenuApp {
     }
 
     fn render(&mut self, ui: &Menu) {
-        ui.set_heading(self.registry.menu.title.as_str().into());
+        let en = self.lang.is_en();
+
+        // 内置默认标题按语言本地化；用户在 menu.toml 里自定义的标题原样显示
+        let heading = if en || self.registry.menu.title != "AOS // COMMAND" {
+            self.registry.menu.title.clone()
+        } else {
+            "AOS // 命令".to_string()
+        };
+
+        let badge = match &self.update {
+            None => String::new(),
+            Some((true, version, channel)) => {
+                if en {
+                    format!("UPDATE {version} // {channel}")
+                } else {
+                    format!("更新 {version} // {channel}")
+                }
+            }
+            Some((false, _, channel)) => {
+                if en {
+                    format!("UP TO DATE // {channel}")
+                } else {
+                    format!("已是最新 // {channel}")
+                }
+            }
+        };
+
+        let status = match &self.status {
+            Status::None => String::new(),
+            Status::NoAction(label) => {
+                if en {
+                    format!("{label} has no action")
+                } else {
+                    format!("{label} 没有可执行动作")
+                }
+            }
+            Status::IpcDown => {
+                if en {
+                    "IPC not connected; cannot run".into()
+                } else {
+                    "IPC 未连接，无法执行".into()
+                }
+            }
+            Status::NoResponse => {
+                if en {
+                    "Compositor not responding".into()
+                } else {
+                    "合成器未响应".into()
+                }
+            }
+        };
+
+        ui.set_heading(heading.as_str().into());
         ui.set_subtitle(self.registry.menu.subtitle.as_str().into());
-        ui.set_badge(self.badge.as_str().into());
-        ui.set_status(self.status.as_str().into());
+        ui.set_badge(badge.as_str().into());
+        ui.set_status(status.as_str().into());
         ui.set_section(self.section as i32);
         ui.set_selected(self.selected as i32);
 
@@ -234,7 +307,11 @@ impl MenuApp {
             .iter()
             .map(|section| NavRow {
                 label: section.label.as_str().into(),
-                hint: section.hint.as_str().into(),
+                hint: if en && !section.hint_en.is_empty() {
+                    section.hint_en.as_str().into()
+                } else {
+                    section.hint.as_str().into()
+                },
             })
             .collect();
         ui.set_sections(ModelRc::new(VecModel::from(navs)));
@@ -249,7 +326,11 @@ impl MenuApp {
                     .iter()
                     .map(|item| MenuRow {
                         label: item.label.as_str().into(),
-                        hint: item.hint.as_str().into(),
+                        hint: if en && !item.hint_en.is_empty() {
+                            item.hint_en.as_str().into()
+                        } else {
+                            item.hint.as_str().into()
+                        },
                         kind: if item.ipc.is_empty() {
                             "RUN".into()
                         } else {
@@ -301,7 +382,9 @@ impl ShellApp for MenuApp {
     type Ui = Menu;
 
     fn build_ui() -> Menu {
-        Menu::new().expect("创建命令菜单 UI 失败")
+        let ui = Menu::new().expect("创建命令菜单 UI 失败");
+        ui.global::<Tr>().set_en(i18n::current().is_en());
+        ui
     }
 
     fn namespace() -> &'static str {
@@ -329,6 +412,7 @@ impl ShellApp for MenuApp {
     }
 
     fn on_event(&mut self, ui: &Menu, event: ShellEvent) -> ShellAction {
+        self.sync_lang(ui);
         match event {
             ShellEvent::Key { keysym, text, .. } => {
                 self.wire(ui);

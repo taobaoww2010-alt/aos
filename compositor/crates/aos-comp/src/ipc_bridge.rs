@@ -65,16 +65,58 @@ pub fn broadcast_output(state: &mut AosState, width: i32, height: i32, scale: f6
 }
 
 pub fn broadcast_theme(state: &mut AosState) {
-    state.ipc.broadcast(&Event::ThemeChanged {
-        dark: state.theme_dark,
+    let theme = Box::new(state.active_theme());
+    state.ipc.broadcast(&Event::ThemeChanged { theme });
+}
+
+/// 主题变化后的系统联动：终端配色与输入法候选窗
+fn apply_theme_side_effects(state: &AosState) {
+    if let Err(error) = aos_ipc::theme::apply_terminal(&state.theme, state.theme_dark) {
+        tracing::warn!(%error, "写入终端配色失败");
+    }
+    crate::locale::sync_theme();
+}
+
+/// 应用指定主题包并持久化
+pub fn apply_theme(state: &mut AosState, name: &str) {
+    let Some(theme) = aos_ipc::theme::load(name) else {
+        tracing::warn!(name, "主题不存在，忽略切换");
+        return;
+    };
+    tracing::info!(name, "应用主题");
+    state.theme = theme;
+    state.reload_wallpaper();
+    if let Err(error) = aos_ipc::theme::set_current_name(name) {
+        tracing::warn!(%error, "写入当前主题失败");
+    }
+    apply_theme_side_effects(state);
+    broadcast_theme(state);
+}
+
+/// 广播界面语言，新订阅者据此初始化文案
+pub fn broadcast_locale(state: &mut AosState) {
+    state.ipc.broadcast(&Event::LocaleChanged {
+        lang: state.locale.as_str().to_string(),
     });
 }
 
-/// 广播勿扰模式
+/// 生效的勿扰值：用户勿扰 || 当前工作区有全屏窗口
+fn effective_dnd(state: &AosState) -> bool {
+    state.dnd || state.workspace.visible().any(|window| window.fullscreen)
+}
+
+/// 广播勿扰模式（生效值；全屏窗口会强制开启）
 pub fn broadcast_dnd(state: &mut AosState) {
-    state
-        .ipc
-        .broadcast(&Event::DndChanged { enabled: state.dnd });
+    let enabled = effective_dnd(state);
+    state.dnd_effective = enabled;
+    state.ipc.broadcast(&Event::DndChanged { enabled });
+}
+
+/// 比较生效值，变化才广播；由 IPC 轮询每个周期调用
+pub fn sync_dnd(state: &mut AosState) {
+    if effective_dnd(state) != state.dnd_effective {
+        broadcast_dnd(state);
+    }
 }
 
 /// 切换勿扰模式并持久化
@@ -83,6 +125,16 @@ pub fn toggle_dnd(state: &mut AosState) {
     tracing::info!(enabled = state.dnd, "勿扰模式");
     state.save_dnd();
     broadcast_dnd(state);
+}
+
+/// 广播缓存的副驾状态
+pub fn broadcast_copilot(state: &mut AosState) {
+    let mode = state.copilot_mode.clone();
+    let task = state.copilot_task.clone();
+    let detail = state.copilot_detail.clone();
+    state
+        .ipc
+        .broadcast(&Event::CopilotState { mode, task, detail });
 }
 
 /// 请求通知守护触发最新一条通知的默认动作
@@ -135,7 +187,8 @@ fn delete_clipboard(state: &mut AosState, index: usize) {
 pub fn toggle_theme(state: &mut AosState) {
     state.theme_dark = !state.theme_dark;
     state.save_theme();
-    tracing::info!(dark = state.theme_dark, "切换主题");
+    tracing::info!(dark = state.theme_dark, "切换明暗");
+    apply_theme_side_effects(state);
     broadcast_theme(state);
 }
 
@@ -203,7 +256,10 @@ fn focused_window_rect(
 pub fn poll(state: &mut AosState) {
     launch::reap_children(state);
     crate::clipboard::flush_pending(state);
+    crate::xwayland::poll(state);
     crate::system::poll(state);
+    // 全屏窗口出现 / 消失后同步生效的勿扰值
+    sync_dnd(state);
 
     let requests = state.ipc.poll();
     for request in requests {
@@ -222,7 +278,7 @@ pub fn poll(state: &mut AosState) {
             }
             Request::FocusSurface { id } => {
                 if let Some(window) = state.workspace.get(id).cloned() {
-                    input::focus_surface(state, Some(window.wl_surface().clone()));
+                    input::focus_window(state, &window);
                 }
             }
             Request::ToggleLauncher => launch::toggle_launcher(state),
@@ -237,11 +293,21 @@ pub fn poll(state: &mut AosState) {
                 state.ipc.broadcast(&Event::InvokeLatestNotification);
             }
             Request::ToggleAgentPanel => launch::toggle_agent_panel(state),
+            Request::ShowAgentPanel => launch::show_agent_panel(state),
+            Request::ToggleAgentConsole => launch::toggle_agent_console(state),
+            Request::ActivateApp { app } => activate_app(state, &app),
+            Request::ToggleFilesDrawer => launch::toggle_files_drawer(state),
             Request::ToggleControlCenter => launch::toggle_control_center(state),
+            Request::ToggleGlance => launch::toggle_glance(state),
             Request::ToggleTheme => toggle_theme(state),
+            Request::ApplyTheme { name } => apply_theme(state, &name),
             Request::TypeText { text } => input::inject_text(state, &text),
             Request::PressKey { key } => input::press_named(state, &key),
             Request::Launch { command } => launch::launch_command(&command),
+            Request::OpenPortal => launch::launch_command(&[
+                "chromium-browser".to_string(),
+                "http://nmcheck.gnome.org/check_network_status.txt".to_string(),
+            ]),
             Request::AgentPrompt { text } => {
                 // 面板只负责输入，提示词由 Agent 核心进程（订阅方）接收
                 tracing::info!(len = text.len(), "转发 Agent 提示词");
@@ -260,17 +326,203 @@ pub fn poll(state: &mut AosState) {
                 tracing::info!(len = text.len(), "转发 Agent 回复");
                 state.ipc.broadcast(&Event::AgentReply { text });
             }
+            Request::CopilotState { mode, task, detail } => {
+                state.copilot_mode = mode;
+                state.copilot_task = task;
+                state.copilot_detail = detail;
+                broadcast_copilot(state);
+            }
+            Request::SetCopilotObserve { enabled } => {
+                state.copilot_observe = enabled;
+                tracing::info!(enabled, "副驾观察开关");
+                state.ipc.broadcast(&Event::CopilotObserve { enabled });
+            }
+            Request::AgentControl { action } => {
+                tracing::info!(%action, "副驾任务控制");
+                state.ipc.broadcast(&Event::AgentControl { action });
+            }
+            Request::AgentStep {
+                index,
+                total,
+                done,
+                title,
+                state: step_state,
+            } => {
+                let event = Event::AgentStep {
+                    index,
+                    total,
+                    done,
+                    title,
+                    state: step_state,
+                };
+                state.agent_step = Some(event.clone());
+                state.ipc.broadcast(&event);
+            }
+            Request::AgentPermission { id, title, detail } => {
+                let event = Event::AgentPermission { id, title, detail };
+                state.agent_permission = if matches!(&event, Event::AgentPermission { id, .. } if id.is_empty())
+                {
+                    None
+                } else {
+                    Some(event.clone())
+                };
+                state.ipc.broadcast(&event);
+            }
+            Request::AgentUsage {
+                input,
+                output,
+                cost,
+                sessions,
+            } => {
+                let event = Event::AgentUsage {
+                    input,
+                    output,
+                    cost,
+                    sessions,
+                };
+                state.agent_usage = Some(event.clone());
+                state.ipc.broadcast(&event);
+            }
+            Request::AgentQueue { task } => {
+                let event = Event::AgentQueue { task };
+                state.agent_queue = if matches!(&event, Event::AgentQueue { task } if task.is_empty()) {
+                    None
+                } else {
+                    Some(event.clone())
+                };
+                state.ipc.broadcast(&event);
+            }
+            Request::AgentDelta { id, text } => {
+                state.ipc.broadcast(&Event::AgentDelta { id, text });
+            }
+            Request::AgentTrace { items } => {
+                let event = Event::AgentTrace { items };
+                state.agent_trace = Some(event.clone());
+                state.ipc.broadcast(&event);
+            }
+            Request::AgentModel {
+                provider,
+                model,
+                state: model_state,
+                detail,
+            } => {
+                let event = Event::AgentModel {
+                    provider,
+                    model,
+                    state: model_state,
+                    detail,
+                };
+                state.agent_model = Some(event.clone());
+                state.ipc.broadcast(&event);
+            }
+            Request::AgentPermissionReply { id, response } => {
+                tracing::info!(%id, %response, "转发权限回复");
+                state
+                    .ipc
+                    .broadcast(&Event::AgentPermissionReply { id, response });
+            }
+            Request::AgentModelQuery => {
+                state.ipc.broadcast(&Event::AgentModelQuery);
+            }
+            Request::AgentModelTest {
+                provider,
+                model,
+                base_url,
+                api_key,
+                preset,
+            } => {
+                state.ipc.broadcast(&Event::AgentModelTest {
+                    provider,
+                    model,
+                    base_url,
+                    api_key,
+                    preset,
+                });
+            }
+            Request::AgentModelSave {
+                provider,
+                model,
+                base_url,
+                api_key,
+                preset,
+            } => {
+                state.ipc.broadcast(&Event::AgentModelSave {
+                    provider,
+                    model,
+                    base_url,
+                    api_key,
+                    preset,
+                });
+            }
             Request::Subscribe { name } => {
                 tracing::info!(name, "Shell 进程订阅状态");
                 // 新订阅者补发一次完整状态
                 broadcast_workspace(state);
                 broadcast_surface_list(state);
                 broadcast_theme(state);
+                broadcast_locale(state);
                 broadcast_dnd(state);
+                broadcast_copilot(state);
+                state.ipc.broadcast(&Event::CopilotObserve {
+                    enabled: state.copilot_observe,
+                });
+                let cached: Vec<Event> = [
+                    state.agent_step.clone(),
+                    state.agent_permission.clone(),
+                    state.agent_usage.clone(),
+                    state.agent_queue.clone(),
+                    state.agent_trace.clone(),
+                    state.agent_model.clone(),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
+                for event in cached {
+                    state.ipc.broadcast(&event);
+                }
                 crate::system::broadcast_all(state);
             }
             // 系统控制请求已在循环开头交给 system 模块处理
             _ => {}
         }
     }
+}
+
+/// 舞台标签：优先聚焦已打开的同类型窗口，否则启动默认应用
+fn activate_app(state: &mut AosState, app: &str) {
+    // 副驾浮层会压住窗口右半边，切应用时先收起
+    launch::hide_agent_panel(state);
+    let matchers: &[&str] = match app {
+        "terminal" => &["foot", "aos-terminal"],
+        "browser" => &["chromium", "firefox"],
+        "media" => &["mpv", "vlc"],
+        _ => &[],
+    };
+    if !matchers.is_empty() {
+        let found = state
+            .workspace
+            .all()
+            .find(|window| {
+                let hay = format!(
+                    "{} {}",
+                    window.app_id().unwrap_or_default(),
+                    window.title().unwrap_or_default()
+                )
+                .to_lowercase();
+                matchers.iter().any(|matcher| hay.contains(matcher))
+            })
+            .cloned();
+        if let Some(window) = found {
+            input::reveal_window(state, &window);
+            return;
+        }
+    }
+    let command: &[&str] = match app {
+        "terminal" => &["foot", "--title=bash"],
+        "browser" => &["chromium-browser"],
+        "media" => &["mpv"],
+        _ => return,
+    };
+    let command: Vec<String> = command.iter().map(|part| part.to_string()).collect();
+    launch::launch_command(&command);
 }

@@ -11,10 +11,16 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use aos_shell_kit::app::{ShellAction, ShellApp, ShellEvent};
+use aos_shell_kit::i18n::{self, Lang};
+use slint::ComponentHandle;
 use smithay_client_toolkit::seat::keyboard::Keysym;
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};
 
-const THEMES: [(&str, &str); 3] = [("aos", "AOS DEFAULT"), ("dark", "DARK"), ("light", "LIGHT")];
+const THEMES: [(&str, &str, &str); 3] = [
+    ("aos", "AOS DEFAULT", "AOS 默认"),
+    ("dark", "DARK", "深色"),
+    ("light", "LIGHT", "浅色"),
+];
 
 const AGENTS: [(&str, &str); 1] = [("opencode", "OPENCODE")];
 
@@ -24,11 +30,19 @@ enum Out {
     Finish,
 }
 
+/// 需要跟随语言切换重绘的状态提示
+enum Status {
+    None,
+    NeedSelection,
+    SaveError(String),
+}
+
 struct WelcomeApp {
     row: usize,
     theme: usize,
     agent: usize,
-    status: String,
+    status: Status,
+    lang: Lang,
     tx: Sender<Out>,
     rx: Receiver<Out>,
     wired: bool,
@@ -42,11 +56,21 @@ impl WelcomeApp {
             row: 0,
             theme: 0,
             agent: 0,
-            status: String::new(),
+            status: Status::None,
+            lang: i18n::current(),
             tx,
             rx,
             wired: false,
             closing: false,
+        }
+    }
+
+    /// 比对 locale 文件，变化时热切换界面语言
+    fn sync_lang(&mut self, ui: &Welcome) {
+        let lang = i18n::current();
+        if lang != self.lang {
+            self.lang = lang;
+            ui.global::<Tr>().set_en(lang.is_en());
         }
     }
 
@@ -78,7 +102,7 @@ impl WelcomeApp {
         } else {
             self.agent = (self.agent as isize + delta).rem_euclid(AGENTS.len() as isize) as usize;
         }
-        self.status.clear();
+        self.status = Status::None;
     }
 
     fn finish(&mut self) {
@@ -90,7 +114,7 @@ impl WelcomeApp {
             }
             Err(error) => {
                 tracing::warn!(%error, "保存首启配置失败");
-                self.status = format!("无法写入配置：{error}");
+                self.status = Status::SaveError(error.to_string());
             }
         }
     }
@@ -100,7 +124,7 @@ impl WelcomeApp {
             match action {
                 Out::Row(index) => {
                     self.row = index.min(1);
-                    self.status.clear();
+                    self.status = Status::None;
                 }
                 Out::Shift(delta) => self.shift(delta as isize),
                 Out::Finish => self.finish(),
@@ -109,10 +133,29 @@ impl WelcomeApp {
     }
 
     fn render(&mut self, ui: &Welcome) {
+        let en = self.lang.is_en();
+        let active = if en {
+            match &self.status {
+                Status::None => String::new(),
+                Status::NeedSelection => "Please choose and finish setup (ENTER)".into(),
+                Status::SaveError(error) => format!("Cannot write config: {error}"),
+            }
+        } else {
+            match &self.status {
+                Status::None => String::new(),
+                Status::NeedSelection => "请先选择并完成设置（ENTER）".into(),
+                Status::SaveError(error) => format!("无法写入配置：{error}"),
+            }
+        };
+
         ui.set_active_row(self.row as i32);
-        ui.set_theme_value(THEMES[self.theme].1.into());
+        ui.set_theme_value(if en {
+            THEMES[self.theme].1.into()
+        } else {
+            THEMES[self.theme].2.into()
+        });
         ui.set_agent_value(AGENTS[self.agent].1.into());
-        ui.set_status(self.status.as_str().into());
+        ui.set_status(active.as_str().into());
     }
 
     fn pump(&mut self, ui: &Welcome) -> ShellAction {
@@ -129,15 +172,15 @@ impl WelcomeApp {
         match keysym {
             Keysym::Escape => {
                 // 首启向导不允许直接跳过，避免用户误触后配置缺失
-                self.status = "请先选择并完成设置（ENTER）".into();
+                self.status = Status::NeedSelection;
             }
             Keysym::Up => {
                 self.row = 0;
-                self.status.clear();
+                self.status = Status::None;
             }
             Keysym::Down => {
                 self.row = 1;
-                self.status.clear();
+                self.status = Status::None;
             }
             Keysym::Left => self.shift(-1),
             Keysym::Right => self.shift(1),
@@ -151,7 +194,9 @@ impl ShellApp for WelcomeApp {
     type Ui = Welcome;
 
     fn build_ui() -> Welcome {
-        Welcome::new().expect("创建首启向导 UI 失败")
+        let ui = Welcome::new().expect("创建首启向导 UI 失败");
+        ui.global::<Tr>().set_en(i18n::current().is_en());
+        ui
     }
 
     fn namespace() -> &'static str {
@@ -179,6 +224,7 @@ impl ShellApp for WelcomeApp {
     }
 
     fn on_event(&mut self, ui: &Welcome, event: ShellEvent) -> ShellAction {
+        self.sync_lang(ui);
         match event {
             ShellEvent::Key { keysym, .. } => {
                 self.wire(ui);

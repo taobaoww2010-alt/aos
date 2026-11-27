@@ -207,19 +207,20 @@ fn collect_status() -> SecurityStatus {
         .unwrap_or(false);
 
     let firewall_available = command_stdout("firewall-cmd", &["--version"]).is_some();
-    let firewall_running = firewall_available
-        && command_stdout("firewall-cmd", &["--state"])
-            .map(|text| text.trim() == "running")
-            .unwrap_or(false);
+    // 普通用户调用 firewall-cmd --state 会走 polkit；会话里没有 agent 时必然
+    // 返回 “Authorization failed”，因此用 systemctl 判断运行状态。
+    let firewall_running = firewall_available && firewalld_running();
     let mut firewall_services = Vec::new();
     let mut firewall_ports = Vec::new();
     if firewall_running {
-        if let Some(text) = command_stdout("firewall-cmd", &["--list-services"]) {
-            firewall_services = text.split_whitespace().map(str::to_string).collect();
-        }
-        if let Some(text) = command_stdout("firewall-cmd", &["--list-ports"]) {
-            firewall_ports = text.split_whitespace().map(str::to_string).collect();
-        }
+        // 有权限时以运行时配置为准，否则退回 public zone 的永久配置
+        let (zone_services, zone_ports) = zone_public_entries();
+        firewall_services = command_stdout("firewall-cmd", &["--list-services"])
+            .map(|text| text.split_whitespace().map(str::to_string).collect())
+            .unwrap_or(zone_services);
+        firewall_ports = command_stdout("firewall-cmd", &["--list-ports"])
+            .map(|text| text.split_whitespace().map(str::to_string).collect())
+            .unwrap_or(zone_ports);
     }
 
     let grant = read_grant();
@@ -422,9 +423,36 @@ fn parse_time(text: &str) -> Option<DateTime<Local>> {
 }
 
 fn firewalld_running() -> bool {
-    command_stdout("firewall-cmd", &["--state"])
-        .map(|text| text.trim() == "running")
+    command_stdout("systemctl", &["is-active", "firewalld"])
+        .map(|text| text.trim() == "active")
         .unwrap_or(false)
+}
+
+/// 从 public zone 的永久配置里读取放行服务与端口
+///
+/// 无 polkit agent 的普通用户会话里 `firewall-cmd` 不可用，只能读文件。
+fn zone_public_entries() -> (Vec<String>, Vec<String>) {
+    let Ok(text) = std::fs::read_to_string("/etc/firewalld/zones/public.xml") else {
+        return (Vec::new(), Vec::new());
+    };
+    let mut services = Vec::new();
+    let mut ports = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("<service name=\"") {
+            if let Some(name) = rest.split('"').next() {
+                services.push(name.to_string());
+            }
+        } else if let Some(rest) = line.strip_prefix("<port port=\"") {
+            let mut parts = rest.split('"');
+            if let (Some(port), Some(_), Some(protocol)) =
+                (parts.next(), parts.next(), parts.next())
+            {
+                ports.push(format!("{port}/{protocol}"));
+            }
+        }
+    }
+    (services, ports)
 }
 
 fn is_root() -> bool {

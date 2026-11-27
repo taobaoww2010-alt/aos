@@ -12,6 +12,9 @@ use crate::proto::{Event, Request};
 pub struct IpcClient {
     stream: UnixStream,
     rx: Vec<u8>,
+    /// 对端已关闭（合成器重启或退出）。调用方应丢弃本连接并重连，
+    /// 否则会一直订阅着一个再也不会有事件的 socket。
+    closed: bool,
 }
 
 impl IpcClient {
@@ -22,15 +25,35 @@ impl IpcClient {
         Ok(Self {
             stream,
             rx: Vec::new(),
+            closed: false,
         })
+    }
+
+    /// 是否已与合成器断开；断开后应重新 `connect`
+    pub fn is_closed(&self) -> bool {
+        self.closed
     }
 
     /// 发送一个请求
     pub fn send(&mut self, request: &Request) -> io::Result<()> {
+        if self.closed {
+            return Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                "IPC 连接已关闭",
+            ));
+        }
         let mut line = serde_json::to_vec(request)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         line.push(b'\n');
-        self.stream.write_all(&line)
+        match self.stream.write_all(&line) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                if e.kind() != io::ErrorKind::WouldBlock {
+                    self.closed = true;
+                }
+                Err(e)
+            }
+        }
     }
 
     /// 取走已到达的事件，不阻塞
@@ -38,11 +61,15 @@ impl IpcClient {
         let mut chunk = [0u8; 4096];
         loop {
             match self.stream.read(&mut chunk) {
-                Ok(0) => break,
+                Ok(0) => {
+                    self.closed = true;
+                    break;
+                }
                 Ok(n) => self.rx.extend_from_slice(&chunk[..n]),
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
                 Err(e) => {
                     warn!(error = %e, "读取 IPC 事件失败");
+                    self.closed = true;
                     break;
                 }
             }

@@ -1,0 +1,10 @@
+# 网络 / 远程 / 分享（M10）
+#
+# qrencode：控制中心 Wi-Fi 分享二维码
+# tailscale：Tailscale 面板；tailscaled 由镜像启用，登录由用户触发
+# wayvnc：远程桌面，只监听 127.0.0.1，用户经 SSH 隧道连接
+# flatpak：LocalSend 走 Flathub（Fedora 仓库无包）
+qrencode
+tailscale
+wayvnc
+flatpak

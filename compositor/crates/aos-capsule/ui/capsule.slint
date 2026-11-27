@@ -1,0 +1,263 @@
+// AOS 底部输入栏
+//
+// 整条底栏铺满屏幕宽度：最左是 ＋，中间是独立的文本输入框（吃掉全部剩余宽度），
+// 右侧依次是模型标签、语音、发送。按钮都在输入框外层，不再和文字挤在一起。
+// 文本的可见窗口由 Rust 侧按光标位置裁剪，光标与输入法预编辑都在输入框内绘制。
+
+import { Theme, Tr } from "../../aos-shell-kit/ui/theme.slint";
+export { Theme, Tr }
+
+// 圆形图标钮
+component IconButton inherits Rectangle {
+    in property <string> glyph: "";
+    /// 主按钮：实心信号色，发送可用时使用
+    in property <bool> primary: false;
+    /// 强调态：语音提示等
+    in property <bool> active: false;
+    in property <length> diameter: 32px;
+    callback picked();
+
+    width: root.diameter;
+    height: root.diameter;
+    border-radius: root.diameter / 2;
+    background: root.primary
+        ? Theme.signal
+        : (root.active ? Theme.signal.with-alpha(0.12) : transparent);
+    border-width: root.primary ? 0px : 1px;
+    border-color: root.active ? Theme.signal : Theme.border;
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.glyph;
+        color: root.primary ? Theme.inverse : (root.active ? Theme.signal : Theme.muted);
+        font-family: Theme.mono;
+        font-size: 13px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.picked();
+        }
+    }
+}
+
+export component Capsule inherits Window {
+    in property <string> before: "";
+    in property <string> after: "";
+    in property <string> preedit: "";
+    in property <string> hint: "输入指令 · 回车发给副驾";
+    in property <string> note: "";
+    in property <bool> note-error: false;
+    in property <string> model: "";
+    in property <bool> focused: false;
+    in property <bool> can-send: false;
+    in-out property <bool> caret: true;
+    /// 由 Rust 按底栏公式算出，只用于兜底；实际宽度由 stretch 吸收
+    in property <length> input-width: 740px;
+    /// 光标与预编辑在输入框内的 x 偏移（已含左侧留白）
+    in property <length> caret-x: 28px;
+    in property <length> preedit-x: 28px;
+
+    callback send();
+    callback add();
+    callback model-pick();
+
+    background: transparent;
+
+    Timer {
+        interval: 480ms;
+        running: root.focused;
+        triggered => {
+            root.caret = !root.caret;
+        }
+    }
+
+    // 整条底栏：铺满屏幕宽度
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: Theme.panel;
+        clip: true;
+
+        // 顶部 1px 分隔线
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: 1px;
+            background: Theme.border;
+        }
+
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 10px;
+
+            // 添加文件到文件架
+            IconButton {
+                glyph: "＋";
+
+                picked => {
+                    root.add();
+                }
+            }
+
+            // 独立输入框：按钮都在它外面，宽度吃掉整条底栏的剩余空间
+            Rectangle {
+                height: 36px;
+                horizontal-stretch: 1;
+                background: transparent;
+                border-width: 1px;
+                border-radius: 10px;
+                border-color: root.focused ? Theme.signal : Theme.border;
+                clip: true;
+
+                // 输入提示符
+                Text {
+                    x: 0;
+                    y: 0;
+                    width: 22px;
+                    height: parent.height;
+                    text: "›";
+                    color: root.focused ? Theme.signal : Theme.muted;
+                    font-family: Theme.mono;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+
+                // 光标前的文本
+                Text {
+                    x: 28px;
+                    y: 0;
+                    width: parent.width - 28px;
+                    height: parent.height;
+                    text: root.before;
+                    color: Theme.fg;
+                    font-family: Theme.mono;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    horizontal-alignment: left;
+                    overflow: clip;
+                }
+
+                // 输入法预编辑；强调色 + 下划线，和已确认文本区分
+                Text {
+                    x: root.preedit-x;
+                    y: 0;
+                    width: parent.width - root.preedit-x;
+                    height: parent.height;
+                    text: root.preedit;
+                    color: Theme.signal;
+                    font-family: Theme.mono;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    horizontal-alignment: left;
+                    overflow: clip;
+                }
+
+                Rectangle {
+                    x: root.preedit-x;
+                    y: parent.height / 2 + 9px;
+                    width: parent.width - root.preedit-x;
+                    height: 1px;
+                    background: Theme.signal;
+                    visible: root.preedit != "";
+                }
+
+                // 光标后的文本
+                Text {
+                    x: root.caret-x;
+                    y: 0;
+                    width: parent.width - root.caret-x;
+                    height: parent.height;
+                    text: root.after;
+                    color: Theme.fg;
+                    font-family: Theme.mono;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    horizontal-alignment: left;
+                    overflow: clip;
+                }
+
+                // 空输入时的提示 / 发送回执
+                Text {
+                    x: 28px;
+                    y: 0;
+                    width: parent.width - 34px;
+                    height: parent.height;
+                    text: root.note != "" ? root.note : root.hint;
+                    color: root.note != ""
+                        ? (root.note-error ? Theme.danger : Theme.success)
+                        : Theme.muted;
+                    font-family: Theme.ui;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    horizontal-alignment: left;
+                    overflow: elide;
+                    visible: root.before == "" && root.after == "" && root.preedit == "";
+                }
+
+                // 光标：焦点时闪烁
+                Rectangle {
+                    x: root.caret-x;
+                    y: (parent.height - 18px) / 2;
+                    width: 2px;
+                    height: 18px;
+                    background: Theme.signal;
+                    visible: root.focused && root.caret;
+                }
+
+                TouchArea {
+                    mouse-cursor: text;
+                }
+            }
+
+            // 当前模型：输入框外面，固定宽度
+            Rectangle {
+                width: 128px;
+                height: 24px;
+                border-width: 1px;
+                border-color: Theme.border;
+                border-radius: 7px;
+                background: transparent;
+
+                Text {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    height: parent.height;
+                    text: root.model == "" ? "no model" : root.model;
+                    color: Theme.muted;
+                    font-family: Theme.mono;
+                    font-size: 10px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.model-pick();
+                    }
+                }
+            }
+
+            // 发送：有内容时实心高亮
+            IconButton {
+                glyph: "⏎";
+                primary: root.can-send;
+
+                picked => {
+                    root.send();
+                }
+            }
+        }
+    }
+}

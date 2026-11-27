@@ -11,12 +11,16 @@ use smithay::delegate_data_device;
 use smithay::delegate_foreign_toplevel_list;
 use smithay::delegate_fractional_scale;
 use smithay::delegate_idle_notify;
+use smithay::delegate_input_method_manager;
 use smithay::delegate_layer_shell;
 use smithay::delegate_output;
 use smithay::delegate_seat;
 use smithay::delegate_session_lock;
 use smithay::delegate_shm;
+use smithay::delegate_text_input_manager;
+use smithay::delegate_virtual_keyboard_manager;
 use smithay::delegate_xdg_shell;
+use smithay::delegate_xwayland_shell;
 use smithay::input::pointer::CursorImageStatus;
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::output::Output;
@@ -26,7 +30,7 @@ use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::Client;
 use smithay::reexports::wayland_server::Resource;
-use smithay::utils::{Logical, Serial, Size};
+use smithay::utils::{Logical, Rectangle, Serial, Size};
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
     with_states, CompositorClientState, CompositorHandler, CompositorState,
@@ -36,6 +40,7 @@ use smithay::wayland::foreign_toplevel_list::{
 };
 use smithay::wayland::fractional_scale::{with_fractional_scale, FractionalScaleHandler};
 use smithay::wayland::idle_notify::{IdleNotifierHandler, IdleNotifierState};
+use smithay::wayland::input_method::{InputMethodHandler, PopupSurface as ImePopupSurface};
 use smithay::wayland::output::OutputHandler;
 use smithay::wayland::selection::data_device::{
     ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
@@ -101,7 +106,14 @@ impl CompositorHandler for AosState {
     }
 
     fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
-        &client.get_data::<ClientState>().unwrap().compositor_state
+        if let Some(state) = client.get_data::<ClientState>() {
+            return &state.compositor_state;
+        }
+        // XWayland 的客户端数据由 smithay 自己持有
+        if let Some(state) = client.get_data::<smithay::xwayland::XWaylandClientData>() {
+            return &state.compositor_state;
+        }
+        panic!("客户端缺少 compositor state");
     }
 
     fn commit(&mut self, surface: &WlSurface) {
@@ -326,7 +338,7 @@ impl AosState {
         let pending = with_states(surface.wl_surface(), |states| {
             let mut cached_state = states.cached_state.get::<LayerSurfaceCachedState>();
             let cached = cached_state.pending();
-            (cached.size, cached.anchor)
+            (cached.size, cached.anchor, cached.margin)
         });
         // 优先用首次 commit 时记下的客户端请求：configure 会覆盖协议状态里的 size
         let requested = self
@@ -340,19 +352,26 @@ impl AosState {
         let overlay = self.layer_surfaces.iter().any(|entry| {
             entry.surface.wl_surface() == surface.wl_surface() && entry.layer == Layer::Overlay
         });
-        self.layer_rect_in_output(&output, pending.1, requested, !overlay)
+        self.layer_rect_in_output(&output, pending.1, requested, pending.2, !overlay)
             .size
     }
 
-    /// 对绑定了分数缩放的 surface 下发 1.0 的首选缩放
+    /// 对绑定了分数缩放的 surface 下发首选缩放
     ///
-    /// C1 不做实际分数缩放渲染，只保证协议可用，客户端据此选择整数倍缓冲。
+    /// 当前只做整数缩放，客户端据此选择整数倍缓冲即可。
     fn configure_fractional_scale(&self, surface: &WlSurface) {
         if !self.configured_scales.contains(&surface.id()) {
             return;
         }
+        let scale = self
+            .outputs
+            .first()
+            .map(|entry| entry.scale.max(1.0))
+            .unwrap_or(1.0);
         with_states(surface, |states| {
-            with_fractional_scale(states, |scale| scale.set_preferred_scale(1.0));
+            with_fractional_scale(states, |scale_state| {
+                scale_state.set_preferred_scale(scale)
+            });
         });
     }
 
@@ -363,18 +382,16 @@ impl AosState {
     pub(crate) fn layer_origin(&self, layer: &LayerSurface) -> smithay::utils::Point<i32, Logical> {
         let state = layer.current_state();
         let size = state.size.unwrap_or_default();
-        let anchor = with_states(layer.wl_surface(), |states| {
-            states
-                .cached_state
-                .get::<LayerSurfaceCachedState>()
-                .current()
-                .anchor
+        let (anchor, margin) = with_states(layer.wl_surface(), |states| {
+            let mut cached_state = states.cached_state.get::<LayerSurfaceCachedState>();
+            let cached = cached_state.current();
+            (cached.anchor, cached.margin)
         });
         let output = self.layer_output(layer).unwrap_or_default();
         let overlay = self.layer_surfaces.iter().any(|entry| {
             entry.surface.wl_surface() == layer.wl_surface() && entry.layer == Layer::Overlay
         });
-        self.layer_rect_in_output(&output, anchor, size, !overlay)
+        self.layer_rect_in_output(&output, anchor, size, margin, !overlay)
             .loc
     }
 }
@@ -386,7 +403,7 @@ impl ShmHandler for AosState {
 }
 
 impl SeatHandler for AosState {
-    type KeyboardFocus = WlSurface;
+    type KeyboardFocus = crate::input::FocusTarget;
     type PointerFocus = WlSurface;
     type TouchFocus = WlSurface;
 
@@ -394,9 +411,12 @@ impl SeatHandler for AosState {
         &mut self.seat_state
     }
 
-    fn focus_changed(&mut self, _seat: &Seat<Self>, _focused: Option<&WlSurface>) {}
+    fn focus_changed(&mut self, _seat: &Seat<Self>, _focused: Option<&crate::input::FocusTarget>) {}
 
-    fn cursor_image(&mut self, _seat: &Seat<Self>, _image: CursorImageStatus) {}
+    fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
+        // 客户端指定的光标由渲染阶段绘制，这里只保存当前状态
+        self.cursor = image;
+    }
 }
 
 impl SelectionHandler for AosState {
@@ -414,7 +434,17 @@ impl SelectionHandler for AosState {
         // smithay 先回调 new_selection 再更新内部选择状态，因此这里只登记，
         // 等本轮 dispatch 结束后再真正读取（见 clipboard::flush_pending）。
         if let Some(source) = source {
-            self.pending_clipboard = Some((seat, source.mime_types()));
+            let mime_types = source.mime_types();
+            // Wayland 客户端接管剪贴板后，让 X11 客户端也能粘贴
+            if let Some(xwm) = self.xwm.as_mut() {
+                if let Err(error) = xwm.new_selection(
+                    smithay::wayland::selection::SelectionTarget::Clipboard,
+                    Some(mime_types.clone()),
+                ) {
+                    tracing::debug!(%error, "同步剪贴板给 XWayland 失败");
+                }
+            }
+            self.pending_clipboard = Some((seat, mime_types));
         }
     }
 
@@ -513,6 +543,27 @@ impl IdleNotifierHandler for AosState {
     }
 }
 
+impl InputMethodHandler for AosState {
+    fn new_popup(&mut self, surface: ImePopupSurface) {
+        tracing::info!("输入法候选窗出现");
+        self.ime_popup = Some(surface);
+    }
+
+    fn dismiss_popup(&mut self, surface: ImePopupSurface) {
+        if self.ime_popup.as_ref() == Some(&surface) {
+            self.ime_popup = None;
+        }
+    }
+
+    fn popup_repositioned(&mut self, _surface: ImePopupSurface) {
+        // 位置每帧从 popup.location() 与 parent.location 重新计算，无需缓存
+    }
+
+    fn parent_geometry(&self, parent: &WlSurface) -> Rectangle<i32, Logical> {
+        crate::input::surface_rect(self, parent).unwrap_or_default()
+    }
+}
+
 delegate_compositor!(AosState);
 delegate_output!(AosState);
 delegate_fractional_scale!(AosState);
@@ -521,5 +572,9 @@ delegate_layer_shell!(AosState);
 delegate_shm!(AosState);
 delegate_seat!(AosState);
 delegate_data_device!(AosState);
+delegate_input_method_manager!(AosState);
+delegate_text_input_manager!(AosState);
+delegate_virtual_keyboard_manager!(AosState);
 delegate_session_lock!(AosState);
 delegate_idle_notify!(AosState);
+delegate_xwayland_shell!(AosState);

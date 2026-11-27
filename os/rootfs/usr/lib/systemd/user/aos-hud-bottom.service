@@ -1,8 +1,7 @@
 [Unit]
-Description=AOS HUD 底栏（FILESYSTEM + 屏幕键盘）
+Description=AOS HUD 文件抽屉（按需拉起）
 After=aos-comp.service
 Requires=aos-comp.service
-Before=aos-hud-left.service aos-hud-right.service
 PartOf=aos-shell.target
 
 [Service]

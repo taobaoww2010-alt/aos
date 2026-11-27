@@ -1,0 +1,154 @@
+#!/bin/bash
+# AOS 局域网分享
+#
+# 用法：
+#   aos-share status        查看 firewalld、53317 端口与 LocalSend 状态
+#   aos-share on | off      放行 / 关闭 LocalSend 端口（TCP+UDP 53317，需 root）
+#   aos-share localsend     启动 LocalSend；未安装时用 Flatpak 安装后启动
+#
+# LocalSend 用 53317/tcp（HTTP 控制）与 53317/udp（多播发现）。
+# Fedora 仓库没有 LocalSend 包，首版走 Flatpak；防火墙规则是本脚本的职责。
+
+set -euo pipefail
+
+PORT=53317
+ZONE=${AOS_SHARE_ZONE:-public}
+LOCALSEND_ID=org.localsend.localsend_app
+
+# 非 root 时 firewalld 的 --query-port 会被 polkit 拒绝并返回非零，
+# 会误报成 closed。这里优先用 root/免密 sudo 查询运行时状态，否则退回
+# 读取 world-readable 的永久配置（/etc/firewalld/zones/<zone>.xml）。
+can_sudo() {
+    [[ $EUID -eq 0 ]] && return 0
+    sudo -n true >/dev/null 2>&1
+}
+
+fwr() {
+    if [[ $EUID -eq 0 ]]; then
+        firewall-cmd "$@"
+    else
+        sudo -n firewall-cmd "$@"
+    fi
+}
+
+firewall_running() {
+    if [[ $EUID -eq 0 ]] || can_sudo; then
+        fwr --state >/dev/null 2>&1
+        return
+    fi
+    [[ $(systemctl is-active firewalld 2>/dev/null) == active ]]
+}
+
+# 输出 open / closed / "open (permanent)" / unknown
+port_state() {
+    local proto=$1 zone_file=/etc/firewalld/zones/$ZONE.xml
+    if can_sudo; then
+        if fwr --zone="$ZONE" --query-port="$PORT/$proto" >/dev/null 2>&1; then
+            echo open
+        else
+            echo closed
+        fi
+        return
+    fi
+    if [[ -r $zone_file ]]; then
+        # firewalld 的 zone XML 是 <port port="53317" protocol="tcp"/>
+        if grep -qE "<port port=\"$PORT\" protocol=\"$proto\"" "$zone_file"; then
+            echo "open (permanent)"
+        else
+            echo closed
+        fi
+        return
+    fi
+    echo unknown
+}
+
+localsend_installed() {
+    command -v flatpak >/dev/null 2>&1 || return 1
+    flatpak list --app --columns=application 2>/dev/null | grep -qx "$LOCALSEND_ID"
+}
+
+lan_ip() {
+    ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit }}'
+}
+
+require_root() {
+    if [[ $EUID -ne 0 ]]; then
+        printf '需要 root：sudo aos-share %s\n' "$1" >&2
+        exit 1
+    fi
+}
+
+status() {
+    if firewall_running; then
+        printf 'firewalld: running\n'
+    else
+        printf 'firewalld: stopped\n'
+    fi
+    printf 'port %s/tcp: %s\n' "$PORT" "$(port_state tcp)"
+    printf 'port %s/udp: %s\n' "$PORT" "$(port_state udp)"
+    if ! can_sudo; then
+        printf 'note: 非 root 且无免密 sudo，端口状态取自永久配置；改配置请用 sudo aos-share on|off\n'
+    fi
+    if localsend_installed; then
+        printf 'localsend: installed\n'
+    else
+        printf 'localsend: missing\n'
+    fi
+    local ip
+    ip=$(lan_ip)
+    if [[ -n $ip ]]; then
+        printf 'lan-ip: %s\n' "$ip"
+    fi
+}
+
+enable() {
+    require_root on
+    systemctl enable --now firewalld >/dev/null 2>&1 || true
+    local proto
+    for proto in tcp udp; do
+        firewall-cmd --permanent --zone="$ZONE" --add-port="$PORT/$proto" >/dev/null
+    done
+    firewall-cmd --reload >/dev/null
+    status
+}
+
+disable() {
+    require_root off
+    local proto
+    for proto in tcp udp; do
+        firewall-cmd --permanent --zone="$ZONE" --remove-port="$PORT/$proto" >/dev/null 2>&1 || true
+        firewall-cmd --zone="$ZONE" --remove-port="$PORT/$proto" >/dev/null 2>&1 || true
+    done
+    firewall-cmd --reload >/dev/null
+    status
+}
+
+localsend() {
+    if localsend_installed; then
+        exec flatpak run "$LOCALSEND_ID"
+    fi
+    if ! command -v flatpak >/dev/null 2>&1; then
+        printf '缺少 Flatpak，无法安装 LocalSend。可先 sudo dnf install flatpak。\n' >&2
+        exit 1
+    fi
+    if flatpak remotes --columns=name 2>/dev/null | grep -qx flathub; then
+        printf '正在从 Flathub 安装 LocalSend…\n'
+        flatpak install -y flathub "$LOCALSEND_ID"
+        exec flatpak run "$LOCALSEND_ID"
+    fi
+    printf '未安装 LocalSend，也没有 flathub 远端。\n' >&2
+    printf '添加远端：flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo\n' >&2
+    printf '或先 sudo aos-share on 放行端口，用其他设备上的 LocalSend 互传。\n' >&2
+    exit 1
+}
+
+case "${1:-status}" in
+    status) status ;;
+    on) enable ;;
+    off) disable ;;
+    localsend) localsend ;;
+    *)
+        printf '用法: aos-share [status|on|off|localsend]\n' >&2
+        exit 2
+        ;;
+esac

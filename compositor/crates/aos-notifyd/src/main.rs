@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use aos_ipc::{Event, IpcClient, Request};
 use aos_shell_kit::app::{ShellAction, ShellApp, ShellEvent};
+use aos_shell_kit::i18n::{self, Lang};
 use aos_shell_kit::theme::{BAR_HEIGHT, NOTICE_MARGIN, NOTICE_SPACING, NOTICE_STACK, NOTICE_WIDTH};
 use history::History;
 use service::{Command, Incoming, Outgoing};
@@ -47,12 +48,22 @@ struct Card {
     last_update: Instant,
     /// `None` 表示不自动消失
     deadline: Option<Instant>,
+    /// 鼠标悬停时保存的剩余停留时长；`Some` 表示暂停计时
+    paused: Option<Duration>,
 }
 
 /// 卡片按钮发往主循环的操作
 enum UiAction {
-    Invoke { id: u32, key: String },
+    Invoke {
+        id: u32,
+        key: String,
+    },
     Dismiss(u32),
+    /// 指针进入 / 离开卡片
+    Hover {
+        id: u32,
+        entered: bool,
+    },
 }
 
 struct NotifyApp {
@@ -71,6 +82,8 @@ struct NotifyApp {
     /// 图标路径 → 解码后的图片，避免重复读盘
     icons: HashMap<String, Image>,
     wired: bool,
+    /// 界面语言（Tick 中与 `i18n::current()` 比较以便热切换）
+    lang: Lang,
 }
 
 impl NotifyApp {
@@ -88,7 +101,18 @@ impl NotifyApp {
             ipc: None,
             icons: HashMap::new(),
             wired: false,
+            lang: i18n::current(),
         }
+    }
+
+    /// 语言热切换：`Super+I` 改写 locale 后下一轮生效
+    fn sync_lang(&mut self, ui: &Notifyd) {
+        let lang = i18n::current();
+        if lang == self.lang {
+            return;
+        }
+        self.lang = lang;
+        ui.global::<Tr>().set_en(lang.is_en());
     }
 
     /// 绑定 Slint 回调；回调只往 channel 里塞操作
@@ -107,6 +131,13 @@ impl NotifyApp {
         let dismiss_tx = self.ui_tx.clone();
         ui.on_dismiss(move |id| {
             let _ = dismiss_tx.send(UiAction::Dismiss(id.max(0) as u32));
+        });
+        let hover_tx = self.ui_tx.clone();
+        ui.on_notify_hover(move |id, entered| {
+            let _ = hover_tx.send(UiAction::Hover {
+                id: id.max(0) as u32,
+                entered,
+            });
         });
         tracing::debug!("通知卡片回调已绑定");
     }
@@ -133,8 +164,8 @@ impl NotifyApp {
         };
         for event in client.poll() {
             match event {
-                Event::ThemeChanged { dark } => {
-                    ui.global::<Theme>().set_dark(dark);
+                Event::ThemeChanged { theme } => {
+                    aos_shell_kit::apply_theme!(ui, &theme);
                 }
                 Event::DndChanged { enabled } => {
                     self.dnd = enabled;
@@ -200,7 +231,9 @@ impl NotifyApp {
             card.icon = icon;
             card.actions = incoming.actions;
             card.default_key = default_key;
-            card.deadline = deadline;
+            if card.paused.is_none() {
+                card.deadline = deadline;
+            }
             card.last_update = Instant::now();
             self.dirty = true;
             return;
@@ -216,7 +249,9 @@ impl NotifyApp {
             card.icon = icon;
             card.actions = incoming.actions;
             card.default_key = default_key;
-            card.deadline = deadline;
+            if card.paused.is_none() {
+                card.deadline = deadline;
+            }
             card.last_update = now;
             card.count += 1;
             self.dirty = true;
@@ -234,6 +269,7 @@ impl NotifyApp {
             count: 1,
             last_update: now,
             deadline,
+            paused: None,
         });
         while self.cards.len() > NOTICE_STACK {
             self.cards.remove(0);
@@ -296,8 +332,25 @@ impl NotifyApp {
                 Ok(UiAction::Dismiss(id)) => {
                     self.dismiss(id, 2);
                 }
+                Ok(UiAction::Hover { id, entered }) => self.set_hover(id, entered),
                 Err(TryRecvError::Empty) | Err(TryRecvError::Disconnected) => break,
             }
+        }
+    }
+
+    /// 悬停时暂停自动消失，移开后按剩余时长恢复
+    fn set_hover(&mut self, id: u32, entered: bool) {
+        let Some(card) = self.cards.iter_mut().find(|card| card.id == id) else {
+            return;
+        };
+        if entered {
+            if let Some(deadline) = card.deadline.take() {
+                card.paused = Some(deadline.saturating_duration_since(Instant::now()));
+                tracing::debug!(id, "通知悬停，暂停计时");
+            }
+        } else if let Some(remaining) = card.paused.take() {
+            card.deadline = Some(Instant::now() + remaining);
+            tracing::debug!(id, "通知移开，恢复计时");
         }
     }
 
@@ -423,7 +476,9 @@ impl ShellApp for NotifyApp {
     type Ui = Notifyd;
 
     fn build_ui() -> Notifyd {
-        Notifyd::new().expect("创建通知 UI 失败")
+        let ui = Notifyd::new().expect("创建通知 UI 失败");
+        ui.global::<Tr>().set_en(i18n::current().is_en());
+        ui
     }
 
     fn namespace() -> &'static str {
@@ -472,6 +527,7 @@ impl ShellApp for NotifyApp {
         match event {
             ShellEvent::Tick => {
                 self.wire(ui);
+                self.sync_lang(ui);
                 self.ensure_ipc();
                 self.poll_ipc(ui);
                 self.drain_commands();

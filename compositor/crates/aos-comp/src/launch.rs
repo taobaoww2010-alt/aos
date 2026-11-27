@@ -11,10 +11,17 @@ use crate::state::AosState;
 
 /// 本合成器的 Wayland socket 名，由 `main` 在绑定后写入
 static WAYLAND_DISPLAY: OnceLock<String> = OnceLock::new();
+/// XWayland 的 DISPLAY，X11 WM 就绪后写入；所有子进程自动继承
+static X11_DISPLAY: OnceLock<String> = OnceLock::new();
 
 /// 记录 socket 名，供子进程环境使用
 pub fn set_wayland_display(name: &str) {
     let _ = WAYLAND_DISPLAY.set(name.to_string());
+}
+
+/// 记录 XWayland 的 display 号
+pub fn set_x11_display(number: u32) {
+    let _ = X11_DISPLAY.set(format!(":{number}"));
 }
 
 /// 构造一个连回本合成器的命令
@@ -23,6 +30,9 @@ fn command(program: &str, args: &[String]) -> Command {
     command.args(args);
     if let Some(display) = WAYLAND_DISPLAY.get() {
         command.env("WAYLAND_DISPLAY", display);
+    }
+    if let Some(display) = X11_DISPLAY.get() {
+        command.env("DISPLAY", display);
     }
     command
 }
@@ -50,6 +60,11 @@ fn agent_panel_binary() -> String {
     std::env::var("AOS_AGENT_PANEL").unwrap_or_else(|_| "aos-agent-panel".to_string())
 }
 
+/// HUD 可执行文件（文件抽屉），可用 `AOS_HUD` 覆盖
+fn hud_binary() -> String {
+    std::env::var("AOS_HUD").unwrap_or_else(|_| "aos-hud".to_string())
+}
+
 /// 截图工具可执行文件，可用 `AOS_CAPTURE` 覆盖
 fn capture_binary() -> String {
     std::env::var("AOS_CAPTURE").unwrap_or_else(|_| "aos-capture".to_string())
@@ -65,9 +80,45 @@ fn control_binary() -> String {
     std::env::var("AOS_CONTROL").unwrap_or_else(|_| "aos-control".to_string())
 }
 
+/// 速览面板可执行文件，可用 `AOS_GLANCE` 覆盖
+fn glance_binary() -> String {
+    std::env::var("AOS_GLANCE").unwrap_or_else(|_| "aos-glance".to_string())
+}
+
 /// 命令菜单可执行文件，可用 `AOS_MENU` 覆盖
 fn menu_binary() -> String {
     std::env::var("AOS_MENU").unwrap_or_else(|_| "aos-menu".to_string())
+}
+
+/// 主题选择器可执行文件，可用 `AOS_THEME_PICKER` 覆盖
+fn theme_picker_binary() -> String {
+    std::env::var("AOS_THEME_PICKER").unwrap_or_else(|_| "aos-theme".to_string())
+}
+
+/// 唤起或关闭主题选择器
+pub fn toggle_theme_picker(state: &mut AosState) {
+    if let Some(mut child) = state.theme_picker.take() {
+        match child.try_wait() {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                tracing::info!("关闭主题选择器");
+                return;
+            }
+            Err(error) => tracing::warn!(%error, "无法查询主题选择器状态"),
+        }
+    }
+
+    let binary = theme_picker_binary();
+    let args = vec!["picker".to_string()];
+    match command(&binary, &args).spawn() {
+        Ok(child) => {
+            state.theme_picker = Some(child);
+            tracing::info!(binary, "拉起主题选择器");
+        }
+        Err(error) => tracing::warn!(binary, %error, "主题选择器拉起失败"),
+    }
 }
 
 /// 唤起或关闭控制中心
@@ -95,6 +146,31 @@ pub fn toggle_control_center(state: &mut AosState) {
     }
 }
 
+/// 唤起或关闭速览面板
+pub fn toggle_glance(state: &mut AosState) {
+    if let Some(mut child) = state.glance.take() {
+        match child.try_wait() {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                tracing::info!("关闭速览面板");
+                return;
+            }
+            Err(error) => tracing::warn!(%error, "无法查询速览面板状态"),
+        }
+    }
+
+    let binary = glance_binary();
+    match command(&binary, &[]).spawn() {
+        Ok(child) => {
+            state.glance = Some(child);
+            tracing::info!(binary, "拉起速览面板");
+        }
+        Err(error) => tracing::warn!(binary, %error, "速览面板拉起失败"),
+    }
+}
+
 /// 唤起或关闭命令菜单
 pub fn toggle_menu(state: &mut AosState) {
     if let Some(mut child) = state.menu.take() {
@@ -117,6 +193,32 @@ pub fn toggle_menu(state: &mut AosState) {
             tracing::info!(binary, "拉起命令菜单");
         }
         Err(error) => tracing::warn!(binary, %error, "命令菜单拉起失败"),
+    }
+}
+
+/// 唤起或关闭文件抽屉（左观测栏右侧的浮层）
+pub fn toggle_files_drawer(state: &mut AosState) {
+    if let Some(mut child) = state.files_drawer.take() {
+        match child.try_wait() {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                tracing::info!("关闭文件抽屉");
+                return;
+            }
+            Err(error) => tracing::warn!(%error, "无法查询文件抽屉状态"),
+        }
+    }
+
+    let binary = hud_binary();
+    let args = vec!["--region".to_string(), "bottom".to_string()];
+    match command(&binary, &args).spawn() {
+        Ok(child) => {
+            state.files_drawer = Some(child);
+            tracing::info!(binary, "拉起文件抽屉");
+        }
+        Err(error) => tracing::warn!(binary, %error, "文件抽屉拉起失败"),
     }
 }
 
@@ -256,6 +358,20 @@ pub fn toggle_quake(state: &mut AosState) {
     }
 }
 
+/// 收起 Agent 面板（若未运行则什么也不做）
+///
+/// 进入「应用操作」时调用：点舞台标签切应用，副驾浮层会遮挡窗口，
+/// 先收起再聚焦，避免用户看到半个窗口。
+pub fn hide_agent_panel(state: &mut AosState) {
+    if let Some(mut child) = state.agent_panel.take() {
+        if matches!(child.try_wait(), Ok(None)) {
+            let _ = child.kill();
+            let _ = child.wait();
+            tracing::info!("收起 Agent 面板");
+        }
+    }
+}
+
 /// 唤起或关闭 Agent 面板
 pub fn toggle_agent_panel(state: &mut AosState) {
     if let Some(mut child) = state.agent_panel.take() {
@@ -278,6 +394,43 @@ pub fn toggle_agent_panel(state: &mut AosState) {
             tracing::info!(binary, "拉起 Agent 面板");
         }
         Err(error) => tracing::warn!(binary, %error, "Agent 面板拉起失败"),
+    }
+}
+
+/// 确保 Agent 面板在前台：未运行时拉起，已运行时保持不变
+pub fn show_agent_panel(state: &mut AosState) {
+    if let Some(child) = state.agent_panel.as_mut() {
+        if matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
+        state.agent_panel = None;
+    }
+    toggle_agent_panel(state);
+}
+
+/// 唤起或关闭 Agent 工作台
+pub fn toggle_agent_console(state: &mut AosState) {
+    if let Some(mut child) = state.agent_console.take() {
+        match child.try_wait() {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                tracing::info!("关闭 Agent 工作台");
+                return;
+            }
+            Err(error) => tracing::warn!(%error, "无法查询 Agent 工作台状态"),
+        }
+    }
+
+    let binary =
+        std::env::var("AOS_AGENT_CONSOLE").unwrap_or_else(|_| "aos-agent-console".to_string());
+    match command(&binary, &[]).spawn() {
+        Ok(child) => {
+            state.agent_console = Some(child);
+            tracing::info!(binary, "拉起 Agent 工作台");
+        }
+        Err(error) => tracing::warn!(binary, %error, "Agent 工作台拉起失败"),
     }
 }
 
@@ -338,6 +491,28 @@ pub fn reap_children(state: &mut AosState) {
         }
     }
 
+    if let Some(mut child) = state.agent_console.take() {
+        match child.try_wait() {
+            Ok(None) => state.agent_console = Some(child),
+            Ok(Some(status)) => tracing::info!(?status, "Agent 工作台已退出"),
+            Err(error) => {
+                tracing::warn!(%error, "无法查询 Agent 工作台状态");
+                state.agent_console = Some(child);
+            }
+        }
+    }
+
+    if let Some(mut child) = state.files_drawer.take() {
+        match child.try_wait() {
+            Ok(None) => state.files_drawer = Some(child),
+            Ok(Some(status)) => tracing::info!(?status, "文件抽屉已退出"),
+            Err(error) => {
+                tracing::warn!(%error, "无法查询文件抽屉状态");
+                state.files_drawer = Some(child);
+            }
+        }
+    }
+
     if let Some(mut child) = state.control_center.take() {
         match child.try_wait() {
             Ok(None) => state.control_center = Some(child),
@@ -349,6 +524,17 @@ pub fn reap_children(state: &mut AosState) {
         }
     }
 
+    if let Some(mut child) = state.glance.take() {
+        match child.try_wait() {
+            Ok(None) => state.glance = Some(child),
+            Ok(Some(status)) => tracing::info!(?status, "速览面板已退出"),
+            Err(error) => {
+                tracing::warn!(%error, "无法查询速览面板状态");
+                state.glance = Some(child);
+            }
+        }
+    }
+
     if let Some(mut child) = state.menu.take() {
         match child.try_wait() {
             Ok(None) => state.menu = Some(child),
@@ -356,6 +542,17 @@ pub fn reap_children(state: &mut AosState) {
             Err(error) => {
                 tracing::warn!(%error, "无法查询命令菜单状态");
                 state.menu = Some(child);
+            }
+        }
+    }
+
+    if let Some(mut child) = state.theme_picker.take() {
+        match child.try_wait() {
+            Ok(None) => state.theme_picker = Some(child),
+            Ok(Some(status)) => tracing::info!(?status, "主题选择器已退出"),
+            Err(error) => {
+                tracing::warn!(%error, "无法查询主题选择器状态");
+                state.theme_picker = Some(child);
             }
         }
     }

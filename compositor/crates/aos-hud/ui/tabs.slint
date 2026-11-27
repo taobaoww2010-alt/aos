@@ -1,0 +1,116 @@
+// AOS 舞台顶部的标签行
+//
+// 与设计稿一致：终端 / 浏览器 / 媒体 / 文件，当前项用信号色下划线；
+// 右侧提示文件架数量与快捷键。只占舞台宽度（左栏右侧）。
+
+import { Theme, Tr } from "../../aos-shell-kit/ui/theme.slint";
+export { Theme, Tr }
+
+component Tab inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> active: false;
+
+    callback picked();
+
+    height: 38px;
+    width: 46px;
+    background: transparent;
+
+    Text {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height - 6px;
+        text: root.label;
+        color: root.active || touch.has-hover ? Theme.fg : Theme.muted;
+        font-family: Theme.ui;
+        font-size: 13px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    Rectangle {
+        x: 8px;
+        y: parent.height - 4px;
+        width: parent.width - 16px;
+        height: 2px;
+        background: Theme.signal;
+        opacity: root.active ? 1.0 : (touch.has-hover ? 0.35 : 0.0);
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.picked();
+        }
+    }
+}
+
+export component HudTabs inherits Window {
+    in property <string> shelf-note: "文件架 2 · Super+F 选择文件";
+    // 当前标签：0 终端 / 1 浏览器 / 2 媒体
+    in property <int> active: 0;
+    // 舞台起点：左栏宽度，标签行从这里开始绘制
+    in property <length> inset-left: 0px;
+
+    callback pick(int);
+
+    background: transparent;
+
+    // 只给舞台区域铺底色，左栏上方保持透明
+    Rectangle {
+        x: root.inset-left;
+        width: parent.width - root.inset-left;
+        height: parent.height;
+        background: Theme.bg;
+    }
+
+    HorizontalLayout {
+        padding-left: root.inset-left + 14px;
+        padding-right: 14px;
+        spacing: 6px;
+
+        Tab {
+            label: Tr.en ? "Terminal" : "终端";
+            active: root.active == 0;
+            picked => {
+                root.pick(0);
+            }
+        }
+
+        Tab {
+            label: Tr.en ? "Browser" : "浏览器";
+            active: root.active == 1;
+            picked => {
+                root.pick(1);
+            }
+        }
+
+        Tab {
+            label: Tr.en ? "Media" : "媒体";
+            active: root.active == 2;
+            picked => {
+                root.pick(2);
+            }
+        }
+
+        Tab {
+            label: Tr.en ? "Files" : "文件";
+            active: false;
+            picked => {
+                root.pick(3);
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.shelf-note;
+            color: Theme.muted;
+            font-family: Theme.mono;
+            font-size: 11px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}

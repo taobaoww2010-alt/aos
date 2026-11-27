@@ -1,0 +1,57 @@
+# AOS 主题：tron（默认）
+# 视觉参照 eDEX-UI 2.2.2 tron-disrupted：近黑蓝底、淡青前景、细线分隔。
+# 本文件与内置编译版本同源，安装到 /usr/share/aos/themes 后可直接编辑/覆盖。
+
+name = "tron"
+mono = "Adwaita Mono"
+mono-fallback = "DejaVu Sans Mono"
+font-size = 12
+padding = 12
+
+[dark]
+bg = "#0d1015"
+panel = "#0d1015"
+panel-raised = "#0d1015"
+fg = "#a8ced0"
+muted = "#576c6e"
+faint = "#23282b"
+border = "#394648"
+accent = "#a8ced0"
+accent-strong = "#d9e8e9"
+accent-dim = "#576c6e"
+grid = "#121619"
+inverse = "#0d1015"
+danger = "#ff6b6b"
+
+[light]
+bg = "#eef2f4"
+panel = "#ffffff"
+panel-raised = "#f6fafb"
+fg = "#16262a"
+muted = "#6b8285"
+faint = "#ccdadd"
+border = "#b9c9cc"
+accent = "#1f6f74"
+accent-strong = "#08282b"
+accent-dim = "#8bb9bd"
+grid = "#dbe7e9"
+inverse = "#ffffff"
+danger = "#b3261e"
+
+[terminal]
+regular0 = "#0d1015"
+regular1 = "#ff6b6b"
+regular2 = "#8ec07c"
+regular3 = "#d9e8e9"
+regular4 = "#83a598"
+regular5 = "#d3869b"
+regular6 = "#8ec07c"
+regular7 = "#a8ced0"
+bright0 = "#3c4a4d"
+bright1 = "#ff8787"
+bright2 = "#a9dcb1"
+bright3 = "#eaf4f4"
+bright4 = "#a8c8c8"
+bright5 = "#e0a3b3"
+bright6 = "#a9dcb1"
+bright7 = "#d9e8e9"

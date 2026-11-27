@@ -4,9 +4,10 @@
 //! 只被 Shell 进程使用，合成器不依赖本 crate。
 
 pub mod app;
+pub mod i18n;
 pub mod platform;
 pub mod run;
 pub mod theme;
 
 pub use app::{ShellAction, ShellApp, ShellEvent};
-pub use run::{run, AosPixel};
+pub use run::{run, screen_size, AosPixel};

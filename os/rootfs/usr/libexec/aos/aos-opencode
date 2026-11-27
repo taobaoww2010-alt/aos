@@ -1,0 +1,33 @@
+#!/bin/bash
+# AOS OpenCode 引擎启动器
+#
+# 只监听本机回环；用户可编辑 ~/.config/aos/opencode-engine.json 选择模型，
+# 首次启动从镜像默认配置复制。设置由工作台「模型连接」页写入。
+
+set -euo pipefail
+
+BIN=/usr/libexec/aos/vendor/opencode/opencode
+ENGINE_CONFIG=${HOME}/.config/aos/opencode-engine.json
+DEFAULT_CONFIG=/etc/aos/opencode-engine.json
+PORT=${AOS_OPENCODE_PORT:-4096}
+
+if [[ ! -x $BIN ]]; then
+  echo "opencode 运行时缺失：$BIN" >&2
+  exit 1
+fi
+
+mkdir -p "$(dirname "$ENGINE_CONFIG")"
+if [[ ! -f $ENGINE_CONFIG ]]; then
+  if [[ -f $DEFAULT_CONFIG ]]; then
+    install -m 0600 "$DEFAULT_CONFIG" "$ENGINE_CONFIG"
+  else
+    printf '%s\n' '{"model":"opencode/deepseek-v4.1-flash-free"}' >"$ENGINE_CONFIG"
+    chmod 0600 "$ENGINE_CONFIG"
+  fi
+fi
+
+export OPENCODE_CONFIG=$ENGINE_CONFIG
+export OPENCODE_DISABLE_AUTOUPDATE=1
+export OPENCODE_DISABLE_TELEMETRY=1
+
+exec "$BIN" serve --hostname 127.0.0.1 --port "$PORT"

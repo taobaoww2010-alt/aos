@@ -1,0 +1,57 @@
+# AOS 主题：catppuccin
+# 配色来自 Catppuccin（https://github.com/catppuccin/catppuccin，MIT）。
+# 深色取 Mocha，浅色取 Latte。
+
+name = "catppuccin"
+mono = "Adwaita Mono"
+mono-fallback = "DejaVu Sans Mono"
+font-size = 12
+padding = 12
+
+[dark]
+bg = "#1e1e2e"
+panel = "#1e1e2e"
+panel-raised = "#29293d"
+fg = "#cdd6f4"
+muted = "#7f849c"
+faint = "#313244"
+border = "#45475a"
+accent = "#cba6f7"
+accent-strong = "#f5e0dc"
+accent-dim = "#89b4fa"
+grid = "#26263a"
+inverse = "#1e1e2e"
+danger = "#f38ba8"
+
+[light]
+bg = "#eff1f5"
+panel = "#ffffff"
+panel-raised = "#f5f6fa"
+fg = "#4c4f69"
+muted = "#8c8fa1"
+faint = "#e6e9ef"
+border = "#bcc0cc"
+accent = "#8839ef"
+accent-strong = "#1e1e2e"
+accent-dim = "#1e66f5"
+grid = "#e9ebf2"
+inverse = "#ffffff"
+danger = "#d20f39"
+
+[terminal]
+regular0 = "#45475a"
+regular1 = "#f38ba8"
+regular2 = "#a6e3a1"
+regular3 = "#f9e2af"
+regular4 = "#89b4fa"
+regular5 = "#f5c2e7"
+regular6 = "#94e2d5"
+regular7 = "#bac2de"
+bright0 = "#585b70"
+bright1 = "#f38ba8"
+bright2 = "#a6e3a1"
+bright3 = "#f9e2af"
+bright4 = "#89b4fa"
+bright5 = "#f5c2e7"
+bright6 = "#94e2d5"
+bright7 = "#a6adc8"

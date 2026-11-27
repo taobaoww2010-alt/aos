@@ -38,8 +38,35 @@ bluez
 # 运行时
 python3
 python3-pip
+# 口令加密安装使用 systemd-boot（bootc --bootloader systemd 需要该包）
+systemd-boot-unsigned
+bootupd
+# 安装器支持中/英双语，Locale 数据随镜像带上
+glibc-langpack-zh
+glibc-langpack-en
 # 会话脚本用 dbus-run-session 起 user systemd 实例（dbus-daemon 包提供该命令）
 dbus-daemon
 dbus-tools
 # 合成器用 libseat 拿 seat/DRM 权限；没有 logind 会话的虚拟机里靠 seatd
 seatd
+
+# 观测台设计：衬线标题 / 无衬线界面 / 等宽数据（2026-11 视觉改版）
+google-noto-serif-cjk-fonts
+google-noto-sans-cjk-fonts
+ibm-plex-mono-fonts
+
+# 无线：NetworkManager 的 Wi-Fi 插件与 wpa_supplicant（Broadcom wl / Intel iwlwifi 都需要）
+NetworkManager-wifi
+wpa_supplicant
+iw
+# AX211 等新 Intel 网卡固件不在 linux-firmware 主包里，缺了 iwlwifi 会 probe 失败
+iwlwifi-mvm-firmware
+# AX211 的蓝牙固件（intel/ibt-0040-0041.sfi），同样在独立子包里
+iwlbluetooth-firmware
+# Intel SOF 音频的 DSP 固件与 topology（缺了 Alder Lake 机器无声）
+alsa-sof-firmware
+
+# Intel Mac 支持：额外内核模块（applesmc / bcm5974 / hid_apple 等）
+# 与无线/显卡固件（brcmfmac、i915、amdgpu）；老机型 Wi-Fi 依赖这里的固件
+kernel-modules-extra
+linux-firmware

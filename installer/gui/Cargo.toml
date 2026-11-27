@@ -1,0 +1,24 @@
+[package]
+name = "aos-installer-gui"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "AOS 图形安装器（KMS 软件渲染，无需桌面环境）"
+
+[dependencies]
+aos-installer = { path = ".." }
+slint = { version = "1.18", default-features = false, features = [
+  "std",
+  "compat-1-2",
+  "backend-linuxkms-noseat",
+  "renderer-software",
+] }
+
+[build-dependencies]
+slint-build = "1.18"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

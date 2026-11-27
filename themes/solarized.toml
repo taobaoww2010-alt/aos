@@ -1,0 +1,56 @@
+# AOS 主题：solarized
+# 配色来自 Solarized（https://ethanschoonover.com/solarized，MIT）。
+
+name = "solarized"
+mono = "Adwaita Mono"
+mono-fallback = "DejaVu Sans Mono"
+font-size = 12
+padding = 12
+
+[dark]
+bg = "#002b36"
+panel = "#002b36"
+panel-raised = "#073642"
+fg = "#93a1a1"
+muted = "#657b83"
+faint = "#073642"
+border = "#586e75"
+accent = "#b58900"
+accent-strong = "#eee8d5"
+accent-dim = "#268bd2"
+grid = "#06313c"
+inverse = "#002b36"
+danger = "#dc322f"
+
+[light]
+bg = "#fdf6e3"
+panel = "#fffbf0"
+panel-raised = "#f7f1dd"
+fg = "#586e75"
+muted = "#93a1a1"
+faint = "#eee8d5"
+border = "#d5cdb4"
+accent = "#b58900"
+accent-strong = "#073642"
+accent-dim = "#268bd2"
+grid = "#f1ead7"
+inverse = "#ffffff"
+danger = "#dc322f"
+
+[terminal]
+regular0 = "#073642"
+regular1 = "#dc322f"
+regular2 = "#859900"
+regular3 = "#b58900"
+regular4 = "#268bd2"
+regular5 = "#d33682"
+regular6 = "#2aa198"
+regular7 = "#eee8d5"
+bright0 = "#002b36"
+bright1 = "#cb4b16"
+bright2 = "#586e75"
+bright3 = "#657b83"
+bright4 = "#839496"
+bright5 = "#6c71c4"
+bright6 = "#93a1a1"
+bright7 = "#fdf6e3"

@@ -1,0 +1,844 @@
+// AOS Agent 工作台
+//
+// 三页：输出（完整对话）、执行过程（步骤/工具时间线）、模型连接（provider /
+// baseURL / model / API Key）。由合成器按需拉起，Esc 退出。
+
+import { Theme, Tr } from "../../aos-shell-kit/ui/theme.slint";
+export { Theme, Tr }
+
+export struct MessageRow {
+    role: string,
+    preview: string,
+    state: string,
+}
+
+export struct TraceRow {
+    title: string,
+    state: string,
+    meta: string,
+}
+
+component TabButton inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> active: false;
+    height: 32px;
+    width: 108px;
+    border-radius: Theme.radius-sm;
+    border-width: 1px;
+    border-color: root.active ? Theme.signal-quiet : Theme.faint;
+    background: root.active ? Theme.signal.with-alpha(0.10) : transparent;
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        color: root.active ? Theme.fg : Theme.muted;
+        font-family: Theme.mono;
+        font-size: 11px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    callback clicked();
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component Btn inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> primary: false;
+    height: 30px;
+    horizontal-stretch: 1;
+    border-radius: Theme.radius-sm;
+    border-width: 1px;
+    border-color: root.primary ? Theme.signal-quiet : Theme.border;
+    background: root.primary ? Theme.signal.with-alpha(0.12) : transparent;
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        color: root.primary ? Theme.signal : Theme.fg;
+        font-family: Theme.ui;
+        font-size: 11px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    callback clicked();
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component Field inherits Rectangle {
+    in property <string> label: "";
+    in-out property <string> value: "";
+    in property <bool> secret: false;
+    // 键盘焦点：Tab / ↑↓ 切换，输入直接写回 value
+    in property <bool> focused: false;
+    // 字段序号，点击时回报给 Rust
+    in property <int> index: -1;
+    height: 38px;
+    border-width: 1px;
+    border-color: root.focused ? Theme.signal : Theme.border;
+    border-radius: Theme.radius-sm;
+    background: rgba(15, 18, 24, 0.65);
+
+    callback focus-request(int);
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+
+        Text {
+            width: 84px;
+            text: root.label;
+            color: Theme.muted;
+            font-family: Theme.mono;
+            font-size: 10px;
+            vertical-alignment: center;
+        }
+
+        TextInput {
+            horizontal-stretch: 1;
+            height: parent.height;
+            visible: !root.secret;
+            text <=> root.value;
+            color: Theme.fg;
+            font-family: Theme.mono;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+
+        TextInput {
+            horizontal-stretch: 1;
+            height: parent.height;
+            visible: root.secret;
+            text <=> root.value;
+            input-type: password;
+            color: Theme.fg;
+            font-family: Theme.mono;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+    }
+
+    // 点击字段把焦点交给它（文本由 Rust 侧按键处理写入）
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            root.focus-request(root.index);
+        }
+    }
+}
+
+export component Console inherits Window {
+    in-out property <int> tab: 0;
+    in property <string> status: "IDLE";
+    in property <string> detail: "";
+    in property <string> model-chip: "";
+    in property <string> usage: "";
+
+    in property <[MessageRow]> messages: [];
+    in property <int> selected: 0;
+    in property <string> sel-role: "";
+    in property <string> sel-text: "";
+    in property <string> sel-meta: "";
+
+    in property <[TraceRow]> trace: [];
+    in property <int> trace-selected: 0;
+    in property <string> trace-title: "";
+    in property <string> trace-detail: "";
+    in property <string> trace-meta: "";
+    in property <string> trace-state: "";
+
+    in-out property <string> query: "";
+    in-out property <string> model-provider: "";
+    in-out property <string> model-base: "";
+    in-out property <string> model-id: "";
+    in-out property <string> model-key: "";
+    in property <string> model-state: "missing";
+    in property <string> model-detail: "";
+    in property <string> preset: "opencode-free";
+    // 模型页键盘焦点（0..3）
+    in property <int> model-focus: 0;
+
+    callback dismiss();
+    callback tab-changed(int);
+    callback select-message(int);
+    callback select-trace(int);
+    callback send-prompt();
+    callback test-model();
+    callback save-model();
+    callback preset-clicked(string);
+    callback focus-field(int);
+
+    background: transparent;
+
+    // 遮罩：点击空白关闭
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: rgba(0, 0, 0, 0.42);
+        TouchArea {
+            clicked => {
+                root.dismiss();
+            }
+        }
+    }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 1000px;
+        height: 680px;
+        border-radius: Theme.radius * 1.2;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: @linear-gradient(180deg, rgba(21, 26, 34, 0.985) 0%, rgba(12, 15, 21, 0.99) 100%);
+        clip: true;
+
+            // 标题与页签
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: 56px;
+                background: transparent;
+
+                HorizontalLayout {
+                    padding-left: 18px;
+                    padding-right: 18px;
+                    spacing: 8px;
+                    alignment: center;
+
+                    Text {
+                        text: "OPENCODE // WORKBENCH";
+                        color: Theme.fg;
+                        font-family: Theme.display;
+                        font-size: 16px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: root.status + (root.detail == "" ? "" : " · " + root.detail);
+                        color: Theme.muted;
+                        font-family: Theme.mono;
+                        font-size: 10px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+
+                    TabButton {
+                        label: Tr.en ? "OUTPUT" : "输出";
+                        active: root.tab == 0;
+                        clicked => {
+                            root.tab-changed(0);
+                        }
+                    }
+                    TabButton {
+                        label: Tr.en ? "PROCESS" : "执行过程";
+                        active: root.tab == 1;
+                        clicked => {
+                            root.tab-changed(1);
+                        }
+                    }
+                    TabButton {
+                        label: Tr.en ? "MODEL" : "模型连接";
+                        active: root.tab == 2;
+                        clicked => {
+                            root.tab-changed(2);
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                x: 0;
+                y: 56px;
+                width: parent.width;
+                height: Theme.hairline;
+                background: Theme.faint;
+            }
+
+            // 输出页
+            if root.tab == 0 : Rectangle {
+                x: 0;
+                y: 57px;
+                width: parent.width;
+                height: parent.height - 57px;
+                background: transparent;
+
+                HorizontalLayout {
+                    spacing: 0;
+
+                    // 左侧对话列表
+                    Rectangle {
+                        width: 270px;
+                        background: rgba(9, 12, 17, 0.55);
+                        border-width: 1px;
+                        border-color: Theme.faint;
+
+                        VerticalLayout {
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+
+                            msg_flick := Flickable {
+                                vertical-stretch: 1;
+                                content-width: 268px;
+                                content-height: Math.max(self.height, root.messages.length * 38px);
+
+                                rows := VerticalLayout {
+                                    width: 268px;
+                                    height: Math.max(msg_flick.height, root.messages.length * 38px);
+
+                                    for row[i] in root.messages : Rectangle {
+                                        height: 38px;
+                                        width: parent.width;
+                                        background: i == root.selected ? Theme.signal.with-alpha(0.10) : transparent;
+
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            spacing: 6px;
+                                            alignment: center;
+
+                                            Text {
+                                                width: 16px;
+                                                text: row.role;
+                                                color: row.role == ">" ? Theme.muted : Theme.signal;
+                                                font-family: Theme.mono;
+                                                font-size: 10px;
+                                            }
+
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                text: row.preview;
+                                                color: i == root.selected ? Theme.fg : Theme.muted;
+                                                font-family: Theme.ui;
+                                                font-size: 11px;
+                                                overflow: elide;
+                                            }
+                                        }
+
+                                        TouchArea {
+                                            clicked => {
+                                                root.select-message(i);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text {
+                                height: 22px;
+                                text: Tr.en ? "↑↓ select · Enter send" : "↑↓ 选择 · Enter 发送";
+                                color: Theme.faint;
+                                font-family: Theme.mono;
+                                font-size: 9px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    // 右侧正文
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        background: transparent;
+
+                        VerticalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            padding-top: 10px;
+                            padding-bottom: 10px;
+                            spacing: 6px;
+
+                            HorizontalLayout {
+                                height: 20px;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: root.sel-role == ">" ? (Tr.en ? "YOU" : "你") : "OPENCODE";
+                                    color: root.sel-role == ">" ? Theme.muted : Theme.signal;
+                                    font-family: Theme.mono;
+                                    font-size: 10px;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: root.sel-meta;
+                                    color: Theme.muted;
+                                    font-family: Theme.mono;
+                                    font-size: 10px;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                vertical-stretch: 1;
+                                border-width: 1px;
+                                border-color: Theme.faint;
+                                border-radius: Theme.radius-sm;
+                                background: rgba(9, 12, 17, 0.55);
+                                clip: true;
+
+                                out_flick := Flickable {
+                                    x: 10px;
+                                    y: 10px;
+                                    width: parent.width - 20px;
+                                    height: parent.height - 20px;
+                                    content-width: self.width;
+                                    content-height: Math.max(self.height, out_body.preferred-height);
+
+                                    out_body := Text {
+                                        width: out_flick.width;
+                                        text: root.sel-text == "" ? (Tr.en ? "No output yet" : "暂无输出") : root.sel-text;
+                                        color: Theme.fg;
+                                        font-family: Theme.mono;
+                                        font-size: 11px;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                height: 40px;
+                                spacing: 8px;
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    height: 36px;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    border-radius: Theme.radius-sm;
+                                    background: rgba(21, 26, 34, 0.95);
+
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        spacing: 6px;
+
+                                        TextInput {
+                                            horizontal-stretch: 1;
+                                            height: parent.height;
+                                            text <=> root.query;
+                                            color: Theme.fg;
+                                            font-family: Theme.ui;
+                                            font-size: 11px;
+                                            vertical-alignment: center;
+                                        }
+
+                                        Text {
+                                            text: "◉";
+                                            color: Theme.signal;
+                                            font-family: Theme.mono;
+                                            font-size: 12px;
+                                        }
+                                    }
+                                }
+
+                                Btn {
+                                    width: 82px;
+                                    label: Tr.en ? "Send" : "发送";
+                                    primary: true;
+                                    clicked => {
+                                        root.send-prompt();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 执行过程页
+            if root.tab == 1 : Rectangle {
+                x: 0;
+                y: 57px;
+                width: parent.width;
+                height: parent.height - 57px;
+                background: transparent;
+
+                HorizontalLayout {
+                    spacing: 0;
+
+                    Rectangle {
+                        width: 270px;
+                        background: rgba(9, 12, 17, 0.55);
+                        border-width: 1px;
+                        border-color: Theme.faint;
+
+                        VerticalLayout {
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+
+                            Text {
+                                height: 24px;
+                                text: "TIMELINE · " + root.usage;
+                                color: Theme.muted;
+                                font-family: Theme.mono;
+                                font-size: 9px;
+                                horizontal-alignment: center;
+                            }
+
+                            trace_flick := Flickable {
+                                vertical-stretch: 1;
+                                content-width: 268px;
+                                content-height: Math.max(self.height, root.trace.length * 38px);
+
+                                trace_rows := VerticalLayout {
+                                    width: 268px;
+                                    height: Math.max(trace_flick.height, root.trace.length * 38px);
+
+                                    for row[i] in root.trace : Rectangle {
+                                        height: 38px;
+                                        width: parent.width;
+                                        background: i == root.trace-selected ? Theme.signal.with-alpha(0.10) : transparent;
+
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            spacing: 6px;
+                                            alignment: center;
+
+                                            Text {
+                                                width: 8px;
+                                                text: "·";
+                                                color: row.state == "error"
+                                                    ? Theme.danger
+                                                    : row.state == "running"
+                                                    ? Theme.signal
+                                                    : row.state == "done"
+                                                    ? Theme.success
+                                                    : Theme.muted;
+                                                font-family: Theme.mono;
+                                                font-size: 16px;
+                                            }
+
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                text: row.title;
+                                                color: i == root.trace-selected ? Theme.fg : Theme.muted;
+                                                font-family: Theme.ui;
+                                                font-size: 11px;
+                                                overflow: elide;
+                                            }
+
+                                            Text {
+                                                text: row.meta;
+                                                color: Theme.faint;
+                                                font-family: Theme.mono;
+                                                font-size: 9px;
+                                            }
+                                        }
+
+                                        TouchArea {
+                                            clicked => {
+                                                root.select-trace(i);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text {
+                                height: 22px;
+                                text: Tr.en ? "↑↓ select · click to inspect" : "↑↓ 选择 · 点击查看详情";
+                                color: Theme.faint;
+                                font-family: Theme.mono;
+                                font-size: 9px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        background: transparent;
+
+                        VerticalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            padding-top: 12px;
+                            padding-bottom: 12px;
+                            spacing: 8px;
+
+                            HorizontalLayout {
+                                height: 26px;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: root.trace-title == "" ? (Tr.en ? "No execution yet" : "尚无执行记录") : root.trace-title;
+                                    color: Theme.fg;
+                                    font-family: Theme.ui;
+                                    font-size: 14px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: root.trace-state;
+                                    color: root.trace-state == "error"
+                                        ? Theme.danger
+                                        : root.trace-state == "running"
+                                        ? Theme.signal
+                                        : Theme.muted;
+                                    font-family: Theme.mono;
+                                    font-size: 10px;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            Text {
+                                height: 18px;
+                                text: root.trace-meta;
+                                color: Theme.muted;
+                                font-family: Theme.mono;
+                                font-size: 10px;
+                                vertical-alignment: center;
+                            }
+
+                            Rectangle {
+                                vertical-stretch: 1;
+                                border-width: 1px;
+                                border-color: Theme.faint;
+                                border-radius: Theme.radius-sm;
+                                background: rgba(9, 12, 17, 0.55);
+                                clip: true;
+
+                                trace_body_flick := Flickable {
+                                    x: 10px;
+                                    y: 10px;
+                                    width: parent.width - 20px;
+                                    height: parent.height - 20px;
+                                    content-width: self.width;
+                                    content-height: Math.max(self.height, trace_body.preferred-height);
+
+                                    trace_body := Text {
+                                        width: trace_body_flick.width;
+                                        text: root.trace-detail == "" ? (Tr.en ? "No detail" : "没有更多详情") : root.trace-detail;
+                                        color: Theme.fg;
+                                        font-family: Theme.mono;
+                                        font-size: 11px;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 模型连接页
+            if root.tab == 2 : Rectangle {
+                x: 0;
+                y: 57px;
+                width: parent.width;
+                height: parent.height - 57px;
+                background: transparent;
+
+                HorizontalLayout {
+                    padding-left: 18px;
+                    padding-right: 18px;
+                    padding-top: 14px;
+                    padding-bottom: 14px;
+                    spacing: 16px;
+
+                    // 左侧：预设
+                    Rectangle {
+                        width: 300px;
+                        border-width: 1px;
+                        border-color: Theme.faint;
+                        border-radius: Theme.radius;
+                        background: rgba(9, 12, 17, 0.55);
+
+                        VerticalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            padding-top: 12px;
+                            padding-bottom: 12px;
+                            spacing: 8px;
+
+                            Text {
+                                height: 22px;
+                                text: Tr.en ? "PRESET" : "预设";
+                                color: Theme.muted;
+                                font-family: Theme.mono;
+                                font-size: 10px;
+                                vertical-alignment: center;
+                            }
+
+                            Btn {
+                                label: "OPENCODE FREE";
+                                primary: root.preset == "opencode-free";
+                                clicked => {
+                                    root.preset-clicked("opencode-free");
+                                }
+                            }
+                            Btn {
+                                label: Tr.en ? "OPENAI COMPATIBLE" : "OPENAI 兼容";
+                                primary: root.preset == "openai-compatible";
+                                clicked => {
+                                    root.preset-clicked("openai-compatible");
+                                }
+                            }
+                            Btn {
+                                label: "ANTHROPIC";
+                                primary: root.preset == "anthropic";
+                                clicked => {
+                                    root.preset-clicked("anthropic");
+                                }
+                            }
+                            Btn {
+                                label: Tr.en ? "CUSTOM" : "自定义";
+                                primary: root.preset == "custom";
+                                clicked => {
+                                    root.preset-clicked("custom");
+                                }
+                            }
+
+                            Rectangle {
+                                height: 1px;
+                                background: Theme.faint;
+                            }
+
+                            Text {
+                                text: Tr.en
+                                    ? "Saving restarts the engine and ends the running task. API keys are stored by OpenCode, not in AOS config. Tab / arrows switch fields."
+                                    : "保存会重启引擎并结束当前任务。API Key 交给 OpenCode 保存，不写入 AOS 配置。Tab 或 ↑↓ 切换字段，直接输入修改。";
+                                color: Theme.muted;
+                                font-family: Theme.ui;
+                                font-size: 10px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    // 右侧：字段
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-width: 1px;
+                        border-color: Theme.faint;
+                        border-radius: Theme.radius;
+                        background: rgba(9, 12, 17, 0.55);
+
+                        VerticalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            padding-top: 12px;
+                            padding-bottom: 12px;
+                            spacing: 8px;
+
+                            HorizontalLayout {
+                                height: 22px;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: (Tr.en ? "CURRENT · " : "当前 · ") + root.model-chip;
+                                    color: root.model-state == "error"
+                                        ? Theme.danger
+                                        : root.model-state == "ready"
+                                        ? Theme.signal
+                                        : Theme.muted;
+                                    font-family: Theme.mono;
+                                    font-size: 10px;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: root.model-state;
+                                    color: Theme.muted;
+                                    font-family: Theme.mono;
+                                    font-size: 10px;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            Field {
+                                label: "PROVIDER";
+                                value <=> root.model-provider;
+                                focused: root.model-focus == 0;
+                                index: 0;
+                                focus-request(slot) => {
+                                    root.focus-field(slot);
+                                }
+                            }
+                            Field {
+                                label: "BASE URL";
+                                value <=> root.model-base;
+                                focused: root.model-focus == 1;
+                                index: 1;
+                                focus-request(slot) => {
+                                    root.focus-field(slot);
+                                }
+                            }
+                            Field {
+                                label: "MODEL";
+                                value <=> root.model-id;
+                                focused: root.model-focus == 2;
+                                index: 2;
+                                focus-request(slot) => {
+                                    root.focus-field(slot);
+                                }
+                            }
+                            Field {
+                                label: "API KEY";
+                                value <=> root.model-key;
+                                secret: true;
+                                focused: root.model-focus == 3;
+                                index: 3;
+                                focus-request(slot) => {
+                                    root.focus-field(slot);
+                                }
+                            }
+
+                            Text {
+                                height: 18px;
+                                text: root.model-detail;
+                                color: root.model-state == "error" ? Theme.danger : Theme.muted;
+                                font-family: Theme.mono;
+                                font-size: 10px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            HorizontalLayout {
+                                height: 32px;
+                                spacing: 8px;
+
+                                Btn {
+                                    label: Tr.en ? "Test" : "测试连接";
+                                    clicked => {
+                                        root.test-model();
+                                    }
+                                }
+                                Btn {
+                                    label: Tr.en ? "Save & restart" : "保存并重启引擎";
+                                    primary: true;
+                                    clicked => {
+                                        root.save-model();
+                                    }
+                                }
+                                Btn {
+                                    width: 88px;
+                                    label: Tr.en ? "Close" : "关闭";
+                                    clicked => {
+                                        root.dismiss();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+    }
+}

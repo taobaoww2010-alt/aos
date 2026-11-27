@@ -14,12 +14,13 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use aos_shell_kit::i18n::{self, Lang};
 use aos_shell_kit::platform::AosPlatform;
 use aos_shell_kit::AosPixel;
 use calloop::EventLoop;
 use calloop_wayland_source::WaylandSource;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
-use slint::PhysicalSize;
+use slint::{ComponentHandle, PhysicalSize};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
@@ -56,6 +57,28 @@ struct LockOutput {
     configured: bool,
 }
 
+/// 锁屏状态提示
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Prompt {
+    /// 等待输入密码
+    Password,
+    /// PAM 验证中
+    Verifying,
+    /// 认证线程异常退出
+    ThreadLost,
+    /// 外部消息（PAM 返回的错误）
+    External,
+}
+
+/// 按语言取文案
+fn pick(lang: Lang, zh: &'static str, en: &'static str) -> &'static str {
+    if lang.is_en() {
+        en
+    } else {
+        zh
+    }
+}
+
 struct State {
     registry_state: RegistryState,
     compositor_state: CompositorState,
@@ -67,10 +90,16 @@ struct State {
     keyboard: Option<WlKeyboard>,
     user: String,
     password: String,
+    /// 界面语言（主循环中与 `i18n::current()` 比较以便热切换）
+    lang: Lang,
+    /// 当前状态提示；`Prompt::External` 时使用 `status`
+    prompt: Prompt,
     status: String,
     error: bool,
     auth: Option<Receiver<Result<(), String>>>,
     dirty: bool,
+    /// 输出缩放倍数：缓冲按逻辑尺寸 × 该值渲染
+    scale: i32,
     /// 已发出解锁请求
     unlocked: bool,
     /// 合成器销毁了锁
@@ -78,9 +107,42 @@ struct State {
 }
 
 impl State {
-    fn set_status(&mut self, status: impl Into<String>, error: bool) {
-        self.status = status.into();
+    fn set_prompt(&mut self, prompt: Prompt, error: bool) {
+        self.prompt = prompt;
         self.error = error;
+        self.dirty = true;
+    }
+
+    /// 外部（PAM）返回的错误文本
+    fn set_external(&mut self, message: impl Into<String>) {
+        self.status = message.into();
+        self.prompt = Prompt::External;
+        self.error = true;
+        self.dirty = true;
+    }
+
+    /// 当前状态提示，按语言取值
+    fn status_text(&self) -> &str {
+        match self.prompt {
+            Prompt::Password => pick(self.lang, "请输入密码", "Enter password"),
+            Prompt::Verifying => pick(self.lang, "验证中…", "Verifying…"),
+            Prompt::ThreadLost => pick(
+                self.lang,
+                "认证线程异常退出",
+                "Auth thread exited unexpectedly",
+            ),
+            Prompt::External => &self.status,
+        }
+    }
+
+    /// 语言热切换：`Super+I` 改写 locale 后下一轮生效
+    fn sync_lang(&mut self, ui: &Lock) {
+        let lang = i18n::current();
+        if lang == self.lang {
+            return;
+        }
+        self.lang = lang;
+        ui.global::<Tr>().set_en(lang.is_en());
         self.dirty = true;
     }
 
@@ -100,7 +162,7 @@ impl State {
             let _ = tx.send(pam::authenticate(&user, &password));
         });
         self.auth = Some(rx);
-        self.set_status("验证中…", false);
+        self.set_prompt(Prompt::Verifying, false);
     }
 
     /// 检查后台认证结果
@@ -115,12 +177,12 @@ impl State {
             }
             Ok(Err(message)) => {
                 self.auth = None;
-                self.set_status(message, true);
+                self.set_external(message);
             }
             Err(TryRecvError::Empty) => {}
             Err(TryRecvError::Disconnected) => {
                 self.auth = None;
-                self.set_status("认证线程异常退出", true);
+                self.set_prompt(Prompt::ThreadLost, true);
             }
         }
     }
@@ -162,6 +224,7 @@ impl State {
             .unwrap_or((1280, 800));
 
         let surface = self.compositor_state.create_surface(qh);
+        surface.set_buffer_scale(self.scale.max(1));
         let lock_surface = self.lock.get_lock_surface(&surface, output, qh, ());
         tracing::info!(width = mode.0, height = mode.1, "创建锁屏 surface");
         self.surfaces.push(LockOutput {
@@ -425,11 +488,13 @@ delegate_shm!(State);
 
 /// 把所有锁屏 surface 画一遍
 fn draw(state: &mut State, window: &MinimalSoftwareWindow, pool: &mut SlotPool) -> Result<()> {
+    let scale = state.scale.max(1) as u32;
     for item in &state.surfaces {
         if !item.configured {
             continue;
         }
-        let (width, height) = (item.width, item.height);
+        // configure 给的是逻辑尺寸，缓冲按缩放倍数放大
+        let (width, height) = (item.width * scale, item.height * scale);
         window.set_size(PhysicalSize::new(width, height));
         window.request_redraw();
 
@@ -462,12 +527,6 @@ fn main() -> Result<()> {
         )
         .init();
 
-    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-    slint::platform::set_platform(Box::new(AosPlatform::new(window.clone())))
-        .map_err(|error| anyhow::anyhow!("Slint 平台初始化失败：{error}"))?;
-    let ui = Lock::new().expect("创建锁屏 UI 失败");
-    ui.set_user(pam::current_user().as_str().into());
-
     let conn = Connection::connect_to_env().context("无法连接 Wayland 显示")?;
     let (globals, mut event_queue) = registry_queue_init::<State>(&conn)?;
     let qh = event_queue.handle();
@@ -496,10 +555,13 @@ fn main() -> Result<()> {
         keyboard: None,
         user: pam::current_user(),
         password: String::new(),
-        status: "请输入密码".to_string(),
+        lang: i18n::current(),
+        prompt: Prompt::Password,
+        status: String::new(),
         error: false,
         auth: None,
         dirty: true,
+        scale: 1,
         unlocked: false,
         finished: false,
     };
@@ -507,12 +569,38 @@ fn main() -> Result<()> {
     // 首轮 roundtrip 让 OutputState 拿到全部输出，`new_output` 里创建锁 surface
     event_queue.roundtrip(&mut state)?;
 
+    // 缩放倍数必须在创建 Slint 组件之前确定：锁屏界面的字号与间距都是逻辑像素
+    let scale = state
+        .surfaces
+        .iter()
+        .filter_map(|item| state.output_state.info(&item.output))
+        .map(|info| info.scale_factor.max(1))
+        .max()
+        .unwrap_or(1);
+    state.scale = scale;
+    for item in &state.surfaces {
+        item.surface.set_buffer_scale(scale);
+    }
+
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    // Slint 没有直接设置缩放的公开接口，通过 ScaleFactorChanged 事件下发初始缩放
+    window.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged {
+        scale_factor: scale as f32,
+    });
+    slint::platform::set_platform(Box::new(AosPlatform::new(window.clone())))
+        .map_err(|error| anyhow::anyhow!("Slint 平台初始化失败：{error}"))?;
+    let lang = state.lang;
+    let ui = Lock::new().expect("创建锁屏 UI 失败");
+    ui.global::<Tr>().set_en(lang.is_en());
+    ui.set_user(state.user.as_str().into());
+
     let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
     WaylandSource::new(conn.clone(), event_queue).insert(event_loop.handle())?;
 
     loop {
         event_loop.dispatch(Duration::from_millis(50), &mut state)?;
         state.poll_auth();
+        state.sync_lang(&ui);
 
         if state.finished {
             tracing::warn!("锁已失效，锁屏退出");
@@ -527,7 +615,7 @@ fn main() -> Result<()> {
 
         if state.dirty {
             ui.set_masked(state.masked().as_str().into());
-            ui.set_status(state.status.as_str().into());
+            ui.set_status(state.status_text().into());
             ui.set_error(state.error);
             ui.set_user(state.user.as_str().into());
             draw(&mut state, &window, &mut pool)?;

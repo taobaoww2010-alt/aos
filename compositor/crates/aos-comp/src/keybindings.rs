@@ -4,10 +4,11 @@
 //! - Super+Return 终端、Super+Space 命令菜单、Super+Shift+Space 启动器、Super+W 关闭
 //! - Super+1..9、0 切工作区；Super+Shift+数字 移窗到工作区
 //! - Super+方向 聚焦；Super+Shift+方向 交换窗口
-//! - Super+T 浮动、Super+F 全屏、Super+J 切换分屏方向
+//! - Super+T 浮动、Super+F 全屏
 //! - Super+Tab / Shift+Tab 切工作区，Alt+Tab / Shift+Tab 切窗口
-//! - Super+A Agent 面板，Super+~ Quake 控制台，Super+Ctrl+L 锁屏，Super+Shift+D 切换主题，
-//!   Ctrl+Alt+Delete 关闭全部窗口
+//! - Super+A Agent 面板，Super+G 速览面板，Super+~ Quake 控制台，
+//!   Super+Shift+F 文件抽屉，Super+Ctrl+L 锁屏，Super+Shift+D 切换主题，
+//!   Super+I 切换界面语言 / 输入法，Ctrl+Alt+Delete 关闭全部窗口
 //!
 //! 快捷键在焦点路由之前处理，命中即拦截，不再转发给客户端。
 
@@ -30,14 +31,21 @@ pub enum Action {
     CloseAllWindows,
     ToggleFloating,
     ToggleFullscreen,
-    ToggleSplit,
     ToggleLauncher,
     ToggleAgentPanel,
+    /// Agent 工作台（输出 / 执行过程 / 模型连接）
+    AgentConsole,
+    /// 文件抽屉（观测台布局按需唤起的浮层）
+    FilesDrawer,
     /// 命令菜单（Install / Setup / Update / Trigger）
     Menu,
     SpawnTerminal,
     Lock,
     ToggleTheme,
+    /// 主题选择器 overlay
+    ThemePicker,
+    /// 切换界面语言与输入法激活态
+    ToggleInput,
     /// 打开截图菜单
     CaptureMenu,
     /// 直接全屏截图
@@ -46,6 +54,10 @@ pub enum Action {
     ClipboardPanel,
     /// 系统控制中心
     ControlCenter,
+    /// 速览面板（世界时钟 / 天气 / 日历）
+    Glance,
+    /// 切换勿扰模式
+    ToggleDnd,
     /// Quake 下拉终端
     QuakeConsole,
     /// 触发最新通知的默认动作
@@ -151,7 +163,11 @@ fn resolve_raw(modifiers: &ModifiersState, raw: u32) -> Option<Action> {
                 KEY_RIGHT => Some(Action::SwapWindow(1)),
                 KEY_GRAVE | KEY_ASCII_TILDE => Some(Action::QuakeConsole),
                 _ => match lowercase(raw) {
-                    0x64 => Some(Action::ToggleTheme), // d
+                    0x61 => Some(Action::AgentConsole), // 工作台
+                    0x64 => Some(Action::ToggleTheme),  // d
+                    0x66 => Some(Action::FilesDrawer),  // f
+                    0x6e => Some(Action::ToggleDnd),    // n
+                    0x74 => Some(Action::ThemePicker),  // t
                     _ => None,
                 },
             };
@@ -173,9 +189,10 @@ fn resolve_raw(modifiers: &ModifiersState, raw: u32) -> Option<Action> {
                 0x77 => Some(Action::CloseWindow),      // w
                 0x74 => Some(Action::ToggleFloating),   // t
                 0x66 => Some(Action::ToggleFullscreen), // f
-                0x6a => Some(Action::ToggleSplit),      // j
                 0x61 => Some(Action::ToggleAgentPanel), // a
                 0x65 => Some(Action::ControlCenter),    // e
+                0x67 => Some(Action::Glance),           // g
+                0x69 => Some(Action::ToggleInput),      // i
                 _ => None,
             },
         };
@@ -206,6 +223,18 @@ mod tests {
             shift: true,
             ..ModifiersState::default()
         }
+    }
+
+    #[test]
+    fn super_a_toggles_panel_and_shift_a_opens_console() {
+        assert_eq!(
+            resolve_raw(&super_mods(), 0x61),
+            Some(Action::ToggleAgentPanel)
+        );
+        assert_eq!(
+            resolve_raw(&super_shift(), 0x61),
+            Some(Action::AgentConsole)
+        );
     }
 
     #[test]
@@ -250,7 +279,6 @@ mod tests {
             resolve_raw(&super_mods(), 0x66),
             Some(Action::ToggleFullscreen)
         );
-        assert_eq!(resolve_raw(&super_mods(), 0x6a), Some(Action::ToggleSplit));
         assert_eq!(
             resolve_raw(&super_mods(), 0x61),
             Some(Action::ToggleAgentPanel)
@@ -262,8 +290,49 @@ mod tests {
     }
 
     #[test]
+    fn super_g_opens_glance() {
+        assert_eq!(resolve_raw(&super_mods(), 0x67), Some(Action::Glance));
+        assert_eq!(resolve_raw(&super_mods(), 0x47), Some(Action::Glance));
+        assert_eq!(resolve_raw(&super_shift(), 0x67), None);
+    }
+
+    #[test]
+    fn super_shift_f_toggles_files_drawer() {
+        assert_eq!(resolve_raw(&super_shift(), 0x66), Some(Action::FilesDrawer));
+        // 不带 Shift 的 Super+F 仍是全屏
+        assert_eq!(
+            resolve_raw(&super_mods(), 0x66),
+            Some(Action::ToggleFullscreen)
+        );
+    }
+
+    #[test]
+    fn super_shift_n_toggles_dnd() {
+        assert_eq!(resolve_raw(&super_shift(), 0x6e), Some(Action::ToggleDnd));
+        assert_eq!(resolve_raw(&super_shift(), 0x4e), Some(Action::ToggleDnd));
+        assert_eq!(resolve_raw(&super_mods(), 0x6e), None);
+    }
+
+    #[test]
     fn super_shift_d_toggles_theme() {
         assert_eq!(resolve_raw(&super_shift(), 0x64), Some(Action::ToggleTheme));
+    }
+
+    #[test]
+    fn super_shift_t_opens_theme_picker() {
+        assert_eq!(resolve_raw(&super_shift(), 0x74), Some(Action::ThemePicker));
+        // 不带 Shift 的 Super+T 仍是浮动窗口
+        assert_eq!(
+            resolve_raw(&super_mods(), 0x74),
+            Some(Action::ToggleFloating)
+        );
+    }
+
+    #[test]
+    fn super_i_toggles_input() {
+        assert_eq!(resolve_raw(&super_mods(), 0x69), Some(Action::ToggleInput));
+        assert_eq!(resolve_raw(&super_mods(), 0x49), Some(Action::ToggleInput));
+        assert_eq!(resolve_raw(&super_shift(), 0x69), None);
     }
 
     #[test]

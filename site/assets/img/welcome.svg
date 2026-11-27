@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" role="img" aria-label="AOS 首启向导：选择界面主题与默认 Agent">
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#1a1b26"/><stop offset="1" stop-color="#11121a"/>
+  </linearGradient>
+  <linearGradient id="wm" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#bbd9ff"/><stop offset="0.28" stop-color="#7dcfff"/>
+    <stop offset="0.6" stop-color="#4f8fd0"/><stop offset="1" stop-color="#2d4a78"/>
+  </linearGradient>
+  <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+    <feDropShadow dx="0" dy="16" stdDeviation="24" flood-color="#000" flood-opacity="0.5"/>
+  </filter>
+  <radialGradient id="glow" cx="50%" cy="35%" r="60%">
+    <stop offset="0" stop-color="#7dcfff" stop-opacity="0.14"/><stop offset="1" stop-color="#7dcfff" stop-opacity="0"/>
+  </radialGradient>
+</defs>
+<rect width="1600" height="1000" fill="url(#bg)"/>
+<ellipse cx="800" cy="360" rx="700" ry="440" fill="url(#glow)"/>
+
+<!-- top bar -->
+<rect width="1600" height="46" fill="#14151f"/>
+<line x1="0" y1="46" x2="1600" y2="46" stroke="#2b2f45"/>
+<text x="22" y="30" fill="#7dcfff" font-family="ui-monospace,Menlo,monospace" font-size="15" font-weight="700" letter-spacing="1">AOS</text>
+<text x="78" y="30" fill="#4f587d" font-family="ui-monospace,Menlo,monospace" font-size="12">// FIRST RUN</text>
+<text x="1572" y="30" fill="#6b7394" font-family="ui-monospace,Menlo,monospace" font-size="12" text-anchor="end">WELCOME OPERATOR  ·  01 / 02</text>
+
+<!-- hero mark -->
+<text x="800" y="150" fill="#c0caf5" font-family="ui-monospace,Menlo,monospace" font-size="34" text-anchor="middle" letter-spacing="2">让这台电脑成为你的</text>
+<text x="800" y="205" fill="url(#wm)" font-family="ui-monospace,Menlo,monospace" font-size="40" font-weight="700" text-anchor="middle" letter-spacing="3">AOS</text>
+<text x="800" y="240" fill="#6b7394" font-family="ui-monospace,Menlo,monospace" font-size="13" text-anchor="middle">两步完成设置 · 之后可在 SETUP 菜单随时修改</text>
+
+<!-- card: theme -->
+<g filter="url(#shadow)">
+  <rect x="180" y="290" width="580" height="500" fill="#1d1f2e" stroke="#3b4261"/>
+</g>
+<rect x="180" y="290" width="580" height="44" fill="#24283b"/>
+<text x="204" y="318" fill="#7dcfff" font-family="ui-monospace,Menlo,monospace" font-size="13" letter-spacing="1">01  THEME  /  界面主题</text>
+
+<g font-family="ui-monospace,Menlo,monospace" font-size="12">
+  <!-- selected theme -->
+  <rect x="204" y="360" width="252" height="120" fill="#24283b" stroke="#7dcfff" stroke-width="2"/>
+  <circle cx="226" cy="386" r="6" fill="#7dcfff"/>
+  <text x="244" y="391" fill="#c0caf5">AOS DEFAULT</text>
+  <rect x="204" y="404" width="252" height="8" fill="#7dcfff"/>
+  <rect x="204" y="416" width="252" height="8" fill="#4f8fd0"/>
+  <rect x="204" y="428" width="252" height="8" fill="#2d4a78"/>
+  <text x="204" y="466" fill="#6b7394" font-size="11">Tokyo Night  ·  默认</text>
+
+  <rect x="484" y="360" width="252" height="120" fill="#24283b" stroke="#2b2f45"/>
+  <text x="504" y="391" fill="#a9b1d6">ROME</text>
+  <rect x="504" y="404" width="252" height="8" fill="#e0af68"/>
+  <rect x="504" y="416" width="252" height="8" fill="#b76e4f"/>
+  <rect x="504" y="428" width="252" height="8" fill="#5a3b2e"/>
+  <text x="504" y="466" fill="#6b7394" font-size="11">暖色 · 高对比</text>
+
+  <rect x="204" y="504" width="252" height="120" fill="#24283b" stroke="#2b2f45"/>
+  <text x="224" y="535" fill="#a9b1d6">NORD</text>
+  <rect x="224" y="548" width="252" height="8" fill="#88c0d0"/>
+  <rect x="224" y="560" width="252" height="8" fill="#5e81ac"/>
+  <rect x="224" y="572" width="252" height="8" fill="#2e3440"/>
+  <text x="224" y="610" fill="#6b7394" font-size="11">冷色 · 低饱和</text>
+
+  <rect x="484" y="504" width="252" height="120" fill="#24283b" stroke="#2b2f45"/>
+  <text x="504" y="535" fill="#a9b1d6">LATTE</text>
+  <rect x="504" y="548" width="252" height="8" fill="#1e66f5"/>
+  <rect x="504" y="560" width="252" height="8" fill="#40a02b"/>
+  <rect x="504" y="572" width="252" height="8" fill="#eff1f5"/>
+  <text x="504" y="610" fill="#6b7394" font-size="11">浅色 · 明亮</text>
+</g>
+<text x="204" y="664" fill="#6b7394" font-family="ui-monospace,Menlo,monospace" font-size="11">已选：AOS DEFAULT  ·  按 T 可预览</text>
+<rect x="204" y="700" width="532" height="44" fill="#7dcfff"/>
+<text x="470" y="728" fill="#13141c" font-family="ui-monospace,Menlo,monospace" font-size="14" font-weight="700" text-anchor="middle">下一步 →</text>
+
+<!-- card: agent -->
+<g filter="url(#shadow)">
+  <rect x="820" y="290" width="600" height="500" fill="#1d1f2e" stroke="#3b4261"/>
+</g>
+<rect x="820" y="290" width="600" height="44" fill="#24283b"/>
+<text x="844" y="318" fill="#9ece6a" font-family="ui-monospace,Menlo,monospace" font-size="13" letter-spacing="1">02  AGENT  /  默认 Agent</text>
+<g font-family="ui-monospace,Menlo,monospace" font-size="13">
+  <rect x="844" y="360" width="552" height="66" fill="#24283b" stroke="#9ece6a" stroke-width="2"/>
+  <circle cx="872" cy="393" r="8" fill="#9ece6a"/>
+  <text x="896" y="399" fill="#c0caf5">Claude</text>
+  <text x="1372" y="399" fill="#6b7394" text-anchor="end">推荐  ·  长上下文</text>
+
+  <rect x="844" y="438" width="552" height="66" fill="#24283b" stroke="#2b2f45"/>
+  <circle cx="872" cy="471" r="8" fill="none" stroke="#4f587d"/>
+  <text x="896" y="477" fill="#a9b1d6">Codex</text>
+  <text x="1372" y="477" fill="#6b7394" text-anchor="end">代码优先</text>
+
+  <rect x="844" y="516" width="552" height="66" fill="#24283b" stroke="#2b2f45"/>
+  <circle cx="872" cy="549" r="8" fill="none" stroke="#4f587d"/>
+  <text x="896" y="555" fill="#a9b1d6">OpenCode</text>
+  <text x="1372" y="555" fill="#6b7394" text-anchor="end">开源 · 本地</text>
+
+  <rect x="844" y="594" width="552" height="66" fill="#24283b" stroke="#2b2f45"/>
+  <circle cx="872" cy="627" r="8" fill="none" stroke="#4f587d"/>
+  <text x="896" y="633" fill="#a9b1d6">Qwen</text>
+  <text x="1372" y="633" fill="#6b7394" text-anchor="end">中文 · 多模态</text>
+</g>
+<text x="844" y="700" fill="#6b7394" font-family="ui-monospace,Menlo,monospace" font-size="11">Agent 配置随镜像打包 · 重装与回滚都保留</text>
+<rect x="844" y="716" width="552" height="28" fill="#24283b"/>
+<text x="1120" y="735" fill="#c0caf5" font-family="ui-monospace,Menlo,monospace" font-size="12" text-anchor="middle">↵ ENTER AOS</text>
+
+<!-- footer -->
+<text x="800" y="856" fill="#4f587d" font-family="ui-monospace,Menlo,monospace" font-size="11" text-anchor="middle">AOS 0.1  ·  FIRST RUN WIZARD  ·  M6 NIGHTLY</text>
+<rect x="700" y="886" width="200" height="4" fill="#2b2f45"/>
+<rect x="700" y="886" width="100" height="4" fill="#7dcfff"/>
+</svg>

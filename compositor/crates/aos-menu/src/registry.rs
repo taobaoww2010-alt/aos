@@ -59,6 +59,8 @@ impl Default for MenuMeta {
 pub struct Section {
     pub label: String,
     pub hint: String,
+    /// 英文说明；缺失时沿用 `hint`
+    pub hint_en: String,
     pub items: Vec<Item>,
 }
 
@@ -67,6 +69,8 @@ pub struct Section {
 pub struct Item {
     pub label: String,
     pub hint: String,
+    /// 英文说明；缺失时沿用 `hint`
+    pub hint_en: String,
     /// 交给合成器 `Launch` 的命令行
     pub command: Vec<String>,
     /// 语义动作，取值见模块文档
@@ -165,6 +169,7 @@ pub fn parse(text: &str) -> Result<Registry, String> {
                 match key {
                     "label" => section.label = parse_string(value, lineno)?,
                     "hint" => section.hint = parse_string(value, lineno)?,
+                    "hint_en" => section.hint_en = parse_string(value, lineno)?,
                     // 保留 id 便于将来按名字定位，当前不参与渲染
                     "id" => {
                         parse_string(value, lineno)?;
@@ -179,6 +184,7 @@ pub fn parse(text: &str) -> Result<Registry, String> {
                 match key {
                     "label" => item.label = parse_string(value, lineno)?,
                     "hint" => item.hint = parse_string(value, lineno)?,
+                    "hint_en" => item.hint_en = parse_string(value, lineno)?,
                     "ipc" => item.ipc = parse_string(value, lineno)?,
                     "command" => item.command = parse_array(value, lineno)?,
                     other => return Err(format!("第 {lineno} 行：item 不支持键 {other}")),
@@ -342,14 +348,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn embedded_registry_has_four_sections() {
+    fn embedded_registry_has_expected_sections() {
         let registry = parse(DEFAULT_TOML).expect("内置注册表应能解析");
         let labels: Vec<&str> = registry
             .sections
             .iter()
             .map(|section| section.label.as_str())
             .collect();
-        assert_eq!(labels, ["INSTALL", "SETUP", "UPDATE", "TRIGGER"]);
+        assert_eq!(
+            labels,
+            ["INSTALL", "SETUP", "DEV", "UPDATE", "SHARE", "TRIGGER"]
+        );
         assert!(registry
             .sections
             .iter()
@@ -368,6 +377,27 @@ mod tests {
         let items = &registry.sections[0].items;
         assert_eq!(items[0].command, ["aos-capture", "--full"]);
         assert_eq!(items[1].command[2], "echo \"a\" # 注释");
+    }
+
+    #[test]
+    fn hint_en_is_parsed() {
+        let registry = parse(
+            "[[section]]\nlabel = \"INSTALL\"\nhint = \"应用\"\nhint_en = \"Apps\"\n\
+             [[section.item]]\nlabel = \"CHROMIUM\"\nhint = \"网页浏览器\"\n\
+             hint_en = \"Web browser\"\ncommand = [\"chromium-browser\"]\n",
+        )
+        .unwrap();
+        assert_eq!(registry.sections[0].hint_en, "Apps");
+        assert_eq!(registry.sections[0].items[0].hint_en, "Web browser");
+        let builtin = parse(DEFAULT_TOML).unwrap();
+        assert!(builtin
+            .sections
+            .iter()
+            .all(|section| !section.hint_en.is_empty()));
+        assert!(builtin
+            .sections
+            .iter()
+            .all(|section| section.items.iter().all(|item| !item.hint_en.is_empty())));
     }
 
     #[test]

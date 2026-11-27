@@ -1,0 +1,131 @@
+#!/bin/bash
+# AOS Tailscale
+#
+# 用法：
+#   aos-tailscale status              人类可读状态
+#   aos-tailscale status --json       归一化 JSON，供合成器轮询
+#   aos-tailscale up [--exit-node X]  启动服务并登录 / 更新出口节点（需要 sudo）
+#   aos-tailscale down                断开但不停止 tailscaled
+#   aos-tailscale exit-node           列出可用出口节点
+#   aos-tailscale exit-node <name>    设置出口节点；off 表示取消
+#   aos-tailscale taildrop            收取 Taildrop 文件到 ~/Downloads/taildrop
+#
+# tailscaled 由镜像启用；`up` 会先 enable --now，再把认证 URL 交给 Chromium。
+
+set -euo pipefail
+
+STATE_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/aos
+DROP_DIR=$HOME/Downloads/taildrop
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+running() { systemctl is-active --quiet tailscaled 2>/dev/null; }
+
+require_root() {
+    if [[ $EUID -ne 0 ]]; then
+        printf '需要 root：sudo aos-tailscale %s\n' "$1" >&2
+        exit 1
+    fi
+}
+
+# 从 tailscale status --json 提取字段；未运行时输出默认值
+snapshot() {
+    local installed=false running_flag=false logged=false
+    local ip="" host="" peers=0 exit_node=""
+    if have tailscale; then installed=true; fi
+    if running; then running_flag=true; fi
+
+    if [[ $installed == true && $running_flag == true ]]; then
+        local json
+        json=$(tailscale status --json 2>/dev/null || true)
+        if [[ -n $json ]]; then
+            local backend
+            backend=$(jq -r '.BackendState // ""' <<<"$json" 2>/dev/null || true)
+            if [[ $backend == Running ]]; then
+                logged=true
+            fi
+            ip=$(jq -r '.Self.TailscaleIPs[0] // ""' <<<"$json" 2>/dev/null || true)
+            host=$(jq -r '.Self.HostName // ""' <<<"$json" 2>/dev/null || true)
+            peers=$(jq -r '[.Peer // {} | .[]] | length' <<<"$json" 2>/dev/null || printf '0')
+            exit_node=$(jq -r '.Peer // {} | to_entries[] | select(.value.ExitNode == true) | .value.HostName' <<<"$json" 2>/dev/null | head -n1 || true)
+        fi
+    fi
+
+    printf '{"installed":%s,"running":%s,"logged_in":%s,"ip":"%s","hostname":"%s","peers":%s,"exit_node":"%s"}\n' \
+        "$installed" "$running_flag" "$logged" "${ip//\"/}" "${host//\"/}" "${peers:-0}" "${exit_node//\"/}"
+}
+
+status() {
+    if [[ ${1:-} == --json ]]; then
+        snapshot
+        return
+    fi
+    snapshot | jq -r '
+        "tailscale: \(if .installed then "installed" else "missing" end)",
+        "daemon: \(if .running then "running" else "stopped" end)",
+        "login: \(if .logged_in then "yes" else "no" end)",
+        "ip: \(if .ip == "" then "-" else .ip end)",
+        "host: \(if .hostname == "" then "-" else .hostname end)",
+        "peers: \(.peers)",
+        "exit-node: \(if .exit_node == "" then "-" else .exit_node end)"
+    '
+}
+
+up() {
+    require_root up
+    have tailscale || { printf 'tailscale 未安装\n' >&2; exit 1; }
+    systemctl enable --now tailscaled
+    tailscale up "$@"
+    status
+}
+
+down() {
+    require_root down
+    have tailscale || { printf 'tailscale 未安装\n' >&2; exit 1; }
+    tailscale down
+    status
+}
+
+exit_node() {
+    if [[ $# -eq 0 ]]; then
+        have tailscale || { printf 'tailscale 未安装\n' >&2; exit 1; }
+        tailscale exit-node list
+        return
+    fi
+    require_root exit-node
+    local name=$1
+    if [[ $name == off ]]; then
+        tailscale set --exit-node=
+    else
+        tailscale set --exit-node="$name"
+    fi
+    status
+}
+
+taildrop() {
+    have tailscale || { printf 'tailscale 未安装\n' >&2; exit 1; }
+    mkdir -p "$DROP_DIR"
+    tailscale file get "$DROP_DIR"
+    ls -lt "$DROP_DIR" | head -n 20
+}
+
+case "${1:-status}" in
+    status)
+        shift || true
+        status "$@"
+        ;;
+    up)
+        shift
+        up "$@"
+        ;;
+    down) down ;;
+    exit-node)
+        shift
+        exit_node "$@"
+        ;;
+    taildrop) taildrop ;;
+    *)
+        printf '用法: aos-tailscale [status [--json]|up [--exit-node X]|down|exit-node [name|off]|taildrop]\n' >&2
+        exit 2
+        ;;
+esac

@@ -142,7 +142,10 @@ impl IpcServer {
                     warn!(client = ?client.name, "IPC 客户端写满，丢弃事件");
                     true
                 }
-                Err(_) => false,
+                // 对端已退出（EPIPE）：先保留连接，让本帧的 `poll` 读完
+                // socket 里尚未解析的请求再按 EOF 移除。直接删掉会丢掉
+                // 「发完命令立刻退出」的客户端（如命令菜单、启动器）的请求。
+                Err(_) => true,
             }
         });
     }
@@ -253,6 +256,42 @@ mod tests {
     }
 
     #[test]
+    fn client_detects_server_shutdown() {
+        // 合成器重启/退出后，客户端必须能察觉并重连，
+        // 否则会永远订阅一个不再有事件的 socket。
+        let dir = temp_dir("shutdown");
+        let _ = fs::remove_dir_all(&dir);
+        let path = crate::socket_path_in(&dir);
+
+        let mut server = IpcServer::bind(&path).unwrap();
+        let mut client = IpcClient::connect(&path).unwrap();
+        client
+            .send(&Request::Subscribe {
+                name: "panel".into(),
+            })
+            .unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline && server.client_count() == 0 {
+            server.poll();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(server.client_count() > 0, "客户端没有接入");
+        assert!(!client.is_closed());
+
+        drop(server);
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline && !client.is_closed() {
+            let _ = client.poll();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(client.is_closed(), "合成器退出后客户端未察觉");
+        assert!(client.send(&Request::ToggleTheme).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn stale_socket_file_is_replaced() {
         let dir = temp_dir("stale");
         let _ = fs::remove_dir_all(&dir);
@@ -262,6 +301,43 @@ mod tests {
 
         let server = IpcServer::bind(&path).unwrap();
         assert_eq!(server.path(), path.as_path());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn request_survives_client_exit_before_poll() {
+        // 菜单/启动器发送请求后立刻退出：同一帧里广播先遇到 EPIPE，
+        // 不能因此丢掉 socket 中尚未读取的请求。
+        let dir = temp_dir("exit-before-poll");
+        let _ = fs::remove_dir_all(&dir);
+        let path = crate::socket_path_in(&dir);
+
+        let mut server = IpcServer::bind(&path).unwrap();
+        let mut client = IpcClient::connect(&path).unwrap();
+        client
+            .send(&Request::Subscribe {
+                name: "menu".into(),
+            })
+            .unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline && server.poll().is_empty() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        client.send(&Request::ToggleTheme).unwrap();
+        drop(client);
+
+        // 模拟 Wayland 断连触发的广播：此时对端已关闭，写会得到 EPIPE
+        server.broadcast(&Event::ThemeChanged {
+            theme: Box::new(crate::theme::ThemePackage::default().active(false)),
+        });
+
+        let requests = server.poll();
+        assert!(
+            requests.iter().any(|r| matches!(r, Request::ToggleTheme)),
+            "退出客户端发送的请求被丢弃：{requests:?}"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

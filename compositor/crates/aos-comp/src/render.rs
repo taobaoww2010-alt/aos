@@ -4,6 +4,7 @@
 //! 有 buffer age 的后端只提交变化区域；光标由 winit 后端自己绘制。
 
 use smithay::backend::renderer::damage::OutputDamageTracker;
+use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
 use smithay::backend::renderer::element::solid::SolidColorRenderElement;
 use smithay::backend::renderer::element::surface::{
     render_elements_from_surface_tree, WaylandSurfaceRenderElement,
@@ -12,39 +13,39 @@ use smithay::backend::renderer::element::Kind;
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
 use smithay::backend::renderer::utils::draw_render_elements;
 use smithay::backend::renderer::{
-    Bind, Color32F, Frame, ImportAll, Offscreen, Renderer, RendererSuper,
+    Bind, Color32F, Frame, ImportAll, ImportMem, Offscreen, Renderer, RendererSuper,
 };
+use smithay::input::pointer::{CursorImageStatus, CursorImageSurfaceData};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Size, Transform};
 use smithay::wayland::compositor::{
-    with_surface_tree_downward, SurfaceAttributes, TraversalAction,
+    with_states, with_surface_tree_downward, SurfaceAttributes, TraversalAction,
 };
 
 use crate::input::usable_area;
 use crate::state::{AosState, LAYER_ORDER};
 
-// 一帧里可能出现的渲染元素：Wayland surface 与纯色遮罩
+// 一帧里可能出现的渲染元素：Wayland surface、纯色遮罩与壁纸
 smithay::render_elements! {
-    pub OutputRenderElement<R> where R: ImportAll;
+    pub OutputRenderElement<R> where R: ImportAll + ImportMem;
     Surface = WaylandSurfaceRenderElement<R>,
     Solid = SolidColorRenderElement,
+    Memory = MemoryRenderBufferRenderElement<R>,
 }
 
 /// 空闲调暗遮罩：半透明黑，覆盖整个输出
 const DIM_COLOR: Color32F = Color32F::new(0.0, 0.0, 0.0, 0.45);
 
-/// 深色背景（与 `theme.slint` 的深色 `bg` 一致，#0d1015）
-const BACKGROUND_DARK: Color32F = Color32F::new(0.0510, 0.0627, 0.0824, 1.0);
-/// 浅色背景（与 `theme.slint` 的浅色 `bg` 一致）
-const BACKGROUND_LIGHT: Color32F = Color32F::new(0.9333, 0.9490, 0.9569, 1.0);
-
-/// 当前主题下的背景色
+/// 当前主题下的背景色；解析失败时退回 tron 深色底
 pub(crate) fn background(state: &AosState) -> Color32F {
-    if state.theme_dark {
-        BACKGROUND_DARK
-    } else {
-        BACKGROUND_LIGHT
-    }
+    let hex = &state.active_colors().bg;
+    let value = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0x0d1015);
+    Color32F::new(
+        ((value >> 16) & 0xff) as f32 / 255.0,
+        ((value >> 8) & 0xff) as f32 / 255.0,
+        (value & 0xff) as f32 / 255.0,
+        1.0,
+    )
 }
 
 /// 渲染一帧，返回本次需要提交的 damage
@@ -57,7 +58,7 @@ pub struct Target<'a> {
     pub name: &'a str,
     /// 输出在虚拟桌面中的原点
     pub viewport: Point<i32, Logical>,
-    /// 输出尺寸（物理像素，缩放 1.0）
+    /// 输出尺寸（物理像素）
     pub size: Size<i32, Physical>,
 }
 
@@ -74,6 +75,8 @@ pub fn render<'buffer>(
         viewport,
         size,
     } = target;
+    // 输出缩放：元素按逻辑坐标摆放，这里交给渲染器换算成物理像素
+    let scale = output_scale(state, name);
     // 先收集渲染元素（需要可变借用 renderer 上传纹理），再开始一帧
     let elements = collect_elements(state, renderer, name, viewport);
     let background = background(state);
@@ -83,7 +86,7 @@ pub fn render<'buffer>(
         let full = Rectangle::from_size(size);
         let mut frame = renderer.render(framebuffer, size, Transform::Flipped180)?;
         frame.clear(background, &[full])?;
-        draw_render_elements(&mut frame, 1.0, &elements, &[full])?;
+        draw_render_elements(&mut frame, scale, &elements, &[full])?;
         let _ = frame.finish()?;
         vec![full]
     } else {
@@ -127,13 +130,14 @@ pub(crate) fn render_offscreen(
         .map_err(|error| anyhow::anyhow!("绑定截图缓冲失败：{error}"))?;
 
     let elements = collect_elements(state, renderer, output, viewport);
+    let scale = output_scale(state, output);
     let background = background(state);
     let full = Rectangle::from_size(size);
 
     {
         let mut frame = renderer.render(&mut framebuffer, size, Transform::Flipped180)?;
         frame.clear(background, &[full])?;
-        draw_render_elements(&mut frame, 1.0, &elements, &[full])?;
+        draw_render_elements(&mut frame, scale, &elements, &[full])?;
         let _ = frame.finish()?;
     }
 
@@ -151,6 +155,7 @@ pub(crate) fn collect_elements(
     viewport: Point<i32, Logical>,
 ) -> Vec<OutputRenderElement<GlesRenderer>> {
     let mut elements = Vec::new();
+    let scale = output_scale(state, output);
 
     // 锁定时只渲染锁屏 surface，锁屏以下内容既不绘制也不收 frame callback
     if state.locked {
@@ -163,8 +168,8 @@ pub(crate) fn collect_elements(
                 render_elements_from_surface_tree(
                     renderer,
                     entry.surface.wl_surface(),
-                    (-viewport.x, -viewport.y),
-                    1.0,
+                    physical((-viewport.x, -viewport.y), scale),
+                    scale,
                     1.0,
                     Kind::Unspecified,
                 )
@@ -176,8 +181,55 @@ pub(crate) fn collect_elements(
         return elements;
     }
 
+    // 主题壁纸铺在最底层，随后窗口与 layer 覆盖其上
+    if let Some((buffer, image_size)) = &state.wallpaper {
+        let size = state
+            .output_rect(output)
+            .map(|rect| rect.size)
+            .unwrap_or_default();
+        let src = Rectangle::from_size(Size::from((image_size.w as f64, image_size.h as f64)));
+        match MemoryRenderBufferRenderElement::from_buffer(
+            renderer,
+            (0.0, 0.0),
+            buffer,
+            None,
+            Some(src),
+            Some(Size::from((size.w, size.h))),
+            Kind::Unspecified,
+        ) {
+            Ok(element) => elements.push(OutputRenderElement::Memory(element)),
+            Err(error) => tracing::debug!(%error, "壁纸渲染失败"),
+        }
+    }
+
     for (window, rect) in arranged_windows(state, output) {
-        push_window(&mut elements, renderer, &window, rect, viewport);
+        push_window(&mut elements, renderer, &window, rect, viewport, scale);
+    }
+
+    // X11 override-redirect 窗口（菜单、提示框）盖在普通窗口之上
+    for surface in &state.x11_override_windows {
+        if !surface.alive() {
+            continue;
+        }
+        let Some(wl_surface) = surface.wl_surface() else {
+            continue;
+        };
+        let geometry = surface.geometry();
+        elements.extend(
+            render_elements_from_surface_tree(
+                renderer,
+                &wl_surface,
+                physical(
+                    (geometry.loc.x - viewport.x, geometry.loc.y - viewport.y),
+                    scale,
+                ),
+                scale,
+                1.0,
+                Kind::Unspecified,
+            )
+            .into_iter()
+            .map(OutputRenderElement::Surface),
+        );
     }
 
     // layer surface 覆盖在窗口之上；按层序与 anchor 位置合成
@@ -194,14 +246,34 @@ pub(crate) fn collect_elements(
                 render_elements_from_surface_tree(
                     renderer,
                     surface.wl_surface(),
-                    (origin.x - viewport.x, origin.y - viewport.y),
-                    1.0,
+                    physical((origin.x - viewport.x, origin.y - viewport.y), scale),
+                    scale,
                     1.0,
                     Kind::Unspecified,
                 )
                 .into_iter()
                 .map(OutputRenderElement::Surface),
             );
+        }
+    }
+
+    // 输入法候选窗位于所有 layer 之上；最后收集，reverse 后自然排在最上层
+    if let Some(popup) = &state.ime_popup {
+        if popup.alive() {
+            if let Some(origin) = crate::input::popup_origin(popup) {
+                elements.extend(
+                    render_elements_from_surface_tree(
+                        renderer,
+                        popup.wl_surface(),
+                        physical((origin.x - viewport.x, origin.y - viewport.y), scale),
+                        scale,
+                        1.0,
+                        Kind::Unspecified,
+                    )
+                    .into_iter()
+                    .map(OutputRenderElement::Surface),
+                );
+            }
         }
     }
 
@@ -221,14 +293,109 @@ pub(crate) fn collect_elements(
             OutputRenderElement::Solid(SolidColorRenderElement::from_buffer(
                 &state.dim_buffer,
                 (0, 0),
-                1.0,
+                scale,
                 1.0,
                 Kind::Unspecified,
             )),
         );
     }
 
+    // 光标永远压在最上层
+    if let Some(cursor) = cursor_element(state, renderer, output, viewport, scale) {
+        elements.insert(0, cursor);
+    }
+
     elements
+}
+
+/// 输出的缩放倍数
+pub(crate) fn output_scale(state: &AosState, output: &str) -> f64 {
+    state
+        .outputs
+        .iter()
+        .find(|entry| entry.name == output)
+        .map(|entry| entry.scale.max(1.0))
+        .unwrap_or(1.0)
+}
+
+/// 构造光标渲染元素
+///
+/// 客户端通过 `wl_pointer.set_cursor` 指定了位图时用客户端的，否则画内置箭头：
+/// 纯 layer-shell 桌面没有客户端设置光标，不内置就完全看不到指针。
+fn cursor_element(
+    state: &AosState,
+    renderer: &mut GlesRenderer,
+    output: &str,
+    viewport: Point<i32, Logical>,
+    scale: f64,
+) -> Option<OutputRenderElement<GlesRenderer>> {
+    if state.locked {
+        return None;
+    }
+    let location = state.pointer_location;
+    // 光标只画在指针所在的那块输出上
+    if state.output_at(location)?.name != output {
+        return None;
+    }
+    let local = Point::from((
+        location.x - viewport.x as f64,
+        location.y - viewport.y as f64,
+    ));
+
+    match &state.cursor {
+        CursorImageStatus::Hidden => None,
+        CursorImageStatus::Named(_) => builtin_cursor(state, renderer, local, scale),
+        CursorImageStatus::Surface(surface) => {
+            let hotspot = with_states(surface, |states| {
+                states
+                    .data_map
+                    .get::<CursorImageSurfaceData>()
+                    .map(|data| data.lock().unwrap().hotspot)
+            })
+            .unwrap_or_default();
+            let at = (
+                ((local.x - hotspot.x as f64) * scale).round() as i32,
+                ((local.y - hotspot.y as f64) * scale).round() as i32,
+            );
+            let mut elements = render_elements_from_surface_tree(
+                renderer,
+                surface,
+                at,
+                scale,
+                1.0,
+                Kind::Unspecified,
+            );
+            match elements.pop() {
+                Some(element) => Some(OutputRenderElement::Surface(element)),
+                // 客户端还没提交光标缓冲时退回内置箭头，避免指针消失
+                None => builtin_cursor(state, renderer, local, scale),
+            }
+        }
+    }
+}
+
+/// 内置箭头光标
+fn builtin_cursor(
+    state: &AosState,
+    renderer: &mut GlesRenderer,
+    local: Point<f64, Logical>,
+    scale: f64,
+) -> Option<OutputRenderElement<GlesRenderer>> {
+    let buffer = state.cursor_buffer.as_ref()?;
+    MemoryRenderBufferRenderElement::from_buffer(
+        renderer,
+        (local.x * scale, local.y * scale),
+        buffer,
+        None,
+        None,
+        Some(Size::from((
+            crate::cursor::CURSOR_LOGICAL,
+            crate::cursor::CURSOR_LOGICAL,
+        ))),
+        Kind::Unspecified,
+    )
+    .ok()
+    .map(OutputRenderElement::Memory)
 }
 
 /// 某个输出上要绘制的窗口及其矩形（虚拟桌面坐标）
@@ -266,6 +433,17 @@ fn arranged_windows(
     result
 }
 
+/// 逻辑坐标 → 输出物理像素
+///
+/// 渲染元素的位置统一是 framebuffer（物理）坐标，尺寸由渲染器按 `scale` 换算，
+/// 因此这里只把元素原点乘上缩放倍数。
+fn physical(local: (i32, i32), scale: f64) -> (i32, i32) {
+    (
+        (local.0 as f64 * scale).round() as i32,
+        (local.1 as f64 * scale).round() as i32,
+    )
+}
+
 /// 把一个窗口的 surface 树加入渲染元素
 fn push_window(
     elements: &mut Vec<OutputRenderElement<GlesRenderer>>,
@@ -273,13 +451,14 @@ fn push_window(
     window: &crate::workspace::Window,
     rect: Rectangle<i32, Logical>,
     viewport: Point<i32, Logical>,
+    scale: f64,
 ) {
     elements.extend(
         render_elements_from_surface_tree(
             renderer,
             window.wl_surface(),
-            (rect.loc.x - viewport.x, rect.loc.y - viewport.y),
-            1.0,
+            physical((rect.loc.x - viewport.x, rect.loc.y - viewport.y), scale),
+            scale,
             1.0,
             Kind::Unspecified,
         )
@@ -299,8 +478,18 @@ pub fn send_frame_callbacks(state: &AosState, time: u32) {
     for window in state.workspace.all() {
         send_frames_surface_tree(window.wl_surface(), time);
     }
+    for surface in &state.x11_override_windows {
+        if let Some(wl_surface) = surface.wl_surface() {
+            send_frames_surface_tree(&wl_surface, time);
+        }
+    }
     for entry in &state.layer_surfaces {
         send_frames_surface_tree(entry.surface.wl_surface(), time);
+    }
+    if let Some(popup) = &state.ime_popup {
+        if popup.alive() {
+            send_frames_surface_tree(popup.wl_surface(), time);
+        }
     }
 }
 

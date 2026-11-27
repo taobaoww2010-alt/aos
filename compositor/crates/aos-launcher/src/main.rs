@@ -9,6 +9,7 @@ mod desktop;
 
 use aos_ipc::{Event, IpcClient, Request};
 use aos_shell_kit::app::{ShellAction, ShellApp, ShellEvent};
+use aos_shell_kit::i18n::{self, Lang};
 use desktop::AppEntry;
 use slint::{ComponentHandle, ModelRc, VecModel};
 use smithay_client_toolkit::seat::keyboard::{Keysym, Modifiers};
@@ -23,6 +24,9 @@ struct LauncherApp {
     filtered: Vec<usize>,
     query: String,
     selected: usize,
+    /// 当前页的第一条在 filtered 中的偏移（超过一页时滑动）
+    offset: usize,
+    lang: Lang,
     ipc: Option<IpcClient>,
     had_focus: bool,
 }
@@ -35,8 +39,19 @@ impl LauncherApp {
             filtered,
             query: String::new(),
             selected: 0,
+            offset: 0,
+            lang: i18n::current(),
             ipc: None,
             had_focus: false,
+        }
+    }
+
+    /// 比对 locale 文件，变化时热切换界面语言
+    fn sync_lang(&mut self, ui: &Launcher) {
+        let lang = i18n::current();
+        if lang != self.lang {
+            self.lang = lang;
+            ui.global::<Tr>().set_en(lang.is_en());
         }
     }
 
@@ -62,8 +77,8 @@ impl LauncherApp {
             return;
         };
         for event in client.poll() {
-            if let Event::ThemeChanged { dark } = event {
-                ui.global::<Theme>().set_dark(dark);
+            if let Event::ThemeChanged { theme } = event {
+                aos_shell_kit::apply_theme!(ui, &theme);
             }
         }
     }
@@ -78,19 +93,22 @@ impl LauncherApp {
             .map(|(index, _)| index)
             .collect();
         self.selected = 0;
-    }
-
-    fn visible_len(&self) -> usize {
-        self.filtered.len().min(MAX_VISIBLE)
+        self.offset = 0;
     }
 
     fn move_selection(&mut self, delta: isize) {
-        let len = self.visible_len();
+        let len = self.filtered.len();
         if len == 0 {
             return;
         }
         let len = len as isize;
         self.selected = (((self.selected as isize + delta) % len + len) % len) as usize;
+        // 选中项移出当前页时滑动窗口
+        if self.selected < self.offset {
+            self.offset = self.selected;
+        } else if self.selected >= self.offset + MAX_VISIBLE {
+            self.offset = self.selected + 1 - MAX_VISIBLE;
+        }
     }
 
     /// 渲染当前状态到 Slint
@@ -98,6 +116,7 @@ impl LauncherApp {
         let items: Vec<AppItem> = self
             .filtered
             .iter()
+            .skip(self.offset)
             .take(MAX_VISIBLE)
             .map(|&index| {
                 let app = &self.apps[index];
@@ -109,7 +128,8 @@ impl LauncherApp {
             .collect();
 
         ui.set_query(self.query.as_str().into());
-        ui.set_selected(self.selected as i32);
+        ui.set_selected((self.selected - self.offset) as i32);
+        ui.set_total(self.filtered.len() as i32);
         ui.set_items(ModelRc::new(VecModel::from(items)));
     }
 
@@ -179,7 +199,9 @@ impl ShellApp for LauncherApp {
     type Ui = Launcher;
 
     fn build_ui() -> Launcher {
-        Launcher::new().expect("创建启动器 UI 失败")
+        let ui = Launcher::new().expect("创建启动器 UI 失败");
+        ui.global::<Tr>().set_en(i18n::current().is_en());
+        ui
     }
 
     fn namespace() -> &'static str {
@@ -209,6 +231,7 @@ impl ShellApp for LauncherApp {
     }
 
     fn on_event(&mut self, ui: &Launcher, event: ShellEvent) -> ShellAction {
+        self.sync_lang(ui);
         match event {
             ShellEvent::Key {
                 keysym,
@@ -258,4 +281,49 @@ fn main() -> anyhow::Result<()> {
     app.ensure_ipc();
 
     aos_shell_kit::run(app)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app(name: &str) -> AppEntry {
+        AppEntry {
+            name: name.into(),
+            exec: vec!["x".into()],
+            comment: String::new(),
+        }
+    }
+
+    #[test]
+    fn selection_scrolls_past_first_page() {
+        let apps: Vec<_> = (0..10).map(|i| app(&format!("app{i}"))).collect();
+        let mut launcher = LauncherApp::new(apps);
+
+        for _ in 0..9 {
+            launcher.move_selection(1);
+        }
+        assert_eq!(launcher.selected, 9);
+        assert_eq!(launcher.offset, 2);
+
+        // 往回走后窗口才需要滑动
+        launcher.move_selection(-1);
+        assert_eq!(launcher.offset, 2);
+
+        for _ in 0..8 {
+            launcher.move_selection(-1);
+        }
+        assert_eq!(launcher.selected, 0);
+        assert_eq!(launcher.offset, 0);
+    }
+
+    #[test]
+    fn selection_wraps_over_full_list() {
+        let apps: Vec<_> = (0..10).map(|i| app(&format!("app{i}"))).collect();
+        let mut launcher = LauncherApp::new(apps);
+
+        launcher.move_selection(-1);
+        assert_eq!(launcher.selected, 9);
+        assert_eq!(launcher.offset, 2);
+    }
 }

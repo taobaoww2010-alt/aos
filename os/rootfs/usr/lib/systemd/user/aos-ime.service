@@ -1,0 +1,18 @@
+[Unit]
+Description=AOS 输入法（fcitx5）
+Documentation=man:fcitx5(1)
+After=aos-comp.service
+PartOf=aos-shell.target
+
+[Service]
+Type=simple
+# 与其它 Shell 单元一致，连接合成器创建的 Wayland socket
+Environment=WAYLAND_DISPLAY=wayland-1
+ExecStartPre=/usr/libexec/aos/aos-ime init
+ExecStart=/usr/bin/fcitx5
+# 明暗切换时候选窗主题要重新解析，aos-ime 用 SIGTERM 重启前端
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=aos-shell.target

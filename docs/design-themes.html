@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>AOS 主题画廊 · 设计稿</title>
+<style>
+  :root{
+    --base: clamp(12px, 1.55vh, 16px);
+    --display: calc(var(--base) * 2.4);
+    --title: calc(var(--base) * 1.6);
+    --heading: calc(var(--base) * 1.25);
+    --body: var(--base);
+    --meta: max(11px, calc(var(--base) * 0.9));
+    --data: calc(var(--base) * 0.95);
+    --u: clamp(6px, 0.85vh, 10px);
+    --s1: var(--u); --s2: calc(var(--u) * 2); --s3: calc(var(--u) * 3);
+    --radius: calc(var(--base) * 0.55);
+    --serif: "Songti SC", "Noto Serif CJK SC", serif;
+    --ui: "PingFang SC", "Noto Sans CJK SC", sans-serif;
+    --mono: "IBM Plex Mono", "SF Mono", Menlo, monospace;
+    --ink:#e6e8ee; --dim:#8a93a6; --line:#2a3140; --faint:#1c2230;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:var(--ui); font-size:var(--body); line-height:1.5; color:var(--ink);
+    background:#070a0f; overflow:hidden; -webkit-font-smoothing:antialiased;
+  }
+
+  /* 背景：被压暗的桌面 */
+  .backdrop{
+    position:fixed; inset:0; z-index:0;
+    background:
+      radial-gradient(1100px 600px at 70% 0%, rgba(125,207,255,.07), transparent 62%),
+      radial-gradient(800px 500px at 10% 100%, rgba(240,180,95,.05), transparent 60%),
+      #0b0e14;
+    filter:blur(2px);
+  }
+  .backdrop::after{
+    content:""; position:absolute; inset:0;
+    background:
+      linear-gradient(180deg, rgba(11,14,20,.72), rgba(7,10,15,.88)),
+      repeating-linear-gradient(0deg, transparent 0 3px, rgba(255,255,255,.012) 3px 4px);
+  }
+  .veil{position:fixed; inset:0; z-index:1; background:rgba(7,10,15,.55); backdrop-filter:blur(6px)}
+
+  /* 画廊面板 */
+  .gallery{
+    position:fixed; z-index:2; inset:5vh 6vw;
+    display:flex; flex-direction:column;
+    background:linear-gradient(180deg, rgba(17,21,29,.97), rgba(10,13,19,.98));
+    border:1px solid var(--line); border-radius:calc(var(--radius) * 1.4);
+    box-shadow:0 40px 120px rgba(0,0,0,.65);
+    overflow:hidden;
+  }
+
+  .g-head{
+    display:flex; align-items:flex-end; gap:var(--s3);
+    padding:var(--s3) var(--s3) var(--s2);
+    border-bottom:1px solid var(--faint);
+  }
+  .g-head h1{font-family:var(--serif); font-size:var(--display); font-weight:600; letter-spacing:.02em; line-height:1.1}
+  .g-head .sub{color:var(--dim); font-size:var(--meta); padding-bottom:calc(var(--u)*.8)}
+  .g-head .right{margin-left:auto; display:flex; align-items:center; gap:var(--s2)}
+  .search{
+    height:calc(var(--u)*3.6); width:16vw; min-width:180px;
+    border:1px solid var(--line); border-radius:calc(var(--radius)*.9);
+    background:rgba(11,14,20,.7); display:flex; align-items:center; gap:var(--s1);
+    padding:0 var(--s2); color:var(--dim); font-size:var(--meta);
+  }
+  .kbd{
+    font-family:var(--mono); font-size:var(--meta); color:var(--dim);
+    border:1px solid var(--line); border-bottom-width:2px; border-radius:4px;
+    padding:1px 6px; background:rgba(255,255,255,.02);
+  }
+
+  .g-body{flex:1; min-height:0; display:flex}
+
+  /* 左侧网格 */
+  .grid{
+    flex:1; min-width:0; padding:var(--s2) var(--s3);
+    display:grid; grid-template-columns:repeat(4, 1fr); gap:var(--s2);
+    align-content:start; overflow:hidden;
+  }
+  .card{
+    cursor:default; border:1px solid var(--faint); border-radius:calc(var(--radius)*1.1);
+    background:var(--cp, #0f1218); overflow:hidden; position:relative;
+    display:flex; flex-direction:column;
+    transition:border-color .15s ease, transform .15s ease;
+  }
+  .card.on{border-color:var(--sig,#f0b45f); box-shadow:0 0 0 1px var(--sig,#f0b45f), 0 12px 34px rgba(0,0,0,.45)}
+  .card .thumb{position:relative; aspect-ratio:16/10; overflow:hidden; background:
+      radial-gradient(90% 80% at 78% 6%, var(--glow, rgba(240,180,95,.30)), transparent 62%),
+      radial-gradient(80% 70% at 8% 100%, var(--glow2, rgba(125,207,255,.10)), transparent 60%),
+      linear-gradient(160deg, var(--w1,#151a22), var(--w2,#0b0e14));}
+  .card .thumb::before{
+    content:""; position:absolute; inset:0; pointer-events:none;
+    background:radial-gradient(65% 55% at 76% 6%, var(--sig, #f0b45f), transparent 72%);
+    opacity:.22;
+  }
+  /* mini 桌面示意 */
+  .mini{position:absolute; inset:12% 10% 0; display:flex; flex-direction:column;
+    border:1px solid rgba(255,255,255,.10); border-top-left-radius:5px; border-top-right-radius:5px;
+    background:color-mix(in srgb, var(--w1, #151a22) 42%, rgba(6,8,12,.72)); overflow:hidden}
+  .mini .mbar{height:9%; background:var(--bar, rgba(255,255,255,.06)); display:flex; align-items:center; gap:3px; padding:0 4px}
+  .mini .mbar i{display:block; height:1px; background:rgba(255,255,255,.18); flex:1}
+  .mini .mrow{flex:1; display:flex}
+  .mini .rail{width:27%; border-right:1px solid rgba(255,255,255,.07); padding:4px 3px; display:flex; flex-direction:column; gap:3px}
+  .mini .rail i{display:block; height:2px; background:rgba(255,255,255,.10); border-radius:2px}
+  .mini .rail i:first-child{background:var(--sig,#f0b45f); width:55%}
+  .mini .main{flex:1; padding:4px; display:flex; gap:3px}
+  .mini .win{flex:1; border:1px solid rgba(255,255,255,.09); border-radius:2px; background:rgba(255,255,255,.02)}
+  .mini .over{width:30%; border:1px solid var(--sig,#f0b45f); border-color:color-mix(in srgb, var(--sig,#f0b45f) 45%, transparent); border-radius:3px; background:rgba(10,12,18,.75)}
+  .card .cap{display:flex; align-items:center; justify-content:space-between; gap:var(--s1);
+    padding:calc(var(--u)*.8) var(--s1); border-top:1px solid rgba(255,255,255,.05)}
+  .card .nm{font-size:var(--meta); color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .card .vt{font-family:var(--mono); font-size:max(11px,calc(var(--base)*.78)); color:var(--dim)}
+  .badge{
+    position:absolute; top:calc(var(--u)*.8); right:calc(var(--u)*.8);
+    font-family:var(--mono); font-size:max(11px,calc(var(--base)*.75));
+    color:#0b0e14; background:var(--sig,#f0b45f); border-radius:3px; padding:1px 5px;
+  }
+  .check{
+    position:absolute; top:calc(var(--u)*.8); left:calc(var(--u)*.8);
+    width:calc(var(--u)*2.2); height:calc(var(--u)*2.2); border-radius:50%;
+    background:var(--sig,#f0b45f); color:#0b0e14; display:grid; place-items:center;
+    font-size:var(--meta); font-weight:700;
+  }
+
+  /* 右侧详情 */
+  .detail{
+    width:32vw; min-width:360px; max-width:520px;
+    border-left:1px solid var(--faint); background:rgba(9,12,17,.55);
+    padding:var(--s3); display:flex; flex-direction:column; gap:var(--s2);
+  }
+  .d-preview{
+    width:100%; aspect-ratio:16/9; border-radius:calc(var(--radius)*1.1);
+    border:1px solid var(--line); position:relative; overflow:hidden;
+    background:linear-gradient(160deg, var(--pw1,#141a24), var(--pw2,#080b10));
+  }
+  .d-preview .glow{position:absolute; inset:-30%; background:radial-gradient(60% 60% at 70% 20%, var(--pglow, rgba(240,180,95,.22)), transparent 65%); opacity:1.6}
+  .d-preview .frame{position:absolute; inset:9% 7% 0; border:1px solid rgba(255,255,255,.10);
+    border-bottom:none; border-top-left-radius:6px; border-top-right-radius:6px; background:rgba(6,8,12,.62); display:flex; flex-direction:column}
+  .d-preview .fbar{height:12%; background:rgba(255,255,255,.05); display:flex; align-items:center; gap:5px; padding:0 6px}
+  .d-preview .fbar i{height:2px; background:rgba(255,255,255,.2); flex:1}
+  .d-preview .fbody{flex:1; display:flex}
+  .d-preview .frail{width:26%; border-right:1px solid rgba(255,255,255,.08); padding:7px 6px; display:flex; flex-direction:column; gap:5px}
+  .d-preview .frail i{height:3px; border-radius:2px; background:rgba(255,255,255,.12)}
+  .d-preview .frail i:first-child{background:var(--psig,#f0b45f); width:50%; height:4px}
+  .d-preview .fmain{flex:1; padding:7px; display:flex; gap:5px}
+  .d-preview .fwin{flex:1; border:1px solid rgba(255,255,255,.10); border-radius:3px; background:rgba(255,255,255,.02);
+    padding:6px; display:flex; flex-direction:column; gap:4px}
+  .d-preview .fwin i{height:2px; background:rgba(255,255,255,.14); border-radius:2px}
+  .d-preview .fwin i:nth-child(1){width:55%; background:var(--psig,#f0b45f)}
+  .d-preview .fwin i:nth-child(3){width:80%}
+  .d-preview .fover{width:31%; border:1px solid color-mix(in srgb, var(--psig,#f0b45f) 50%, transparent);
+    border-radius:4px; background:rgba(6,8,12,.7)}
+
+  .d-title{display:flex; align-items:baseline; gap:var(--s1)}
+  .d-title h2{font-family:var(--serif); font-size:var(--title); font-weight:600}
+  .d-title .var{
+    font-family:var(--mono); font-size:max(11px,calc(var(--base)*.78)); color:var(--dim);
+    border:1px solid var(--line); border-radius:999px; padding:1px 8px;
+  }
+  .d-note{color:var(--dim); font-size:var(--meta)}
+
+  .sec-h{font-size:var(--meta); color:var(--dim); margin-top:calc(var(--u)*.4)}
+  .swatches{display:flex; gap:6px; margin-top:calc(var(--u)*.7)}
+  .swatches i{flex:1; height:calc(var(--u)*2.6); border-radius:4px; border:1px solid rgba(255,255,255,.07)}
+  .spec{display:flex; flex-direction:column; gap:calc(var(--u)*.7); margin-top:calc(var(--u)*.8)}
+  .spec .row{display:flex; justify-content:space-between; gap:var(--s1); font-size:var(--meta)}
+  .spec .k{color:var(--dim)}
+  .spec .v{font-family:var(--mono); color:var(--ink)}
+
+  .sample{
+    border:1px solid var(--faint); border-radius:calc(var(--radius)*.9);
+    padding:var(--s2); background:rgba(11,14,20,.5); margin-top:auto;
+  }
+  .sample .s1{font-family:var(--serif); font-size:var(--title); font-weight:600; line-height:1.2}
+  .sample .s2{font-size:var(--meta); color:var(--dim); margin-top:3px}
+  .sample .s3{font-family:var(--mono); font-size:var(--data); color:var(--dim); margin-top:6px}
+
+  .acts{display:flex; gap:var(--s1); margin-top:var(--s1)}
+  .btn{
+    flex:1; height:calc(var(--u)*4); border-radius:calc(var(--radius)*.9);
+    border:1px solid var(--line); background:transparent; color:var(--ink);
+    font-family:var(--ui); font-size:var(--meta); cursor:pointer;
+  }
+  .btn.primary{border-color:var(--sig,#f0b45f); background:var(--sig,#f0b45f); color:#0b0e14; font-weight:500}
+  .btn.ghost{flex:0 0 auto; padding:0 var(--s2); color:var(--dim)}
+
+  .g-foot{
+    display:flex; align-items:center; gap:var(--s3);
+    padding:calc(var(--u)*1.2) var(--s3); border-top:1px solid var(--faint);
+    font-size:var(--meta); color:var(--dim);
+  }
+  .g-foot .sp{flex:1}
+  .g-foot .hint{display:flex; align-items:center; gap:6px}
+</style>
+</head>
+<body>
+<div class="backdrop"></div>
+<div class="veil"></div>
+
+<div class="gallery">
+
+  <header class="g-head">
+    <h1>主题</h1>
+    <div class="sub">按 T 轮换 · 方向键预览 · Enter 应用</div>
+    <div class="right">
+      <div class="search">搜索主题…</div>
+      <span class="kbd">Esc</span>
+    </div>
+  </header>
+
+  <div class="g-body">
+
+    <!-- 主题网格 -->
+    <div class="grid">
+
+      <!-- Deep Field（当前，选中） -->
+      <article class="card on" style="--cp:#0e1219; --sig:#f0b45f; --w1:#1a2230; --w2:#080b10; --glow:rgba(240,180,95,.20)">
+        <div class="thumb">
+          <span class="check">✓</span>
+          <div class="mini">
+            <div class="mbar"><i></i></div>
+            <div class="mrow"><div class="rail"><i></i><i></i><i></i><i></i></div>
+              <div class="main"><div class="win"></div><div class="over"></div></div></div>
+          </div>
+        </div>
+        <div class="cap"><span class="nm">Deep Field</span><span class="vt">暗 · 当前</span></div>
+      </article>
+
+      <!-- Tokyo Night -->
+      <article class="card" style="--cp:#12141d; --sig:#7aa2f7; --w1:#1a1b26; --w2:#0b0d14; --glow:rgba(122,162,247,.22)">
+        <div class="thumb"><div class="mini">
+          <div class="mbar"><i></i></div>
+          <div class="mrow"><div class="rail"><i></i><i></i><i></i></div>
+            <div class="main"><div class="win"></div><div class="over"></div></div></div>
+        </div></div>
+        <div class="cap"><span class="nm">Tokyo Night</span><span class="vt">暗</span></div>
+      </article>
+
+      <!-- Catppuccin -->
+      <article class="card" style="--cp:#14121a; --sig:#cba6f7; --w1:#1e1e2e; --w2:#0e0d16; --glow:rgba(203,166,247,.22)">
+        <div class="thumb"><div class="mini">
+          <div class="mbar"><i></i></div>
+          <div class="mrow"><div class="rail"><i></i><i></i><i></i></div>
+            <div class="main"><div class="win"></div><div class="over"></div></div></div>
+        </div></div>
+        <div class="cap"><span class="nm">Catppuccin</span><span class="vt">暗</span></div>
+      </article>
+
+      <!-- Gruvbox -->
+      <article class="card" style="--cp:#141310; --sig:#fabd2f; --w1:#282828; --w2:#12110e; --glow:rgba(250,189,47,.20)">
+        <div class="thumb"><div class="mini">
+          <div class="mbar"><i></i></div>
+          <div class="mrow"><div class="rail"><i></i><i></i><i></i></div>
+            <div class="main"><div class="win"></div><div class="over"></div></div></div>
+        </div></div>
+        <div class="cap"><span class="nm">Gruvbox</span><span class="vt">暗</span></div>
+      </article>
+
+      <!-- Nord -->
+      <article class="card" style="--cp:#11161c; --sig:#88c0d0; --w1:#2e3440; --w2:#0e1218; --glow:rgba(136,192,208,.22)">
+        <div class="thumb"><div class="mini">
+          <div class="mbar"><i></i></div>
+          <div class="mrow"><div class="rail"><i></i><i></i><i></i></div>
+            <div class="main"><div class="win"></div><div class="over"></div></div></div>
+        </div></div>
+        <div class="cap"><span class="nm">Nord</span><span class="vt">暗</span></div>
+      </article>
+
+      <!-- Paper Light -->
+      <article class="card" style="--cp:#f2efe8; --sig:#8a6a3b; --w1:#e8e3d8; --w2:#cfc7b6; --glow:rgba(138,106,59,.16)">
+        <div class="thumb"><div class="mini" style="background:rgba(250,248,243,.75); border-color:rgba(0,0,0,.10)">
+          <div class="mbar" style="background:rgba(0,0,0,.05)"><i style="background:rgba(0,0,0,.14)"></i></div>
+          <div class="mrow"><div class="rail" style="border-color:rgba(0,0,0,.08)">
+              <i style="background:var(--sig)"></i><i style="background:rgba(0,0,0,.12)"></i><i style="background:rgba(0,0,0,.12)"></i></div>
+            <div class="main"><div class="win" style="border-color:rgba(0,0,0,.12); background:rgba(255,255,255,.5)"></div>
+              <div class="over" style="border-color:rgba(0,0,0,.18); background:rgba(255,255,255,.65)"></div></div></div>
+        </div></div>
+        <div class="cap"><span class="nm" style="color:#2a2620">Paper Light</span><span class="vt" style="color:#6d6559">明</span></div>
+      </article>
+
+      <!-- Vantablack -->
+      <article class="card" style="--cp:#050608; --sig:#d8dee9; --w1:#0b0d11; --w2:#030405; --glow:rgba(216,222,233,.10)">
+        <div class="thumb"><div class="mini">
+          <div class="mbar"><i></i></div>
+          <div class="mrow"><div class="rail"><i></i><i></i><i></i></div>
+            <div class="main"><div class="win"></div><div class="over"></div></div></div>
+        </div></div>
+        <div class="cap"><span class="nm">Vantablack</span><span class="vt">暗</span></div>
+      </article>
+
+      <!-- Kanagawa -->
+      <article class="card" style="--cp:#12130f; --sig:#e6c384; --w1:#1f1f28; --w2:#0c0d0a; --glow:rgba(230,195,132,.18)">
+        <div class="thumb"><div class="mini">
+          <div class="mbar"><i></i></div>
+          <div class="mrow"><div class="rail"><i></i><i></i><i></i></div>
+            <div class="main"><div class="win"></div><div class="over"></div></div></div>
+        </div></div>
+        <div class="cap"><span class="nm">Kanagawa</span><span class="vt">暗</span></div>
+      </article>
+
+      <!-- Everforest -->
+      <article class="card" style="--cp:#11150f; --sig:#a7c080; --w1:#20261c; --w2:#0b0f0a; --glow:rgba(167,192,128,.18)">
+        <div class="thumb"><div class="mini">
+          <div class="mbar"><i></i></div>
+          <div class="mrow"><div class="rail"><i></i><i></i><i></i></div>
+            <div class="main"><div class="win"></div><div class="over"></div></div></div>
+        </div></div>
+        <div class="cap"><span class="nm">Everforest</span><span class="vt">暗</span></div>
+      </article>
+
+      <!-- Rosé Pine -->
+      <article class="card" style="--cp:#15121a; --sig:#ebbcba; --w1:#1f1d2e; --w2:#0f0d15; --glow:rgba(235,188,186,.18)">
+        <div class="thumb"><div class="mini">
+          <div class="mbar"><i></i></div>
+          <div class="mrow"><div class="rail"><i></i><i></i><i></i></div>
+            <div class="main"><div class="win"></div><div class="over"></div></div></div>
+        </div></div>
+        <div class="cap"><span class="nm">Rosé Pine</span><span class="vt">暗</span></div>
+      </article>
+
+      <!-- Osaka Jade -->
+      <article class="card" style="--cp:#0e1412; --sig:#87d7af; --w1:#1a2420; --w2:#090d0c; --glow:rgba(135,215,175,.18)">
+        <div class="thumb"><div class="mini">
+          <div class="mbar"><i></i></div>
+          <div class="mrow"><div class="rail"><i></i><i></i><i></i></div>
+            <div class="main"><div class="win"></div><div class="over"></div></div></div>
+        </div></div>
+        <div class="cap"><span class="nm">Osaka Jade</span><span class="vt">暗</span></div>
+      </article>
+
+      <!-- Nightfox -->
+      <article class="card" style="--cp:#0f1420; --sig:#719cd6; --w1:#192330; --w2:#0a0e16; --glow:rgba(113,156,214,.24)">
+        <div class="thumb"><div class="mini">
+          <div class="mbar"><i></i></div>
+          <div class="mrow"><div class="rail"><i></i><i></i><i></i></div>
+            <div class="main"><div class="win"></div><div class="over"></div></div></div>
+        </div></div>
+        <div class="cap"><span class="nm">Nightfox</span><span class="vt">暗</span></div>
+      </article>
+
+      <!-- Solitude -->
+      <article class="card" style="--cp:#0d1114; --sig:#9bb3a4; --w1:#18211f; --w2:#080b0b; --glow:rgba(155,179,164,.20)">
+        <div class="thumb"><div class="mini">
+          <div class="mbar"><i></i></div>
+          <div class="mrow"><div class="rail"><i></i><i></i><i></i></div>
+            <div class="main"><div class="win"></div><div class="over"></div></div></div>
+        </div></div>
+        <div class="cap"><span class="nm">Solitude</span><span class="vt">暗</span></div>
+      </article>
+
+      <!-- Lumon -->
+      <article class="card" style="--cp:#101418; --sig:#6fb7c4; --w1:#1a2329; --w2:#080d10; --glow:rgba(111,183,196,.20)">
+        <div class="thumb"><div class="mini">
+          <div class="mbar"><i></i></div>
+          <div class="mrow"><div class="rail"><i></i><i></i><i></i></div>
+            <div class="main"><div class="win"></div><div class="over"></div></div></div>
+        </div></div>
+        <div class="cap"><span class="nm">Lumon</span><span class="vt">暗</span></div>
+      </article>
+
+      <!-- Retro 82 -->
+      <article class="card" style="--cp:#131017; --sig:#ff7aa2; --w1:#241a2c; --w2:#0d0a12; --glow:rgba(255,122,162,.22)">
+        <div class="thumb"><div class="mini">
+          <div class="mbar"><i></i></div>
+          <div class="mrow"><div class="rail"><i></i><i></i><i></i></div>
+            <div class="main"><div class="win"></div><div class="over"></div></div></div>
+        </div></div>
+        <div class="cap"><span class="nm">Retro 82</span><span class="vt">暗</span></div>
+      </article>
+
+      <!-- 社区入口 -->
+      <article class="card" style="--cp:#0c0f15; --sig:#5b6478; --w1:#111621; --w2:#080b10; --glow:rgba(125,207,255,.10)">
+        <div class="thumb" style="display:grid; place-items:center">
+          <div style="text-align:center; color:var(--dim)">
+            <div style="font-family:var(--serif); font-size:calc(var(--base)*1.9); color:var(--ink)">＋</div>
+            <div style="font-size:var(--meta); margin-top:4px">安装社区主题</div>
+            <div style="font-family:var(--mono); font-size:max(11px,calc(var(--base)*.75)); margin-top:2px">git-url</div>
+          </div>
+        </div>
+        <div class="cap"><span class="nm">从仓库安装…</span><span class="vt">aos-theme</span></div>
+      </article>
+
+    </div>
+
+    <!-- 详情面板 -->
+    <aside class="detail" style="--psig:#f0b45f; --pw1:#1a2230; --pw2:#080b10; --pglow:rgba(240,180,95,.22)">
+      <div class="d-preview">
+        <div class="glow"></div>
+        <div class="frame">
+          <div class="fbar"><i></i></div>
+          <div class="fbody">
+            <div class="frail"><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="fmain">
+              <div class="fwin"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              <div class="fover"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="d-title">
+        <h2>Deep Field</h2>
+        <span class="var">暗色 · 默认</span>
+      </div>
+      <div class="d-note">深空底色、琥珀信号色、衬线标题。AOS 的原生气质。</div>
+
+      <div class="sec-h">配色</div>
+      <div class="swatches">
+        <i style="background:#0b0e14"></i>
+        <i style="background:#0f1218"></i>
+        <i style="background:#262d38"></i>
+        <i style="background:#8a93a6"></i>
+        <i style="background:#f0b45f"></i>
+        <i style="background:#7dcfff"></i>
+        <i style="background:#9ece6a"></i>
+        <i style="background:#f7768e"></i>
+      </div>
+
+      <div class="spec">
+        <div class="row"><span class="k">显示字体</span><span class="v">Noto Serif CJK SC</span></div>
+        <div class="row"><span class="k">界面字体</span><span class="v">Noto Sans CJK SC</span></div>
+        <div class="row"><span class="k">数据字体</span><span class="v">IBM Plex Mono</span></div>
+        <div class="row"><span class="k">圆角 / 密度</span><span class="v">10px · 舒适</span></div>
+      </div>
+
+      <div class="sample">
+        <div class="s1">观测 AOS</div>
+        <div class="s2">智能体工作中 · 00:42 · 队列 2</div>
+        <div class="s3">TOKENS ↑12.4k  ↓3.8k   ¥0.42 / ¥5.00</div>
+      </div>
+
+      <div class="acts">
+        <button class="btn primary">应用</button>
+        <button class="btn">暗 / 明</button>
+        <button class="btn ghost">详情</button>
+      </div>
+    </aside>
+
+  </div>
+
+  <footer class="g-foot">
+    <span class="hint"><span class="kbd">T</span> 轮换</span>
+    <span class="hint"><span class="kbd">← →</span> 选择</span>
+    <span class="hint"><span class="kbd">Enter</span> 应用</span>
+    <span class="hint"><span class="kbd">Esc</span> 返回桌面</span>
+    <span class="sp"></span>
+    <span>15 套内置 · 社区主题可安装</span>
+  </footer>
+
+</div>
+</body>
+</html>

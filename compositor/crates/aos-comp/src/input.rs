@@ -7,15 +7,21 @@ use smithay::backend::input::{
     AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
     KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
 };
-use smithay::input::keyboard::{FilterResult, Keycode};
+use smithay::backend::renderer::utils::with_renderer_surface_state;
+use smithay::input::keyboard::{
+    FilterResult, KeyboardTarget, Keycode, KeysymHandle, ModifiersState,
+};
 use smithay::input::pointer::{AxisFrame, ButtonEvent, MotionEvent};
-use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State;
+use smithay::input::Seat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::Resource;
-use smithay::utils::{Logical, Point, Rectangle};
+use smithay::utils::{IsAlive, Logical, Point, Rectangle, Serial};
 use smithay::wayland::compositor::{with_states, SurfaceAttributes};
+use smithay::wayland::input_method::PopupSurface;
 use smithay::wayland::selection::data_device::set_data_device_focus;
-use smithay::wayland::shell::wlr_layer::Layer;
+use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
+use smithay::wayland::text_input::TextInputSeat;
+use smithay::xwayland::xwm::X11Surface;
 
 use crate::ipc_bridge;
 use crate::keybindings::{self, Action};
@@ -49,18 +55,213 @@ fn sync_clipboard_focus(state: &mut AosState, surface: Option<&WlSurface>) {
     set_data_device_focus(&state.display_handle, &seat, client);
 }
 
-/// 设置键盘焦点
-pub fn focus_surface(state: &mut AosState, surface: Option<WlSurface>) {
+/// 某个 surface 在虚拟桌面中的矩形（窗口 / layer / 锁屏）
+///
+/// 输入法协议要求合成器告诉 fcitx5 光标所在 surface 的位置，
+/// 用于把候选窗放到正确位置。
+pub fn surface_rect(state: &AosState, surface: &WlSurface) -> Option<Rectangle<i32, Logical>> {
+    for entry in &state.outputs {
+        let area = usable_area(state, &entry.name);
+        if let Some((_, rect)) = state
+            .workspace
+            .arrange(&entry.name, area)
+            .into_iter()
+            .find(|(window, _)| window.wl_surface() == surface)
+        {
+            return Some(rect);
+        }
+    }
+    for layer in &state.layer_surfaces {
+        if layer.surface.wl_surface() == surface {
+            let origin = state.layer_origin(&layer.surface);
+            let size = state.layer_configure_size(&layer.surface);
+            return Some(Rectangle::new(origin, size));
+        }
+    }
+    for lock in &state.lock_surfaces {
+        if lock.surface.wl_surface() == surface {
+            return state.output_rect(&lock.output);
+        }
+    }
+    None
+}
+
+/// 候选窗在虚拟桌面中的左上角
+pub fn popup_origin(popup: &PopupSurface) -> Option<Point<i32, Logical>> {
+    let parent = popup.get_parent()?;
+    let offset = popup.location();
+    Some(Point::from((
+        parent.location.loc.x + offset.x,
+        parent.location.loc.y + offset.y,
+    )))
+}
+
+/// 指针是否落在候选窗内；命中时返回候选窗与它的原点
+fn ime_at(
+    state: &AosState,
+    location: Point<f64, Logical>,
+) -> Option<(WlSurface, Point<i32, Logical>)> {
+    let popup = state.ime_popup.as_ref()?;
+    if !popup.alive() {
+        return None;
+    }
+    let origin = popup_origin(popup)?;
+    let size = with_renderer_surface_state(popup.wl_surface(), |surface| surface.surface_size())
+        .flatten()?;
+    let local_x = location.x - origin.x as f64;
+    let local_y = location.y - origin.y as f64;
+    if local_x < 0.0 || local_y < 0.0 || local_x >= size.w as f64 || local_y >= size.h as f64 {
+        return None;
+    }
+    Some((popup.wl_surface().clone(), origin))
+}
+
+/// 键盘焦点目标：原生 Wayland surface 或 XWayland 窗口
+///
+/// `X11Surface` 的 `KeyboardTarget` 实现会设置 X11 输入焦点，并转发给
+/// xwayland-shell 关联的 `wl_surface`；因此统一包一层即可复用 Seat 逻辑。
+#[derive(Debug, Clone, PartialEq)]
+pub enum FocusTarget {
+    Wayland(WlSurface),
+    X11(X11Surface),
+}
+
+impl FocusTarget {
+    pub fn wl_surface(&self) -> Option<WlSurface> {
+        match self {
+            Self::Wayland(surface) => Some(surface.clone()),
+            Self::X11(surface) => surface.wl_surface(),
+        }
+    }
+}
+
+impl IsAlive for FocusTarget {
+    fn alive(&self) -> bool {
+        match self {
+            Self::Wayland(surface) => surface.alive(),
+            Self::X11(surface) => surface.alive(),
+        }
+    }
+}
+
+impl smithay::wayland::seat::WaylandFocus for FocusTarget {
+    fn wl_surface(&self) -> Option<std::borrow::Cow<'_, WlSurface>> {
+        FocusTarget::wl_surface(self).map(std::borrow::Cow::Owned)
+    }
+}
+
+impl KeyboardTarget<AosState> for FocusTarget {
+    fn enter(
+        &self,
+        seat: &Seat<AosState>,
+        data: &mut AosState,
+        keys: Vec<KeysymHandle<'_>>,
+        serial: Serial,
+    ) {
+        match self {
+            Self::Wayland(surface) => KeyboardTarget::enter(surface, seat, data, keys, serial),
+            Self::X11(surface) => KeyboardTarget::enter(surface, seat, data, keys, serial),
+        }
+    }
+
+    fn leave(&self, seat: &Seat<AosState>, data: &mut AosState, serial: Serial) {
+        match self {
+            Self::Wayland(surface) => KeyboardTarget::leave(surface, seat, data, serial),
+            Self::X11(surface) => KeyboardTarget::leave(surface, seat, data, serial),
+        }
+    }
+
+    fn key(
+        &self,
+        seat: &Seat<AosState>,
+        data: &mut AosState,
+        key: KeysymHandle<'_>,
+        state: KeyState,
+        serial: Serial,
+        time: u32,
+    ) {
+        match self {
+            Self::Wayland(surface) => {
+                KeyboardTarget::key(surface, seat, data, key, state, serial, time)
+            }
+            Self::X11(surface) => {
+                KeyboardTarget::key(surface, seat, data, key, state, serial, time)
+            }
+        }
+    }
+
+    fn modifiers(
+        &self,
+        seat: &Seat<AosState>,
+        data: &mut AosState,
+        modifiers: ModifiersState,
+        serial: Serial,
+    ) {
+        match self {
+            Self::Wayland(surface) => {
+                KeyboardTarget::modifiers(surface, seat, data, modifiers, serial)
+            }
+            Self::X11(surface) => KeyboardTarget::modifiers(surface, seat, data, modifiers, serial),
+        }
+    }
+}
+
+/// 只切换键盘与文本输入焦点，不广播焦点窗口
+fn set_keyboard_focus(state: &mut AosState, target: Option<FocusTarget>) {
     let serial = state.next_serial();
     let keyboard = state.keyboard.clone();
-    keyboard.set_focus(state, surface.clone(), serial);
-    sync_clipboard_focus(state, surface.as_ref());
+    keyboard.set_focus(state, target.clone(), serial);
+    let wl_surface = target.as_ref().and_then(FocusTarget::wl_surface);
+    sync_clipboard_focus(state, wl_surface.as_ref());
 
-    let window = surface.as_ref().and_then(|target| {
+    // 文本输入焦点必须与键盘焦点同步：先给旧客户端发 leave，
+    // 再记录新焦点并给新客户端发 enter，fcitx5 才能拿到光标矩形。
+    // 客户端收到 leave 后会发送 disable，fcitx5 随之释放键盘 grab。
+    let text_input = state.seat.text_input();
+    text_input.leave();
+    text_input.set_focus(wl_surface.clone());
+    if wl_surface.is_some() {
+        text_input.enter();
+    }
+}
+
+/// 把键盘焦点交给 layer surface（OnDemand 侧坞）。
+///
+/// 不广播「焦点窗口已清空」，顶栏继续显示最近的普通窗口。
+pub fn focus_layer_surface(state: &mut AosState, surface: WlSurface) {
+    set_keyboard_focus(state, Some(FocusTarget::Wayland(surface)));
+}
+
+/// 设置键盘焦点
+pub fn focus_surface(state: &mut AosState, surface: Option<WlSurface>) {
+    focus_target(state, surface.map(FocusTarget::Wayland));
+}
+
+/// 把焦点交给一个工作区窗口（Wayland 或 XWayland）
+pub fn focus_window(state: &mut AosState, window: &Window) {
+    // 聚焦即置顶，避免窗口被压在别的窗口下面
+    state.workspace.raise(window.id);
+    focus_target(state, Some(window.focus_target()));
+}
+
+/// 显示并聚焦窗口：在其他工作区时先切过去
+pub fn reveal_window(state: &mut AosState, window: &Window) {
+    if window.workspace != state.workspace.current() {
+        switch_workspace(state, window.workspace);
+    }
+    focus_window(state, window);
+}
+
+/// 设置键盘焦点并广播焦点窗口
+pub fn focus_target(state: &mut AosState, target: Option<FocusTarget>) {
+    set_keyboard_focus(state, target.clone());
+
+    let window = target.as_ref().and_then(|target| {
+        let wl_surface = target.wl_surface()?;
         state
             .workspace
             .all()
-            .find(|window| window.wl_surface() == target)
+            .find(|window| window.wl_surface() == &wl_surface)
             .cloned()
     });
 
@@ -75,11 +276,11 @@ pub fn focus_surface(state: &mut AosState, surface: Option<WlSurface>) {
 
 /// 把焦点给当前工作区最上层的窗口
 pub fn focus_visible_window(state: &mut AosState) {
-    let surface = state
-        .workspace
-        .focused_candidate()
-        .map(|window| window.wl_surface().clone());
-    focus_surface(state, surface);
+    let window = state.workspace.focused_candidate().cloned();
+    match window {
+        Some(window) => focus_window(state, &window),
+        None => focus_target(state, None),
+    }
 }
 
 /// 处理一次键盘事件
@@ -136,7 +337,7 @@ pub fn apply_action(state: &mut AosState, action: Action) {
                 return;
             };
             if let Some(neighbor) = state.workspace.neighbor(window.id, direction) {
-                focus_surface(state, Some(neighbor.wl_surface().clone()));
+                focus_window(state, &neighbor);
             }
         }
         Action::SwapWindow(direction) => {
@@ -181,22 +382,25 @@ pub fn apply_action(state: &mut AosState, action: Action) {
                 tracing::info!(id = window.id, fullscreen, "切换全屏");
                 sync_window_state(state, window.id);
                 relayout(state);
+                // 全屏窗口出现 / 消失立即更新生效的勿扰值
+                ipc_bridge::broadcast_dnd(state);
             }
-        }
-        Action::ToggleSplit => {
-            let split = state.workspace.toggle_split();
-            tracing::info!(?split, "切换分屏方向");
-            relayout(state);
         }
         Action::ToggleLauncher => launch::toggle_launcher(state),
         Action::ToggleAgentPanel => launch::toggle_agent_panel(state),
+        Action::FilesDrawer => launch::toggle_files_drawer(state),
         Action::SpawnTerminal => spawn_terminal(),
         Action::Lock => launch::spawn_lock(state),
         Action::ToggleTheme => ipc_bridge::toggle_theme(state),
+        Action::ThemePicker => launch::toggle_theme_picker(state),
+        Action::ToggleInput => crate::locale::toggle(state),
         Action::CaptureMenu => launch::spawn_capture(state, &[]),
         Action::CaptureFullscreen => launch::spawn_capture(state, &["--full"]),
         Action::ClipboardPanel => launch::spawn_clipboard(state),
         Action::ControlCenter => launch::toggle_control_center(state),
+        Action::Glance => launch::toggle_glance(state),
+        Action::AgentConsole => launch::toggle_agent_console(state),
+        Action::ToggleDnd => ipc_bridge::toggle_dnd(state),
         Action::Menu => launch::toggle_menu(state),
         Action::QuakeConsole => launch::toggle_quake(state),
         Action::LatestNotification => ipc_bridge::invoke_latest_notification(state),
@@ -214,6 +418,19 @@ pub fn on_pointer_motion(state: &mut AosState, location: Point<f64, Logical>) {
     let serial = state.next_serial();
     let time = state.elapsed_ms();
     let pointer = state.pointer.clone();
+
+    // 输入法候选窗在所有 layer 之上，先做命中，允许点选候选词
+    if let Some((surface, origin)) = ime_at(state, location) {
+        let surface_origin = Point::from((origin.x as f64, origin.y as f64));
+        let event = MotionEvent {
+            location,
+            serial,
+            time,
+        };
+        pointer.motion(state, Some((surface, surface_origin)), &event);
+        pointer.frame(state);
+        return;
+    }
 
     // 顶栏等 layer surface 位于合成层最上方，先做命中
     if let Some((surface, origin)) = layer_at(state, location) {
@@ -309,6 +526,23 @@ fn layer_at(
     None
 }
 
+/// layer surface 的键盘交互模式
+fn layer_interactivity(state: &AosState, surface: &WlSurface) -> Option<KeyboardInteractivity> {
+    state
+        .layer_surfaces
+        .iter()
+        .find(|entry| entry.surface.wl_surface() == surface)
+        .map(|entry| {
+            with_states(entry.surface.wl_surface(), |states| {
+                states
+                    .cached_state
+                    .get::<smithay::wayland::shell::wlr_layer::LayerSurfaceCachedState>()
+                    .current()
+                    .keyboard_interactivity
+            })
+        })
+}
+
 /// 指针按键；按下时把焦点交给命中的窗口，并按 Omarchy 的点击聚焦语义抬升
 pub fn on_pointer_button(state: &mut AosState, button: u32, button_state: ButtonState) {
     if state.locked {
@@ -326,10 +560,23 @@ pub fn on_pointer_button(state: &mut AosState, button: u32, button_state: Button
 
     if button_state == ButtonState::Pressed {
         let location = state.pointer_location;
-        if layer_at(state, location).is_none() {
-            if let Some((window, _)) = hit_test(state, location) {
-                state.workspace.raise(window.id);
-                focus_surface(state, Some(window.wl_surface().clone()));
+        // 点候选窗时只转发按键，不改变窗口焦点
+        if ime_at(state, location).is_none() {
+            match layer_at(state, location) {
+                // 非模态侧坞：点击才拿到键盘，不改变普通窗口的焦点记录
+                Some((surface, _))
+                    if layer_interactivity(state, &surface)
+                        == Some(KeyboardInteractivity::OnDemand) =>
+                {
+                    focus_layer_surface(state, surface);
+                }
+                Some(_) => {}
+                None => {
+                    if let Some((window, _)) = hit_test(state, location) {
+                        state.workspace.raise(window.id);
+                        focus_window(state, &window);
+                    }
+                }
             }
         }
     }
@@ -392,10 +639,13 @@ pub fn handle_input_event<B: InputBackend>(state: &mut AosState, input: InputEve
             on_pointer_motion(state, position);
         }
         InputEvent::PointerMotion { event } => {
+            // 相对位移是设备原始计数（物理尺度），换算成逻辑坐标要除以缩放倍数，
+            // 否则高 DPI 下同样的手部移动会让指针跑得更远
+            let scale = state.primary_scale();
             let delta = event.delta();
             let mut location = state.pointer_location;
-            location.x += delta.x;
-            location.y += delta.y;
+            location.x += delta.x / scale;
+            location.y += delta.y / scale;
             clamp_to_desktop(state, &mut location);
             on_pointer_motion(state, location);
         }
@@ -423,13 +673,15 @@ fn clamp_to_desktop(state: &AosState, location: &mut Point<f64, Logical>) {
 fn focused_window(state: &AosState) -> Option<Window> {
     let keyboard = state.keyboard.clone();
     let focused = keyboard.current_focus();
-    focused.and_then(|surface| {
-        state
-            .workspace
-            .all()
-            .find(|window| window.wl_surface() == &surface)
-            .cloned()
-    })
+    focused
+        .and_then(|target| target.wl_surface())
+        .and_then(|surface| {
+            state
+                .workspace
+                .all()
+                .find(|window| window.wl_surface() == &surface)
+                .cloned()
+        })
 }
 
 fn step_workspace(state: &mut AosState, delta: i32) {
@@ -462,7 +714,7 @@ fn cycle_focus(state: &mut AosState, forward: bool) {
         Some(index) => (index + visible.len() - 1) % visible.len(),
         None => 0,
     };
-    focus_surface(state, Some(visible[next].wl_surface().clone()));
+    focus_window(state, &visible[next].clone());
 }
 
 fn hit_test(
@@ -511,18 +763,8 @@ pub fn relayout(state: &mut AosState) {
         if stored.last_size == Some(rect.size) && !window.fullscreen {
             continue;
         }
-        let surface = stored.surface.clone();
-        let fullscreen = stored.fullscreen;
-        surface.with_pending_state(|pending| {
-            pending.states.set(State::Activated);
-            if fullscreen {
-                pending.states.set(State::Fullscreen);
-            } else {
-                pending.states.unset(State::Fullscreen);
-            }
-            pending.size = Some(rect.size);
-        });
-        surface.send_configure();
+        let surface = stored.clone();
+        surface.configure(rect.size, window.fullscreen);
         state.workspace.set_configured_size(window.id, rect.size);
     }
 }
@@ -532,15 +774,7 @@ fn sync_window_state(state: &mut AosState, id: u32) {
     let Some(window) = state.workspace.get(id).cloned() else {
         return;
     };
-    window.surface.with_pending_state(|pending| {
-        pending.states.set(State::Activated);
-        if window.fullscreen {
-            pending.states.set(State::Fullscreen);
-        } else {
-            pending.states.unset(State::Fullscreen);
-        }
-    });
-    window.surface.send_configure();
+    window.sync_state(window.fullscreen);
 }
 
 /// 启动终端，命令可通过 `AOS_TERMINAL` 覆盖

@@ -3,9 +3,9 @@
 // 右上角纵向排列，支持图标、动作按钮、同应用折叠与关闭。
 // 窗口只覆盖右上角区域并接收指针，卡片以外没有可点击内容。
 
-import { Theme } from "../../aos-shell-kit/ui/theme.slint";
+import { Theme, Tr } from "../../aos-shell-kit/ui/theme.slint";
 // 供 Rust 侧通过 `ui.global::<Theme>()` 切换明暗主题
-export { Theme }
+export { Theme, Tr }
 
 export struct NoticeAction {
     key: string,
@@ -52,6 +52,7 @@ component Card inherits Rectangle {
     in property <Notice> notice;
     callback action-invoked(string);
     callback dismiss();
+    callback hover(bool);
 
     width: Theme.notice-width;
     height: (notice.body == "" ? 66px : 102px) + (notice.actions.length > 0 ? 34px : 0px);
@@ -79,6 +80,18 @@ component Card inherits Rectangle {
         border-color: Theme.faint;
     }
 
+    // 整卡悬停探测：放在内容之下，动作按钮与关闭按钮仍优先命中
+    hover-area := TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+
+        changed has-hover => {
+            root.hover(hover-area.has-hover);
+        }
+    }
+
     VerticalLayout {
         x: 2px;
         padding-left: Theme.notice-pad + 4px;
@@ -99,7 +112,7 @@ component Card inherits Rectangle {
             }
 
             Text {
-                text: "[" + (notice.app == "" ? "NOTIFY" : notice.app) + "]";
+                text: "[" + (notice.app == "" ? (Tr.en ? "NOTIFY" : "通知") : notice.app) + "]";
                 color: Theme.accent;
                 font-family: Theme.mono;
                 font-size: 10px;
@@ -167,6 +180,14 @@ component Card inherits Rectangle {
             wrap: word-wrap;
             overflow: elide;
             vertical-stretch: 1;
+
+            TouchArea {
+                clicked => {
+                    if (root.notice.default-key != "") {
+                        root.action-invoked(root.notice.default-key);
+                    }
+                }
+            }
         }
 
         HorizontalLayout {
@@ -187,6 +208,7 @@ export component Notifyd inherits Window {
 
     callback action-invoked(int, string);
     callback dismiss(int);
+    callback notify-hover(int, bool);
 
     background: transparent;
 
@@ -206,6 +228,7 @@ export component Notifyd inherits Window {
                 notice: entry;
                 action-invoked(key) => { root.action-invoked(entry.id, key); }
                 dismiss() => { root.dismiss(entry.id); }
+                hover(entered) => { root.notify-hover(entry.id, entered); }
             }
         }
     }

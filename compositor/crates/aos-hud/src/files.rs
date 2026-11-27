@@ -8,6 +8,8 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use aos_shell_kit::i18n::Lang;
+
 /// 目录列表每页行数（含 `..`）
 pub const PAGE_SIZE: usize = 8;
 /// 文本预览最多读取的字节数
@@ -117,47 +119,71 @@ pub fn format_size(bytes: u64) -> String {
 }
 
 /// 生成预览：图片优先，其次音视频，其余按文本读取
-pub fn preview(path: &Path) -> Preview {
+pub fn preview(path: &Path, lang: Lang) -> Preview {
     let size = fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
     let extension = path
         .extension()
         .map(|ext| ext.to_string_lossy().to_lowercase())
         .unwrap_or_default();
+    let en = lang.is_en();
 
     if IMAGE_EXT.contains(&extension.as_str()) {
         return match load_image(path) {
             Ok((rgba, width, height)) => Preview::Image {
-                detail: format!("IMAGE  {width} x {height}  {}", format_size(size)),
+                detail: if en {
+                    format!("IMAGE  {width} x {height}  {}", format_size(size))
+                } else {
+                    format!("图片  {width} x {height}  {}", format_size(size))
+                },
                 rgba,
             },
             Err(error) => Preview::Unsupported {
-                message: format!("IMAGE DECODE FAILED\n{error}"),
-                detail: format!("IMAGE  {}", format_size(size)),
+                message: if en {
+                    format!("IMAGE DECODE FAILED\n{error}")
+                } else {
+                    format!("图片解码失败\n{error}")
+                },
+                detail: if en {
+                    format!("IMAGE  {}", format_size(size))
+                } else {
+                    format!("图片  {}", format_size(size))
+                },
             },
         };
     }
 
     if MEDIA_EXT.contains(&extension.as_str()) {
-        let kind = if VIDEO_EXT.contains(&extension.as_str()) {
-            "VIDEO"
-        } else {
-            "AUDIO"
+        let kind = match (en, VIDEO_EXT.contains(&extension.as_str())) {
+            (true, true) => "VIDEO",
+            (true, false) => "AUDIO",
+            (false, true) => "视频",
+            (false, false) => "音频",
         };
-        let player = media_player().unwrap_or("no player");
+        let player = media_player().unwrap_or(if en { "no player" } else { "无播放器" });
         return Preview::Media {
             detail: format!("{kind}  {}  {player}", format_size(size)),
         };
     }
 
-    read_text(path, size)
+    read_text(path, size, lang)
 }
 
 /// 文本预览：最多读 96KB、保留 60 行，去除控制字符并展开制表符
-fn read_text(path: &Path, size: u64) -> Preview {
-    let detail = format!("TEXT  {}", format_size(size));
+fn read_text(path: &Path, size: u64, lang: Lang) -> Preview {
+    let en = lang.is_en();
+    let detail = if en {
+        format!("TEXT  {}", format_size(size))
+    } else {
+        format!("文本  {}", format_size(size))
+    };
     let Ok(file) = fs::File::open(path) else {
         return Preview::Unsupported {
-            message: "CANNOT OPEN FILE".into(),
+            message: (if en {
+                "CANNOT OPEN FILE"
+            } else {
+                "无法打开文件"
+            })
+            .into(),
             detail,
         };
     };
@@ -165,13 +191,22 @@ fn read_text(path: &Path, size: u64) -> Preview {
     let mut buffer = Vec::new();
     if let Err(error) = file.take(TEXT_BYTES).read_to_end(&mut buffer) {
         return Preview::Unsupported {
-            message: format!("READ FAILED\n{error}"),
+            message: if en {
+                format!("READ FAILED\n{error}")
+            } else {
+                format!("读取失败\n{error}")
+            },
             detail,
         };
     }
     if buffer.contains(&0) {
         return Preview::Unsupported {
-            message: "BINARY FILE - NO PREVIEW".into(),
+            message: (if en {
+                "BINARY FILE - NO PREVIEW"
+            } else {
+                "二进制文件 - 无法预览"
+            })
+            .into(),
             detail,
         };
     }
@@ -197,11 +232,19 @@ fn read_text(path: &Path, size: u64) -> Preview {
         lines += 1;
     }
     if lines == 0 {
-        out.push_str("(empty file)");
+        out.push_str(if en {
+            "(empty file)"
+        } else {
+            "（空文件）"
+        });
     }
 
     let detail = if truncated {
-        format!("{detail}  (truncated)")
+        if en {
+            format!("{detail}  (truncated)")
+        } else {
+            format!("{detail}  （已截断）")
+        }
     } else {
         detail
     };

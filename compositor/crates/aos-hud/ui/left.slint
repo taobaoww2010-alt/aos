@@ -1,29 +1,25 @@
-// AOS HUD 左栏：代理星座 + 知识流（原型）
+// AOS 观测栏
 //
-// 信息密度分三层，任何一层都不使用列表：
-//   L0 星点 / 光晕 / 脉冲        —— 余光即可判断状态
-//   L1 星座、流线、生长球、仪表弧 —— 需要看时扫一眼
-//   L2 点击星点展开的浮层        —— 任务、进度、token、性格、权限
-// 空闲时保持轻微呼吸（<1Hz），只有状态变化才加速；过渡 150–300ms。
+// 与 docs/design-observatory.html 对齐：标题「观测 / LIVE」+ 五张 1px 描边圆角
+// 卡片（智能体 / 本地 GPU / TOKEN / 上下文流量 / 知识库）。数值用衬线大号，
+// 标签用小号无衬线，数据用等宽；强调色只用信号琥珀。
 
-import { Theme, CornerBrackets } from "../../aos-shell-kit/ui/theme.slint";
+import { Theme, Tr, Sparkline } from "../../aos-shell-kit/ui/theme.slint";
 
+export { Theme, Tr }
+
+// 保留给 agentd 现场快照的字段，卡片只取聚合值
 export struct Agent {
     name: string,
     role: string,
-    // 0 运行 / 1 等待 / 2 风险 / 3 休眠
     state: int,
     x: float,
     y: float,
     radius: float,
-    // 上下文占用 0..1
     context: float,
-    // 当前任务进度 0..1
     progress: float,
-    // token 预算占用 0..1
     tokens: float,
     task: string,
-    // 四轴性格：兴趣广度 / 来源信任 / 节奏 / 风险偏好
     interest: float,
     trust: float,
     rhythm: float,
@@ -33,1100 +29,628 @@ export struct Agent {
     exec: bool,
 }
 
-// 环形指标：20 个刻度，中心百分比（仅 L2 浮层使用）
-component MiniRing inherits Rectangle {
-    in property <float> value: 0.0;
-    in property <string> label: "";
-    in property <color> tint: Theme.accent;
+// 卡片外壳：描边 + 圆角 + 标题行
+component Card inherits Rectangle {
+    in property <string> title: "";
+    in property <string> note: "";
 
-    width: 92px;
-    height: 82px;
-    background: transparent;
-
-    for k in 20 : Rectangle {
-        property <float> a: 6.2831853 * k / 20.0 - 1.5707963;
-        x: 46px + Math.cos(a * 1rad) * 24px - 1px;
-        y: 30px + Math.sin(a * 1rad) * 24px - 1px;
-        width: 2px;
-        height: 2px;
-        border-radius: 1px;
-        background: (k * 0.05) < root.value ? root.tint : Theme.faint;
-    }
-
-    Text {
-        x: 0;
-        y: 18px;
-        width: parent.width;
-        height: 24px;
-        text: "\{Math.round(root.value * 100)}%";
-        color: root.tint;
-        font-family: Theme.mono;
-        font-size: 13px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-
-    Text {
-        x: 0;
-        y: 62px;
-        width: parent.width;
-        text: root.label;
-        color: Theme.muted;
-        font-family: Theme.mono;
-        font-size: 7px;
-        letter-spacing: 2px;
-        horizontal-alignment: center;
-    }
-}
-
-// 半圆仪表：25 根刻度 + 指针，只给形状，不给数字
-component ArcGauge inherits Rectangle {
-    in property <float> value: 0.0;
-    in property <string> label: "";
-    in property <color> tint: Theme.accent;
-
-    width: 150px;
-    height: 74px;
-    background: transparent;
-
-    property <float> angle: 3.1415927
-        + 3.1415927 * Math.min(1.0, Math.max(0.0, root.value));
-
-    for k in 25 : Rectangle {
-        property <float> a: 3.1415927 + 3.1415927 * k / 24.0;
-        x: 75px + Math.cos(a * 1rad) * 34px - 1px;
-        y: 52px + Math.sin(a * 1rad) * 34px - 2px;
-        width: 2px;
-        height: 4px;
-        background: (k * 0.04) <= root.value ? root.tint : Theme.faint;
-    }
-
-    for i in 6 : Rectangle {
-        property <float> t: (i + 0.5) / 6.0;
-        x: (75.0 + Math.cos(root.angle * 1rad) * 26.0 * t) * 1px - 1px;
-        y: (52.0 + Math.sin(root.angle * 1rad) * 26.0 * t) * 1px - 1px;
-        width: 2px;
-        height: 2px;
-        border-radius: 1px;
-        background: Theme.accent-strong;
-    }
-
-    Rectangle {
-        x: 73px;
-        y: 50px;
-        width: 4px;
-        height: 4px;
-        border-radius: 2px;
-        background: Theme.accent-strong;
-    }
-
-    Text {
-        x: 0;
-        y: 56px;
-        width: parent.width;
-        text: root.label;
-        color: Theme.muted;
-        font-family: Theme.mono;
-        font-size: 8px;
-        letter-spacing: 2px;
-        horizontal-alignment: center;
-    }
-}
-
-// 单颗星：光晕 / 上下文外环 / 核心 / 选中环 / 名字
-component AgentStar inherits Rectangle {
-    in property <Agent> agent;
-    in property <int> index: 0;
-    in property <float> pulse: 0.5;
-    in property <bool> selected: false;
-    in property <color> ok: #6fe3e1;
-    in property <color> warn: #e8b15a;
-    in property <color> risk: #ff6b6b;
-    in property <color> idle: #5a6f70;
-
-    callback pick(int);
-
-    x: agent.x * 1px - 34px;
-    y: agent.y * 1px - 34px;
-    width: 68px;
-    height: 68px;
-    background: transparent;
-
-    property <color> tint: agent.state == 1 ? root.warn : agent.state == 2 ? root.risk : agent.state == 3 ? root.idle : root.ok;
-    property <float> halo-r: agent.radius + 16.0 + 2.0 * root.pulse;
-
-    // 光晕
-    Rectangle {
-        x: 34px - (root.halo-r * 1px);
-        y: 34px - (root.halo-r * 1px);
-        width: (root.halo-r * 2) * 1px;
-        height: (root.halo-r * 2) * 1px;
-        border-radius: root.halo-r * 1px;
-        background: root.tint.with-alpha(0.04 + 0.05 * root.pulse);
-        border-width: 1px;
-        border-color: root.tint.with-alpha(0.10 + 0.18 * root.pulse);
-    }
-
-    // 外环 = 上下文占用
-    Rectangle {
-        x: 34px - ((agent.radius + 10.0) * 1px);
-        y: 34px - ((agent.radius + 10.0) * 1px);
-        width: ((agent.radius + 10.0) * 2) * 1px;
-        height: ((agent.radius + 10.0) * 2) * 1px;
-        border-radius: (agent.radius + 10.0) * 1px;
-        background: transparent;
-        border-width: 1px;
-        border-color: root.tint.with-alpha(0.08 + 0.32 * agent.context);
-    }
-
-    // 核心
-    Rectangle {
-        x: 34px - (agent.radius * 2.2 * 1px);
-        y: 34px - (agent.radius * 2.2 * 1px);
-        width: (agent.radius * 4.4) * 1px;
-        height: (agent.radius * 4.4) * 1px;
-        border-radius: (agent.radius * 2.2) * 1px;
-        background: root.tint.with-alpha(0.14 + 0.16 * root.pulse);
-    }
-
-    Rectangle {
-        x: 34px - (agent.radius * 1px);
-        y: 34px - (agent.radius * 1px);
-        width: (agent.radius * 2) * 1px;
-        height: (agent.radius * 2) * 1px;
-        border-radius: agent.radius * 1px;
-        background: root.tint;
-        opacity: 0.65 + 0.35 * root.pulse;
-    }
-
-    Rectangle {
-        x: 32.5px;
-        y: 32.5px;
-        width: 3px;
-        height: 3px;
-        border-radius: 1.5px;
-        background: #ffffff;
-        opacity: 0.45 + 0.45 * root.pulse;
-    }
-
-    // 选中环（淡入淡出）
-    Rectangle {
-        x: 4px;
-        y: 4px;
-        width: 60px;
-        height: 60px;
-        border-radius: 30px;
-        background: transparent;
-        border-width: 1px;
-        border-color: Theme.accent-strong;
-        opacity: root.selected ? 0.85 : 0.0;
-
-        animate opacity {
-            duration: 200ms;
-            easing: ease-out;
-        }
-    }
-
-    Text {
-        x: 0;
-        y: 54px;
-        width: 68px;
-        text: root.agent.name;
-        color: root.selected ? Theme.accent-strong : Theme.muted;
-        font-family: Theme.mono;
-        font-size: 7px;
-        letter-spacing: 1px;
-        horizontal-alignment: center;
-    }
-
-    TouchArea {
-        clicked => {
-            root.pick(root.index);
-        }
-    }
-}
-
-// L2 浮层：唯一允许出现精确数值与文字细节的地方
-component AgentDetail inherits Rectangle {
-    in property <Agent> agent;
-    in property <color> ok: #6fe3e1;
-    in property <color> warn: #e8b15a;
-    in property <color> risk: #ff6b6b;
-    in property <color> idle: #5a6f70;
-
-    callback close();
-
-    width: 320px;
-    height: 392px;
-    background: Theme.bg;
     border-width: 1px;
-    border-color: Theme.border;
+    border-color: Theme.faint;
+    border-radius: Theme.radius;
+    background: @linear-gradient(180deg, rgba(21, 26, 34, 0.55) 0%, rgba(15, 18, 24, 0.35) 100%);
+    clip: true;
 
-    property <color> tint: root.agent.state == 1 ? root.warn : root.agent.state == 2 ? root.risk : root.agent.state == 3 ? root.idle : root.ok;
-    property <string> state-name: root.agent.state == 1 ? "WAITING" : root.agent.state == 2 ? "AT RISK" : root.agent.state == 3 ? "DORMANT" : "RUNNING";
-    // 四轴雷达的四个顶点
-    property <float> top-y: 260.0 - 8.0 - root.agent.interest * 26.0;
-    property <float> right-x: 160.0 + 8.0 + root.agent.trust * 26.0;
-    property <float> bottom-y: 260.0 + 8.0 + root.agent.rhythm * 26.0;
-    property <float> left-x: 160.0 - 8.0 - root.agent.risk * 26.0;
-
-    // 吞掉卡片内部的点击，避免误触关闭
-    TouchArea {
-        clicked => {
-        }
+    Text {
+        x: 14px;
+        y: 9px;
+        text: root.title;
+        color: Theme.muted;
+        font-family: Theme.ui;
+        font-size: 11px;
+        letter-spacing: 0.5px;
     }
 
-    CornerBrackets {
+    Text {
+        x: parent.width - 120px;
+        y: 9px;
+        width: 106px;
+        text: root.note;
+        color: Theme.muted;
+        font-family: Theme.mono;
+        font-size: 10px;
+        horizontal-alignment: right;
+    }
+}
+
+// 键 / 值一行
+component InfoRow inherits Rectangle {
+    in property <string> key: "";
+    in property <string> value: "";
+    in property <color> value-color: Theme.fg;
+    in property <length> value-size: 12px;
+    in property <string> value-font: Theme.data;
+
+    background: transparent;
+
+    Text {
+        x: 0;
+        y: 0;
+        text: root.key;
+        color: Theme.muted;
+        font-family: Theme.ui;
+        font-size: 11px;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+
+    Text {
         x: 0;
         y: 0;
         width: parent.width;
         height: parent.height;
-        arm: 10px;
-        line-color: Theme.accent;
-    }
-
-    Text {
-        x: 14px;
-        y: 12px;
-        width: parent.width - 60px;
-        height: 20px;
-        text: root.agent.name;
-        color: Theme.accent-strong;
-        font-family: Theme.mono;
-        font-size: 16px;
-        font-weight: 700;
-        letter-spacing: 3px;
+        text: root.value;
+        color: root.value-color;
+        font-family: root.value-font;
+        font-size: root.value-size;
+        horizontal-alignment: right;
         vertical-alignment: center;
         overflow: elide;
     }
+}
 
-    Text {
-        x: 14px;
-        y: 33px;
-        width: parent.width - 60px;
-        text: root.agent.role;
-        color: Theme.muted;
-        font-family: Theme.mono;
-        font-size: 8px;
-        letter-spacing: 2px;
-    }
+// 进度条：3px 细线，圆角
+component MeterTrack inherits Rectangle {
+    in property <float> value: 0.0;
+    in property <color> fill: Theme.signal;
 
-    Text {
-        x: 14px;
-        y: 47px;
-        text: "\{root.state-name}  ·  \{Math.round(root.agent.context * 100)}% CTX";
-        color: root.tint;
-        font-family: Theme.mono;
-        font-size: 8px;
-        letter-spacing: 1px;
-    }
+    height: 3px;
+    border-radius: 2px;
+    background: Theme.faint;
+    clip: true;
 
     Rectangle {
-        x: parent.width - 30px;
-        y: 10px;
-        width: 18px;
-        height: 18px;
-        background: transparent;
-        border-width: 1px;
-        border-color: Theme.border;
-
-        Text {
-            x: 0;
-            y: 0;
-            width: parent.width;
-            height: parent.height;
-            text: "X";
-            color: Theme.muted;
-            font-family: Theme.mono;
-            font-size: 8px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-
-        TouchArea {
-            clicked => {
-                root.close();
-            }
-        }
-    }
-
-    Rectangle {
-        x: 14px;
-        y: 66px;
-        width: parent.width - 28px;
-        height: 1px;
-        background: Theme.faint;
-    }
-
-    Text {
-        x: 14px;
-        y: 76px;
-        text: "CURRENT TASK";
-        color: Theme.muted;
-        font-family: Theme.mono;
-        font-size: 7px;
-        letter-spacing: 2px;
-    }
-
-    Text {
-        x: 14px;
-        y: 88px;
-        width: parent.width - 28px;
-        height: 30px;
-        text: root.agent.task;
-        color: Theme.fg;
-        font-family: Theme.mono;
-        font-size: 10px;
-        wrap: word-wrap;
-    }
-
-    MiniRing {
-        x: 32px;
-        y: 121px;
-        value: root.agent.progress;
-        label: "TASK";
-        tint: root.tint;
-    }
-
-    MiniRing {
-        x: 190px;
-        y: 121px;
-        value: root.agent.tokens;
-        label: "TOKENS";
-        tint: root.tint;
-    }
-
-    Text {
-        x: 14px;
-        y: 210px;
-        text: "PERSONALITY";
-        color: Theme.muted;
-        font-family: Theme.mono;
-        font-size: 7px;
-        letter-spacing: 2px;
-    }
-
-    // 四轴性格：菱形雷达（上兴趣 / 右信任 / 下节奏 / 左风险）
-    for i in 9 : Rectangle {
-        property <float> t: (i + 0.5) / 9.0;
-        x: 159px;
-        y: (222.0 + 76.0 * t) * 1px - 1px;
-        width: 2px;
-        height: 2px;
-        border-radius: 1px;
-        background: Theme.faint;
-    }
-
-    for i in 9 : Rectangle {
-        property <float> t: (i + 0.5) / 9.0;
-        x: (126.0 + 68.0 * t) * 1px - 1px;
-        y: 259px;
-        width: 2px;
-        height: 2px;
-        border-radius: 1px;
-        background: Theme.faint;
-    }
-
-    for i in 7 : Rectangle {
-        property <float> t: (i + 0.5) / 7.0;
-        x: (160.0 + (root.right-x - 160.0) * t) * 1px - 1.5px;
-        y: (root.top-y + (260.0 - root.top-y) * t) * 1px - 1.5px;
-        width: 3px;
-        height: 3px;
-        border-radius: 1.5px;
-        background: root.tint.with-alpha(0.85);
-    }
-
-    for i in 7 : Rectangle {
-        property <float> t: (i + 0.5) / 7.0;
-        x: (root.right-x + (160.0 - root.right-x) * t) * 1px - 1.5px;
-        y: (260.0 + (root.bottom-y - 260.0) * t) * 1px - 1.5px;
-        width: 3px;
-        height: 3px;
-        border-radius: 1.5px;
-        background: root.tint.with-alpha(0.85);
-    }
-
-    for i in 7 : Rectangle {
-        property <float> t: (i + 0.5) / 7.0;
-        x: (160.0 + (root.left-x - 160.0) * t) * 1px - 1.5px;
-        y: (root.bottom-y + (260.0 - root.bottom-y) * t) * 1px - 1.5px;
-        width: 3px;
-        height: 3px;
-        border-radius: 1.5px;
-        background: root.tint.with-alpha(0.85);
-    }
-
-    for i in 7 : Rectangle {
-        property <float> t: (i + 0.5) / 7.0;
-        x: (root.left-x + (160.0 - root.left-x) * t) * 1px - 1.5px;
-        y: (260.0 + (root.top-y - 260.0) * t) * 1px - 1.5px;
-        width: 3px;
-        height: 3px;
-        border-radius: 1.5px;
-        background: root.tint.with-alpha(0.85);
-    }
-
-    Rectangle {
-        x: 158px;
-        y: (root.top-y - 2.0) * 1px;
-        width: 4px;
-        height: 4px;
-        border-radius: 2px;
-        background: root.tint;
-    }
-
-    Rectangle {
-        x: (root.right-x - 2.0) * 1px;
-        y: 258px;
-        width: 4px;
-        height: 4px;
-        border-radius: 2px;
-        background: root.tint;
-    }
-
-    Rectangle {
-        x: 158px;
-        y: (root.bottom-y - 2.0) * 1px;
-        width: 4px;
-        height: 4px;
-        border-radius: 2px;
-        background: root.tint;
-    }
-
-    Rectangle {
-        x: (root.left-x - 2.0) * 1px;
-        y: 258px;
-        width: 4px;
-        height: 4px;
-        border-radius: 2px;
-        background: root.tint;
-    }
-
-    Text {
-        x: 130px;
-        y: 210px;
-        width: 60px;
-        text: "INTEREST";
-        color: Theme.muted;
-        font-family: Theme.mono;
-        font-size: 6px;
-        letter-spacing: 1px;
-        horizontal-alignment: center;
-    }
-
-    Text {
-        x: 130px;
-        y: 300px;
-        width: 60px;
-        text: "RHYTHM";
-        color: Theme.muted;
-        font-family: Theme.mono;
-        font-size: 6px;
-        letter-spacing: 1px;
-        horizontal-alignment: center;
-    }
-
-    Text {
-        x: 2px;
-        y: 256px;
-        text: "RISK";
-        color: Theme.muted;
-        font-family: Theme.mono;
-        font-size: 6px;
-        letter-spacing: 1px;
-    }
-
-    Text {
-        x: parent.width - 42px;
-        y: 256px;
-        text: "TRUST";
-        color: Theme.muted;
-        font-family: Theme.mono;
-        font-size: 6px;
-        letter-spacing: 1px;
-    }
-
-    Text {
-        x: 14px;
-        y: 320px;
-        text: "PERMISSIONS";
-        color: Theme.muted;
-        font-family: Theme.mono;
-        font-size: 7px;
-        letter-spacing: 2px;
-    }
-
-    Rectangle {
-        x: 14px;
-        y: 332px;
-        width: 54px;
-        height: 16px;
-        background: root.agent.fs ? root.ok.with-alpha(0.10) : transparent;
-        border-width: 1px;
-        border-color: root.agent.fs ? root.ok.with-alpha(0.7) : Theme.faint;
-
-        Text {
-            x: 0;
-            y: 0;
-            width: parent.width;
-            height: parent.height;
-            text: "FS";
-            color: root.agent.fs ? root.ok : Theme.muted;
-            font-family: Theme.mono;
-            font-size: 8px;
-            letter-spacing: 1px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-    }
-
-    Rectangle {
-        x: 74px;
-        y: 332px;
-        width: 54px;
-        height: 16px;
-        background: root.agent.net ? root.ok.with-alpha(0.10) : transparent;
-        border-width: 1px;
-        border-color: root.agent.net ? root.ok.with-alpha(0.7) : Theme.faint;
-
-        Text {
-            x: 0;
-            y: 0;
-            width: parent.width;
-            height: parent.height;
-            text: "NET";
-            color: root.agent.net ? root.ok : Theme.muted;
-            font-family: Theme.mono;
-            font-size: 8px;
-            letter-spacing: 1px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-    }
-
-    Rectangle {
-        x: 134px;
-        y: 332px;
-        width: 54px;
-        height: 16px;
-        background: root.agent.exec ? root.ok.with-alpha(0.10) : transparent;
-        border-width: 1px;
-        border-color: root.agent.exec ? root.ok.with-alpha(0.7) : Theme.faint;
-
-        Text {
-            x: 0;
-            y: 0;
-            width: parent.width;
-            height: parent.height;
-            text: "EXEC";
-            color: root.agent.exec ? root.ok : Theme.muted;
-            font-family: Theme.mono;
-            font-size: 8px;
-            letter-spacing: 1px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-    }
-
-    Text {
         x: 0;
-        y: 368px;
-        width: parent.width;
-        text: "CLICK OUTSIDE TO CLOSE";
-        color: Theme.muted.with-alpha(0.7);
-        font-family: Theme.mono;
-        font-size: 7px;
-        letter-spacing: 2px;
-        horizontal-alignment: center;
+        y: 0;
+        width: parent.width * Math.max(0.0, Math.min(1.0, root.value));
+        height: parent.height;
+        border-radius: 2px;
+        background: root.fill;
     }
 }
 
 export component HudLeft inherits Window {
-    in property <string> clock: "00:00:00";
+    in property <string> clock: "18:42";
     in property <string> host: "";
     in property <string> uptime: "";
-    // 0..1
+
+    // 兼容旧数据源（现场快照）与系统采样
     in property <float> cpu: 0.0;
     in property <float> mem: 0.0;
     in property <float> disk: 0.0;
     in property <float> net: 0.0;
+    in property <float> flow: 0.0;
+    in property <string> ingest: "";
+    in property <string> feed-title: "";
+    in property <string> feed-meta: "";
+    in property <[Agent]> agents: [];
 
-    // 演示数据：真实接入后由 Rust 侧按同样的结构下发
-    in property <[Agent]> agents: [
-        {
-            name: "ATLAS",
-            role: "ORCHESTRATOR",
-            state: 0,
-            x: 86.0,
-            y: 60.0,
-            radius: 5.0,
-            context: 0.72,
-            progress: 0.64,
-            tokens: 0.41,
-            task: "Synthesizing the Q4 incident timeline from twelve sources.",
-            interest: 0.82,
-            trust: 0.74,
-            rhythm: 0.58,
-            risk: 0.31,
-            fs: true,
-            net: true,
-            exec: false,
-        },
-        {
-            name: "MUSE",
-            role: "RESEARCH",
-            state: 1,
-            x: 222.0,
-            y: 52.0,
-            radius: 4.5,
-            context: 0.35,
-            progress: 0.28,
-            tokens: 0.33,
-            task: "Waiting for approval to expand the crawl to forty external feeds.",
-            interest: 0.66,
-            trust: 0.48,
-            rhythm: 0.86,
-            risk: 0.44,
-            fs: true,
-            net: true,
-            exec: false,
-        },
-        {
-            name: "SENTRY",
-            role: "GUARDIAN",
-            state: 2,
-            x: 152.0,
-            y: 132.0,
-            radius: 6.0,
-            context: 0.91,
-            progress: 0.77,
-            tokens: 0.68,
-            task: "Quarantined three sources whose claims contradict the local corpus.",
-            interest: 0.42,
-            trust: 0.88,
-            rhythm: 0.34,
-            risk: 0.86,
-            fs: true,
-            net: false,
-            exec: true,
-        },
-        {
-            name: "ARCHIVE",
-            role: "MEMORY",
-            state: 3,
-            x: 260.0,
-            y: 122.0,
-            radius: 3.5,
-            context: 0.18,
-            progress: 0.95,
-            tokens: 0.12,
-            task: "Idle. Last corpus compaction finished two hours ago.",
-            interest: 0.55,
-            trust: 0.62,
-            rhythm: 0.22,
-            risk: 0.18,
-            fs: true,
-            net: false,
-            exec: false,
-        },
-    ];
+    // ── 智能体 ──────────────────────────────
+    in property <string> agent-state: "空闲";
+    in property <string> agent-time: "--:--";
+    in property <string> agent-task: "等待任务";
+    in property <float> agent-progress: 0.0;
+    in property <string> agent-queue: "0 个任务";
+    in property <string> agent-permission: "正常";
+    in property <bool> agent-waiting: false;
 
-    property <int> selected: -1;
-    property <int> tick: 0;
-    property <int> pick: root.selected < 0 ? 0 : root.selected;
-    property <Agent> agent: root.agents[root.pick];
+    // ── 本地算力 ────────────────────────────
+    in property <string> gpu-title: "本地 GPU";
+    in property <string> gpu-value: "--";
+    in property <string> gpu-note: "--";
+    in property <float> gpu-ratio: 0.0;
+    in property <string> gpu-memory: "--";
+    in property <float> gpu-memory-ratio: 0.0;
+    in property <[float]> gpu-spark: [0.2, 0.3, 0.25, 0.4, 0.5, 0.45, 0.6, 0.55, 0.7, 0.65, 0.75, 0.8];
 
-    property <color> ok: #6fe3e1;
-    property <color> warn: #e8b15a;
-    property <color> risk: #ff6b6b;
-    property <color> idle: #5a6f70;
+    // ── TOKEN ──────────────────────────────
+    in property <string> token-input: "↑ 0";
+    in property <string> token-output: "↓ 0";
+    in property <string> token-cost: "¥0.00 / ¥5.00";
+    in property <float> token-ratio: 0.0;
 
-    background: Theme.bg;
+    // ── 上下文流量 ──────────────────────────
+    in property <string> flow-out: "0";
+    in property <string> flow-in: "0";
+    in property <string> traffic: "0 KB / 0 KB";
+    in property <string> retries: "0";
 
-    // 一个 33ms 的时钟驱动所有呼吸 / 流动，避免多个 Timer 各自重绘
-    Timer {
-        interval: 33ms;
-        running: true;
-        triggered => {
-            root.tick = root.tick + 1;
-            if (root.tick > 6000) {
-                root.tick = 0;
-            }
-        }
-    }
+    // ── 知识库 ─────────────────────────────
+    in property <string> knowledge: "0";
+    in property <string> knowledge-today: "今日 +0";
+    in property <string> knowledge-meta: "来源 0 · 采集规则 0";
 
-    // 顶栏：标题 + 主机 / 运行时长 + 时钟
-    Text {
-        x: 12px;
-        y: 6px;
-        text: "AOS // AGENT FIELD";
-        color: Theme.accent-strong;
-        font-family: Theme.mono;
-        font-size: 10px;
-        font-weight: 700;
-        letter-spacing: 2px;
-    }
+    // 悬浮展开态：鼠标进入左缘窄条后展开
+    in-out property <bool> expanded: false;
+    callback hover-changed(bool);
 
-    Text {
-        x: root.width - 212px;
-        y: 19px;
-        width: 200px;
-        text: root.host + "   UP " + root.uptime;
-        color: Theme.muted;
-        font-family: Theme.mono;
-        font-size: 7px;
-        letter-spacing: 1px;
-        horizontal-alignment: right;
-        overflow: elide;
-    }
+    background: transparent;
 
-    Text {
-        x: root.width - 92px;
-        y: 4px;
-        width: 80px;
-        text: root.clock;
-        color: Theme.accent-strong;
-        font-family: Theme.mono;
-        font-size: 11px;
-        horizontal-alignment: right;
-    }
-
+    // 收起态：左缘窄条，鼠标移上来展开完整卡片
     Rectangle {
         x: 0;
-        y: 30px;
-        width: root.width;
-        height: 1px;
-        background: Theme.faint;
-    }
+        y: 0;
+        width: 22px;
+        height: parent.height;
+        border-width: 1px;
+        border-color: Theme.faint;
+        border-radius: 11px;
+        background: @linear-gradient(180deg, rgba(20, 25, 34, 0.92) 0%, rgba(12, 15, 21, 0.96) 100%);
+        visible: !root.expanded;
 
-    // 星座：同心轨道 + 星点 + 协作连线
-    Rectangle {
-        x: 0;
-        y: 30px;
-        width: root.width;
-        height: root.height - 262px;
-        background: transparent;
-
-        Rectangle {
-            x: 130px;
-            y: 60px;
-            width: 80px;
-            height: 80px;
-            border-radius: 40px;
-            background: transparent;
-            border-width: 1px;
-            border-color: Theme.grid;
-        }
-
-        Rectangle {
-            x: 100px;
-            y: 30px;
-            width: 140px;
-            height: 140px;
-            border-radius: 70px;
-            background: transparent;
-            border-width: 1px;
-            border-color: Theme.grid;
-        }
-
-        Rectangle {
-            x: 72px;
-            y: 2px;
-            width: 196px;
-            height: 196px;
-            border-radius: 98px;
-            background: transparent;
-            border-width: 1px;
-            border-color: Theme.grid.with-alpha(0.6);
-        }
-
-        for i in 14 : Rectangle {
-            property <float> t: (i + 0.5) / 14.0;
-            x: (root.agents[0].x + (root.agents[2].x - root.agents[0].x) * t) * 1px - 1px;
-            y: (root.agents[0].y + (root.agents[2].y - root.agents[0].y) * t) * 1px - 1px;
-            width: 2px;
-            height: 2px;
-            border-radius: 1px;
-            background: Theme.border.with-alpha(0.7);
-        }
-
-        for i in 14 : Rectangle {
-            property <float> t: (i + 0.5) / 14.0;
-            x: (root.agents[2].x + (root.agents[1].x - root.agents[2].x) * t) * 1px - 1px;
-            y: (root.agents[2].y + (root.agents[1].y - root.agents[2].y) * t) * 1px - 1px;
-            width: 2px;
-            height: 2px;
-            border-radius: 1px;
-            background: Theme.border.with-alpha(0.7);
-        }
-
-        for i in 14 : Rectangle {
-            property <float> t: (i + 0.5) / 14.0;
-            x: (root.agents[2].x + (root.agents[3].x - root.agents[2].x) * t) * 1px - 1px;
-            y: (root.agents[2].y + (root.agents[3].y - root.agents[2].y) * t) * 1px - 1px;
-            width: 2px;
-            height: 2px;
-            border-radius: 1px;
-            background: Theme.border.with-alpha(0.7);
-        }
-
-        for item[index] in root.agents : AgentStar {
-            agent: item;
-            index: index;
-            pulse: 0.5 + 0.5 * Math.sin((root.tick * (item.state == 2 ? 0.11 : 0.07) + index * 1.7) * 1rad);
-            selected: index == root.selected;
-            ok: root.ok;
-            warn: root.warn;
-            risk: root.risk;
-            idle: root.idle;
-            pick(i) => {
-                root.selected = i;
-            }
+        Text {
+            x: 0;
+            y: 14px;
+            width: parent.width;
+            text: "观";
+            color: Theme.muted;
+            font-family: Theme.ui;
+            font-size: 10px;
+            horizontal-alignment: center;
         }
 
         Text {
             x: 0;
-            y: parent.height - 14px;
+            y: 28px;
             width: parent.width;
-            text: "CLICK A STAR TO INSPECT";
-            color: Theme.muted.with-alpha(0.7);
+            text: "测";
+            color: Theme.muted;
+            font-family: Theme.ui;
+            font-size: 10px;
+            horizontal-alignment: center;
+        }
+
+        Rectangle {
+            x: 9px;
+            y: 48px;
+            width: 4px;
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.signal;
+        }
+
+        // GPU 占用：收起态也能扫一眼
+        Text {
+            x: 0;
+            y: 58px;
+            width: parent.width;
+            text: root.gpu-value;
+            color: Theme.signal;
             font-family: Theme.mono;
-            font-size: 7px;
-            letter-spacing: 2px;
+            font-size: 9px;
             horizontal-alignment: center;
         }
     }
 
-    // 知识流：源方块 → 生长球；红色粒子 = 可疑来源
+    // 悬浮卡片外壳：圆角、描边、轻微投影
     Rectangle {
         x: 0;
-        y: root.height - 232px;
-        width: root.width;
-        height: 140px;
-        background: transparent;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        border-width: 1px;
+        border-color: Theme.faint;
+        border-radius: 12px;
+        background: @linear-gradient(180deg, rgba(15, 18, 24, 0.99) 0%, rgba(10, 13, 19, 1) 100%);
+        clip: true;
+        visible: root.expanded;
+    }
 
-        property <float> breath: 0.5 + 0.5 * Math.sin(root.tick * 0.06 * 1rad);
+    // 整窗热区：仅在包围盒内时 has-hover 为真（收起时输入区域只有窄条）
+    touch := TouchArea {
+    }
 
+    Timer {
+        interval: 150ms;
+        running: true;
+        triggered => {
+            root.hover-changed(touch.has-hover);
+        }
+    }
+
+    VerticalLayout {
+        visible: root.expanded;
+        padding-top: 8px;
+        padding-bottom: 10px;
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+
+        // 标题
         Rectangle {
-            x: 12px;
-            y: 0;
-            width: root.width - 24px;
-            height: 1px;
-            background: Theme.faint;
-        }
-
-        Text {
-            x: 12px;
-            y: 8px;
-            text: "KNOWLEDGE FLOW";
-            color: Theme.muted;
-            font-family: Theme.mono;
-            font-size: 8px;
-            letter-spacing: 2px;
-        }
-
-        Text {
-            x: root.width - 72px;
-            y: 8px;
-            width: 60px;
-            text: "INGEST";
-            color: root.ok.with-alpha(0.85);
-            font-family: Theme.mono;
-            font-size: 7px;
-            letter-spacing: 2px;
-            horizontal-alignment: right;
-        }
-
-        // 源 → 球的三条流线
-        for index in 30 : Rectangle {
-            property <int> stream: index < 20 ? index / 10 : 2;
-            property <int> slot: index - stream * 10;
-            property <float> t: (slot + 0.5) / 10.0;
-            property <float> sy: 53.0 + stream * 24.0;
-            property <color> tint: stream == 2 ? root.risk : Theme.border;
-
-            x: (34.0 + 184.0 * t) * 1px - 1px;
-            y: (sy + (68.0 - sy) * t) * 1px - 1px;
-            width: 2px;
-            height: 2px;
-            border-radius: 1px;
-            background: tint.with-alpha(0.5);
-        }
-
-        // 粒子：6 颗，两条一组，按 3s 周期循环
-        for index in 6 : Rectangle {
-            property <int> stream: index / 2;
-            property <float> p: Math.mod(root.tick * 0.01 + index * 0.19, 1.0);
-            property <float> sy: 53.0 + stream * 24.0;
-
-            x: 34px + p * 184px - 1.5px;
-            y: (sy + p * (68.0 - sy)) * 1px - 1.5px;
-            width: 3px;
-            height: 3px;
-            border-radius: 1.5px;
-            background: stream == 2 ? root.risk : root.ok;
-            opacity: 0.2 + 0.7 * Math.sin(p * 3.1415927 * 1rad);
-        }
-
-        // 源方块
-        for index in 3 : Rectangle {
-            property <color> tint: index == 2 ? root.risk : root.ok;
-
-            x: 14px;
-            y: (44.0 + index * 24.0) * 1px;
-            width: 18px;
-            height: 18px;
-            background: Theme.bg;
-            border-width: 1px;
-            border-color: tint.with-alpha(0.4);
+            height: 32px;
+            background: transparent;
 
             Text {
-                x: 0;
+                x: 4px;
                 y: 0;
-                width: parent.width;
                 height: parent.height;
-                text: index == 0 ? "W" : index == 1 ? "D" : "S";
-                color: index == 2 ? root.risk : Theme.muted;
+                text: Tr.en ? "Observatory" : "观测";
+                color: Theme.fg;
+                font-family: Theme.display;
+                font-size: 19px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                x: parent.width - 44px;
+                y: parent.height / 2 - 3px;
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.signal;
+            }
+
+            Text {
+                x: parent.width - 34px;
+                y: 0;
+                width: 34px;
+                height: parent.height;
+                text: "LIVE";
+                color: Theme.muted;
                 font-family: Theme.mono;
-                font-size: 8px;
-                horizontal-alignment: center;
+                font-size: 11px;
+                letter-spacing: 1px;
                 vertical-alignment: center;
             }
         }
 
-        // 冲突脉冲：红色外环缓慢呼吸
-        Rectangle {
-            x: 174px;
-            y: 24px;
-            width: 88px;
-            height: 88px;
-            border-radius: 44px;
-            background: transparent;
-            border-width: 1px;
-            border-color: root.risk.with-alpha(0.04 + 0.22 * parent.breath);
-        }
+        // 智能体
+        Card {
+            height: 122px;
+            title: Tr.en ? "Agent" : "智能体";
 
-        // 知识球：外晕 / 刻度环 / 球体 / 核心
-        Rectangle {
-            x: 178px;
-            y: 28px;
-            width: 80px;
-            height: 80px;
-            border-radius: 40px;
-            background: root.ok.with-alpha(0.03 + 0.02 * parent.breath);
-        }
+            Text {
+                x: 14px;
+                y: 32px;
+                text: root.agent-state;
+                color: Theme.signal;
+                font-family: Theme.display;
+                font-size: 21px;
+                font-weight: 600;
+            }
 
-        for k in 16 : Rectangle {
-            property <float> a: 6.2831853 * k / 16.0 - 1.5707963;
-            x: 218px + Math.cos(a * 1rad) * 34px - 1px;
-            y: 68px + Math.sin(a * 1rad) * 34px - 1px;
-            width: 2px;
-            height: 2px;
-            border-radius: 1px;
-            background: k < 10 ? root.ok : Theme.faint;
-        }
+            Text {
+                x: parent.width - 90px;
+                y: 32px;
+                width: 76px;
+                height: 28px;
+                text: root.agent-time;
+                color: Theme.signal;
+                font-family: Theme.mono;
+                font-size: 11px;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
 
-        Rectangle {
-            x: 190px;
-            y: 40px;
-            width: 56px;
-            height: 56px;
-            border-radius: 28px;
-            background: transparent;
-            border-width: 1px;
-            border-color: root.ok.with-alpha(0.14 + 0.14 * parent.breath);
-        }
+            Rectangle {
+                x: 14px;
+                y: 62px;
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: root.agent-waiting ? Theme.warning : Theme.signal;
+            }
 
-        Rectangle {
-            x: 196px;
-            y: 46px;
-            width: 44px;
-            height: 44px;
-            border-radius: 22px;
-            background: root.ok.with-alpha(0.08 + 0.05 * parent.breath);
-            border-width: 1px;
-            border-color: root.ok.with-alpha(0.45);
-        }
+            Text {
+                x: 26px;
+                y: 56px;
+                width: parent.width - 40px;
+                height: 18px;
+                text: root.agent-task;
+                color: Theme.fg;
+                font-family: Theme.ui;
+                font-size: 13px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
 
-        Rectangle {
-            x: 210px;
-            y: 60px;
-            width: 16px;
-            height: 16px;
-            border-radius: 8px;
-            background: root.ok.with-alpha(0.55);
-        }
+            InfoRow {
+                x: 14px;
+                y: 80px;
+                width: parent.width - 28px;
+                height: 16px;
+                key: Tr.en ? "Queue" : "队列";
+                value: root.agent-queue;
+            }
 
-        Rectangle {
-            x: 216px;
-            y: 66px;
-            width: 4px;
-            height: 4px;
-            border-radius: 2px;
-            background: #ffffff;
-            opacity: 0.7;
-        }
-    }
-
-    // 底部：两个合成仪表弧（CPU+MEM / DISK+NET）
-    Rectangle {
-        x: 0;
-        y: root.height - 92px;
-        width: root.width;
-        height: 92px;
-        background: transparent;
-
-        Rectangle {
-            x: 12px;
-            y: 0;
-            width: root.width - 24px;
-            height: 1px;
-            background: Theme.faint;
-        }
-
-        ArcGauge {
-            x: 12px;
-            y: 8px;
-            value: (root.cpu + root.mem) * 0.5;
-            label: "CORE";
-            tint: Theme.accent;
-        }
-
-        ArcGauge {
-            x: 178px;
-            y: 8px;
-            value: (root.disk + root.net) * 0.5;
-            label: "I/O";
-            tint: Theme.accent;
-        }
-    }
-
-    // L2：点击星点后的详情浮层
-    Rectangle {
-        x: 0;
-        y: 0;
-        width: root.width;
-        height: root.height;
-        background: #000000.with-alpha(0.55);
-        visible: root.selected >= 0;
-
-        TouchArea {
-            clicked => {
-                root.selected = -1;
+            InfoRow {
+                x: 14px;
+                y: 98px;
+                width: parent.width - 28px;
+                height: 16px;
+                key: Tr.en ? "Permission" : "权限";
+                value: root.agent-permission;
+                value-color: root.agent-waiting ? Theme.warning : Theme.fg;
             }
         }
 
-        AgentDetail {
-            x: 10px;
-            y: 38px;
-            agent: root.agent;
-            ok: root.ok;
-            warn: root.warn;
-            risk: root.risk;
-            idle: root.idle;
-            close => {
-                root.selected = -1;
+        // 本地算力
+        Card {
+            height: 116px;
+            title: root.gpu-title;
+
+            Text {
+                x: 14px;
+                y: 30px;
+                text: root.gpu-value;
+                color: Theme.fg;
+                font-family: Theme.display;
+                font-size: 21px;
+                font-weight: 600;
+            }
+
+            Text {
+                x: parent.width - 140px;
+                y: 32px;
+                width: 126px;
+                height: 22px;
+                text: root.gpu-note;
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 10px;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Sparkline {
+                x: 14px;
+                y: 58px;
+                width: parent.width - 28px;
+                height: 26px;
+                values: root.gpu-spark;
+                line-color: Theme.signal;
+            }
+
+            InfoRow {
+                x: 14px;
+                y: 88px;
+                width: parent.width - 28px;
+                height: 14px;
+                key: Tr.en ? "Memory" : "显存";
+                value: root.gpu-memory;
+                value-size: 11px;
+            }
+
+            MeterTrack {
+                x: 14px;
+                y: 108px;
+                width: parent.width - 28px;
+                value: root.gpu-memory-ratio;
+            }
+        }
+
+        // TOKEN
+        Card {
+            height: 96px;
+            title: "TOKEN";
+
+            Rectangle {
+                x: 14px;
+                y: 34px;
+                width: (parent.width - 28px) / 2;
+                height: 34px;
+                background: transparent;
+
+                Text {
+                    x: 0;
+                    y: 0;
+                    text: Tr.en ? "Input" : "输入";
+                    color: Theme.muted;
+                    font-family: Theme.ui;
+                    font-size: 11px;
+                }
+
+                Text {
+                    x: 0;
+                    y: 15px;
+                    text: root.token-input;
+                    color: Theme.signal;
+                    font-family: Theme.mono;
+                    font-size: 14px;
+                }
+            }
+
+            Rectangle {
+                x: parent.width / 2;
+                y: 34px;
+                width: (parent.width - 28px) / 2;
+                height: 34px;
+                background: transparent;
+
+                Text {
+                    x: 0;
+                    y: 0;
+                    text: Tr.en ? "Sessions" : "会话";
+                    color: Theme.muted;
+                    font-family: Theme.ui;
+                    font-size: 11px;
+                }
+
+                Text {
+                    x: 0;
+                    y: 15px;
+                    text: root.token-output;
+                    color: Theme.fg;
+                    font-family: Theme.mono;
+                    font-size: 14px;
+                }
+            }
+
+            InfoRow {
+                x: 14px;
+                y: 70px;
+                width: parent.width - 28px;
+                height: 14px;
+                key: Tr.en ? "Today" : "今日花费";
+                value: root.token-cost;
+                value-size: 11px;
+            }
+
+            MeterTrack {
+                x: 14px;
+                y: 88px;
+                width: parent.width - 28px;
+                value: root.token-ratio;
+                fill: Theme.accent;
+            }
+        }
+
+        // 上下文流量
+        Card {
+            height: 108px;
+            title: Tr.en ? "Context traffic" : "上下文流量";
+
+            Text {
+                x: 14px;
+                y: 30px;
+                text: "↑";
+                color: Theme.signal;
+                font-family: Theme.mono;
+                font-size: 16px;
+            }
+
+            Text {
+                x: 28px;
+                y: 30px;
+                text: root.flow-out;
+                color: Theme.fg;
+                font-family: Theme.mono;
+                font-size: 16px;
+            }
+
+            Text {
+                x: 14px;
+                y: 52px;
+                text: Tr.en ? "sent / s" : "发出 / 秒";
+                color: Theme.muted;
+                font-family: Theme.ui;
+                font-size: 10px;
+            }
+
+            Text {
+                x: 118px;
+                y: 30px;
+                text: "↓";
+                color: Theme.accent;
+                font-family: Theme.mono;
+                font-size: 16px;
+            }
+
+            Text {
+                x: 132px;
+                y: 30px;
+                text: root.flow-in;
+                color: Theme.fg;
+                font-family: Theme.mono;
+                font-size: 16px;
+            }
+
+            Text {
+                x: 118px;
+                y: 52px;
+                text: Tr.en ? "recv / s" : "接收 / 秒";
+                color: Theme.muted;
+                font-family: Theme.ui;
+                font-size: 10px;
+            }
+
+            InfoRow {
+                x: 14px;
+                y: 74px;
+                width: parent.width - 28px;
+                height: 14px;
+                key: Tr.en ? "out / in" : "出 / 入";
+                value: root.traffic;
+                value-size: 11px;
+            }
+
+            InfoRow {
+                x: 14px;
+                y: 90px;
+                width: parent.width - 28px;
+                height: 14px;
+                key: Tr.en ? "Retries" : "重试";
+                value: root.retries;
+                value-size: 11px;
+            }
+        }
+
+        // 知识库
+        Card {
+            height: 116px;
+            vertical-stretch: 1;
+            title: Tr.en ? "Knowledge" : "知识库";
+
+            Text {
+                x: 14px;
+                y: 30px;
+                text: root.knowledge;
+                color: Theme.fg;
+                font-family: Theme.display;
+                font-size: 21px;
+                font-weight: 600;
+            }
+
+            Text {
+                x: parent.width - 130px;
+                y: 32px;
+                width: 116px;
+                height: 22px;
+                text: root.knowledge-today;
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 10px;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+
+            Text {
+                x: 14px;
+                y: 56px;
+                width: parent.width - 28px;
+                text: root.knowledge-meta;
+                color: Theme.muted;
+                font-family: Theme.ui;
+                font-size: 11px;
+                overflow: elide;
+            }
+
+            Rectangle {
+                x: 14px;
+                y: 76px;
+                width: parent.width - 28px;
+                height: 28px;
+                border-width: 1px;
+                border-color: Theme.border;
+                border-radius: Theme.radius-sm;
+                background: transparent;
+
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: Tr.en ? "Manage sources & rules" : "管理来源与采集规则";
+                    color: Theme.fg;
+                    font-family: Theme.ui;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                TouchArea {
+                    mouse-cursor: pointer;
+                }
             }
         }
     }

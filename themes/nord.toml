@@ -1,0 +1,56 @@
+# AOS 主题：nord
+# 配色来自 Nord（https://www.nordtheme.com，MIT）。
+
+name = "nord"
+mono = "Adwaita Mono"
+mono-fallback = "DejaVu Sans Mono"
+font-size = 12
+padding = 12
+
+[dark]
+bg = "#2e3440"
+panel = "#2e3440"
+panel-raised = "#3b4252"
+fg = "#d8dee9"
+muted = "#7b88a1"
+faint = "#3b4252"
+border = "#4c566a"
+accent = "#88c0d0"
+accent-strong = "#eceff4"
+accent-dim = "#81a1c1"
+grid = "#343b4a"
+inverse = "#2e3440"
+danger = "#bf616a"
+
+[light]
+bg = "#eceff4"
+panel = "#ffffff"
+panel-raised = "#f7f9fb"
+fg = "#2e3440"
+muted = "#66748a"
+faint = "#dde3ec"
+border = "#b8c2d1"
+accent = "#5e81ac"
+accent-strong = "#24303f"
+accent-dim = "#81a1c1"
+grid = "#e2e8f0"
+inverse = "#ffffff"
+danger = "#bf616a"
+
+[terminal]
+regular0 = "#3b4252"
+regular1 = "#bf616a"
+regular2 = "#a3be8c"
+regular3 = "#ebcb8b"
+regular4 = "#81a1c1"
+regular5 = "#b48ead"
+regular6 = "#88c0d0"
+regular7 = "#e5e9f0"
+bright0 = "#4c566a"
+bright1 = "#bf616a"
+bright2 = "#a3be8c"
+bright3 = "#ebcb8b"
+bright4 = "#81a1c1"
+bright5 = "#b48ead"
+bright6 = "#8fbcbb"
+bright7 = "#eceff4"

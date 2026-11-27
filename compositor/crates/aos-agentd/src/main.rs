@@ -376,16 +376,33 @@ fn write_snapshot(
     let field: Vec<FieldAgent> = agents
         .iter()
         .zip(runtimes.iter())
-        .map(|(agent, runtime)| FieldAgent {
-            id: agent.id.clone(),
-            name: agent.name.clone(),
-            role: agent.role.clone(),
-            state: agent_state(agent, runtime).to_string(),
-            knowledge: runtime.store.len(),
-            quarantined: runtime.stats.quarantined,
-            conflicts: runtime.stats.conflicts,
-            last_item: runtime.stats.last_item.clone(),
-            last_fetch: runtime.stats.last_fetch.clone(),
+        .map(|(agent, runtime)| {
+            let personality = agent.personality.normalized();
+            let recent = runtime.store.latest(5);
+            let last_item = if runtime.stats.last_item.is_empty() {
+                recent
+                    .first()
+                    .map(|item| item.title.clone())
+                    .unwrap_or_default()
+            } else {
+                runtime.stats.last_item.clone()
+            };
+            FieldAgent {
+                id: agent.id.clone(),
+                name: agent.name.clone(),
+                role: agent.role.clone(),
+                state: agent_state(agent, runtime).to_string(),
+                knowledge: runtime.store.len(),
+                quarantined: runtime.stats.quarantined,
+                conflicts: runtime.stats.conflicts,
+                last_item,
+                last_fetch: runtime.stats.last_fetch.clone(),
+                interest: personality.interest,
+                trust: personality.trust,
+                rhythm: personality.rhythm,
+                risk: personality.risk,
+                recent,
+            }
         })
         .collect();
     store::write_field(state_dir, &field)

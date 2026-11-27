@@ -1,0 +1,24 @@
+[package]
+name = "aos-installer"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "AOS live 安装器：语言 / 键盘 / 时区 / 磁盘 / 账户 / 加密"
+
+[lib]
+name = "aos_installer"
+path = "src/lib.rs"
+
+[[bin]]
+name = "aos-installer"
+path = "src/main.rs"
+
+[dependencies]
+crossterm = "0.28"
+libc = "0.2"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

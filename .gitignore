@@ -1,7 +1,13 @@
 # 构建产物
+target/
 compositor/target/
+installer/target/
+installer/gui/target/
+installer/writer/target/
 build/shell/
+build/opencode/
 build/output/
+build/registry/
 build/snapshots/
 
 # 参考源码（体积大，本地保留）

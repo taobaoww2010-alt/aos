@@ -38,6 +38,23 @@ pub struct BluetoothDevice {
     pub connected: bool,
 }
 
+/// Agent 执行过程的一条记录（工作台时间线）
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentTraceItem {
+    /// 引擎侧的 part / step id
+    pub id: String,
+    /// step | tool | permission
+    pub kind: String,
+    pub title: String,
+    pub detail: String,
+    /// running | done | error | pending
+    pub state: String,
+    /// 耗时（毫秒）
+    pub ms: u64,
+    pub tokens: u64,
+    pub cost: f64,
+}
+
 /// 合成器 → Shell 进程的事件
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
@@ -56,8 +73,12 @@ pub enum Event {
     SurfaceList { items: Vec<SurfaceInfo> },
     /// 输出尺寸或缩放变化
     OutputResized { width: i32, height: i32, scale: f64 },
-    /// 主题模式变化，true 为深色
-    ThemeChanged { dark: bool },
+    /// 主题变化，含当前变体、完整调色板与字体/壁纸
+    ThemeChanged {
+        theme: Box<crate::theme::ActiveTheme>,
+    },
+    /// 界面语言变化，`zh` / `en`
+    LocaleChanged { lang: String },
     /// 启动器显隐
     LauncherToggled { visible: bool },
     /// 会话已锁定
@@ -75,6 +96,68 @@ pub enum Event {
     AgentStatus { state: String, detail: String },
     /// Agent 回复正文（由 Agent 核心进程发布，面板追加到对话）
     AgentReply { text: String },
+    /// 副驾状态：`mode` ∈ idle / observe / busy / waiting / paused / manual / error
+    CopilotState {
+        mode: String,
+        task: String,
+        detail: String,
+    },
+    /// 观察开关的权威值：开启后 Agent 才接收焦点窗口上下文
+    CopilotObserve { enabled: bool },
+    /// 任务卡动作：pause / takeover / handback
+    AgentControl { action: String },
+    /// 权限卡回复（合成器转发给 Agent 核心）：response ∈ once / always / reject
+    AgentPermissionReply { id: String, response: String },
+    /// 当前任务步骤（index 从 1 开始；total=0 表示未知）
+    AgentStep {
+        index: u32,
+        total: u32,
+        done: u32,
+        title: String,
+        state: String,
+    },
+    /// 待授权请求；id 为空表示收起授权卡
+    AgentPermission {
+        id: String,
+        title: String,
+        detail: String,
+    },
+    /// 引擎上报的 token / 花费 / 会话数
+    AgentUsage {
+        input: u64,
+        output: u64,
+        cost: f64,
+        sessions: u32,
+    },
+    /// 排队中的提示词；task 为空表示没有排队
+    AgentQueue { task: String },
+    /// 流式文本增量，按 part id 归并
+    AgentDelta { id: String, text: String },
+    /// 执行过程完整快照（新的在前或按时间顺序，由发送方决定）
+    AgentTrace { items: Vec<AgentTraceItem> },
+    /// 当前模型连接状态：ready | missing | error | saving
+    AgentModel {
+        provider: String,
+        model: String,
+        state: String,
+        detail: String,
+    },
+    /// 工作台发起的模型命令，由 Agent 核心接收
+    AgentModelQuery,
+    AgentModelTest {
+        provider: String,
+        model: String,
+        base_url: String,
+        api_key: String,
+        preset: String,
+    },
+    AgentModelSave {
+        provider: String,
+        model: String,
+        base_url: String,
+        api_key: String,
+        preset: String,
+    },
     /// 剪贴板历史（新的在前）
     ClipboardList { items: Vec<ClipboardItem> },
     /// 勿扰模式开关
@@ -125,17 +208,38 @@ pub enum Event {
         version: String,
         channel: String,
     },
-    /// 安全状态（SSH / 防火墙 / 免密 sudo）
+    /// 网络安全状态（SSH / 防火墙 / 免密 sudo）
     SecurityChanged {
         ssh_enabled: bool,
         firewall: bool,
         sudo_active: bool,
         sudo_until: String,
     },
+    /// 网络细节：DNS / 网关 / 频段 / 门户状态
+    NetworkDetail {
+        dns: String,
+        gateway: String,
+        band: String,
+        portal: bool,
+    },
+    /// 测速结果：下行千比特每秒与首字节延迟
+    SpeedResult { down_kbps: u32, latency_ms: u32 },
+    /// Wi-Fi 分享二维码：原始字符串与生成的 PNG 路径
+    WifiQr { text: String, path: String },
+    /// Tailscale 状态
+    TailscaleChanged {
+        installed: bool,
+        running: bool,
+        logged_in: bool,
+        ip: String,
+        hostname: String,
+        peers: u32,
+        exit_node: String,
+    },
 }
 
 /// Shell 进程 → 合成器的请求
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum Request {
     SwitchWorkspace {
@@ -173,8 +277,20 @@ pub enum Request {
     /// 操作最新一条通知：优先触发其默认 action
     InvokeLatestNotification,
     ToggleAgentPanel,
+    /// 确保 Agent 面板在前台（已在运行时不再切换）
+    ShowAgentPanel,
+    /// 聚焦或启动舞台标签对应的应用：terminal / browser / media
+    ActivateApp {
+        app: String,
+    },
+    /// 切换文件抽屉（舞台标签「文件」与文件架「＋」）
+    ToggleFilesDrawer,
     /// 切换明暗主题
     ToggleTheme,
+    /// 应用指定主题包并持久化
+    ApplyTheme {
+        name: String,
+    },
     /// 屏幕键盘输入的可打印文本，由合成器逐字符注入焦点窗口
     TypeText {
         text: String,
@@ -195,10 +311,82 @@ pub enum Request {
     AgentPrompt {
         text: String,
     },
+    /// Agent 核心上报副驾状态，合成器缓存后广播
+    CopilotState {
+        mode: String,
+        task: String,
+        detail: String,
+    },
+    /// 面板切换观察开关
+    SetCopilotObserve {
+        enabled: bool,
+    },
+    /// 面板任务卡动作
+    AgentControl {
+        action: String,
+    },
+    /// Agent 核心上报步骤
+    AgentStep {
+        index: u32,
+        total: u32,
+        done: u32,
+        title: String,
+        state: String,
+    },
+    /// Agent 核心上报授权请求（id 为空表示收起）
+    AgentPermission {
+        id: String,
+        title: String,
+        detail: String,
+    },
+    /// Agent 核心上报 token / 花费 / 会话数
+    AgentUsage {
+        input: u64,
+        output: u64,
+        cost: f64,
+        sessions: u32,
+    },
+    /// Agent 核心上报排队提示词（空表示无排队）
+    AgentQueue { task: String },
+    /// Agent 核心上报流式文本增量
+    AgentDelta { id: String, text: String },
+    /// Agent 核心上报执行过程快照
+    AgentTrace { items: Vec<AgentTraceItem> },
+    /// Agent 核心上报模型连接状态
+    AgentModel {
+        provider: String,
+        model: String,
+        state: String,
+        detail: String,
+    },
+    /// 权限卡回复：response ∈ once / always / reject
+    AgentPermissionReply { id: String, response: String },
+    /// 打开 / 关闭 Agent 工作台（输出 / 执行过程 / 模型连接）
+    ToggleAgentConsole,
+    /// 查询当前模型连接
+    AgentModelQuery,
+    /// 测试模型连接（不发送模型请求）
+    AgentModelTest {
+        provider: String,
+        model: String,
+        base_url: String,
+        api_key: String,
+        preset: String,
+    },
+    /// 保存模型连接并重启引擎
+    AgentModelSave {
+        provider: String,
+        model: String,
+        base_url: String,
+        api_key: String,
+        preset: String,
+    },
     /// 查询当前系统状态，回复五类 `*Changed` 事件
     QuerySystem,
     /// 打开 / 关闭控制中心
     ToggleControlCenter,
+    /// 打开 / 关闭速览面板（世界时钟 / 天气 / 日历）
+    ToggleGlance,
     SetVolume {
         percent: u32,
     },
@@ -239,6 +427,12 @@ pub enum Request {
     SetSsh {
         enabled: bool,
     },
+    /// 运行一次下行测速，回复 `SpeedResult`
+    SpeedTest,
+    /// 生成当前 Wi-Fi 的分享二维码，回复 `WifiQr`
+    WifiShare,
+    /// 打开系统门户登录页
+    OpenPortal,
     Subscribe {
         name: String,
     },
@@ -309,6 +503,45 @@ mod tests {
     }
 
     #[test]
+    fn copilot_messages_roundtrip() {
+        let state = Event::CopilotState {
+            mode: "busy".into(),
+            task: "整理下载目录".into(),
+            detail: "opencode 正在处理".into(),
+        };
+        let text = serde_json::to_string(&state).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), state);
+
+        let observe = Event::CopilotObserve { enabled: true };
+        let text = serde_json::to_string(&observe).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), observe);
+
+        let control = Event::AgentControl {
+            action: "pause".into(),
+        };
+        let text = serde_json::to_string(&control).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), control);
+
+        let request = Request::CopilotState {
+            mode: "paused".into(),
+            task: "整理下载目录".into(),
+            detail: "已暂停".into(),
+        };
+        let text = serde_json::to_string(&request).unwrap();
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
+
+        let request = Request::SetCopilotObserve { enabled: true };
+        let text = serde_json::to_string(&request).unwrap();
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
+
+        let request = Request::AgentControl {
+            action: "takeover".into(),
+        };
+        let text = serde_json::to_string(&request).unwrap();
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
+    }
+
+    #[test]
     fn idle_messages_roundtrip() {
         let request = Request::SetDim { enabled: true };
         let text = serde_json::to_string(&request).unwrap();
@@ -337,6 +570,14 @@ mod tests {
     }
 
     #[test]
+    fn glance_message_roundtrip() {
+        let request = Request::ToggleGlance;
+        let text = serde_json::to_string(&request).unwrap();
+        assert_eq!(text, r#"{"type":"ToggleGlance"}"#);
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
+    }
+
+    #[test]
     fn clipboard_messages_roundtrip() {
         let request = Request::ClipboardPaste { index: 3 };
         let text = serde_json::to_string(&request).unwrap();
@@ -354,14 +595,23 @@ mod tests {
 
     #[test]
     fn theme_messages_roundtrip() {
-        let event = Event::ThemeChanged { dark: false };
+        let event = Event::ThemeChanged {
+            theme: Box::new(
+                crate::theme::load("nord")
+                    .expect("内置 nord 主题应可用")
+                    .active(false),
+            ),
+        };
         let text = serde_json::to_string(&event).unwrap();
-        assert_eq!(
-            serde_json::from_str::<Event>(&text).unwrap(),
-            Event::ThemeChanged { dark: false }
-        );
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
 
         let request = Request::ToggleTheme;
+        let text = serde_json::to_string(&request).unwrap();
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
+
+        let request = Request::ApplyTheme {
+            name: "dracula".into(),
+        };
         let text = serde_json::to_string(&request).unwrap();
         assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
     }
@@ -434,6 +684,14 @@ mod tests {
     }
 
     #[test]
+    fn locale_messages_roundtrip() {
+        let event = Event::LocaleChanged { lang: "en".into() };
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(text, r#"{"type":"LocaleChanged","lang":"en"}"#);
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
+    }
+
+    #[test]
     fn update_security_messages_roundtrip() {
         let event = Event::UpdateStatus {
             available: true,
@@ -458,6 +716,138 @@ mod tests {
         assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
 
         let request = Request::QuerySecurity;
+        let text = serde_json::to_string(&request).unwrap();
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
+    }
+
+    #[test]
+    fn network_detail_messages_roundtrip() {
+        let event = Event::NetworkDetail {
+            dns: "1.1.1.1,8.8.8.8".into(),
+            gateway: "<gateway>".into(),
+            band: "5 GHz · ch 44".into(),
+            portal: false,
+        };
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
+
+        let event = Event::SpeedResult {
+            down_kbps: 94_512,
+            latency_ms: 38,
+        };
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
+
+        let event = Event::WifiQr {
+            text: "WIFI:T:WPA;S:aos;P:secret;;".into(),
+            path: "/run/user/1000/aos/wifi-qr.png".into(),
+        };
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
+
+        for request in [Request::SpeedTest, Request::WifiShare, Request::OpenPortal] {
+            let text = serde_json::to_string(&request).unwrap();
+            assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
+        }
+
+        let event = Event::TailscaleChanged {
+            installed: true,
+            running: true,
+            logged_in: false,
+            ip: String::new(),
+            hostname: "aos".into(),
+            peers: 0,
+            exit_node: String::new(),
+        };
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
+    }
+
+    #[test]
+    fn engine_messages_roundtrip() {
+        let event = Event::AgentStep {
+            index: 2,
+            total: 5,
+            done: 1,
+            title: "运行 bash".into(),
+            state: "running".into(),
+        };
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
+
+        let event = Event::AgentPermission {
+            id: "per-1".into(),
+            title: "bash".into(),
+            detail: "mkdir -p ~/AOS".into(),
+        };
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
+
+        let event = Event::AgentUsage {
+            input: 1200,
+            output: 340,
+            cost: 0.004,
+            sessions: 3,
+        };
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
+
+        let event = Event::AgentQueue {
+            task: "检查依赖更新".into(),
+        };
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
+
+        let event = Event::AgentDelta {
+            id: "part-1".into(),
+            text: "OK".into(),
+        };
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
+
+        let event = Event::AgentTrace {
+            items: vec![AgentTraceItem {
+                id: "part-2".into(),
+                kind: "tool".into(),
+                title: "bash".into(),
+                detail: "ls -la".into(),
+                state: "done".into(),
+                ms: 42,
+                tokens: 10,
+                cost: 0.0,
+            }],
+        };
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
+
+        let event = Event::AgentModel {
+            provider: "opencode".into(),
+            model: "deepseek-v4.1-flash-free".into(),
+            state: "ready".into(),
+            detail: String::new(),
+        };
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), event);
+
+        let request = Request::AgentPermissionReply {
+            id: "per-1".into(),
+            response: "once".into(),
+        };
+        let text = serde_json::to_string(&request).unwrap();
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
+
+        let request = Request::ToggleAgentConsole;
+        let text = serde_json::to_string(&request).unwrap();
+        assert_eq!(text, r#"{"type":"ToggleAgentConsole"}"#);
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
+
+        let request = Request::AgentModelSave {
+            provider: "aos".into(),
+            model: "qwen3".into(),
+            base_url: "http://127.0.0.1:8080/v1".into(),
+            api_key: "secret".into(),
+            preset: "openai-compatible".into(),
+        };
         let text = serde_json::to_string(&request).unwrap();
         assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
     }

@@ -1,0 +1,19 @@
+# fcitx5 默认输入法组
+#
+# 默认用英文键盘：输入命令、路径、版本号时句点/符号不会被拼音组合吃掉。
+# 需要中文时按 Ctrl+Space 切到拼音；Super+I 只切换界面语言，不改输入法。
+[Groups/0]
+Name=Default
+Default Layout=us
+DefaultIM=keyboard-us
+
+[Groups/0/Items/0]
+Name=keyboard-us
+Layout=
+
+[Groups/0/Items/1]
+Name=pinyin
+Layout=
+
+[GroupOrder]
+0=Default

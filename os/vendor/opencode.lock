@@ -1,0 +1,9 @@
+# AOS 内置 OpenCode 引擎版本锁
+#
+# 运行时来自 npm registry 的独立二进制包（无需 Bun / Node）：
+#   https://registry.npmjs.org/opencode-linux-x64/-/opencode-linux-x64-<VERSION>.tgz
+# 升级步骤：改 VERSION 与 SHA256，重新生成 openapi.json（启动后 GET /doc），
+# 再跑 build/fetch-opencode.sh 与灰度 VM 验证。
+VERSION=1.19.6
+PACKAGE=opencode-linux-x64
+SHA256=378f7ba827c63e61390e35b9b26336c56b202bfe71a531cd10b488da771321ff

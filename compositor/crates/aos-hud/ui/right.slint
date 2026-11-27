@@ -3,8 +3,10 @@
 // 按 eDEX-UI 右栏（PANEL / NETWORK）复刻：网卡地址与速率、流量曲线、
 // 连接分布（离线状态用线框球占位）、活动连接列表。
 
-import { Theme, PanelHeader, PanelFrame, Sparkline } from "../../aos-shell-kit/ui/theme.slint";
+import { Theme, PanelHeader, PanelFrame, Sparkline, Tr } from "../../aos-shell-kit/ui/theme.slint";
 import { NetRow, ConnRow } from "net_types.slint";
+
+export { Theme, Tr }
 
 // 线框球：eDEX 的 Location Globe 占位，离线不做 GeoIP
 component WireGlobe inherits Rectangle {
@@ -75,7 +77,7 @@ export component NetworkPanel inherits Rectangle {
             spacing: 2px;
 
             Text {
-                text: "INTERFACES";
+                text: Tr.en ? "INTERFACES" : "网卡";
                 color: Theme.accent;
                 font-family: Theme.mono;
                 font-size: 9px;
@@ -104,7 +106,7 @@ export component NetworkPanel inherits Rectangle {
                     y: 13px;
                     width: parent.width / 2 - 2px;
                     height: 13px;
-                    text: "RX " + iface.rx;
+                    text: (Tr.en ? "RX " : "接收 ") + iface.rx;
                     color: Theme.muted;
                     font-family: Theme.mono;
                     font-size: 8px;
@@ -116,7 +118,7 @@ export component NetworkPanel inherits Rectangle {
                     y: 13px;
                     width: parent.width / 2;
                     height: 13px;
-                    text: "TX " + iface.tx;
+                    text: (Tr.en ? "TX " : "发送 ") + iface.tx;
                     color: Theme.muted;
                     font-family: Theme.mono;
                     font-size: 8px;
@@ -141,7 +143,7 @@ export component NetworkPanel inherits Rectangle {
                 spacing: 0px;
 
                 Text {
-                    text: "TRAFFIC";
+                    text: Tr.en ? "TRAFFIC" : "流量";
                     color: Theme.accent;
                     font-family: Theme.mono;
                     font-size: 9px;
@@ -149,7 +151,7 @@ export component NetworkPanel inherits Rectangle {
                 }
 
                 Text {
-                    text: "RX " + root.rx-total + "  TX " + root.tx-total;
+                    text: (Tr.en ? "RX " : "接收 ") + root.rx-total + (Tr.en ? "  TX " : "  发送 ") + root.tx-total;
                     color: Theme.fg;
                     font-family: Theme.mono;
                     font-size: 8px;
@@ -180,8 +182,8 @@ export component NetworkPanel inherits Rectangle {
             spacing: 2px;
 
             PanelHeader {
-                section: "GEO";
-                title: "GLOBE";
+                section: Tr.en ? "GEO" : "地理";
+                title: Tr.en ? "GLOBE" : "地球";
             }
 
             WireGlobe {
@@ -189,7 +191,7 @@ export component NetworkPanel inherits Rectangle {
             }
 
             Text {
-                text: "GEOIP OFFLINE / TRACE N/A";
+                text: Tr.en ? "GEOIP OFFLINE / TRACE N/A" : "地理库离线 / 无追踪数据";
                 color: Theme.muted;
                 font-family: Theme.mono;
                 font-size: 8px;
@@ -209,8 +211,8 @@ export component NetworkPanel inherits Rectangle {
             spacing: 1px;
 
             PanelHeader {
-                section: "\{root.connection-count} ACTIVE";
-                title: "CONN";
+                section: Tr.en ? "\{root.connection-count} ACTIVE" : "\{root.connection-count} 活跃";
+                title: Tr.en ? "CONN" : "连接";
             }
 
             for conn in root.connections : Rectangle {

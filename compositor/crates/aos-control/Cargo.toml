@@ -11,6 +11,8 @@ path = "src/main.rs"
 
 [dependencies]
 slint.workspace = true
+# 解码 Wi-Fi 分享二维码 PNG，再以 RGBA 交给 Slint
+image = { version = "0.25", default-features = false, features = ["png"] }
 aos-shell-kit.workspace = true
 aos-ipc.workspace = true
 smithay-client-toolkit.workspace = true

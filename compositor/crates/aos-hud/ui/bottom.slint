@@ -1,10 +1,12 @@
-// AOS HUD 底栏：文件浏览器 + 预览
+// AOS 中栏下半区：文件管理器
 //
-// 左侧（43%）是当前目录的列表，右侧（57%）显示选中文件的内容：
-// 文本直接排版，图片等比缩放，音视频给出信息和「在播放器中打开」按钮。
+// 36px 标题条（▤ 当前路径 + 页码/翻页）下方分两栏：左侧文件列表，
+// 右侧预览（文本直接排版、图片等比缩放、音视频给出打开按钮）。
 // 点击行 / 翻页只回调 Rust，由 Rust 读盘并刷新模型。
 
-import { Theme, PanelHeader, PanelFrame } from "../../aos-shell-kit/ui/theme.slint";
+import { Theme, Tr } from "../../aos-shell-kit/ui/theme.slint";
+
+export { Theme, Tr }
 
 export struct FileRow {
     name: string,
@@ -18,9 +20,8 @@ component FileRowItem inherits Rectangle {
     callback activate();
 
     height: 18px;
-    background: entry.selected ? Theme.accent.with-alpha(0.14) : transparent;
+    background: entry.selected ? Theme.accent.with-alpha(0.10) : transparent;
 
-    // 选中行左侧强调线
     Rectangle {
         visible: entry.selected;
         x: 0;
@@ -31,27 +32,27 @@ component FileRowItem inherits Rectangle {
     }
 
     Text {
-        x: 7px;
+        x: 12px;
         y: 0;
-        width: parent.width - 60px;
+        width: parent.width - 80px;
         height: parent.height;
-        text: (entry.is-dir ? "> " : "  ") + entry.name;
-        color: entry.is-dir ? Theme.accent-strong : Theme.fg;
+        text: (entry.is-dir ? "▸ " : "≡ ") + entry.name;
+        color: entry.is-dir ? Theme.accent : Theme.fg;
         font-family: Theme.mono;
-        font-size: 9px;
+        font-size: 10px;
         vertical-alignment: center;
         overflow: elide;
     }
 
     Text {
-        x: parent.width - 52px;
+        x: parent.width - 68px;
         y: 0;
-        width: 46px;
+        width: 56px;
         height: parent.height;
         text: entry.detail;
         color: Theme.muted;
         font-family: Theme.mono;
-        font-size: 8px;
+        font-size: 9px;
         horizontal-alignment: right;
         vertical-alignment: center;
     }
@@ -63,7 +64,6 @@ component FileRowItem inherits Rectangle {
     }
 }
 
-// 翻页按钮：只有 16px 高，和路径行对齐
 component PageButton inherits Rectangle {
     in property <string> glyph: "";
     in property <bool> active: true;
@@ -113,13 +113,82 @@ export component HudBottom inherits Window {
     callback page(int);
     callback open-media();
 
-    property <length> filesystem-width: root.width * 0.43;
+    // 设计稿：中栏 660 宽时列表 380 / 预览 280
+    property <length> filesystem-width: root.width * 0.576;
+    property <length> header-height: 36px;
 
-    background: Theme.bg;
+    background: transparent;
 
+    // 悬浮抽屉：圆角卡片浮在舞台上方（Super+Shift+F 唤起）
     Rectangle {
         x: 0;
         y: 0;
+        width: root.width;
+        height: root.height;
+        background: Theme.panel;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.border;
+        clip: true;
+
+    // 标题条
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.header-height;
+        background: Theme.faint;
+
+        Text {
+            x: 14px;
+            y: 0;
+            width: parent.width - 150px;
+            height: parent.height;
+            text: "▤  " + (Tr.en ? "PANEL " : "面板 ") + root.cwd;
+            color: Theme.fg;
+            font-family: Theme.mono;
+            font-size: 11px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            x: parent.width - 132px;
+            y: 0;
+            width: 54px;
+            height: parent.height;
+            text: root.page-label;
+            color: Theme.muted;
+            font-family: Theme.mono;
+            font-size: 9px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+
+        PageButton {
+            x: parent.width - 70px;
+            y: 10px;
+            glyph: "^";
+            active: root.can-prev;
+            pressed => {
+                root.page(-1);
+            }
+        }
+
+        PageButton {
+            x: parent.width - 48px;
+            y: 10px;
+            glyph: "v";
+            active: root.can-next;
+            pressed => {
+                root.page(1);
+            }
+        }
+    }
+
+    Rectangle {
+        x: 0;
+        y: root.header-height;
         width: root.width;
         height: 1px;
         background: Theme.border;
@@ -128,50 +197,27 @@ export component HudBottom inherits Window {
     // 左侧：目录列表
     Rectangle {
         x: 0;
-        y: 0;
+        y: root.header-height + 1px;
         width: root.filesystem-width;
-        height: root.height;
+        height: root.height - root.header-height - 1px;
         background: transparent;
+        clip: true;
 
         VerticalLayout {
-            padding: 8px;
-            spacing: 2px;
+            padding-left: 0px;
+            padding-right: 0px;
+            padding-top: 6px;
+            padding-bottom: 4px;
+            spacing: 0px;
 
-            PanelHeader {
-                section: "PANEL";
-                title: root.page-label;
-            }
-
-            // 当前路径 + 上下翻页
-            HorizontalLayout {
-                height: 16px;
-                spacing: 4px;
-
-                Text {
-                    horizontal-stretch: 1;
-                    text: root.cwd;
-                    color: Theme.accent-strong;
-                    font-family: Theme.mono;
-                    font-size: 8px;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-
-                PageButton {
-                    glyph: "^";
-                    active: root.can-prev;
-                    pressed => {
-                        root.page(-1);
-                    }
-                }
-
-                PageButton {
-                    glyph: "v";
-                    active: root.can-next;
-                    pressed => {
-                        root.page(1);
-                    }
-                }
+            Text {
+                height: 20px;
+                text: Tr.en ? "NAME                              SIZE" : "名称                              大小";
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 9px;
+                vertical-alignment: center;
+                overflow: elide;
             }
 
             for row[index] in root.rows : FileRowItem {
@@ -186,8 +232,7 @@ export component HudBottom inherits Window {
                 text: root.dir-detail;
                 color: Theme.muted;
                 font-family: Theme.mono;
-                font-size: 8px;
-                letter-spacing: 1px;
+                font-size: 9px;
                 vertical-alignment: bottom;
                 overflow: elide;
             }
@@ -196,40 +241,42 @@ export component HudBottom inherits Window {
 
     Rectangle {
         x: root.filesystem-width;
-        y: 0;
+        y: root.header-height;
         width: 1px;
-        height: root.height;
+        height: root.height - root.header-height;
         background: Theme.faint;
     }
 
     // 右侧：预览
     Rectangle {
         x: root.filesystem-width + 1px;
-        y: 0;
+        y: root.header-height + 1px;
         width: root.width - root.filesystem-width - 1px;
-        height: root.height;
+        height: root.height - root.header-height - 1px;
         background: transparent;
         clip: true;
 
-        PanelHeader {
-            x: 10px;
+        Text {
+            x: 14px;
             y: 8px;
-            width: parent.width - 20px;
-            section: "PREVIEW";
-            title: root.preview-name;
+            text: Tr.en ? "PREVIEW" : "预览";
+            color: Theme.muted;
+            font-family: Theme.mono;
+            font-size: 9px;
+            letter-spacing: 2px;
         }
 
         // 文本预览
         Text {
             visible: root.preview-mode == "text";
-            x: 10px;
+            x: 14px;
             y: 28px;
-            width: parent.width - 20px;
-            height: parent.height - 50px;
+            width: parent.width - 28px;
+            height: parent.height - 56px;
             text: root.preview-text;
             color: Theme.fg;
             font-family: Theme.mono;
-            font-size: 8px;
+            font-size: 9px;
             vertical-alignment: top;
             wrap: word-wrap;
             overflow: elide;
@@ -238,10 +285,10 @@ export component HudBottom inherits Window {
         // 图片预览
         Image {
             visible: root.preview-mode == "image";
-            x: 10px;
+            x: 14px;
             y: 28px;
-            width: parent.width - 20px;
-            height: parent.height - 50px;
+            width: parent.width - 28px;
+            height: parent.height - 56px;
             source: root.preview-image;
             image-fit: contain;
         }
@@ -249,10 +296,10 @@ export component HudBottom inherits Window {
         // 音视频：面板内不播放，只给信息与启动按钮
         Rectangle {
             visible: root.preview-mode == "media";
-            x: 10px;
+            x: 14px;
             y: 28px;
-            width: parent.width - 20px;
-            height: parent.height - 50px;
+            width: parent.width - 28px;
+            height: parent.height - 56px;
             background: transparent;
 
             VerticalLayout {
@@ -261,7 +308,7 @@ export component HudBottom inherits Window {
 
                 Text {
                     text: root.preview-name;
-                    color: Theme.accent-strong;
+                    color: Theme.accent;
                     font-family: Theme.mono;
                     font-size: 11px;
                     horizontal-alignment: center;
@@ -269,7 +316,7 @@ export component HudBottom inherits Window {
                 }
 
                 Text {
-                    text: "MEDIA FILE";
+                    text: Tr.en ? "MEDIA FILE" : "媒体文件";
                     color: Theme.muted;
                     font-family: Theme.mono;
                     font-size: 9px;
@@ -286,7 +333,7 @@ export component HudBottom inherits Window {
                     border-color: Theme.accent;
 
                     Text {
-                        text: "OPEN IN PLAYER";
+                        text: Tr.en ? "OPEN IN PLAYER" : "在播放器中打开";
                         color: Theme.accent;
                         font-family: Theme.mono;
                         font-size: 8px;
@@ -304,7 +351,7 @@ export component HudBottom inherits Window {
 
                 Text {
                     visible: !root.media-playable;
-                    text: "NO PLAYER FOUND";
+                    text: Tr.en ? "NO PLAYER FOUND" : "未找到播放器";
                     color: Theme.muted;
                     font-family: Theme.mono;
                     font-size: 8px;
@@ -317,10 +364,10 @@ export component HudBottom inherits Window {
         // 空目录 / 二进制 / 解码失败
         Text {
             visible: root.preview-mode == "empty" || root.preview-mode == "unsupported";
-            x: 10px;
+            x: 14px;
             y: 28px;
-            width: parent.width - 20px;
-            height: parent.height - 50px;
+            width: parent.width - 28px;
+            height: parent.height - 56px;
             text: root.preview-text;
             color: root.preview-mode == "unsupported" ? Theme.danger : Theme.muted;
             font-family: Theme.mono;
@@ -333,24 +380,17 @@ export component HudBottom inherits Window {
 
         // 底部状态行：文件类型与大小
         Text {
-            x: 10px;
-            y: parent.height - 20px;
-            width: parent.width - 20px;
-            height: 12px;
+            x: 14px;
+            y: parent.height - 22px;
+            width: parent.width - 28px;
+            height: 14px;
             text: root.preview-detail;
             color: Theme.muted;
             font-family: Theme.mono;
-            font-size: 8px;
+            font-size: 9px;
             vertical-alignment: center;
             overflow: elide;
         }
     }
-
-    // 面板外框：与参考图一致的 1px 描边
-    PanelFrame {
-        x: 0;
-        y: 0;
-        width: root.width;
-        height: root.height;
     }
 }

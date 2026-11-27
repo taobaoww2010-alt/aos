@@ -410,6 +410,24 @@
 - 替身脚本、临时 HOME 与临时服务已清理；真实 OpenCode 账号与数据库需登录后复验
 - 未做：真实 provider 额度（OpenCode 无统一接口）；资讯流 UI
 
+### T35 M7 资讯流接入左栏
+
+- [x] `field.json` 每个智能体增加性格四轴（interest / trust / rhythm / risk）与最近 5 条知识 `recent`
+- [x] `last_item` 在重启后从知识库最近条目回填，不再依赖本轮统计
+- [x] 新增 `aos-hud/src/agents.rs`：解析快照并映射为左栏 `Agent`（状态色、星点半径、CORPUS / RELEV.）
+- [x] 左栏每 2 秒读 `<state>/agents/field.json`，按 `updated_at` 变化重绘；缺失或损坏时保留演示星座
+- [x] 知识流右上角显示 `N IN · Q Q`，底部显示最新条目标题与 `来源 · 智能体 · 相关性`
+- [x] 详情浮层使用真实性格雷达与最近条目，环标签改为 `CORPUS` / `RELEV.`
+- [x] 单元测试：星座映射与最新资讯、空快照/损坏内容回退
+
+验收记录（2026-11-17，164 + 灰度 VM）：
+
+- 164：fmt / clippy（`-D warnings`）/ workspace test 全绿（aos-hud 2 项新测试）；`build-shell.sh` 19 个二进制
+- VM 热部署 `aos-agentd` 与 `aos-hud`，用真实配置（ATLAS / SCOUT / MAKER）与 `/etc/aos/agents/notes.txt` 摄入
+- 左栏截图 `build/output/m7-feed-hud.png`：三颗星点、`4 IN · 6 Q`、`编译期优化：增量构建与缓存` / `local-notes · MAKER · 25%`
+- 详情截图 `build/output/m7-feed-detail.png`：ATLAS · RUNNING · 5% CTX、当前任务 `Wayland 合成器性能调优`、CORPUS 5% / RELEV. 25%、真实性格雷达
+- 未做：真实镜像重建（`/etc/aos/agents/notes.txt` 与二进制随下次镜像生效）
+
 ### T30 更新与固件（M4 / P0-6）
 
 - [x] 新增 crate `aos-update`：`status|check|upgrade|rollback|channel|firmware`，全部走外部 `bootc` / `fwupdmgr`，不引新依赖
@@ -433,7 +451,10 @@
 - [x] 控制中心新增 SECURITY 页：SSH 一键开关、firewalld 状态、免密 sudo 到期时间
 - [x] IPC：`Event::SecurityChanged`、`Request::QuerySecurity`、`Request::SetSsh`
 - [x] `system.rs`：每 15 秒读 `aos-security status --json`；SSH 操作走 `aos-security ssh on|off`
-- [ ] 安装默认 LUKS：M6 安装器已提供交互勾选与无人值守 `--encrypted`，随 ISO 实装验收
+- [x] 安装默认 LUKS：M6 安装器已提供交互勾选与无人值守 `--encrypted`，随 ISO 实装验收
+  - 2026-11-20 实装：`AUTOMATED=1 USER=aos LUKS=aos2026` 产出加密 ISO，全新 24G 磁盘无人值守安装
+    → 重启进入 `Please enter passphrase` → 输入口令解锁 → 登录 → AOS 桌面 + 首启向导；
+    截图 `build/output/iso-luks-install.png`、`iso-luks-unlock.png`、`iso-luks-desktop.png`
 
 验收记录（2026-11-17，164 构建机 + 灰度虚拟机）：
 
@@ -486,7 +507,10 @@
 - [x] 无人值守：`AUTOMATED=1` 渲染 `build/install/kickstart.toml.in` 并挂载 `/config.toml`
 - [x] `build/build-image.sh` 增加 `PULL=0`，离线构建机复用本地 `fedora-bootc:44`
 - [x] `build/release.sh`：镜像推送 → ISO → 可选 qcow2 → `SHA256SUMS` / `RELEASE.txt`
-- [ ] 在 164 产出实际 ISO（需要 sudo 运行 rootful podman，待授权）
+- [x] 在 164 产出实际 ISO（rootful podman + `bootc-image-builder`）
+  - 2026-11-20：镜像 `127.0.0.1:5000/aos/os:0.1-20261120`（含 M14 全部修复）→
+    `build/output/release/iso/aos-0.1-install.iso`（4.4G，SHA256 `736ae571…a4994b9`，
+    `file` 显示 `ISO 9660 … 'Container-Installer-x86_64' (bootable)`）；测试机 5903 可查看实装结果
 
 ### T37 无人值守安装配置（M6）
 
@@ -521,6 +545,322 @@
 - [x] 发布目录 `build/output/release`：通用 ISO + `SHA256SUMS` + `RELEASE.txt`
 
 
+### T40 M8 开发环境（P1-2）
+
+- [x] 新增 `os/packages/dev.list`：neovim、LazyVim 依赖（git / ripgrep / fd / tree-sitter / gcc / make / unzip / lazygit）、nodejs22、python3、go、rust、cargo、Java、gh、uv、podman-compose
+- [x] 默认配置 `/usr/share/aos/nvim`：LazyVim starter + AOS 选项（相对行号、Wayland 剪贴板、tokyonight night）
+- [x] `aos-dev-setup.service` 在 `~/.config/nvim/init.lua` 缺失时复制默认配置
+- [x] 新增 `aos-dev`：`status` / `stacks` / `install` / `init` / `containers` / `db`
+- [x] 语言栈走 `mise use -g`（node@lts / python@3.12 / go@latest / rust@stable / java@21），符合 bootc 只读 `/usr`
+- [x] `/etc/profile.d/aos-dev.sh`：`docker` → `podman`、`docker-compose` → `podman-compose`，交互式 shell 激活 mise
+- [x] 菜单新增 DEV 组，`EDITOR` 改为 `nvim`
+- [x] mise 2026.11.9 从官方 CDN 安装（Fedora 仓库未打包；GitHub 资产过慢）
+- [x] 本地 PostgreSQL 开发库：`aos-dev db up|down|status`
+
+验收记录（2026-11-17，164 + Fedora bootc 44 开发验证镜像）：
+
+- 164：`cargo test -p aos-menu` 通过（3 项，含五组菜单 `INSTALL/SETUP/DEV/UPDATE/TRIGGER`）
+- 镜像：全部包清单安装成功；`aos-dev status` 显示 NVIM 0.12.6、GIT 2.56.1、RG 15.2.0、FD 10.4.2、LAZYGIT 0.66.3、GH 2.97.0、UV 0.13.7、MISE 2026.11.9、NODE 22.23.1、NPM 10.9.8、PYTHON 3.14.10、GO 1.26.10、RUST/CARGO 1.99.1、PODMAN 5.8.9
+- `aos-dev init` 在空 HOME 写入 4 份 LazyVim 配置；Lua 配置语法校验通过
+- 容器内从零跑通：`node index.js`、`cargo new/build`、`go build`、`python3 -c`、Java 25 `javac/java`
+- `bash -lc 'type docker'` / `docker-compose` 确认映射到 podman；验证日志 `build/output/m8-dev-check.log`
+- 完整镜像 `localhost/aos-os-dev:m8` 构建成功，`verify-image.sh` 通过（19 个二进制、开发命令齐全、LazyVim 默认配置、`aos-dev init/status`、`aos-dev-setup.service`）；日志 `build/output/m8-image-verify.log`
+- 未覆盖：LazyVim 插件首次同步（构建机 GitHub 带宽下 snacks.nvim 单插件超过 2 分钟，已中止；已校验 lazy.nvim 引导逻辑与 Lua 语法）、`aos-dev db` 拉取 PostgreSQL 镜像
+
+### T41 M9 本地化与输入法（P1-3）
+
+- [x] 合成器接入 `zwp_text_input_v3` + `zwp_input_method_v2` + `zwp_virtual_keyboard_v1`：`state.rs` 全局与 `ime_popup`，`handlers.rs` `InputMethodHandler` + 三个 delegate
+- [x] 键盘焦点与文本焦点同步：`input::focus_surface` 调用 `text_input().leave/set_focus/enter`
+- [x] 候选窗定位：`input::surface_rect`、`InputMethodHandler::parent_geometry`、`render::collect_elements` 顶层渲染、`send_frame_callbacks`；指针可点选候选词
+- [x] `Super+I`：`Action::ToggleInput` + `locale.rs`（持久化 `~/.config/aos/locale`、广播 `LocaleChanged`、`fcitx5-remote -o|-c`）
+- [x] `aos-ipc` 新增 `Event::LocaleChanged`，订阅时补发
+- [x] 修复 IPC 请求丢失：客户端（菜单 / 启动器）发完请求立即退出时，同帧广播写 EPIPE 会提前移除连接，未读取的请求被丢弃；改为保留连接由 `poll` 读完再按 EOF 移除，并加回归测试
+- [x] `os/packages/input.list`：fcitx5 / 中文附加组件 / gtk / qt / configtool
+- [x] `/etc/environment.d/aos-ime.conf` + `aos-ime.service`（`WAYLAND_DISPLAY=wayland-1`，`Restart=always`，加入 `aos-shell.target`）；不设 `GTK_IM_MODULE`，保留 `XMODIFIERS`/`QT_IM_MODULE`
+- [x] `aos-session` 显式导出并 `import-environment DBUS_SESSION_BUS_ADDRESS`，修复 `fcitx5-remote` 返回 0
+- [x] `aos-ime`：`status/init/theme/toggle`，默认 profile、classicui 配置、预生成 `aos-dark` / `aos-light` 两套候选窗主题；明暗切换时改 `Theme=` 并重启前端（classicui 启动时才解析主题）；颜色使用 6 位 `#RRGGBB`
+- [x] Slint i18n：`aos-shell-kit` `i18n.rs` + `theme.slint` `Tr`；16 个界面全量双语（顶栏 / HUD / 锁屏 / 截图 / 剪贴板 / 通知 / 欢迎 / 菜单 / 启动器 / 控制中心 / Agent 面板）与 Tick 热切换
+- [x] `menu.toml` 增加 `hint_en`，registry 解析与测试；`desktop.list` 增加 `gnome-text-editor` 与菜单条目
+- [x] 164：aos-ipc / aos-comp fmt、clippy、测试通过；release 构建 19 个二进制
+- [x] 镜像 `localhost/aos-os-dev:m9` 重建，`verify-image.sh` 扩展输入法（双主题、`GTK_IM_MODULE` 未设置）与 i18n 检查，日志 `build/output/m9-image-verify.log`
+- [x] 灰度 VM 验收：gnome-text-editor + foot 中文输入与候选窗、候选窗跟随明暗主题、`Super+I` 全界面中英切换、重启后语言/主题/输入法保持
+  - 证据：`m9-locale-en.png`、`m9-locale-zh.png`、`m9-ime-editor.png`、`m9-candidate.png`、`m9-candidate-dark.png`、`m9-ime-foot.png`、`m9-reboot.png`、`m9-reboot-ime.png`
+  - 补充：菜单/启动器此前“执行无反应”的根因是 IPC 请求被同帧广播丢弃，修复后启动器可直接启动 `Text Editor`
+  - 2026-11-20 补修：全新安装首次在终端输入时会弹出 fcitx5「Enable Cloudpinyin」询问框并吞掉首个按键。
+    预置 `/usr/share/aos/fcitx5/conf/cloudpinyin.conf`（`EnableCloudPinyin=False`），`aos-ime init`
+    改为复制 `$DEFAULT_DIR/conf/*.conf`（缺失才复制），`verify-image.sh` 增加该项校验
+- [x] 同步 `ROADMAP.md` M9 复选框
+
+### T42 M10 网络详情与二维码（P1-4 第一批）
+
+- [x] `SystemSnapshot` 增加 `dns` / `gateway` / `band` / `portal`，来源 `nmcli`
+- [x] `aos-ipc`：`Event::NetworkDetail` / `SpeedResult` / `WifiQr`，`Request::SpeedTest` / `WifiShare` / `OpenPortal`
+- [x] `system` 线程：curl 测速（`AOS_SPEEDTEST_URL`，2 MB / 20 秒）、`qrencode` 生成 Wi-Fi 二维码、读 `nmcli networking connectivity`
+- [x] `aos-control` 网络页：DNS/GW/BAND/PORTAL 摘要行，SPEED / SHARE QR / LOGIN 按钮与二维码浮层
+- [x] `ipc_bridge`：`OpenPortal` 打开平台门户页；`Subscribe` 补发 `NetworkDetail`
+- [x] `net.list` 增加 `qrencode`（实际加在 `base.list`）
+- [x] 164：fmt / clippy / test 通过；VM 验收截图 `build/output/m10-net.png`、`m10-speed.png`、`m10-qr.png`
+
+验收记录（2026-11-17，164 灰度 VM，热部署 `/var/home/aos/bin/aos-comp` + drop-in）：
+
+- 网络页显示 `DNS 10.0.2.3 / GW 10.0.2.2 / BAND --`（VM 无无线网卡）
+- 测速返回 `2.6 Mbps · 955 ms`；25 MB 默认值在慢链路会超时，已改为 2 MB
+- 二维码：`nmcli -s` 读取临时配置 `AosTest` 的 SSID/口令，浮层显示二维码与原始字符串
+- 无 Wi-Fi 且无保存配置时提示「当前没有 Wi-Fi 连接，无法分享」，不崩溃
+- 坑：VM `/tmp` 已满（1.9 G 被已删除进程占用），二进制改放 `~/bin/`；覆盖运行中的二进制需先下载到新文件再 `mv`
+
+### T43 M10 局域网分享
+
+- [x] `aos-share`：status / on / off / localsend（firewalld 53317 tcp+udp，runtime + permanent）
+- [x] LocalSend 检测与 Flatpak 安装引导
+- [x] `menu.toml` SHARE 组与镜像打包
+- [x] VM：`firewall-cmd --list-ports` 出现/移除 53317
+
+验收记录（2026-11-17，164 灰度 VM）：
+
+- `aos-share on` 自动 `systemctl enable --now firewalld`，`firewall-cmd --list-ports` 出现 `53317/tcp 53317/udp`，`off` 后清空
+- VM 无 LocalSend（Fedora 无包），`localsend` 给出 Flatpak/Flathub 引导；`status` 输出 LAN IP 10.0.2.15
+- sudo 的 `secure_path` 不含 `~/bin`，测试时用完整路径；镜像内脚本在 `/usr/bin`，菜单 `sudo aos-share` 不受影响
+- 后续修复（T46）：非 root 直接 `firewall-cmd --query-port` 被 polkit 拒绝，会把 running/open 误报成
+  `stopped/closed`；现改读 zone XML 永久配置并标注 `(permanent)`，`flatpak` 已补入 `net.list`
+
+### T44 M10 Tailscale 面板
+
+- [x] `aos-tailscale`：status --json / up / down / exit-node / taildrop
+- [x] 合成器 15 秒轮询 + `Event::TailscaleChanged` + 顶栏 `TS` 状态格
+- [x] 控制中心 TAILSCALE 页（连接、出口节点、接收文件、认证 URL）
+- [x] `net.list` 增加 `tailscale`，`tailscaled` 随镜像启用
+- [x] VM：未登录三态降级、连接流程与认证链接
+
+验收记录（2026-11-17）：
+
+- `aos-tailscale status --json` 输出 `{"installed":false,...}`；面板显示 `Not installed`，顶栏不显示 TS
+- 用替身脚本输出已连接状态，15 秒内面板变为 `Connected / 100.64.0.2 / aos-vm / PEERS 3 / home-gw`，顶栏出现 `TS`
+- 四个动作按钮经 `Request::Launch` 打开 `foot` 执行脚本（`up` 需要 sudo 与交互认证）
+- 未做：真实账号登录（需要用户 Tailscale 认证）
+
+### T45 M10 远程桌面
+
+- [x] 合成器 `zwlr_virtual_pointer_manager_v1` 全局与 `VirtualPointerHandler`
+- [x] `net.list` 增加 `wayvnc`，`aos-remote` start / stop / status
+- [x] 菜单 REMOTE DESKTOP 入口
+- [x] VM：`ss -ltn` 仅 127.0.0.1:5900，vncdo 截图与点击验证
+
+验收记录（2026-11-17）：
+
+- wayvnc 0.9.1 安装后 `aos-remote start` 启动，`ss` 显示 `127.0.0.1:5900`；`status` 打印 SSH 隧道命令
+- 经 QEMU `hostfwd`（测试期临时监听 0.0.0.0）用 `vncdo -s 127.0.0.1:1` 连接：截图完整桌面、
+  键盘输入 `echo wayvncinputok` 生效、远程点击切换文件浏览器选中项
+- 首次连接截图全灰是握手后未等到首帧，`pause` 后正常
+- 收尾：恢复 127.0.0.1 监听、移除临时转发、删除测试 Wi-Fi 配置、恢复 firewalld
+
+### T46 M10 验收与文档
+
+- [x] 全量 fmt / clippy / test / release 构建
+- [x] 镜像重建与 `verify-image.sh`（qrencode / tailscale / wayvnc / 三个脚本）
+- [x] ROADMAP / spec / tasks 同步，输出 M10 摘要
+
+验收记录（2026-11-17/18，164）：
+
+- Rust 全量 `cargo fmt --check` / `clippy -D warnings` / `test` / `--release` 通过（26 个 crate，23 个测试目标全绿）
+- 镜像 `localhost/aos-os-dev:m10`（`5d9098f24727`）构建成功，`verify-image.sh` 退出 0：
+  `qrencode / tailscale / wayvnc / flatpak` 齐全，`tailscaled.service` 已启用，
+  `aos-share / aos-tailscale / aos-remote` 就位且 `ldd` 无缺失；
+  镜像内 `aos-control` 含 `TailscaleChanged`、`aos-comp` 含 `VirtualPointer`，确认打入的是 M10 二进制
+- 坑：`SKIP_SHELL_BUILD=1` 时 `build/shell/` 仍是旧产物（19:14），首轮镜像装的是 M9 二进制且校验照样通过。
+  `verify-image.sh` 不比对版本，后续镜像构建前必须先跑 `build/build-shell.sh`
+- 首轮校验发现 `flatpak` 未进包清单（`aos-share localsend` 依赖），已补入 `os/packages/net.list`
+- 构建卡点：CDN 把 mise 下载限速到 5 KB/s。改为宿主机预取 36 MB 到 `~/mise-mirror`，
+  本地 `http.server` 供构建使用（`Containerfile` 新增 `MISE_URL` 覆盖项，
+  `build-image.sh` 新增 `BUILD_ARGS` 透传），STEP 10 一次通过
+- 修复 `aos-share status` 非 root 误报：原先 `firewall-cmd --query-port` 被 polkit 拒绝返回非零，
+  显示成 `stopped/closed`。现非 root 时优先免密 `sudo -n`，否则读 world-readable 的
+  `/etc/firewalld/zones/<zone>.xml`（`<port port="53317" protocol="tcp"/>`）并标注 `(permanent)`；
+  镜像内以 `nobody` 实测：默认 `closed`，写入临时 zone 后 `open (permanent)`
+- 未做（需真机/账号）：LocalSend 实际互传、门户登录、真实 Tailscale 登录与 Taildrop
+
+### T47 M11 网页应用 / PWA（第一批）
+
+- [x] `aos-webapp`：`list` / `add <url|preset> [名称]` / `remove` / `open` / `presets`
+- [x] 内置预置：M365（word / excel / powerpoint / onedrive / outlook / teams）与常用 SaaS
+- [x] 生成 `~/.local/share/applications/aos-webapp-<slug>.desktop`（`--app` + `--class`，`X-AOS-Webapp` 标记）
+- [x] `menu.toml` INSTALL 组新增 `WEB APPS` 与 `M365`
+- [x] `Containerfile` 软链与 `chmod 0755`、`verify-image.sh` 增加 add/list/remove 往返校验
+- [x] 启动器翻页：条目超过 8 条时可上下滚动（顺带修复第 9 条起不可选的旧问题）
+- [x] 灰度 VM：启动器过滤 `microsoft` 命中 `Microsoft 365`，打开为无地址栏窗口
+
+验收记录（2026-11-18，164）：
+
+- 脚本在宿主机以临时 HOME 跑通：`add word` 生成桌面文件（`Exec=chromium-browser --app=... --class=aos-webapp-word`），
+  `list` 双条显示，`open` 拼出正确 `--app` 参数，`remove` 后消失；URL 含 `%` 正确写成 `%%`
+- 非法输入（无 `http(s)://`）报错退出 2，不写文件
+- 镜像 `localhost/aos-os-dev:m11`（`de4ed7a3d30d`）校验通过，包含 `aos-webapp` 且 add/list/remove 往返成功
+- 灰度 VM（热部署）：`aos-webapp add m365` 生成 `/var/home/aos/.local/share/applications/aos-webapp-m365.desktop`；
+  启动器过滤 `microsoft` 命中 `Microsoft 365`（`Web App · www.office.com/`），回车后打开
+  「Microsoft 365 - Sign into Copilot」无地址栏窗口
+- 修复：启动器原来只渲染前 8 条且 `ENTRIES` 显示可见数，第 9 条起无法选中；
+  现改为绝对选中 + 滑动窗口，`total` 显示真实条数（VM 实测 17 条可翻页）
+- 证据：`build/output/m11-vm-webapp.png`、`m11-vm-filter.png`、`m11-vm-m365.png`、`m11-vm-paging.png`
+
+### T48 M11 速览面板（世界时钟 / 天气 / 日历，第二批）
+
+- [x] 新建 `aos-glance` crate（Cargo.toml / build.rs / `src/{main,world,calendar,weather}.rs` / `ui/glance.slint`），加入 workspace
+- [x] `world.rs`：7 城城市表；`/usr/share/zoneinfo` + `libc::localtime_r` 换算，缺 tzdata 退固定偏移；UTC 偏移与日期差
+- [x] `calendar.rs`：6×7 月网格、翻月、中英文月份 / 星期；今天与周末样式标记
+- [x] `weather.rs`：`curl` 拉取 Open-Meteo，`AOS_WEATHER_URL` / `AOS_WEATHER_PLACE` 覆盖，10 分钟刷新，失败显示 N/A
+- [x] `glance.slint`：980×560 三列面板，世界时钟 / 天气 / 4 天预报 / 日历；遮罩点击关闭
+- [x] 接线：`Super+G` → `Action::Glance` → `launch::toggle_glance`；`Request::ToggleGlance`；`menu.toml` SETUP 新增 GLANCE
+- [x] 镜像：`Containerfile` 软链、`verify-image.sh` 依赖检查加入 `aos-glance`
+- [x] 164 全量 fmt / clippy / test；重建 m11 镜像并 verify
+- [x] 灰度 VM：`Super+G` 三列显示、翻月 / 回今天 / `Esc` 关闭；断网天气 N/A；截图存证
+
+验收标准：
+
+- 时钟与 `date` 一致，跨日期城市显示 `+1` / `-1`；夏令时由 tzdata 决定
+- 天气 6 秒超时不阻塞界面；失败不影响时钟与日历
+- 键盘 `←` / `→` / `t` / `Esc` 与鼠标按钮行为一致
+
+验收记录（2026-11-18，164 + 灰度 VM）：
+
+- 164：`cargo fmt --all`、workspace clippy `-D warnings`、`cargo test --offline --workspace` 全绿；
+  `aos-glance` 新增 9 项单测（时区偏移 / 日期差 / 月网格 / 翻月 / 中文英文标签 / 天气解析 / 天气码映射）
+- `build/build-shell.sh` 产出含 `aos-glance`；镜像 `localhost/aos-os-dev:m11`（`48d3cd7b114`）构建成功，
+  `verify-image.sh` 退出 0：`aos-glance missing=0`，`/usr/bin/aos-glance` 软链存在，日志 `build/output/m11-image-verify.log`
+- 灰度 VM 热部署 `aos-comp` + `aos-glance` 后，`Super+G` 打开三列面板，再次按键 / `Esc` 关闭
+- 世界时钟：VM 时区为 UTC（`date` 23:44），面板显示 SHANGHAI/TOKYO/SINGAPORE/BERLIN 为 `+1`，
+  LONDON/NEW YORK/LOS ANGELES 为 `TODAY`，UTC 偏移与城市时间均与 `date` 推算一致；
+  日历高亮 17 日（VM 本地日期），`→` 翻到 2026 年 12 月，`t` 回到 11 月
+- 天气：VM 无法直连 `api.open-meteo.com`（curl 28，6 秒超时），面板显示 `N/A`
+  与超时原因，时钟 / 日历不受影响（`m11-vm-glance-offline.png`）；
+  用 `AOS_WEATHER_URL` 指向本机 `weather.json` 样本时，正确显示 `22°`、`PARTLY CLOUDY`、
+  体感 / 湿度 / 风速与 4 天预报（`m11-vm-glance-weather2.png`）
+- 证据：`m11-vm-glance-key.png`（Super+G）、`m11-vm-glance-next.png`（翻月）、
+  `m11-vm-glance-today.png`（回今天）、`m11-vm-glance-weather2.png`、`m11-vm-glance-offline.png`
+- 坑：VM 内 fcitx5 会在每次文本焦点变化后重新激活，VNC 注入 ASCII 会被拼音转换；
+  热部署时先 `systemctl --user stop aos-ime`，并用逐字符 40ms 间隔注入
+- 未做：公网真实天气（VM 出口被拦截）；tzone 为 UTC 的 VM 上无法验证「美西为前一天」的场景
+
+### T49 M11 通知与剪贴板体验收尾（第三批）
+
+- [x] 通知：卡片悬停暂停自动消失（`hover(bool)` + `paused` 剩余时长），移开后恢复
+- [x] 通知：正文点击触发默认动作；`Super+Shift+N` 切换勿扰（`Action::ToggleDnd`）
+- [x] 剪贴板：`ThemeChanged` 实时换色；点击条目直接粘贴；空历史 / 无匹配提示
+- [x] 164 fmt / clippy / test；`super_shift_n_toggles_dnd` 单测
+- [x] 重建 m11 镜像并 verify；灰度 VM 验证悬停、正文动作、勿扰、点击粘贴与空态
+- [x] 回填 ROADMAP / spec / tasks 验收记录
+
+验收标准：
+
+- 悬停超过通知超时时间卡片不消失，移开后按剩余时间消失
+- `Super+Shift+N` 与顶栏 `DND` 状态一致，新通知只进历史
+- 点击剪贴板条目即粘贴并关闭面板；空历史与无匹配文案正确
+
+验收记录（2026-11-18，164 + 灰度 VM）：
+
+- 164：`cargo fmt --all`、workspace clippy `-D warnings`、`cargo test --offline --workspace` 全绿；
+  `keybindings` 新增 `super_shift_n_toggles_dnd`
+- `build/build-shell.sh` 通过；镜像 `localhost/aos-os-dev:m11`（`61433bf52105`）重建成功，
+  `verify-image.sh` 退出 0，日志 `build/output/m11-image-verify.log`
+- 灰度 VM：`~/bin` 放入 `aos-comp` / `aos-shell-bar` / `aos-notifyd` / `aos-clipboard`，
+  `aos-notifyd.service` 增加覆盖单元后重启 `aos-shell.target`，进程路径确认为 `~/bin`
+- 悬停暂停：`notify-send -t 2000` 后指针停在卡片上 4.5 秒卡片仍在，移开 2.5 秒后消失
+  （`m11-vm-notify-hover.png`、`m11-vm-notify-after.png`）
+- 正文默认动作：点击带 `default` 动作的通知摘要行，日志出现
+  `通知动作 id=6 action=default`，卡片立即关闭；动作按钮点击同样为 `id=5 action=default`
+- 勿扰：`Super+Shift+N` 后顶栏 `DND` 高亮（`m11-vm-dnd.png`），新通知不弹卡片，
+  `notifications.json` 追加 `silent-while-dnd`（id 7）；再次按键恢复
+- 剪贴板：空历史显示 `Clipboard history is empty`（`m11-vm-clipboard-empty.png`）；
+  输入无匹配关键字显示 `No match`；点击第 2 条后面板关闭，终端 `Ctrl+Shift+V` 粘出
+  `aos-clip-one`，证明已按原始索引发 `ClipboardPaste`
+- 主题：面板打开时 `Super+Shift+D`，面板背景 / 文字即时切换（
+  `m11-vm-clipboard.png` 深色，`m11-vm-clipboard-light.png` 浅色）
+- 已知问题（非本次范围）：`Super+V` 每次都拉起新进程，连续按键会叠多层面板；
+  本次验收用 `Esc` 逐个关闭，后续可加「已打开则关闭」语义
+
+### T50 M12 副驾最小切片（双模式与接管协议）
+
+- [x] `aos-ipc`：`Event::CopilotState / CopilotObserve / AgentControl`，
+      `Request::CopilotState / SetCopilotObserve / AgentControl`
+- [x] 合成器：副驾状态缓存并在 `Subscribe` 补发；`Request` 转发为同名事件
+- [x] `aos-agent-panel`：`KeyboardInteractivity::OnDemand`、失焦不退出、右侧常驻侧坞
+- [x] 合成器：指针按下命中 `OnDemand` layer 时只转移键盘焦点，不清空顶栏窗口标题
+- [x] 侧坞任务卡：模式 / 任务摘要 + 暂停 / 我来 / 交还；观察开关
+- [x] `aos-agent-chat`：状态上报、暂停 / 接管 / 交还、观察时前置焦点窗口上下文
+- [x] 顶栏：常驻副驾状态点（空闲 / 观察 / 执行 / 待授权 / 暂停 / 你接管），点击打开侧坞
+- [x] 全屏自动勿扰：生效值 = 用户勿扰 || 当前工作区有全屏窗口
+- [x] 164：fmt / clippy / test / build-shell；镜像 `m12` 重建并 verify
+- [x] 灰度 VM：非模态侧坞、任务卡三动作、观察开关、全屏自动勿扰，截图存证
+- [x] 回填 ROADMAP / spec / tasks 验收记录
+
+验收标准：
+
+- 侧坞打开时当前窗口仍是键盘焦点；点击侧坞后可直接输入；点击窗口后侧坞仍在且可再次点击输入
+- 任务卡在 Agent 执行时显示提示词摘要；暂停后 CLI 进程结束，交还后回到空闲
+- 观察开启时 Agent 收到焦点窗口标题与 `app_id`，关闭后只收到用户提示词
+- 全屏窗口出现时通知不弹卡片，退出全屏后恢复用户的勿扰设置
+
+验收记录（2026-11-18，164 + 灰度 VM）：
+
+- 164 全量 `cargo fmt --all`、`clippy --offline --workspace --all-targets -- -D warnings`、
+  `cargo test --offline --workspace` 通过；`aos-ipc` 新增副驾协议往返测试，
+  `aos-agent-chat` 新增观察关闭 / 开启的上下文前缀测试
+- `build/build-shell.sh` 通过；镜像 `localhost/aos-os-dev:m12`（`5ac7bcc269b`）重建成功，
+  `verify-image.sh` 退出 0，日志 `build/output/m12-image-verify.log`；
+  `aos-comp / aos-shell-bar / aos-agent-panel / aos-agent-chat` 均含 `Copilot` 符号
+- 非模态侧坞：`Super+A` 打开后焦点仍在 foot，`echo focus-ok` 进入终端
+  （`m12-vm-nofocus.png`）；点击侧坞输入行后 `hello` 进入提示词行
+  （`m12-vm-clickfocus.png`）；点击终端后侧坞仍在，`Super+A` 收起
+- 任务卡：长任务执行中顶栏显示「执行中」，任务卡显示 `long task`
+  （`m12-vm-task2.png`）；点「暂停」后状态「已暂停」、回复追加暂停提示，
+  `pgrep -af opencode` 与 `pgrep -a sleep` 均为空（`m12-vm-paused.png`、`m12-vm-kill-check.png`）；
+  点「交还」回到「观察」（`m12-vm-handback.png`）；点「我来」显示「你接管」
+  （`m12-vm-takeover.png`）
+- 观察开关：开启后顶栏与侧坞显示「观察」，替身 CLI 收到
+  `[AOS 上下文] 窗口：foot / bash` 前缀（`m12-vm-observe-on.png`、`m12-vm-observe-ctx.png`）；
+  关闭后只发送原始提示词
+- 全屏自动勿扰：foot 全屏后 `notify-send` 不弹卡片、顶栏「勿扰」高亮
+  （`m12-vm-fullscreen-dnd2.png`）；退出全屏后通知恢复、勿扰复位
+  （`m12-vm-fullscreen-off.png`）
+- 说明：VM 验收用的替身 `~/bin/opencode` 仅用于拉长任务与回显上下文，验收后已删除，
+  未进入仓库或镜像
+
+## M3：主题系统（P0-5）
+
+### T51 主题包与运行时
+
+- [x] `aos-ipc::theme`：`ThemePackage` / `ActiveTheme` / `theme.toml` 子集解析 / 颜色归一化
+- [x] 内置 6 套 MIT 主题（tron / nord / gruvbox / dracula / solarized / catppuccin），
+      镜像复制到 `/usr/share/aos/themes`
+- [x] 合成器：启动读取 `~/.config/aos/theme`，`Request::ApplyTheme` 应用并持久化
+- [x] `Event::ThemeChanged` 携带完整调色板；`theme.slint` 颜色/字体属性改为 `in-out`
+- [x] `aos_shell_kit::apply_theme!`：各 Shell 进程一次写入 `Theme` global
+- [x] 明暗变体、壁纸图片（`MemoryRenderBuffer`）、foot 终端配色、输入法候选窗联动
+- [x] `aos-theme` CLI：`list` / `current` / `apply <name>` / `picker`
+- [x] 选择器 overlay：`Super+Shift+T` 拉起，`↑↓` 选择、`T` 轮换、`Enter` 应用
+- [x] 验收：164 fmt / clippy（`-D warnings`）/ test 全绿；`build-shell.sh` 21 个二进制；
+      镜像 `localhost/aos-os-dev:m3` 通过 `verify-image.sh`
+- [x] 灰度 VM：nord 深/浅色、solarized 选择器与 `T` 轮换、渐变壁纸、重启保持
+      （截图 `build/output/m3-*.png`）
+
+## M4：XWayland（P0-9）
+
+### T52 XWayland 集成
+
+- [x] `smithay` 开启 `xwayland` feature；`XWayland::spawn` + `X11Wm::start_wm`
+- [x] 事件源挂到 DRM / winit 的 `idle_loop`，每帧排空
+- [x] `WindowSurface` 枚举：X11 顶层窗口并入 workspace（布局/焦点/关闭）
+- [x] `map_window_request` 先 `set_mapped(true)`，再等 `wl_surface` 关联，
+      修复 Xwayland 不提交 surface 的死锁
+- [x] override-redirect 窗口单独跟踪与渲染
+- [x] `FocusTarget`（Wayland / X11）与 `KeyboardTarget` / `WaylandFocus` 实现
+- [x] X11 ↔ Wayland 剪贴板双向桥接（文本 MIME，1.5s 超时）
+- [x] `launch` 注入 `DISPLAY=:N`
+- [x] 镜像内置 `/usr/local/bin/Xwayland` 包装（`-shm -glamor off`），
+      包清单加 `xterm` / `xclip`
+- [x] 灰度 VM：Xwayland 24.1 就绪，`mpv --gpu-context=x11` 窗口平铺，
+      点击后键盘 `q` 可退出；截图 `build/output/m4-x11-*.png`
+- [x] 剪贴板双向实测（RC1 干净安装：`xclip` 设值进入剪贴板历史；面板回填值可被 `xclip -o` 读出）
+
 ## C4：eDEX-UI 2.2 复刻（tron-disrupted + Dvorak）
 
 - [x] `aos-hud` crate：左侧双列 SYSTEM + NETWORK、底栏 FILESYSTEM + 屏幕键盘、主终端 foot
@@ -550,3 +890,45 @@ T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 → T9 → T10 → T11
 
 T6 是风险最高的一环，建议 T4 完成后先用 30 行最小样例验证
 「Slint 软件渲染 → shm → layer surface」通路，再展开 T6 完整实现。
+
+---
+
+## M13：OpenCode 深度融合（Engine Bridge）
+
+- [x] `os/vendor/opencode.lock`：1.19.6 + npm tarball sha256；`os/vendor/opencode/openapi.json`
+- [x] `build/fetch-opencode.sh`：npm registry 下载 / sha256 校验 / 解出 `build/opencode/opencode`
+- [x] `build/build-image.sh` 构建前调用；`os/Containerfile` 安装到
+      `/usr/libexec/aos/vendor/opencode` 并软链 `/usr/bin/opencode`
+- [x] `aos-opencode` 包装脚本 + `aos-opencode.service`；`aos-agent-chat.service`
+      `After/Wants`，`aos-shell.target` 纳入
+- [x] `aos-ipc`：新增 `AgentStep/AgentPermission/AgentUsage/AgentQueue/AgentDelta`
+      与 `Request::AgentPermissionReply`，补 roundtrip 单测
+- [x] `aos-comp`：缓存并补发新事件；转发 `AgentPermissionReply`
+- [x] `aos-agent-chat` 重写：`engine.rs`（ureq HTTP/SSE、模型解析）、
+      `settings.rs`（模型连接读写/测试/重启引擎）、`bridge.rs`（事件与
+      `AgentTrace` 映射纯函数）、`main.rs`（IPC/队列/控制）
+- [x] 新增 `aos-agent-console` 工作台：输出页（流式对话+输入）、执行过程页
+      （`AgentTrace` 时间线/展开详情）、模型连接页（preset/字段/测试/保存）
+- [x] 工作台模型页键盘输入：`Tab` / `Shift+Tab` / `↑↓` 切换字段、直接输入与退格
+      写回、回车 = 测试连接（不重启引擎）、字段可点击聚焦；焦点用信号色描边。
+      VM 实测输入 `http://10.0.2.2:8092/v1` 后回车提示「local/Bonsai-2-27B 可用」，
+      截图 `build/output/m13-vm-model-input.png`、`m13-vm-model-test.png`
+- [x] 合成器：`Request::ToggleAgentConsole` + `launch.rs` 按需拉起、
+      `Super+Shift+A`、关闭回收
+- [x] 面板：真实步骤/百分比、授权卡显隐与按钮、排队卡、摘要对话、真实计时、
+      USAGE TOKENS 行覆盖、「查看日志」打开工作台
+- [x] 顶栏：空标题回退文案用真实 `copilot-mode`
+- [x] 164：fmt / clippy `-D warnings` / workspace test 全绿；引擎协议冒烟通过
+- [x] 灰度 VM：`aos-opencode` active、工作台三页、模型「测试连接」、
+      对话流式往返、执行过程状态与耗时/令牌；截图 `build/output/m13-vm-*.png`
+- [x] 灰度 VM 补充（2026-11-20）：授权允许（`permission.asked` → 「允许本次」→
+      `权限回复已提交 response=once` 后任务继续）、暂停 / 接管 / 交还（「暂停」→ `已暂停`、
+      「我来」→ `你接管`、IPC `handback` → `空闲`）、队列入队（忙碌时第二条提示词出现
+      排队卡，空闲后自动派发 `提示词已下发 len=6`）；截图
+      `build/output/m13-vm-paused.png`、`m13-vm-takeover.png`、`m13-vm-handback.png`、
+      `m13-vm-permission.png`、`m13-vm-allowed.png`、`m13-vm-queue.png`
+  - 同时修复：面板顶栏按 `copilot-mode` 显示 `已暂停` / `你接管`（此前一律显示
+    「工作中」）；`IpcClient` 增加 `is_closed()`，chat / panel 在合成器重启后自动重连
+  - 拒绝路径（`reject`）由单测 `permission_reject_marks_trace_error` 覆盖；
+    本地模型不稳定触发工具调用，未在运行时复现第二次授权
+- [x] `ROADMAP.md` 追加 M13 记录与验证结论

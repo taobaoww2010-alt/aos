@@ -1,0 +1,214 @@
+#!/bin/bash
+# AOS 开发环境助手
+#
+# 用法：
+#   aos-dev status                 查看工具链与配置状态
+#   aos-dev stacks                 语言栈安装菜单
+#   aos-dev install <node|python|go|rust|java|all>
+#   aos-dev init                   写入 LazyVim 默认配置（已存在则跳过）
+#   aos-dev containers             查看 podman / compose
+#   aos-dev db [up|down|status]    启动本地 PostgreSQL 开发库
+#
+# 语言运行时通过 mise 安装到用户目录，不修改只读的 /usr，符合 bootc 的
+# 不可变设计；系统级运行时（nodejs22 / python3 / go / rust / java）作为兜底。
+
+set -uo pipefail
+
+ROOT="${AOS_DEV_ROOT:-}"
+NVIM_SHARE="$ROOT/usr/share/aos/nvim"
+STACKS=(node python go rust java)
+
+usage() {
+  cat <<'TXT'
+aos-dev — AOS 开发环境
+
+  aos-dev status                查看工具链与 Neovim 配置
+  aos-dev stacks                语言栈安装菜单
+  aos-dev install <stack>       安装 node / python / go / rust / java
+  aos-dev init                  写入 LazyVim 默认配置
+  aos-dev containers            podman / compose 状态
+  aos-dev db [up|down|status]   本地 PostgreSQL 开发库
+TXT
+}
+
+show() {
+  local label="$1" bin="$2"
+  shift 2
+  if command -v "$bin" >/dev/null 2>&1; then
+    local version
+    version=$("$bin" "$@" </dev/null 2>&1 | head -n1)
+    printf '%-10s %s\n' "$label" "${version:-已安装}"
+  else
+    printf '%-10s %s\n' "$label" "缺失"
+  fi
+}
+
+status() {
+  echo "AOS // DEV STATUS"
+  echo
+  show NVIM nvim --version
+  show GIT git --version
+  show RG rg --version
+  show FD fd --version
+  show LAZYGIT lazygit --version
+  show GH gh --version
+  show UV uv --version
+  show MISE mise --version
+  show NODE node --version
+  show NPM npm --version
+  show PYTHON python3 --version
+  show GO go version
+  show RUST rustc --version
+  show CARGO cargo --version
+  show JAVA java -version
+  show PODMAN podman --version
+  show COMPOSE podman-compose --version
+
+  local config="${XDG_CONFIG_HOME:-$HOME/.config}/nvim"
+  echo
+  if [[ -f "$config/init.lua" ]]; then
+    printf '%-10s 已就绪：%s\n' "NVIM 配置" "$config"
+  else
+    printf '%-10s 缺失（运行 aos-dev init）\n' "NVIM 配置"
+  fi
+
+  if command -v mise >/dev/null 2>&1; then
+    echo
+    echo "mise 工具链："
+    mise ls --current 2>/dev/null | head -n 10 || true
+  fi
+}
+
+stack_spec() {
+  case "$1" in
+    node) echo "node@lts" ;;
+    python) echo "python@3.12" ;;
+    go) echo "go@latest" ;;
+    rust) echo "rust@stable" ;;
+    java) echo "java@21" ;;
+    *) return 1 ;;
+  esac
+}
+
+install_stack() {
+  local key="$1" spec
+  if [[ "$key" == all ]]; then
+    local item
+    for item in "${STACKS[@]}"; do
+      install_stack "$item" || return 1
+    done
+    return 0
+  fi
+  spec=$(stack_spec "$key") || {
+    echo "未知语言栈：$key（可选：${STACKS[*]} / all）" >&2
+    return 2
+  }
+  if ! command -v mise >/dev/null 2>&1; then
+    echo "缺少 mise；请更新到包含开发环境的 AOS 镜像后重试" >&2
+    return 1
+  fi
+  echo "安装 $key → mise use -g $spec"
+  if ! mise use -g "$spec"; then
+    echo "安装失败；确认网络可用后重试" >&2
+    return 1
+  fi
+  echo "完成：$(mise which "$key" 2>/dev/null || echo "$spec")"
+}
+
+menu() {
+  echo "AOS // LANGUAGE STACKS"
+  echo
+  local index=1
+  local key
+  for key in "${STACKS[@]}"; do
+    printf '  %d) %-8s %s\n' "$index" "$key" "$(stack_spec "$key")"
+    index=$((index + 1))
+  done
+  printf '  a) 全部安装\n  q) 退出\n\n'
+  local choice
+  read -r -p "选择： " choice || return 1
+  case "$choice" in
+    1) install_stack node ;;
+    2) install_stack python ;;
+    3) install_stack go ;;
+    4) install_stack rust ;;
+    5) install_stack java ;;
+    a|A) install_stack all ;;
+    q|Q) return 0 ;;
+    *) echo "无效选择：$choice" >&2; return 2 ;;
+  esac
+}
+
+init_config() {
+  local target="${XDG_CONFIG_HOME:-$HOME/.config}/nvim"
+  if [[ -f "$target/init.lua" ]]; then
+    echo "已有 Neovim 配置，跳过：$target"
+    return 0
+  fi
+  if [[ ! -d "$NVIM_SHARE" ]]; then
+    echo "找不到默认配置：$NVIM_SHARE" >&2
+    return 1
+  fi
+  mkdir -p "$target"
+  cp -R "$NVIM_SHARE/." "$target/"
+  echo "已写入 LazyVim 默认配置：$target"
+  echo "首次运行 nvim 会自动安装插件（需要网络）"
+}
+
+containers() {
+  echo "AOS // CONTAINERS"
+  show PODMAN podman --version
+  show COMPOSE podman-compose --version
+  echo
+  echo "交互式 shell 中 docker / docker-compose 已映射到 podman。"
+  echo "示例：docker run --rm hello-world"
+}
+
+db() {
+  local action="${1:-status}"
+  local name="aos-dev-db"
+  case "$action" in
+    up)
+      podman run -d --name "$name" \
+        -e POSTGRES_USER=aos -e POSTGRES_PASSWORD=aos -e POSTGRES_DB=aos \
+        -p 5432:5432 -v aos-dev-db:/var/lib/postgresql/data \
+        docker.io/library/postgres:17-alpine
+      echo "PostgreSQL 已启动：localhost:5432（aos/aos）"
+      ;;
+    down)
+      podman rm -f "$name"
+      echo "已停止并删除 $name（数据卷 aos-dev-db 保留）"
+      ;;
+    status)
+      podman ps --filter "name=$name" \
+        --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
+      ;;
+    *)
+      echo "用法：aos-dev db [up|down|status]" >&2
+      return 2
+      ;;
+  esac
+}
+
+command="${1:-status}"
+shift || true
+case "$command" in
+  status) status ;;
+  stacks | menu) menu ;;
+  install)
+    if [[ $# -lt 1 ]]; then
+      echo "用法：aos-dev install <node|python|go|rust|java|all>" >&2
+      exit 2
+    fi
+    install_stack "$1"
+    ;;
+  init) init_config ;;
+  containers) containers ;;
+  db) db "${1:-status}" ;;
+  -h | --help | help) usage ;;
+  *)
+    echo "未知命令：$command" >&2
+    usage
+    exit 2
+    ;;
+esac

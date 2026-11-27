@@ -1,0 +1,806 @@
+// AOS 主题画廊
+//
+// 由合成器按需拉起（Super+Shift+T），整屏浮层：左侧 4 列主题卡（缩略图 +
+// 名称 + 明暗标记），右侧为选中主题的大预览、色板、字体与排版样例。
+// 方向键在网格内移动、T 循环切换、Enter 应用、Esc 关闭；点击卡片即选中。
+//
+// 所有尺寸都由窗口高度派生（比例化），字体只用 base 的四档派生值，
+// 不在组件里写死字号。
+
+import { Theme, Tr } from "../../aos-shell-kit/ui/theme.slint";
+export { Theme, Tr }
+
+// 一张主题卡所需的全部信息（由 Rust 从主题包填充）
+export struct ThemeCard {
+    name: string,
+    variant: string,
+    mono: string,
+    bg: color,
+    panel: color,
+    fg: color,
+    muted: color,
+    accent: color,
+    accent2: color,
+    border: color,
+    danger: color,
+    active: bool,
+    empty: bool,
+}
+
+// 一行四张卡（Slint 布局不支持自动换行，由 Rust 预分组）
+export struct ThemeRow {
+    c0: ThemeCard,
+    c1: ThemeCard,
+    c2: ThemeCard,
+    c3: ThemeCard,
+}
+
+// 单张主题卡：上部是迷你桌面缩略图，下部是名称与变体
+component ThemeCardView inherits Rectangle {
+    in property <ThemeCard> card;
+    in property <bool> selected: false;
+    in property <length> base: 14px;
+    in property <length> cap-h: 30px;
+    callback clicked();
+
+    background: card.empty ? transparent : card.bg;
+    border-radius: base * 0.5;
+    border-width: 1px;
+    border-color: selected ? card.accent : card.border;
+    clip: true;
+
+    VerticalLayout {
+        // ── 缩略图：用主题自己的颜色画一个迷你桌面 ──
+        Rectangle {
+            vertical-stretch: 1;
+            background: card.empty ? transparent : card.bg;
+            clip: true;
+
+            // 空位提示（最后一行的占位）
+            Text {
+                text: "＋";
+                color: Theme.muted;
+                font-size: base * 1.6;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                width: parent.width;
+                height: parent.height;
+                visible: card.empty;
+            }
+
+            // 内嵌界面
+            Rectangle {
+                x: parent.width * 0.10;
+                y: parent.height * 0.16;
+                width: parent.width * 0.80;
+                height: parent.height * 0.84;
+                background: card.panel;
+                border-width: 1px;
+                border-color: card.border;
+                border-radius: base * 0.3;
+                visible: !card.empty;
+
+                // 顶栏 + 信号线
+                Rectangle {
+                    x: 0; y: 0;
+                    width: parent.width;
+                    height: parent.height * 0.12;
+                    background: card.panel;
+                    border-color: card.border;
+                    border-width: 1px;
+
+                    Rectangle {
+                        x: parent.width * 0.06;
+                        y: parent.height * 0.42;
+                        width: parent.width * 0.22;
+                        height: Math.max(1px, parent.height * 0.12);
+                        background: card.accent;
+                    }
+                    Rectangle {
+                        x: parent.width * 0.62;
+                        y: parent.height * 0.42;
+                        width: parent.width * 0.32;
+                        height: Math.max(1px, parent.height * 0.12);
+                        background: card.muted;
+                        opacity: 0.5;
+                    }
+                }
+
+                // 左观测轨
+                Rectangle {
+                    x: 0;
+                    y: parent.height * 0.12;
+                    width: parent.width * 0.26;
+                    height: parent.height * 0.88;
+                    background: card.panel;
+                    border-width: 1px;
+                    border-color: card.border;
+
+                    Rectangle {
+                        x: parent.width * 0.18;
+                        y: parent.height * 0.10;
+                        width: parent.width * 0.5;
+                        height: Math.max(1px, parent.height * 0.035);
+                        background: card.accent;
+                    }
+                    Rectangle {
+                        x: parent.width * 0.18;
+                        y: parent.height * 0.24;
+                        width: parent.width * 0.64;
+                        height: Math.max(1px, parent.height * 0.03);
+                        background: card.fg;
+                        opacity: 0.28;
+                    }
+                    Rectangle {
+                        x: parent.width * 0.18;
+                        y: parent.height * 0.36;
+                        width: parent.width * 0.52;
+                        height: Math.max(1px, parent.height * 0.03);
+                        background: card.fg;
+                        opacity: 0.18;
+                    }
+                }
+
+                // 主窗口
+                Rectangle {
+                    x: parent.width * 0.26;
+                    y: parent.height * 0.12;
+                    width: parent.width * 0.74;
+                    height: parent.height * 0.88;
+                    background: card.bg;
+
+                    Rectangle {
+                        x: parent.width * 0.06;
+                        y: parent.height * 0.14;
+                        width: parent.width * 0.44;
+                        height: Math.max(1px, parent.height * 0.05);
+                        background: card.accent;
+                        opacity: 0.8;
+                    }
+                    Rectangle {
+                        x: parent.width * 0.06;
+                        y: parent.height * 0.30;
+                        width: parent.width * 0.86;
+                        height: Math.max(1px, parent.height * 0.035);
+                        background: card.fg;
+                        opacity: 0.30;
+                    }
+                    Rectangle {
+                        x: parent.width * 0.06;
+                        y: parent.height * 0.44;
+                        width: parent.width * 0.70;
+                        height: Math.max(1px, parent.height * 0.035);
+                        background: card.fg;
+                        opacity: 0.22;
+                    }
+                    Rectangle {
+                        x: parent.width * 0.06;
+                        y: parent.height * 0.58;
+                        width: parent.width * 0.78;
+                        height: Math.max(1px, parent.height * 0.035);
+                        background: card.fg;
+                        opacity: 0.16;
+                    }
+                }
+
+                // 副驾浮层
+                Rectangle {
+                    x: parent.width * 0.62;
+                    y: parent.height * 0.30;
+                    width: parent.width * 0.34;
+                    height: parent.height * 0.62;
+                    background: card.panel;
+                    border-width: 1px;
+                    border-color: card.accent;
+                    border-radius: base * 0.35;
+
+                    Rectangle {
+                        x: parent.width * 0.12;
+                        y: parent.height * 0.14;
+                        width: parent.width * 0.5;
+                        height: Math.max(1px, parent.height * 0.06);
+                        background: card.accent;
+                    }
+                    Rectangle {
+                        x: parent.width * 0.12;
+                        y: parent.height * 0.32;
+                        width: parent.width * 0.74;
+                        height: Math.max(1px, parent.height * 0.05);
+                        background: card.fg;
+                        opacity: 0.25;
+                    }
+                }
+            }
+
+            // 选中标记
+            Rectangle {
+                x: parent.width * 0.06;
+                y: parent.height * 0.06;
+                width: base * 1.5;
+                height: base * 1.5;
+                border-radius: base * 0.75;
+                background: card.accent;
+                visible: selected;
+
+                Text {
+                    text: "✓";
+                    color: card.bg;
+                    font-size: base * 0.9;
+                    font-family: Theme.ui;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    width: parent.width;
+                    height: parent.height;
+                }
+            }
+
+            // 当前生效
+            Rectangle {
+                x: parent.width - self.width - parent.width * 0.05;
+                y: parent.height * 0.06;
+                width: badge.width + base * 0.9;
+                height: base * 1.5;
+                border-radius: base * 0.3;
+                background: card.accent;
+                visible: card.active;
+
+                badge := Text {
+                    x: base * 0.45;
+                    height: parent.height;
+                    text: Tr.en ? "NOW" : "当前";
+                    color: card.bg;
+                    font-family: Theme.data;
+                    font-size: base * 0.7;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // ── 名称条 ──
+        Rectangle {
+            height: cap-h;
+            background: card.empty ? transparent : card.panel;
+
+            HorizontalLayout {
+                padding-left: base * 0.7;
+                padding-right: base * 0.7;
+                spacing: base * 0.4;
+                alignment: center;
+
+                Text {
+                    text: root.card.name;
+                    color: root.card.fg;
+                    font-family: Theme.ui;
+                    font-size: base * 0.88;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                    visible: !root.card.empty;
+                }
+
+                Text {
+                    text: root.card.variant;
+                    color: root.card.muted;
+                    font-family: Theme.data;
+                    font-size: base * 0.72;
+                    vertical-alignment: center;
+                    visible: !root.card.empty;
+                }
+            }
+        }
+    }
+
+    TouchArea {
+        enabled: !root.card.empty;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component ThemePicker inherits Window {
+    in property <string> status: "";
+    in property <int> count: 0;
+    in-out property <int> selected: 0;
+    in-out property <string> pick-name: "";
+    in-out property <string> pick-variant: "";
+    in property <color> pick-bg: #0b0e14;
+    in property <color> pick-panel: #0f1218;
+    in property <color> pick-fg: #e6e8ee;
+    in property <color> pick-muted: #8a93a6;
+    in property <color> pick-border: #262d38;
+    in property <color> pick-accent: #f0b45f;
+    in property <color> pick-accent2: #7dcfff;
+    in property <color> pick-danger: #f7768e;
+    in property <string> pick-mono: "";
+    in property <[ThemeRow]> rows: [];
+
+    callback pick(int);
+    callback apply(int);
+    callback dismiss();
+
+    // 比例基准：随窗口高度缩放
+    property <length> base: root.height * 0.0155;
+    property <length> gap: root.height * 0.018;
+    property <length> card-h: root.height * 0.155;
+    property <length> cap-h: root.base * 2.1;
+
+    background: transparent;
+
+    // 压暗的桌面
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.bg.with-alpha(0.55);
+
+        TouchArea {
+            clicked => { root.dismiss(); }
+        }
+    }
+
+    // 画廊面板：88% × 90%
+    Rectangle {
+        x: root.width * 0.06;
+        y: root.height * 0.05;
+        width: root.width * 0.88;
+        height: root.height * 0.90;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.border;
+        border-radius: base * 0.9;
+
+        VerticalLayout {
+            padding: base * 1.1;
+            spacing: base * 0.7;
+
+            // ── 头部 ──
+            Rectangle {
+                height: base * 3.0;
+                background: transparent;
+
+                HorizontalLayout {
+                    spacing: base * 0.8;
+                    alignment: start;
+
+                    Text {
+                        text: Tr.en ? "Themes" : "主题";
+                        color: Theme.fg;
+                        font-family: Theme.display;
+                        font-size: base * 2.2;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: Tr.en
+                            ? "T cycle · arrows preview · Enter apply"
+                            : "T 轮换 · 方向键预览 · Enter 应用";
+                        color: Theme.muted;
+                        font-family: Theme.ui;
+                        font-size: base * 0.8;
+                        vertical-alignment: center;
+                    }
+
+                    Rectangle { horizontal-stretch: 1; background: transparent; }
+
+                    Text {
+                        text: Tr.en
+                            ? (root.count + " installed")
+                            : (root.count + " 套主题");
+                        color: Theme.muted;
+                        font-family: Theme.data;
+                        font-size: base * 0.75;
+                        vertical-alignment: center;
+                    }
+
+                    Rectangle {
+                        width: esc.width + base * 1.0;
+                        height: base * 1.7;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        border-radius: base * 0.35;
+                        background: transparent;
+
+                        esc := Text {
+                            x: base * 0.5;
+                            height: parent.height;
+                            text: "Esc";
+                            color: Theme.muted;
+                            font-family: Theme.data;
+                            font-size: base * 0.72;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.faint; }
+
+            // ── 主体：网格 + 详情 ──
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: gap;
+
+                // 主题网格
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: gap;
+
+                    for row[i] in root.rows : HorizontalLayout {
+                        height: card-h;
+                        spacing: gap;
+
+                        ThemeCardView {
+                            horizontal-stretch: 1;
+                            card: row.c0;
+                            selected: i * 4 + 0 == root.selected;
+                            base: root.base;
+                            cap-h: root.cap-h;
+                            clicked => { root.pick(i * 4 + 0); }
+                        }
+                        ThemeCardView {
+                            horizontal-stretch: 1;
+                            card: row.c1;
+                            selected: i * 4 + 1 == root.selected;
+                            base: root.base;
+                            cap-h: root.cap-h;
+                            clicked => { root.pick(i * 4 + 1); }
+                        }
+                        ThemeCardView {
+                            horizontal-stretch: 1;
+                            card: row.c2;
+                            selected: i * 4 + 2 == root.selected;
+                            base: root.base;
+                            cap-h: root.cap-h;
+                            clicked => { root.pick(i * 4 + 2); }
+                        }
+                        ThemeCardView {
+                            horizontal-stretch: 1;
+                            card: row.c3;
+                            selected: i * 4 + 3 == root.selected;
+                            base: root.base;
+                            cap-h: root.cap-h;
+                            clicked => { root.pick(i * 4 + 3); }
+                        }
+                    }
+
+                    Rectangle { vertical-stretch: 1; background: transparent; }
+                }
+
+                // 详情面板：32%（360–520px）
+                Rectangle {
+                    width: 32%;
+                    min-width: 360px;
+                    max-width: 520px;
+                    background: Theme.bg.with-alpha(0.55);
+                    border-width: 1px;
+                    border-color: Theme.faint;
+                    border-radius: base * 0.7;
+
+                    VerticalLayout {
+                        padding: base * 0.9;
+                        spacing: base * 0.7;
+
+                        // 大预览
+                        Rectangle {
+                            height: self.width * 0.5625;
+                            background: pick-bg;
+                            border-width: 1px;
+                            border-color: pick-border;
+                            border-radius: base * 0.5;
+                            clip: true;
+
+                            Rectangle {
+                                x: parent.width * 0.07;
+                                y: parent.height * 0.12;
+                                width: parent.width * 0.86;
+                                height: parent.height * 0.88;
+                                background: pick-panel;
+                                border-width: 1px;
+                                border-color: pick-border;
+                                border-radius: base * 0.25;
+
+                                // 顶栏
+                                Rectangle {
+                                    x: 0; y: 0;
+                                    width: parent.width;
+                                    height: parent.height * 0.11;
+                                    background: pick-panel;
+
+                                    Rectangle {
+                                        x: parent.width * 0.04;
+                                        y: parent.height * 0.4;
+                                        width: parent.width * 0.18;
+                                        height: Math.max(1px, parent.height * 0.14);
+                                        background: pick-accent;
+                                    }
+                                    Rectangle {
+                                        x: parent.width * 0.66;
+                                        y: parent.height * 0.4;
+                                        width: parent.width * 0.28;
+                                        height: Math.max(1px, parent.height * 0.12);
+                                        background: pick-muted;
+                                        opacity: 0.45;
+                                    }
+                                }
+
+                                // 观测轨
+                                Rectangle {
+                                    x: 0;
+                                    y: parent.height * 0.11;
+                                    width: parent.width * 0.25;
+                                    height: parent.height * 0.89;
+                                    background: pick-panel;
+                                    border-width: 1px;
+                                    border-color: pick-border;
+
+                                    Rectangle {
+                                        x: parent.width * 0.16;
+                                        y: parent.height * 0.10;
+                                        width: parent.width * 0.5;
+                                        height: Math.max(1px, parent.height * 0.04);
+                                        background: pick-accent;
+                                    }
+                                    Rectangle {
+                                        x: parent.width * 0.16;
+                                        y: parent.height * 0.24;
+                                        width: parent.width * 0.66;
+                                        height: Math.max(1px, parent.height * 0.03);
+                                        background: pick-fg;
+                                        opacity: 0.25;
+                                    }
+                                }
+
+                                // 工作区
+                                Rectangle {
+                                    x: parent.width * 0.25;
+                                    y: parent.height * 0.11;
+                                    width: parent.width * 0.75;
+                                    height: parent.height * 0.89;
+                                    background: pick-bg;
+
+                                    Rectangle {
+                                        x: parent.width * 0.06;
+                                        y: parent.height * 0.16;
+                                        width: parent.width * 0.40;
+                                        height: Math.max(1px, parent.height * 0.05);
+                                        background: pick-accent;
+                                    }
+                                    Rectangle {
+                                        x: parent.width * 0.06;
+                                        y: parent.height * 0.34;
+                                        width: parent.width * 0.62;
+                                        height: Math.max(1px, parent.height * 0.035);
+                                        background: pick-fg;
+                                        opacity: 0.28;
+                                    }
+                                    Rectangle {
+                                        x: parent.width * 0.06;
+                                        y: parent.height * 0.48;
+                                        width: parent.width * 0.50;
+                                        height: Math.max(1px, parent.height * 0.035);
+                                        background: pick-fg;
+                                        opacity: 0.18;
+                                    }
+                                }
+
+                                // 副驾浮层
+                                Rectangle {
+                                    x: parent.width * 0.60;
+                                    y: parent.height * 0.26;
+                                    width: parent.width * 0.34;
+                                    height: parent.height * 0.66;
+                                    background: pick-panel;
+                                    border-width: 1px;
+                                    border-color: pick-accent;
+                                    border-radius: base * 0.35;
+
+                                    Rectangle {
+                                        x: parent.width * 0.12;
+                                        y: parent.height * 0.14;
+                                        width: parent.width * 0.52;
+                                        height: Math.max(1px, parent.height * 0.06);
+                                        background: pick-accent;
+                                    }
+                                    Rectangle {
+                                        x: parent.width * 0.12;
+                                        y: parent.height * 0.34;
+                                        width: parent.width * 0.74;
+                                        height: Math.max(1px, parent.height * 0.05);
+                                        background: pick-fg;
+                                        opacity: 0.24;
+                                    }
+                                }
+                            }
+                        }
+
+                        // 名称
+                        HorizontalLayout {
+                            spacing: base * 0.5;
+                            alignment: start;
+
+                            Text {
+                                text: root.pick-name;
+                                color: Theme.fg;
+                                font-family: Theme.display;
+                                font-size: base * 1.55;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: root.pick-variant;
+                                color: Theme.muted;
+                                font-family: Theme.data;
+                                font-size: base * 0.72;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        // 色板
+                        Rectangle {
+                            height: base * 2.0;
+                            background: transparent;
+
+                            HorizontalLayout {
+                                spacing: base * 0.35;
+
+                                Rectangle { horizontal-stretch: 1; background: pick-bg; border-width: 1px; border-color: pick-border; border-radius: base * 0.25; }
+                                Rectangle { horizontal-stretch: 1; background: pick-panel; border-width: 1px; border-color: pick-border; border-radius: base * 0.25; }
+                                Rectangle { horizontal-stretch: 1; background: pick-border; border-radius: base * 0.25; }
+                                Rectangle { horizontal-stretch: 1; background: pick-muted; border-radius: base * 0.25; }
+                                Rectangle { horizontal-stretch: 1; background: pick-accent; border-radius: base * 0.25; }
+                                Rectangle { horizontal-stretch: 1; background: pick-accent2; border-radius: base * 0.25; }
+                                Rectangle { horizontal-stretch: 1; background: pick-fg; border-radius: base * 0.25; }
+                                Rectangle { horizontal-stretch: 1; background: pick-danger; border-radius: base * 0.25; }
+                            }
+                        }
+
+                        // 字体规格
+                        VerticalLayout {
+                            spacing: base * 0.25;
+
+                            Text {
+                                text: (Tr.en ? "Display  " : "显示字体  ") + Theme.display;
+                                color: Theme.muted;
+                                font-family: Theme.ui;
+                                font-size: base * 0.75;
+                            }
+                            Text {
+                                text: (Tr.en ? "UI  " : "界面字体  ") + Theme.ui;
+                                color: Theme.muted;
+                                font-family: Theme.ui;
+                                font-size: base * 0.75;
+                            }
+                            Text {
+                                text: (Tr.en ? "Data  " : "数据字体  ") + root.pick-mono;
+                                color: Theme.muted;
+                                font-family: Theme.data;
+                                font-size: base * 0.75;
+                            }
+                        }
+
+                        // 排版样例
+                        Rectangle {
+                            vertical-stretch: 1;
+                            background: Theme.panel;
+                            border-width: 1px;
+                            border-color: Theme.faint;
+                            border-radius: base * 0.5;
+                            clip: true;
+
+                            VerticalLayout {
+                                padding: base * 0.8;
+                                spacing: base * 0.2;
+
+                                Text {
+                                    text: Tr.en ? "Observatory" : "观测 AOS";
+                                    color: Theme.fg;
+                                    font-family: Theme.display;
+                                    font-size: base * 1.35;
+                                    font-weight: 600;
+                                }
+                                Text {
+                                    text: Tr.en
+                                        ? "Agent working · 00:42 · queue 2"
+                                        : "智能体工作中 · 00:42 · 队列 2";
+                                    color: Theme.muted;
+                                    font-family: Theme.ui;
+                                    font-size: base * 0.78;
+                                }
+                                Text {
+                                    text: "TOKENS ↑12.4k  ↓3.8k   ¥0.42 / ¥5.00";
+                                    color: Theme.muted;
+                                    font-family: Theme.data;
+                                    font-size: base * 0.72;
+                                }
+                            }
+                        }
+
+                        // 操作
+                        HorizontalLayout {
+                            spacing: base * 0.5;
+
+                            Rectangle {
+                                height: base * 2.6;
+                                horizontal-stretch: 1;
+                                background: pick-accent;
+                                border-radius: base * 0.5;
+
+                                Text {
+                                    text: Tr.en ? "Apply" : "应用";
+                                    color: pick-bg;
+                                    font-family: Theme.ui;
+                                    font-size: base * 0.82;
+                                    font-weight: 600;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    width: parent.width;
+                                    height: parent.height;
+                                }
+
+                                TouchArea {
+                                    clicked => { root.apply(root.selected); }
+                                }
+                            }
+
+                            Rectangle {
+                                height: base * 2.6;
+                                width: base * 4.2;
+                                background: transparent;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                border-radius: base * 0.5;
+
+                                Text {
+                                    text: Tr.en ? "Close" : "关闭";
+                                    color: Theme.muted;
+                                    font-family: Theme.ui;
+                                    font-size: base * 0.82;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    width: parent.width;
+                                    height: parent.height;
+                                }
+
+                                TouchArea {
+                                    clicked => { root.dismiss(); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── 底部提示 ──
+            Rectangle {
+                height: base * 1.6;
+                background: transparent;
+
+                HorizontalLayout {
+                    spacing: base * 0.9;
+
+                    Text {
+                        text: root.status == ""
+                            ? (Tr.en
+                                ? "← → ↑ ↓  SELECT      T  CYCLE      ENTER  APPLY      ESC  CLOSE"
+                                : "← → ↑ ↓ 选择      T 轮换      ENTER 应用      ESC 关闭")
+                            : root.status;
+                        color: root.status == "" ? Theme.muted : Theme.danger;
+                        font-family: Theme.data;
+                        font-size: base * 0.72;
+                        vertical-alignment: center;
+                    }
+
+                    Rectangle { horizontal-stretch: 1; background: transparent; }
+
+                    Text {
+                        text: Tr.en ? "community themes: aos-theme install <git-url>" : "社区主题：aos-theme install <git-url>";
+                        color: Theme.muted;
+                        font-family: Theme.data;
+                        font-size: base * 0.68;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}

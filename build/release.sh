@@ -22,7 +22,8 @@ mkdir -p "$OUT"
 
 echo "== 1/4 构建并推送 $IMAGE =="
 IMAGE="$REGISTRY/$REPO" TAG="$TAG" ENGINE="$ENGINE" "$ROOT/build/build-image.sh"
-"$ENGINE" push "$IMAGE"
+"$ENGINE" push --tls-verify=false "$IMAGE"
+"$ENGINE" push --tls-verify=false "$REGISTRY/$REPO:latest"
 
 echo "== 2/4 构建安装 ISO =="
 sudo IMAGE="$IMAGE" ENGINE="$ENGINE" OUT="$OUT/iso" "$ROOT/build/build-iso.sh"

@@ -3,11 +3,12 @@
 // 全屏 eDEX-UI tron 场景：网格、扫描线、上下装饰线，
 // 居中认证面板用双层描边与四角角标收束视线。
 
-import { Theme, CornerBrackets, GridBackdrop, Scanlines } from "../../aos-shell-kit/ui/theme.slint";
+import { Theme, Tr, CornerBrackets, GridBackdrop, Scanlines } from "../../aos-shell-kit/ui/theme.slint";
+export { Theme, Tr }
 
 export component Lock inherits Window {
     in property <string> masked: "";
-    in property <string> status: "请输入密码";
+    in property <string> status: Tr.en ? "Enter password" : "请输入密码";
     in property <bool> error: false;
     in property <string> user: "";
 
@@ -49,7 +50,7 @@ export component Lock inherits Window {
                 padding-right: 20px;
 
                 Text {
-                    text: "AOS :: SECURE SESSION";
+                    text: Tr.en ? "AOS :: SECURE SESSION" : "AOS :: 安全会话";
                     color: Theme.muted;
                     font-family: Theme.mono;
                     font-size: 10px;
@@ -60,7 +61,7 @@ export component Lock inherits Window {
                 }
 
                 Text {
-                    text: "TRON // LOCK";
+                    text: Tr.en ? "TRON // LOCK" : "TRON // 锁定";
                     color: Theme.accent-dim;
                     font-family: Theme.mono;
                     font-size: 10px;
@@ -112,7 +113,7 @@ export component Lock inherits Window {
                 spacing: 12px;
 
                 Text {
-                    text: "// AOS LOCKED";
+                    text: Tr.en ? "// AOS LOCKED" : "// AOS 已锁定";
                     color: Theme.accent-strong;
                     font-family: Theme.mono;
                     font-size: 13px;
@@ -158,7 +159,7 @@ export component Lock inherits Window {
                 }
 
                 Text {
-                    text: "[ENTER] UNLOCK    [BACKSPACE] DELETE";
+                    text: Tr.en ? "[ENTER] UNLOCK    [BACKSPACE] DELETE" : "[ENTER] 解锁    [BACKSPACE] 删除";
                     color: Theme.muted;
                     font-family: Theme.mono;
                     font-size: 10px;

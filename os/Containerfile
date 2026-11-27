@@ -6,9 +6,12 @@
 # 构建：build/build-image.sh
 # 产物：aos-os:<tag>，可用 bootc-image-builder 转成 qcow2/raw/iso
 
-FROM quay.io/fedora/fedora-bootc:44
+# 基础镜像可用 --build-arg AOS_BASE=localhost/fedora-bootc:44 指向本地副本，
+# 避免国内网络反复拉取 quay.io 超时。
+ARG AOS_BASE=quay.io/fedora/fedora-bootc:44
+FROM ${AOS_BASE}
 
-ARG AOS_VERSION=0.1
+ARG AOS_VERSION=1.1
 ARG AOS_CHANNEL=rolling
 
 LABEL org.opencontainers.image.title="AOS" \
@@ -28,32 +31,113 @@ RUN set -euo pipefail; \
     dnf clean all; \
     rm -rf /tmp/aos /var/cache/dnf
 
+# 1.5 Broadcom Wi-Fi（MacBook Air 2013–2017 的 BCM4360）
+# RPM Fusion 只有 akmod，没有匹配当前内核的预编译 kmod，所以构建时编译一次，
+# 把 wl.ko 固化进 /usr/lib/modules/<kver>/extra；内核升级随系统镜像一起发布。
+# 编译工具链与 kernel-devel 用完即删，不留在运行时镜像里。
+RUN set -euo pipefail; \
+    rm -rf /var/cache/libdnf5 /var/cache/dnf /var/lib/dnf; \
+    KVER=$(rpm -q kernel --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' | head -1); \
+    dnf -y --nogpgcheck install \
+      https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm \
+      https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm >/dev/null; \
+    dnf -y install akmod-wl kernel-devel-"$KVER" gcc make >/dev/null; \
+    mkdir -p /var/lib/akmods; \
+    akmods --force --kernels "$KVER"; \
+    test -f /usr/lib/modules/"$KVER"/extra/wl/wl.ko.xz; \
+    dnf -y remove akmod-wl akmods kernel-devel gcc make >/dev/null; \
+    systemctl disable akmods.service 2>/dev/null || true; \
+    dnf clean all; \
+    rm -rf /var/lib/akmods /var/cache/akmods /var/cache/dnf
+
+# 1.55 触摸面板取证工具
+# 这台目标机（HUAWEI DRR-WXX）的触摸是 ACPI\GXTS7986（Goodix GT7986U / Berlin B），
+# Fedora 内核既没有编译 goodix_berlin，hid-goodix-spi 的参数也对不上。
+# aos-touchprobe 直接通过 spidev 只读面板寄存器，配合 aos-hwdiag 把证据落盘到 ESP，
+# 用来确定驱动参数，而不是反复盲试。
+COPY os/touch/ /tmp/aos/touch/
+RUN set -euo pipefail; \
+    dnf -y install gcc >/dev/null; \
+    mkdir -p /usr/libexec/aos; \
+    gcc -O2 -Wall -Wextra -o /usr/libexec/aos/aos-touchprobe /tmp/aos/touch/aos-touchprobe.c; \
+    chmod 0755 /usr/libexec/aos/aos-touchprobe; \
+    dnf -y remove gcc >/dev/null; \
+    dnf clean all; \
+    rm -rf /tmp/aos /var/cache/dnf
+
+# 1.6 Goodix GT7986U 触摸驱动补丁
+# 目标机（HUAWEI DRR-WXX）把复位/供电线放在 ACPI _CRS 的 GpioIo 里、没有 _DSD，
+# 上游 hid-goodix-spi 因此从不驱动它们，面板一直无响应（SPI 全 0）。这里在构建期
+# 编译打过补丁的 in-tree 驱动到 extra/，用 modprobe install 规则强制优先加载；
+# 同时生成 MOK 密钥签名（Secure Boot 下需一次性 mokutil --import 才能加载）。
+COPY os/touch/hid-goodix-spi.c /tmp/aos/touch/
+RUN set -euo pipefail; \
+    KVER=$(rpm -q kernel --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' | head -1); \
+    dnf -y install kernel-devel-"$KVER" gcc make elfutils-libelf-devel openssl >/dev/null; \
+    mkdir -p /tmp/aos/kmod /etc/pki/aos; \
+    cp /tmp/aos/touch/hid-goodix-spi.c /tmp/aos/kmod/; \
+    printf 'obj-m := hid-goodix-spi.o\n' > /tmp/aos/kmod/Makefile; \
+    make -C /usr/src/kernels/"$KVER" M=/tmp/aos/kmod modules >/dev/null; \
+    openssl req -new -x509 -newkey rsa:2048 -nodes -days 3650 \
+      -subj "/CN=AOS Secure Boot Module Signing/" \
+      -keyout /tmp/aos/mok.key -out /tmp/aos/mok.crt >/dev/null 2>&1; \
+    if [ -x /usr/src/kernels/"$KVER"/scripts/sign-file ]; then \
+      /usr/src/kernels/"$KVER"/scripts/sign-file sha256 /tmp/aos/mok.key /tmp/aos/mok.crt \
+        /tmp/aos/kmod/hid-goodix-spi.ko; \
+    fi; \
+    install -D -m 0644 /tmp/aos/kmod/hid-goodix-spi.ko \
+      /usr/lib/modules/"$KVER"/extra/hid-goodix-spi.ko; \
+    openssl x509 -in /tmp/aos/mok.crt -outform DER -out /etc/pki/aos/aos-mok.der; \
+    printf 'install hid_goodix_spi /sbin/insmod /usr/lib/modules/%s/extra/hid-goodix-spi.ko\n' \
+      "$KVER" > /etc/modprobe.d/aos-goodix.conf; \
+    depmod -a "$KVER" || true; \
+    dnf -y remove gcc make kernel-devel elfutils-libelf-devel openssl >/dev/null; \
+    rm -rf /tmp/aos/mok.key /tmp/aos/mok.crt /tmp/aos/kmod; \
+    dnf clean all
+
+# 1.65 mise：Fedora 仓库尚未打包，取官方 CDN 的固定版本（比 GitHub 资产小且快）# MISE_URL 可覆盖为内网镜像/本地 HTTP 源，用于 CDN 限速时救急
+ARG MISE_VERSION=2026.11.9
+ARG MISE_URL=
+RUN set -euo pipefail; \
+    url="${MISE_URL:-https://mise.jdx.dev/v${MISE_VERSION}/mise-v${MISE_VERSION}-linux-x64.tar.xz}"; \
+    curl -fsSL "$url" -o /tmp/mise.tar.xz; \
+    tar -xJf /tmp/mise.tar.xz -C /tmp mise/bin/mise; \
+    install -m 0755 /tmp/mise/bin/mise /usr/local/bin/mise; \
+    rm -rf /tmp/mise /tmp/mise.tar.xz; \
+    /usr/local/bin/mise --version
+
 # 2. 交互层二进制（由 build/build-shell.sh 生成到 build/shell/）
 COPY build/shell/ /usr/libexec/aos/
+# 固定版本的 OpenCode 引擎（由 build/fetch-opencode.sh 下载并校验）
+COPY build/opencode/ /usr/libexec/aos/vendor/opencode/
 RUN set -euo pipefail; \
-    chmod 0755 /usr/libexec/aos/*; \
-    for bin in aos-comp aos-shell-bar aos-hud aos-launcher aos-notifyd aos-lock aos-agent-panel aos-idle aos-capture aos-clipboard aos-control aos-menu aos-welcome aos-agentd aos-agent-chat aos-crash aos-skills aos-update aos-security; do \
+    chmod 0755 /usr/libexec/aos/* /usr/libexec/aos/vendor/opencode/opencode; \
+    for bin in aos-comp aos-shell-bar aos-hud aos-launcher aos-notifyd aos-lock aos-agent-panel aos-agent-console aos-idle aos-capture aos-clipboard aos-control aos-glance aos-menu aos-theme aos-welcome aos-agentd aos-agent-chat aos-crash aos-skills aos-update aos-security aos-dev aos-ime aos-share aos-tailscale aos-remote aos-webapp; do \
       ln -sf "/usr/libexec/aos/$bin" "/usr/bin/$bin"; \
-    done
+    done; \
+    ln -sf /usr/libexec/aos/vendor/opencode/opencode /usr/bin/opencode
 
-# 2.5 Skills 仓库（aos-skills 从这里列出与安装）
+# 2.5 Skills 仓库（aos-skills 从这里列出与安装）与主题包
 COPY skills/ /usr/share/aos/skills/
+COPY themes/ /usr/share/aos/themes/
 
 # 3. AOS 系统层文件（/etc、/usr 覆盖）
 # 同时修正账号库权限：useradd 在构建环境里会把 passwd/group 改写成 0600，
 # 这会让普通用户查不到自己，进而导致会话 D-Bus 启动失败。
 COPY os/rootfs/ /
 RUN set -euo pipefail; \
-    chmod 0755 /usr/libexec/aos/aos-session /usr/libexec/aos/aos-firstboot; \
+    chmod 0755 /usr/libexec/aos/aos-session /usr/libexec/aos/aos-firstboot /usr/libexec/aos/aos-dev /usr/libexec/aos/aos-ime /usr/libexec/aos/aos-share /usr/libexec/aos/aos-tailscale /usr/libexec/aos/aos-remote /usr/libexec/aos/aos-webapp /usr/libexec/aos/aos-opencode /usr/libexec/aos/aos-hwdiag; \
     getent passwd greeter >/dev/null || useradd --system --home-dir /var/lib/greetd --shell /usr/sbin/nologin greeter; \
     chmod 0644 /etc/passwd /etc/group; \
     chmod 0000 /etc/shadow /etc/gshadow; \
     systemctl enable greetd.service; \
     systemctl enable seatd.service; \
     systemctl enable firewalld.service; \
+    systemctl enable tailscaled.service; \
     systemctl enable aos-update-check.timer; \
     systemctl disable sshd.service; \
     systemctl enable aos-firstboot.service; \
+    systemctl enable aos-hwdiag.service; \
     systemctl set-default graphical.target; \
     chmod 0644 /etc/passwd /etc/group; \
     chmod 0000 /etc/shadow /etc/gshadow
