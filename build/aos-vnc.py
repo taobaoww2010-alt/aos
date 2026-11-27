@@ -5,19 +5,41 @@
   python3 aos-vnc.py shot <host:port> <out.png>
   python3 aos-vnc.py type <host:port> <text>   # \\n 表示回车
 """
+import os
 import socket
 import struct
+import subprocess
 import sys
 import time
 
 from PIL import Image
 
 ENTER = 0xFF0D
+AUTH_VNC = 2
+
+
+def _des_response(password, challenge):
+    """VNC 认证：密码补零到 8 字节、逐字节比特反转后当 DES 密钥加密挑战值。"""
+    key = password.encode("latin-1")[:8].ljust(8, b"\x00")
+    reversed_key = bytes(int(f"{b:08b}"[::-1], 2) for b in key)
+    out = subprocess.run(
+        [
+            "openssl", "enc", "-des-ecb", "-nopad",
+            "-K", reversed_key.hex(),
+            "-provider", "legacy", "-provider", "default",
+        ],
+        input=challenge,
+        capture_output=True,
+        check=True,
+    )
+    return out.stdout
 
 
 class Rfb:
-    def __init__(self, host, port):
-        self.sock = socket.create_connection((host, port), timeout=10)
+    def __init__(self, host, port, password=None):
+        self.password = password
+        self.timeout = float(os.environ.get("AOS_VNC_TIMEOUT", "15"))
+        self.sock = socket.create_connection((host, port), timeout=self.timeout)
         self._handshake()
 
     def _recv(self, n):
@@ -39,9 +61,11 @@ class Rfb:
             reason_len = struct.unpack(">I", self._recv(4))[0]
             raise RuntimeError(self._recv(reason_len).decode(errors="replace"))
         types = self._recv(n)
-        if 1 not in types:
+        if AUTH_VNC not in types or not self.password:
             raise RuntimeError(f"服务端要求认证，支持类型 {list(types)}")
-        self.sock.sendall(bytes([1]))
+        self.sock.sendall(bytes([AUTH_VNC]))
+        challenge = self._recv(16)
+        self.sock.sendall(_des_response(self.password, challenge))
         result = struct.unpack(">I", self._recv(4))[0]
         if result != 0:
             raise RuntimeError(f"认证失败: {result}")
@@ -106,7 +130,7 @@ class Rfb:
 def main():
     mode, addr = sys.argv[1], sys.argv[2]
     host, port = addr.split(":")
-    rfb = Rfb(host, int(port))
+    rfb = Rfb(host, int(port), password=os.environ.get("AOS_VNC_PASS"))
     if mode == "shot":
         rfb.shot(sys.argv[3])
         print(f"saved {sys.argv[3]} ({rfb.w}x{rfb.h})")

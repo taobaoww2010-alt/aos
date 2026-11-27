@@ -12,8 +12,8 @@ use crate::state::{detail, stage, Shared};
 use crate::win;
 
 pub const ISO_URL: &str = "https://www.daoyi.xin/downloads/aos/aos-1.1.iso";
-pub const ISO_SIZE: u64 = 4_003_938_304;
-pub const ISO_SHA: &str = "b5e10d9983630bbcc69454316041a2e60ca169b386d102a52bd490e526c74fa2";
+pub const ISO_SIZE: u64 = 4_050_550_784;
+pub const ISO_SHA: &str = "f151cdb0169474b1640f3178e41ed3847618c085455a38b69e3371e5a78025bd";
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 

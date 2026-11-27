@@ -535,7 +535,12 @@ struct BlsEntry {
 fn sanitize_options(options: &str, luks_uuid: Option<&str>) -> String {
     let mut parts: Vec<String> = options
         .split_whitespace()
-        .filter(|p| *p != "rhgb" && !p.starts_with("loglevel=") && !p.starts_with("plymouth.enable="))
+        .filter(|p| {
+            *p != "rhgb"
+                && *p != "nomodeset"
+                && !p.starts_with("loglevel=")
+                && !p.starts_with("plymouth.enable=")
+        })
         .map(str::to_string)
         .collect();
     if !parts.iter().any(|p| p == "quiet") {
@@ -549,19 +554,7 @@ fn sanitize_options(options: &str, luks_uuid: Option<&str>) -> String {
             parts.push(format!("rd.luks.uuid={uuid}"));
         }
     }
-    // live 环境需要 nomodeset 才能出图（部分 Intel Xe 笔记本 KMS 不可用），
-    // 把这个参数带到安装后的系统，否则首启会黑屏。
-    if live_uses_nomodeset() && !parts.iter().any(|p| p == "nomodeset") {
-        parts.push("nomodeset".to_string());
-    }
     parts.join(" ")
-}
-
-/// live 内核命令行里是否带了 nomodeset。
-fn live_uses_nomodeset() -> bool {
-    fs::read_to_string("/proc/cmdline")
-        .map(|c| c.split_whitespace().any(|a| a == "nomodeset"))
-        .unwrap_or(false)
 }
 
 /// 改写 BLS 条目的根 UUID，并规范化加密解锁相关的命令行。

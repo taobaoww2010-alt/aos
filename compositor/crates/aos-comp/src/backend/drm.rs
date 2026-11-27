@@ -67,6 +67,21 @@ struct Gpu {
     outputs: HashMap<crtc::Handle, DrmOutput>,
 }
 
+/// 判断 DRM 节点是否由 simpledrm 这类软件帧缓冲驱动提供。
+///
+/// 这类节点只能被动显示内核已画好的内容，没有 GBM 与渲染能力，
+/// 用它初始化必然失败，所以设备选择阶段要跳过。
+fn is_software_drm(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    let link = Path::new("/sys/class/drm").join(name).join("device/driver");
+    std::fs::read_link(link)
+        .ok()
+        .and_then(|target| target.file_name().map(|driver| driver == "simpledrm"))
+        .unwrap_or(false)
+}
+
 /// DRM 后端
 pub struct DrmBackend {
     session: LibSeatSession,
@@ -111,6 +126,13 @@ impl DrmBackend {
     ) -> anyhow::Result<()> {
         if self.gpu.is_some() {
             debug!(?path, "已有 GPU，跳过额外设备");
+            return Ok(());
+        }
+
+        // simpledrm 由内核的 software framebuffer 提供，没有 GBM/渲染能力；
+        // 一旦选中它会初始化失败并导致全黑，必须让位给真正的显卡。
+        if is_software_drm(path) {
+            info!(?path, "跳过软件帧缓冲设备");
             return Ok(());
         }
 
