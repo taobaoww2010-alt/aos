@@ -1,0 +1,228 @@
+// AOS 首启安装向导（Slint / DRM-KMS 软件渲染）
+//
+// 语法惯例对齐 reference/installer-v1/gui/ui/main.slint（164 已验证可编译）：
+// - ScrollView / LineEdit 从 std-widgets.slint 导入；
+// - LineEdit 的 input-type 枚举为 InputType；
+// - 不用字符串插值（tab 序号由 Rust 侧预格式化进 tabs 模型）。
+
+import { ScrollView, LineEdit } from "std-widgets.slint";
+
+export struct RowItem {
+    label: string,
+    value: string,
+    kind: int, // 0 cycle 1 text 2 secret 3 toggle 4 static
+}
+
+export struct StepItem {
+    name: string,
+    glyph: string,
+    tone: color,
+}
+
+component NavButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> accent;
+    callback clicked();
+    width: bt.preferred-width + 30px;
+    height: 38px;
+    border-radius: 6px;
+    background: accent ? #7aa2f7 : #2a2f45;
+    bt := Text {
+        text: root.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: accent ? #1a1b26 : #c0caf5;
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component TabButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> done;
+    callback clicked();
+    width: tt.preferred-width + 22px;
+    height: 32px;
+    border-radius: 6px;
+    background: active ? #2a2f45 : transparent;
+    tt := Text {
+        text: root.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: active ? #7dcfff : (done ? #9ece6a : #565f89);
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "AOS 首启安装向导";
+    preferred-width: 840px;
+    preferred-height: 600px;
+    background: #1a1b26;
+
+    in property <int> view; // 0 wizard 1 confirm 2 installing 3 done 4 failed
+    in property <[string]> tabs;
+    in property <int> tab;
+    in property <[RowItem]> rows;
+    in property <[string]> summary;
+    in property <[StepItem]> steps;
+    in property <string> progress;
+    in property <string> log-text;
+    in property <string> heading;
+    in property <string> note;
+    in property <string> hint;
+    in property <string> error-text;
+    in property <string> result-title;
+    in property <string> result-text;
+    in property <string> primary-label;
+    in property <string> secondary-label;
+    in property <bool> show-primary;
+    in property <bool> show-secondary;
+
+    callback tab-clicked(int);
+    callback row-adjust(int, int);
+    callback row-edit(int, string);
+    callback row-commit(int, string);
+    callback primary();
+    callback secondary();
+
+    VerticalLayout {
+        padding: 20px;
+        spacing: 14px;
+
+        HorizontalLayout {
+            spacing: 6px;
+            for t[idx] in root.tabs: TabButton {
+                text: t;
+                active: root.view == 0 && root.tab == idx;
+                done: root.view == 0 && root.tab > idx;
+                clicked => { root.tab-clicked(idx); }
+            }
+        }
+
+        if root.view == 0 || root.view == 1 || root.view == 4: Text {
+            text: root.heading;
+            color: #c0caf5;
+            font-size: 20px;
+        }
+
+        // 向导表单
+        if root.view == 0: ScrollView {
+            VerticalLayout {
+                width: parent.width;
+                spacing: 8px;
+                for r[i] in root.rows: HorizontalLayout {
+                    spacing: 10px;
+                    height: 40px;
+                    Text { text: r.label; color: #565f89; width: 150px; vertical-alignment: center; }
+                    if r.kind == 0 || r.kind == 3: HorizontalLayout {
+                        spacing: 6px;
+                        horizontal-stretch: 1;
+                        Rectangle {
+                            width: 32px;
+                            height: 32px;
+                            border-radius: 4px;
+                            background: #2a2f45;
+                            Text { text: "◂"; horizontal-alignment: center; vertical-alignment: center; color: #bb9af7; }
+                            TouchArea {
+                                clicked => { root.row-adjust(i, -1); }
+                            }
+                        }
+                        Text { text: r.value; color: #9dade6; horizontal-stretch: 1; vertical-alignment: center; }
+                        Rectangle {
+                            width: 32px;
+                            height: 32px;
+                            border-radius: 4px;
+                            background: #2a2f45;
+                            Text { text: "▸"; horizontal-alignment: center; vertical-alignment: center; color: #bb9af7; }
+                            TouchArea {
+                                clicked => { root.row-adjust(i, 1); }
+                            }
+                        }
+                    }
+                    if r.kind == 1: ti := LineEdit {
+                        text: r.value;
+                        placeholder-text: "点击输入";
+                        horizontal-stretch: 1;
+                        edited => { root.row-edit(i, ti.text); }
+                        accepted => { root.row-commit(i, ti.text); }
+                    }
+                    if r.kind == 2: pi := LineEdit {
+                        text: r.value;
+                        input-type: InputType.password;
+                        placeholder-text: "点击输入";
+                        horizontal-stretch: 1;
+                        edited => { root.row-edit(i, pi.text); }
+                        accepted => { root.row-commit(i, pi.text); }
+                    }
+                    if r.kind == 4: Text {
+                        text: r.value;
+                        color: #565f89;
+                        font-size: 12px;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        // 确认页
+        if root.view == 1: VerticalLayout {
+            spacing: 6px;
+            for line in root.summary: Text { text: line; color: #c0caf5; }
+            Text { text: root.note; color: #9ece6a; wrap: word-wrap; }
+        }
+
+        // 执行 / 失败
+        if root.view == 2 || root.view == 4: VerticalLayout {
+            spacing: 4px;
+            for s in root.steps: HorizontalLayout {
+                spacing: 10px;
+                Text { text: s.glyph; color: s.tone; width: 22px; }
+                Text { text: s.name; color: #c0caf5; }
+            }
+            Text { text: root.progress; color: #7dcfff; font-size: 16px; }
+            ScrollView {
+                height: 170px;
+                Text {
+                    text: root.log-text;
+                    color: #565f89;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    width: parent.width;
+                }
+            }
+            if root.view == 4: Text { text: root.error-text; color: #f7768e; wrap: word-wrap; }
+        }
+
+        // 完成
+        if root.view == 3: VerticalLayout {
+            alignment: center;
+            spacing: 10px;
+            Text { text: root.result-title; color: #9ece6a; font-size: 26px; horizontal-alignment: center; }
+            Text { text: root.result-text; color: #c0caf5; wrap: word-wrap; horizontal-alignment: center; }
+        }
+
+        HorizontalLayout {
+            spacing: 10px;
+            Text { text: root.hint; color: #565f89; vertical-alignment: center; horizontal-stretch: 1; }
+            Text { text: root.error-text; color: #e0af68; visible: root.view == 0; vertical-alignment: center; }
+            NavButton {
+                text: root.secondary-label;
+                accent: false;
+                visible: root.show-secondary;
+                clicked => { root.secondary(); }
+            }
+            NavButton {
+                text: root.primary-label;
+                accent: true;
+                visible: root.show-primary;
+                clicked => { root.primary(); }
+            }
+        }
+    }
+}

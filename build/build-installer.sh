@@ -19,7 +19,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-IMAGE=${IMAGE:-127.0.0.1:5000/aos/os:latest}
+IMAGE=${IMAGE:-127.0.0.1:5000/aos/os:1.1}
 OUT=${OUT:-$ROOT/build/output/installer}
 WORK=${WORK:-/var/tmp/aos-live}
 ENGINE=${ENGINE:-podman}
@@ -43,6 +43,36 @@ if [[ $OUTPUT == iso ]]; then
   MINLIVE=1
 fi
 
+# P0 防呆：华为 ADL-P 真机缺 i915 DMC/GuC 固件会开机黑屏（failure #5）。
+# 固件修复曾只在工作区、未进 base.list，任何干净检出都会静默产出黑屏镜像。
+# 出包前硬断言，宁可构建失败也不能再让缺固件的镜像流到真机。
+grep -qE '^[[:space:]]*intel-gpu-firmware[[:space:]]*$' "$ROOT/os/packages/base.list" || {
+  echo "致命：os/packages/base.list 缺少 intel-gpu-firmware，拒绝出包（真机会黑屏）" >&2
+  exit 1
+}
+
+# 每次出包写一份指纹，出问题时先看它，不用再靠时间戳反推用的是哪个镜像/内核。
+write_release() {
+  local iso=$OUT/$ISO_NAME
+  [[ -f $iso ]] || return 0
+  local kernel digest
+  kernel=$(zstd -dc "$IMAGES_DIR/boot.tar.zst" 2>/dev/null | tar -t 2>/dev/null \
+    | grep -oE 'vmlinuz-[0-9][^/]*' | head -1 | sed 's/^vmlinuz-//')
+  digest=$(podman image inspect --format '{{.Digest}}' "$IMAGE" 2>/dev/null || echo unknown)
+  cat > "$OUT/release.json" <<EOF
+{
+  "iso": "$ISO_NAME",
+  "sha256": "$(sha256sum "$iso" | awk '{print $1}')",
+  "git_commit": "${GIT_COMMIT:-unknown}",
+  "image": "$IMAGE",
+  "image_digest": "$digest",
+  "kernel": "${kernel:-unknown}",
+  "built_at": "$(date -Is)"
+}
+EOF
+  echo "指纹：$OUT/release.json"
+}
+
 if [[ $EUID -ne 0 ]]; then
   echo "请用 root 运行：sudo $0" >&2
   exit 1
@@ -52,18 +82,20 @@ mkdir -p "$OUT" "$WORK"
 
 log() { echo "== $* =="; }
 
-# 1. 安装器二进制（Rust TUI + Slint GUI）
+# 1. 安装器二进制（v1 遗留：Rust TUI + Slint GUI）
+# v2 的 installer/ 工作区只有 core/setup/winboot，没有 aos-installer；
+# USB ISO 属 v1 路径，源码已归档到 reference/installer-v1/（v1 归档失效时整段删除）。
 INSTALLER=$WORK/aos-installer
 INSTALLER_GUI=$WORK/aos-installer-gui
 if [[ $SKIP_INSTALLER_BUILD == 1 && -x $INSTALLER && -x $INSTALLER_GUI ]]; then
   echo "复用已有安装器 $INSTALLER / $INSTALLER_GUI"
 else
-  log "1/8 构建安装器（TUI + GUI）"
+  log "1/8 构建 v1 安装器（TUI + GUI，源码取 reference/installer-v1）"
   mkdir -p "$WORK/cargo"
   # 国内网络直连 crates.io 静态下载经常超时，允许用镜像源覆盖
   CARGO_MIRROR=${CARGO_MIRROR:-https://mirrors.ustc.edu.cn/crates.io-index/}
   "$ENGINE" run --rm -e "CARGO_MIRROR=$CARGO_MIRROR" \
-    -v "$ROOT/installer:/src:z" -v "$WORK:/out:z" -v "$WORK/cargo:/tmp/cargo:z" -w /src "$RUST_IMAGE" \
+    -v "$ROOT/reference/installer-v1:/src:z" -v "$WORK:/out:z" -v "$WORK/cargo:/tmp/cargo:z" -w /src "$RUST_IMAGE" \
     bash -c 'set -e
       dnf -y install cargo gcc gcc-c++ pkgconf-pkg-config \
         libseat-devel libinput-devel libdrm-devel libxkbcommon-devel \
@@ -148,6 +180,36 @@ if [[ $OUTPUT == iso ]]; then
   for f in root.img.zst esp.tar.zst boot.tar.zst; do
     [[ -s $IMAGES_DIR/$f ]] || { echo "缺少 $IMAGES_DIR/$f，先运行 build-root-image.sh" >&2; exit 1; }
   done
+  # 载荷必须来自本次指定的镜像。曾经出现过 IMAGES_DIR 里是旧载荷、IMAGE 是新镜像，
+  # 结果把 7.3.5 的内核打进了标称 7.3.4 的包，真机黑屏。这里硬对内核版本。
+  want_kernel=$(podman run --rm "$IMAGE" rpm -q kernel --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' 2>/dev/null | head -1)
+  have_kernel=$(zstd -dc "$IMAGES_DIR/boot.tar.zst" 2>/dev/null | tar -t 2>/dev/null \
+    | grep -oE 'vmlinuz-[0-9][^/]*' | head -1 | sed 's/^vmlinuz-//')
+  if [[ -z $want_kernel ]]; then
+    echo "读不到镜像 $IMAGE 的内核版本（镜像不存在或 podman 不可用）" >&2
+    exit 1
+  fi
+  if [[ -z $have_kernel ]]; then
+    echo "载荷 $IMAGES_DIR/boot.tar.zst 里没有内核，先跑 build/build-root-image.sh" >&2
+    exit 1
+  fi
+  if [[ $want_kernel != "$have_kernel" ]]; then
+    echo "载荷内核 $have_kernel 与镜像内核 $want_kernel 不一致：先跑 build/build-root-image.sh 重新生成载荷" >&2
+    exit 1
+  fi
+  # 载荷指纹：images/payload.json 记录这批文件由哪个镜像构建。镜像重建过、载荷没重跑时，
+  # 内核版本可能相同（都是 7.3.4），只有镜像 ID 能识破，否则会把旧界面打进新包。
+  # 用 ID 而不是 digest：载荷用 rootful podman 构建、镜像用 rootless 构建，两边的
+  # `.Digest` 表示不同，`.Id`（config 摘要）才是同一个。
+  if [[ -f $IMAGES_DIR/payload.json ]]; then
+    payload_id=$(sed -n 's/.*"image_id": *"\([^"]*\)".*/\1/p' "$IMAGES_DIR/payload.json")
+    want_id=$(podman image inspect --format '{{.Id}}' "$IMAGE" 2>/dev/null || echo unknown)
+    if [[ -n $payload_id && $payload_id != unknown && $want_id != unknown && $payload_id != "$want_id" ]]; then
+      echo "载荷来自镜像 $payload_id，与 $IMAGE（$want_id）不一致：先跑 build/build-root-image.sh 重新生成载荷" >&2
+      exit 1
+    fi
+  fi
+  echo "内核 $have_kernel（与镜像一致）"
   echo "根镜像 $(du -h "$IMAGES_DIR/root.img.zst" | cut -f1)，ESP 包 $(du -h "$IMAGES_DIR/esp.tar.zst" | cut -f1)"
 elif [[ $REUSE == 1 && -s $WORK/payload.tar ]]; then
   echo "复用已有 payload"
@@ -320,6 +382,7 @@ if [[ $OUTPUT == iso ]]; then
 
   echo "安装 ISO：$ISO"
   ( cd "$OUT" && sha256sum "$ISO_NAME" > "$ISO_NAME.sha256" )
+  write_release
   ls -lh "$ISO"
   exit 0
 fi
@@ -367,6 +430,7 @@ echo "安装镜像：$IMG（$((IMG_MIB / 1024)) GiB）"
 sgdisk -p "$IMG" | tail -5
 
 ( cd "$OUT" && sha256sum "$IMG_NAME" > "$IMG_NAME.sha256" )
+write_release
 
 if [[ $COMPRESS == 1 ]]; then
   log "压缩（xz，可分发给 Etcher/Rufus）"

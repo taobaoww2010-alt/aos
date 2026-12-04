@@ -1,0 +1,28 @@
+# AOS 首启安装向导（暂存环境）
+# 只在存在 AOSSTAGE 暂存分区时启动：装完（finalize 删除暂存）后自然不再触发。
+# 条件/幂等语义由 /run/aos-setup/state.json 保证，重启自动重入续跑。
+[Unit]
+Description=AOS first-boot installer (staging environment)
+Documentation=file:/usr/share/doc/aos/specs/installer-v2/spec.md
+ConditionPathExists=/dev/disk/by-label/AOSSTAGE
+After=systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+# 独占物理控制台：getty@tty1 同时打开 tty1 会 vhangup 该终端，
+# 把持有 tty1 的安装器会话整个踢掉（表现为安装中途静默消失）。
+Conflicts=getty@tty1.service
+Before=getty@tty1.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/aos-setup
+# 向导要独占物理屏幕；无人值守（aos.disk=）时这些输出同样走串口日志
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+Restart=no
+
+[Install]
+WantedBy=multi-user.target
