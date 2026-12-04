@@ -1,0 +1,38 @@
+[package]
+name = "aos-winboot"
+version = "0.2.0"
+edition = "2021"
+description = "AOS Windows 端安装引导工具：下载校验、磁盘规划、暂存直写、引导链、重启（仅系统 DLL）"
+
+[dependencies]
+aos-installer-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+ruzstd = "0.7"
+tar = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Controls",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_Graphics_Gdi",
+  "Win32_System_Threading",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_IO",
+  "Win32_System_Ioctl",
+  "Win32_System_WindowsProgramming",
+  "Win32_System_SystemServices",
+  "Win32_System_Shutdown",
+  "Win32_Storage_FileSystem",
+  "Win32_Security",
+] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true
+panic = "abort"

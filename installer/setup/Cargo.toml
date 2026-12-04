@@ -1,0 +1,28 @@
+[package]
+name = "aos-setup"
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+description = "AOS 首启安装向导（暂存环境内运行）：Slint/KMS 图形 + TUI 回退"
+
+[dependencies]
+aos-installer-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+crossterm = "0.28"
+
+# Slint 仅在 Linux 目标上编译（DRM/KMS 后端）；macOS 上整个 gui 模块被 cfg 门控，
+# 用内联 slint! 宏而非 build.rs + slint-build，避免 host 端构建依赖。
+[target.'cfg(target_os = "linux")'.dependencies]
+slint = { version = "1.18", default-features = false, features = [
+  "std",
+  "compat-1-2",
+  "backend-linuxkms-noseat",
+  "renderer-software",
+] }
+
+[build-dependencies]
+slint-build = "1.18"
+
+[dev-dependencies]
+tempfile = "3"

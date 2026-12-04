@@ -65,6 +65,8 @@ iwlwifi-mvm-firmware
 iwlbluetooth-firmware
 # Intel SOF 音频的 DSP 固件与 topology（缺了 Alder Lake 机器无声）
 alsa-sof-firmware
+# Fedora 44 起 Intel GPU 固件从 linux-firmware 拆到独立包；缺了 i915 DMC/GuC 会黑屏
+intel-gpu-firmware
 
 # Intel Mac 支持：额外内核模块（applesmc / bcm5974 / hid_apple 等）
 # 与无线/显卡固件（brcmfmac、i915、amdgpu）；老机型 Wi-Fi 依赖这里的固件

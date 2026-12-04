@@ -27,11 +27,33 @@ SHELL ["/bin/bash", "-c"]
 COPY os/packages/ /tmp/aos/packages/
 RUN set -euo pipefail; \
     mapfile -t packages < <(grep -hvE '^[[:space:]]*(#|$)' /tmp/aos/packages/*.list); \
-    dnf install -y "${packages[@]}"; \
+    rm -rf /var/cache/libdnf5 /var/cache/dnf; \
+    printf 'zchunk=False\n' >> /etc/dnf/dnf.conf; \
+    dnf -y --refresh install "${packages[@]}"; \
+    test -f /usr/lib/firmware/i915/adlp_dmc.bin.xz; \
+    test -f /usr/lib/firmware/i915/adlp_guc_70.bin.xz; \
     dnf clean all; \
     rm -rf /tmp/aos /var/cache/dnf
 
-# 1.5 Broadcom Wi-Fi（MacBook Air 2013–2017 的 BCM4360）
+# 1.1 内核锁定
+# 事故记录：11-28 重建镜像时 dnf 把内核从 7.3.4 自动升到 7.3.5，真机 i915 在这块
+# 面板上时序失配 → 开机黑屏。内核版本属于硬件兼容性，必须显式升级并单独真机验证。
+# 这里写死 NEVRA：仓库里取不到就直接失败，而不是悄悄换个内核继续出包。
+ARG KERNEL_PIN=kernel-7.3.4-200.fc44.x86_64
+RUN set -euo pipefail; \
+    dnf -y install --allowerasing "${KERNEL_PIN}"; \
+    test "$(rpm -q kernel --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' | head -1)" = \
+         "${KERNEL_PIN#kernel-}"; \
+    dnf clean all; \
+    rm -rf /var/cache/dnf
+
+# 1.5 `aos-hud` 坞内播放：补 H.264/AAC（libav）与 MP3（ugly-free）
+RUN set -euo pipefail; \
+    dnf -y install gstreamer1-libav gstreamer1-plugins-ugly-free; \
+    dnf clean all; \
+    rm -rf /var/cache/dnf
+
+# 1.6 Broadcom Wi-Fi（MacBook Air 2013–2017 的 BCM4360）
 # RPM Fusion 只有 akmod，没有匹配当前内核的预编译 kmod，所以构建时编译一次，
 # 把 wl.ko 固化进 /usr/lib/modules/<kver>/extra；内核升级随系统镜像一起发布。
 # 编译工具链与 kernel-devel 用完即删，不留在运行时镜像里。
@@ -50,51 +72,6 @@ RUN set -euo pipefail; \
     dnf clean all; \
     rm -rf /var/lib/akmods /var/cache/akmods /var/cache/dnf
 
-# 1.55 触摸面板取证工具
-# 这台目标机（HUAWEI DRR-WXX）的触摸是 ACPI\GXTS7986（Goodix GT7986U / Berlin B），
-# Fedora 内核既没有编译 goodix_berlin，hid-goodix-spi 的参数也对不上。
-# aos-touchprobe 直接通过 spidev 只读面板寄存器，配合 aos-hwdiag 把证据落盘到 ESP，
-# 用来确定驱动参数，而不是反复盲试。
-COPY os/touch/ /tmp/aos/touch/
-RUN set -euo pipefail; \
-    dnf -y install gcc >/dev/null; \
-    mkdir -p /usr/libexec/aos; \
-    gcc -O2 -Wall -Wextra -o /usr/libexec/aos/aos-touchprobe /tmp/aos/touch/aos-touchprobe.c; \
-    chmod 0755 /usr/libexec/aos/aos-touchprobe; \
-    dnf -y remove gcc >/dev/null; \
-    dnf clean all; \
-    rm -rf /tmp/aos /var/cache/dnf
-
-# 1.6 Goodix GT7986U 触摸驱动补丁
-# 目标机（HUAWEI DRR-WXX）把复位/供电线放在 ACPI _CRS 的 GpioIo 里、没有 _DSD，
-# 上游 hid-goodix-spi 因此从不驱动它们，面板一直无响应（SPI 全 0）。这里在构建期
-# 编译打过补丁的 in-tree 驱动到 extra/，用 modprobe install 规则强制优先加载；
-# 同时生成 MOK 密钥签名（Secure Boot 下需一次性 mokutil --import 才能加载）。
-COPY os/touch/hid-goodix-spi.c /tmp/aos/touch/
-RUN set -euo pipefail; \
-    KVER=$(rpm -q kernel --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' | head -1); \
-    dnf -y install kernel-devel-"$KVER" gcc make elfutils-libelf-devel openssl >/dev/null; \
-    mkdir -p /tmp/aos/kmod /etc/pki/aos; \
-    cp /tmp/aos/touch/hid-goodix-spi.c /tmp/aos/kmod/; \
-    printf 'obj-m := hid-goodix-spi.o\n' > /tmp/aos/kmod/Makefile; \
-    make -C /usr/src/kernels/"$KVER" M=/tmp/aos/kmod modules >/dev/null; \
-    openssl req -new -x509 -newkey rsa:2048 -nodes -days 3650 \
-      -subj "/CN=AOS Secure Boot Module Signing/" \
-      -keyout /tmp/aos/mok.key -out /tmp/aos/mok.crt >/dev/null 2>&1; \
-    if [ -x /usr/src/kernels/"$KVER"/scripts/sign-file ]; then \
-      /usr/src/kernels/"$KVER"/scripts/sign-file sha256 /tmp/aos/mok.key /tmp/aos/mok.crt \
-        /tmp/aos/kmod/hid-goodix-spi.ko; \
-    fi; \
-    install -D -m 0644 /tmp/aos/kmod/hid-goodix-spi.ko \
-      /usr/lib/modules/"$KVER"/extra/hid-goodix-spi.ko; \
-    openssl x509 -in /tmp/aos/mok.crt -outform DER -out /etc/pki/aos/aos-mok.der; \
-    printf 'install hid_goodix_spi /sbin/insmod /usr/lib/modules/%s/extra/hid-goodix-spi.ko\n' \
-      "$KVER" > /etc/modprobe.d/aos-goodix.conf; \
-    depmod -a "$KVER" || true; \
-    dnf -y remove gcc make kernel-devel elfutils-libelf-devel openssl >/dev/null; \
-    rm -rf /tmp/aos/mok.key /tmp/aos/mok.crt /tmp/aos/kmod; \
-    dnf clean all
-
 # 1.65 mise：Fedora 仓库尚未打包，取官方 CDN 的固定版本（比 GitHub 资产小且快）# MISE_URL 可覆盖为内网镜像/本地 HTTP 源，用于 CDN 限速时救急
 ARG MISE_VERSION=2026.11.9
 ARG MISE_URL=
@@ -112,7 +89,7 @@ COPY build/shell/ /usr/libexec/aos/
 COPY build/opencode/ /usr/libexec/aos/vendor/opencode/
 RUN set -euo pipefail; \
     chmod 0755 /usr/libexec/aos/* /usr/libexec/aos/vendor/opencode/opencode; \
-    for bin in aos-comp aos-shell-bar aos-hud aos-launcher aos-notifyd aos-lock aos-agent-panel aos-agent-console aos-idle aos-capture aos-clipboard aos-control aos-glance aos-menu aos-theme aos-welcome aos-agentd aos-agent-chat aos-crash aos-skills aos-update aos-security aos-dev aos-ime aos-share aos-tailscale aos-remote aos-webapp; do \
+    for bin in aos-comp aos-shell-bar aos-starmap aos-voiced aos-hud aos-launcher aos-notifyd aos-lock aos-agent-panel aos-agent-console aos-idle aos-capture aos-clipboard aos-control aos-glance aos-menu aos-theme aos-welcome aos-agentd aos-agent-chat aos-crash aos-skills aos-update aos-security aos-show aos-dev aos-ime aos-share aos-tailscale aos-remote aos-webapp; do \
       ln -sf "/usr/libexec/aos/$bin" "/usr/bin/$bin"; \
     done; \
     ln -sf /usr/libexec/aos/vendor/opencode/opencode /usr/bin/opencode
@@ -126,7 +103,7 @@ COPY themes/ /usr/share/aos/themes/
 # 这会让普通用户查不到自己，进而导致会话 D-Bus 启动失败。
 COPY os/rootfs/ /
 RUN set -euo pipefail; \
-    chmod 0755 /usr/libexec/aos/aos-session /usr/libexec/aos/aos-firstboot /usr/libexec/aos/aos-dev /usr/libexec/aos/aos-ime /usr/libexec/aos/aos-share /usr/libexec/aos/aos-tailscale /usr/libexec/aos/aos-remote /usr/libexec/aos/aos-webapp /usr/libexec/aos/aos-opencode /usr/libexec/aos/aos-hwdiag; \
+    chmod 0755 /usr/libexec/aos/aos-session /usr/libexec/aos/aos-firstboot /usr/libexec/aos/aos-dev /usr/libexec/aos/aos-ime /usr/libexec/aos/aos-share /usr/libexec/aos/aos-tailscale /usr/libexec/aos/aos-remote /usr/libexec/aos/aos-webapp /usr/libexec/aos/aos-opencode; \
     getent passwd greeter >/dev/null || useradd --system --home-dir /var/lib/greetd --shell /usr/sbin/nologin greeter; \
     chmod 0644 /etc/passwd /etc/group; \
     chmod 0000 /etc/shadow /etc/gshadow; \
@@ -135,9 +112,8 @@ RUN set -euo pipefail; \
     systemctl enable firewalld.service; \
     systemctl enable tailscaled.service; \
     systemctl enable aos-update-check.timer; \
-    systemctl disable sshd.service; \
+    systemctl enable sshd.service; \
     systemctl enable aos-firstboot.service; \
-    systemctl enable aos-hwdiag.service; \
     systemctl set-default graphical.target; \
     chmod 0644 /etc/passwd /etc/group; \
     chmod 0000 /etc/shadow /etc/gshadow
