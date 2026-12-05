@@ -1396,6 +1396,7 @@ mod tests {
         assert!(calls_contains(&c, "btrfstune"));
         assert!(calls_contains(&c, "tar -C"));
         assert!(calls_contains(&c, "ssh-keygen -A"));
+        assert!(calls_contains(&c, "restorecon -RF /etc/ssh"));
         assert!(calls_contains(&c, "firewall-offline-cmd --zone=public --add-service=ssh"));
         assert!(calls_contains(&c, "efibootmgr -c"));
         assert!(calls_contains(&c, "efibootmgr -n 0005"));
