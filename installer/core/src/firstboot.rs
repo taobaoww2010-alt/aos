@@ -34,6 +34,23 @@ pub fn clean_firstboot_done_cmd(target_mnt: &str) -> Cmd {
 pub fn enable_ssh_cmds(chroot_prefix: &str) -> Vec<Cmd> {
     vec![
         Cmd::new(&["chroot", chroot_prefix, "ssh-keygen", "-A"], "生成 sshd 主机密钥"),
+        // 关键（2026-12-05 真机 audit 实证）：chroot 里 ssh-keygen 生成的主机密钥
+        // 不带正确 SELinux 标签（常见 unlabeled_t/default_t），sshd_t 读时被拒
+        // （avc: denied { read } name="ssh_host_rsa_key" exit=-13），sshd 无限重启刷屏、
+        // 22 端口永远 refused。必须 restorecon 打回 sshd_key_t。
+        // 用 -R 递归覆盖 /etc/ssh 全目录，-F 强制即便文件在 ostree 特殊挂载下也打标签；
+        // 缺工具时告警不中断（与防火墙同样的降级策略）。
+        Cmd::sh(
+            format!(
+                "if chroot {chroot_prefix} test -x /usr/sbin/restorecon; then\n\
+                 \x20 chroot {chroot_prefix} /usr/sbin/restorecon -RF /etc/ssh\n\
+                 else\n\
+                 \x20 echo 'warning: 无 restorecon，ssh 主机密钥 SELinux 标签可能不正确'\n\
+                 fi\n\
+                 exit 0"
+            ),
+            "修复 ssh 主机密钥 SELinux 标签",
+        ),
         Cmd::new(&["chroot", chroot_prefix, "systemctl", "enable", "sshd.service"], "启用 sshd"),
         Cmd::sh(
             format!(
@@ -97,9 +114,12 @@ mod tests {
     #[test]
     fn ssh_sequence() {
         let cmds = enable_ssh_cmds("/mnt/os");
-        assert_eq!(cmds.len(), 3);
+        assert_eq!(cmds.len(), 4);
         assert!(cmds[0].argv.join(" ").contains("ssh-keygen -A"));
-        let fw = &cmds[2].argv[2];
+        let rc = &cmds[1].argv[2];
+        assert!(rc.contains("restorecon -RF /etc/ssh"), "密钥生成后必须 restorecon: {rc}");
+        assert!(rc.contains("exit 0"), "缺 restorecon 时应告警而非中断: {rc}");
+        let fw = &cmds[3].argv[2];
         assert!(fw.contains("firewall-offline-cmd --zone=public --add-service=ssh"));
         // chroot 内无 dbus：firewall-cmd 必然 DBUS_ERROR，--reload 更不可能
         assert!(!fw.contains("firewall-cmd --"), "不得调用 D-Bus 客户端: {fw}");
