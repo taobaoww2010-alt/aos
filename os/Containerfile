@@ -113,6 +113,7 @@ RUN set -euo pipefail; \
     systemctl enable tailscaled.service; \
     systemctl enable aos-update-check.timer; \
     systemctl enable sshd.service; \
+    systemctl enable aos-ssh-relabel.service; \
     systemctl enable aos-firstboot.service; \
     systemctl set-default graphical.target; \
     chmod 0644 /etc/passwd /etc/group; \

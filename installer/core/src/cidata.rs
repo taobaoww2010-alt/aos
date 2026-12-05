@@ -103,7 +103,7 @@ mod tests {
     fn parse_full_config() {
         let text = r#"{
             "disk": "/dev/nvme0n1",
-            "user": "amy",
+            "user": "aos",
             "password": "<password>",
             "enc": "none",
             "hostname": "aos",
@@ -118,7 +118,7 @@ mod tests {
         assert_eq!(plan.disk, "/dev/nvme0n1");
         assert!(!plan.encrypt);
         assert!(plan.ssh);
-        assert_eq!(plan.account.user, "amy");
+        assert_eq!(plan.account.user, "aos");
         assert_eq!(plan.account.timezone, "Asia/Shanghai");
     }
 
