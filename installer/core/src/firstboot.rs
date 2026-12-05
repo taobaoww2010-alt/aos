@@ -34,11 +34,17 @@ pub fn clean_firstboot_done_cmd(target_mnt: &str) -> Cmd {
 pub fn enable_ssh_cmds(chroot_prefix: &str) -> Vec<Cmd> {
     vec![
         Cmd::new(&["chroot", chroot_prefix, "ssh-keygen", "-A"], "生成 sshd 主机密钥"),
-        // 关键（2026-12-05 真机 audit 实证）：chroot 里 ssh-keygen 生成的主机密钥
-        // 不带正确 SELinux 标签（常见 unlabeled_t/default_t），sshd_t 读时被拒
+        // 2026-12-05 真机 audit 实证：chroot 里 ssh-keygen 生成的主机密钥
+        // 不带正确 SELinux 标签（ls -lZ 第三列为 ?），sshd_t 读时被拒
         // （avc: denied { read } name="ssh_host_rsa_key" exit=-13），sshd 无限重启刷屏、
-        // 22 端口永远 refused。必须 restorecon 打回 sshd_key_t。
-        // 用 -R 递归覆盖 /etc/ssh 全目录，-F 强制即便文件在 ostree 特殊挂载下也打标签；
+        // 22 端口 refused。这里在 chroot 里 restorecon 打回 sshd_key_t。
+        //
+        // 注意（2026-12-05 二次取证）：这一步是「辅助保险」，不是根治。
+        // 真机密钥 mtime 晚于安装阶段——ostree 首启把可写 /etc 里的密钥重新落位，
+        // chroot 阶段打的标签会被覆盖。根治由镜像内 aos-ssh-relabel.service
+        // （After=ssh-keygen.target Before=sshd.service，系统域 restorecon -RF /etc/ssh）
+        // 在每次启动时完成，见 os/rootfs/usr/lib/systemd/system/。
+        // 保留本步：能让「安装后立即 chroot 验证」以及非 ostree 场景直接受益，
         // 缺工具时告警不中断（与防火墙同样的降级策略）。
         Cmd::sh(
             format!(
@@ -64,6 +70,26 @@ pub fn enable_ssh_cmds(chroot_prefix: &str) -> Vec<Cmd> {
             "防火墙持久放行 SSH（离线）",
         ),
     ]
+}
+
+/// 校验镜像内 aos-ssh-relabel.service 的关键契约（纯函数，便于单测）。
+/// 该文件随 os/rootfs 进入正式镜像并在 Containerfile 里 enable；它才是 ssh
+/// 主机密钥标签的根治手段（chroot restorecon 只是辅助保险，见 enable_ssh_cmds）。
+/// 缺任何一条都会让真机在 enforcing 模式下 22 端口 refused。
+pub fn validate_ssh_relabel_unit(text: &str) -> Result<(), String> {
+    let must = [
+        ("Before=sshd.service", "必须在 sshd 前打标签"),
+        ("After=ssh-keygen.target", "必须在密钥生成后打标签"),
+        ("restorecon -RF /etc/ssh", "必须以系统域递归修复 /etc/ssh 标签"),
+        ("[Install]", "必须可被 systemctl enable"),
+        ("WantedBy=multi-user.target", "必须挂进 multi-user.target"),
+    ];
+    for (needle, why) in must {
+        if !text.contains(needle) {
+            return Err(format!("aos-ssh-relabel.service 缺少 {needle:?}：{why}"));
+        }
+    }
+    Ok(())
 }
 
 /// Wi-Fi 连接文件（NetworkManager keyfile 格式，权限须 0600）。
@@ -125,6 +151,18 @@ mod tests {
         assert!(!fw.contains("firewall-cmd --"), "不得调用 D-Bus 客户端: {fw}");
         assert!(!fw.contains("--reload"), "不应在 chroot 内 reload: {fw}");
         assert!(fw.contains("exit 0"), "缺离线工具时应告警而非中断安装");
+    }
+
+    #[test]
+    fn ssh_relabel_unit_contract() {
+        // include_str! 路径相对本文件（installer/core/src）。镜像内真实单元被改动、
+        // 删行或放错目录时，这里编译期或运行期即失败，防止根治手段悄悄失效。
+        const UNIT: &str = include_str!(
+            "../../../os/rootfs/usr/lib/systemd/system/aos-ssh-relabel.service"
+        );
+        validate_ssh_relabel_unit(UNIT).expect("镜像内 ssh relabel 单元必须满足契约");
+        // 负向：缺关键行必须报错
+        assert!(validate_ssh_relabel_unit("[Unit]\n Description=bad\n").is_err());
     }
 
     #[test]

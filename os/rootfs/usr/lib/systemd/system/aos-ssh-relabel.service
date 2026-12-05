@@ -1,0 +1,22 @@
+[Unit]
+Description=修复 sshd 主机密钥 SELinux 标签（ostree 可写 /etc 首启落位后）
+# 真机 2026-12-05 实证：安装阶段 chroot 里 restorecon 打的标签，会被首启
+# ostree 把可写 /etc 里的密钥重新落位时覆盖（ls -lZ 第三列变回 ?），
+# 导致 sshd_t 读 ssh_host_*_key 被 avc denied、22 端口 refused。
+# 因此必须在每次启动、ssh-keygen.target 之后 / sshd.service 之前，
+# 以系统域（unit 默认域，非用户终端域）重新 restorecon。
+# 用户域直接跑 restorecon / setenforce 会 Permission denied；
+# 只有 systemd 单元或 systemd-run 才有权限，这是本单元存在的根本原因。
+After=ssh-keygen.target local-fs.target
+Before=sshd.service
+ConditionPathExists=/usr/sbin/restorecon
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# -R 递归覆盖 /etc/ssh 全目录（含隧道/配置），-F 强制即便文件在 ostree
+# 特殊挂载下也重新打标签。restorecon 幂等，每次启动重复执行无副作用。
+ExecStart=/usr/sbin/restorecon -RF /etc/ssh
+
+[Install]
+WantedBy=multi-user.target

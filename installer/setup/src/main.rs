@@ -96,10 +96,10 @@ fn usage() {
          --tui   强制文本界面\n\
          \n\
          无人值守（推荐）：卷标 cidata 上放 aos-unattend.json，例如\n\
-         \x20 {{\"disk\":\"/dev/nvme0n1\",\"user\":\"amy\",\"password\":\"secret\",\n\
+         \x20 {{\"disk\":\"/dev/nvme0n1\",\"user\":\"aos\",\"password\":\"aos\",\n\
          \x20  \"enc\":\"none\",\"net\":\"wifi\",\"wifi_ssid\":\"x\",\"wifi_pass\":\"y\",\"ssh\":\"1\"}}\n\
          \n\
-         无人值守（兼容）：内核命令行 aos.disk=/dev/vda aos.user=amy aos.password=secret\n\
+         无人值守（兼容）：内核命令行 aos.disk=/dev/vda aos.user=aos aos.password=aos\n\
          \x20 aos.enc=luks|none aos.hostname=h aos.lang=zh_CN.UTF-8 aos.keyboard=us\n\
          \x20 aos.timezone=Asia/Shanghai aos.net=wired|wifi|skip aos.wifi_ssid=x\n\
          \x20 aos.wifi_pass=y aos.ssh=1 aos.stage=/dev/vda5 aos.images=/images\n\
