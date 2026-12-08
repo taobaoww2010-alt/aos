@@ -1,0 +1,54 @@
+# AOS
+
+自研 Linux 桌面系统。不可变底座 + 自研 Wayland 合成器 + 内置 Agent 运行时。
+
+## 这是什么
+
+AOS 不是又一个发行版，而是一套"整机产品"的尝试：从引导链、安装器、桌面合成器到 Agent 运行时，全部自己实现或深度定制，目标是让一台机器开箱即是一个能干活的工作站。
+
+| 层 | 实现 |
+|---|---|
+| 底座 | Fedora bootc（ostree 不可变镜像），`/usr` 只读，回滚以 deployment 为单位 |
+| 合成器 | Rust + Smithay 自研 `aos-comp`，Wayland，自带顶栏 / HUD / 通知中心 / 星图工作区 |
+| 安装器 | Windows 侧 `aos-winboot` + 目标机 `aos-setup`，支持双系统并存与无人值守 |
+| Agent | `aos-agentd` + 多个 Agent 面板，内置模型接入与工具调用 |
+
+## 目录结构
+
+```
+compositor/     Rust workspace：合成器、顶栏、HUD、通知、Agent 面板
+installer/      v2 安装器：winboot（Windows 端）/ core（分区与 BLS）/ setup（目标机）
+os/             Containerfile 与 rootfs 覆盖（systemd 单元、配置）
+build/          构建脚本（镜像、安装器、staging、i915 补丁模块）
+docs/           设计文档与已知问题台账
+specs/          阶段性需求与任务拆解
+```
+
+## 构建
+
+镜像构建需要 Linux + rootful podman：
+
+```bash
+./build/build-root-image.sh      # 构建 bootc 镜像
+./build/build-installer.sh       # 构建安装器
+./build/build-staging.sh         # 构建 staging 镜像（安装时写入 AOSSTAGE 分区）
+```
+
+合成器单独构建：
+
+```bash
+./build/build-shell.sh           # cargo build --workspace --release
+```
+
+## 已适配硬件
+
+**华为 MateBook E 2023（DRR-WXX）** —— Intel Alder Lake-P + 2560×1600 DSI OLED（dual-link DSC + command mode）。
+
+这块屏在标准 i915 上起不来，需要下游 DSI 补丁。完整排查过程（四层独立故障、源码级根因、验证数据）见：
+
+- [让华为 MateBook E 2023 的内屏亮起来](docs/bringup-drr-wxx-dsi-oled.md)
+- [已知问题台账](docs/known-issues.md)
+
+## 许可
+
+MIT，见 [LICENSE](LICENSE)。
