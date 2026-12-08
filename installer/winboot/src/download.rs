@@ -16,8 +16,9 @@ use sha2::{Digest, Sha256};
 
 use aos_installer_core::model::StagingManifest;
 
-/// 内网高速源（优先）。仅 URL 是常量；大小/哈希永远以清单为准。
-pub const LAN_BASE: &str = "http://<builder-host>/downloads/aos/staging";
+/// 内网高速源（可选）。开源仓库里不写内网地址：默认留空，
+/// 内网部署时用环境变量 `AOS_LAN_BASE` 指定，或直接改这里。
+pub const LAN_BASE: &str = "";
 /// 公网兜底源。
 pub const WAN_BASE: &str = "https://www.daoyi.xin/downloads/aos/staging";
 
@@ -27,9 +28,15 @@ pub const STAGE_ZST: &str = "aos-stage.img.zst";
 /// ESP 引导包（含 Fedora 签名 shim / grubx64）
 pub const ESP_ZST: &str = "esp.tar.zst";
 
-/// 默认源顺序：内网优先、公网兜底。
+/// 默认源顺序：内网（若配置）优先、公网兜底。
 pub fn default_sources() -> Vec<String> {
-    vec![LAN_BASE.to_string(), WAN_BASE.to_string()]
+    let mut sources = Vec::new();
+    let lan = std::env::var("AOS_LAN_BASE").unwrap_or_else(|_| LAN_BASE.to_string());
+    if !lan.trim().is_empty() {
+        sources.push(lan);
+    }
+    sources.push(WAN_BASE.to_string());
+    sources
 }
 
 /// 一个下载目标及其期望值。期望值全部取自 staging.json；
@@ -453,8 +460,9 @@ mod tests {
 
     #[test]
     fn url_parse() {
-        let (h, p, path) = parse_http_url("http://<builder-host>/downloads/aos/staging/staging.json").unwrap();
-        assert_eq!(h, "<builder-host>");
+        // 192.0.2.0/24 是 RFC 5737 保留的文档示例网段
+        let (h, p, path) = parse_http_url("http://192.0.2.10/downloads/aos/staging/staging.json").unwrap();
+        assert_eq!(h, "192.0.2.10");
         assert_eq!(p, 80);
         assert_eq!(path, "/downloads/aos/staging/staging.json");
         let (_, p2, _) = parse_http_url("http://host:8080/x").unwrap();

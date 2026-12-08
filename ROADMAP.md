@@ -1,6 +1,9 @@
-# AOS 首个发行版研发路线与进度
+# AOS 研发路线与进度
 
-> 目标：对齐 Omarchy 4.5 的日常可用能力，完成 P0 全部 + P1 全部，发布 AOS 0.1 首个可安装版本。
+> 阶段目标（1.x，已达成）：对齐 Omarchy 4.5 的日常可用能力，完成 P0 全部 + P1 全部，发布可安装版本。
+> 当前产品目标（1.2 起）：把副驾做成桌面的第一入口 —— 用户一句话下任务，Agent 在可见、可控、
+> 有预算的前提下执行；凡是影响副驾行为的开关（模型、权限、观察、预算）都要能在界面上改、
+> 点击即生效、重启仍保留，而不是去改配置文件。
 > 本文件是唯一进度看板：每次大节点结束更新状态、验收结果和变更记录。
 
 ## 状态图例
@@ -12,9 +15,10 @@
 
 ## 当前状态
 
-- 当前里程碑：**AOS 1.1 打包完成**（镜像 `1.1` + 安装介质 `aos-1.1-installer.img.xz` 3.66G + 写盘器 1.1；安装 ISO 构建中）
-- 上一节点：**M15 发布前验收**：升级/回滚、默认 LUKS、多槽队列与会话恢复、UI 冒烟脚本
-- 下一节点：M10 真机项（LocalSend / 门户 / Tailscale 登录）无真机，暂标阻塞；其余随下次镜像构建复核
+- 当前里程碑：**M16 副驾设置项：模型入口 / 权限策略 / 观察 / 预算** `[x]`（真机 <device-host> 已热部署验证，见下节）
+- 上一节点：**AOS 1.1 打包完成**（镜像 `1.1` + 安装介质 `aos-1.1-installer.img.xz` 3.66G + 写盘器 1.1）
+- 下一节点：① 面板设置区的**点击路径回归**（依赖 HiDPI 半画修复，当前用 IPC / 配置注入验证）；
+  ② M10 真机项（LocalSend / 门户 / Tailscale 登录）无真机，保持阻塞；③ 下次镜像构建把 M16 二进制带进安装盘
 
 ---
 
@@ -499,6 +503,33 @@
 
 ---
 
+## M16 副驾设置项：模型入口 / 权限策略 / 观察 / 预算 `[x]`
+
+> 设计：`compositor/spec.md` §31；细化任务：`compositor/tasks.md` §M14。
+> 真机 <device-host>（AOS 1.1 + usroverlay）热部署验证。
+
+- [x] 协议：`Request/Event::CopilotSettings { observe, permissions, budget }` 取代
+      `SetCopilotObserve` / `CopilotObserve`；新增 `Request::ShowAgentModel`；补 roundtrip 单测
+- [x] 合成器：缓存三项设置并在 `Subscribe` 补发；`ShowAgentModel` 带 `AOS_CONSOLE_TAB=2`
+      拉起工作台（已打开时重启一次），直接停在「模型连接」页
+- [x] 面板：新增 `settings.rs` 读写 `~/.config/aos/copilot.json`（0600、临时文件改名原子写、
+      非法值回落），设置区含模型行、观察开关、权限三选一、预算 −/+；点击即改内存 → 落盘 → 广播；
+      启动连上合成器后主动推一次本地设置，并忽略推送前的回环值，避免缓存旧默认值覆盖文件
+- [x] 引擎桥：`ask` 弹卡、`read-only` 只读白名单（read/list/glob/grep/webfetch/websearch/todoread）
+      自动允许、`deny` 全部自动拒绝；预算按日账本 `~/.local/state/aos/copilot-spend.json` 累计
+      （引擎按美元上报 ×7.2 近似汇率），跨天清零，到额拒绝新任务并在副驾卡提示
+- [x] 164：`aos-ipc` 28 项、`aos-agent-chat` 14 项测试通过；`cargo check`（comp / panel / chat / console）
+      无新增告警
+- [x] 真机验证：默认上报 `副驾设置 observe=false permissions=ask budget=2.0`；预置文件后重启面板
+      上报 `observe=true permissions=read-only budget=5.0`；chat 日志
+      `副驾设置已更新 observe=true permissions=deny budget=5.0`；账本写 999 元后发任务被拒
+      （`今日预算已用完，拒绝新任务 spent=999.0 limit=5.0`）；`ShowAgentModel` 拉起的 console
+      环境含 `AOS_CONSOLE_TAB=2`
+- [!] 面板按钮点击回归：受 HiDPI 半画已知问题（面板只在左上区域渲染）影响无法点按，
+      当前用 IPC 注入与预置配置验证；修复后补点击路径截图
+
+---
+
 ## 已知风险 / 待确认
 
 - 主题界面每个部分的功能细节：待用户确认（M3 UI 落地前）
@@ -506,8 +537,13 @@
 - 硬件广度（NVIDIA/ARM/Mac）：首个版本不做
 - XWayland 与自研合成器的焦点/剪贴板兼容性需要实测
 - 50 语言/更多输入法：首个版本只做中英
+- 副驾每日预算用 `引擎美元花费 × 7.2` 近似折算人民币，只用于上限提醒，不参与真实结算
 
 ## 变更记录
+
+- 2026-11-28：修复 HiDPI 下「整个桌面比例不对 / 只画左上角」（spec §32 / tasks §M15）。先量后改：`grim` 截图 2560×1600 里只有 0..1279×0..799 有内容，1280×800 恰为输出**逻辑**尺寸，而底栏高 76px、顶栏高 88px 都是逻辑值的 2 倍，说明元素按 2 倍绘制、离屏目标却只有逻辑尺寸。根因在截图回读链：`AosState::output_rect()` 返回 `Logical`，`backend/drm.rs` 却把它塞进 `Size<Physical>` 交给 `render::render_offscreen`，纹理只有 1280×800；`screencopy::service` 再按物理 2560×1600 回读，越界部分即纯黑。改动：新增 `render::physical_size()`（逻辑 × 输出缩放，附单测），截屏分支按 `output_scale()` 换算；`screencopy::service` 在帧缓冲小于请求区域时直接 `failed()`，不再静默产出黑图。合成主路径未动：Smithay `DrmCompositor` 用 `OutputModeSource::Auto` 取物理 mode 与 scale=2，元素几何本就正确。真机复验：修复后截屏非黑包围盒 0..2559×0..1599，顶栏 86px、底栏自 y=1524 起、右侧副驾面板 1760..2528（30vw）与设计稿一致（`build/output/after.png`；修复前 `build/output/before.png`）。
+
+- 2026-11-28：M16 副驾设置项落地（spec §31 / tasks §M14）。面板设置区四项——模型入口、权限策略（每次询问 / 只读自动 / 全部拒绝）、观察开关、每日预算——点击即写 `~/.config/aos/copilot.json`（0600）并广播 `CopilotSettings`；`aos-agent-chat` 按策略自动放行只读工具或全拒，预算按日账本累计到额拒单；模型行经 `ShowAgentModel` 打开工作台模型页。协议收敛：移除 `SetCopilotObserve` / `CopilotObserve`。164 单测 `aos-ipc` 28 项 / `aos-agent-chat` 14 项通过；真机 <device-host> 热部署验证设置上报、策略下发、预算拒单与模型页参数，测试后恢复默认配置。面板点击回归待 HiDPI 半画修复。
 
 - 2026-11-21：AOS 1.1 打包完成。版本号统一为 `1.1`（VERSION / Containerfile / os-release / 安装器默认 imgref / 安装介质文件名）；镜像 `127.0.0.1:5000/aos/os:1.1` 已构建推送（`AOS_VERSION=1.1`）；安装介质 `aos-1.1-installer.img`（10.48 GiB，sha256 `6509c8a0…02ce36`）与 `aos-1.1-installer.img.xz`（3.66 GiB，sha256 `77774ea3…64f0308`）已生成；Windows 写盘器重建为 1.1（`aos-writer.exe`，sha256 `f16121e0…54c52`）；`release.sh` 推送补 `--tls-verify=false`。安装文档与官网下载页同步到 1.1。
 

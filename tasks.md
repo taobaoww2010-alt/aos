@@ -90,3 +90,23 @@
 - [ ] 实机 `efibootmgr -v` 确认 AOS 指向 `\EFI\BOOT\BOOTX64.EFI`，Windows 项仍在。
 - [x] 更新 `docs/install.md` 与 `site/index.html` 的引导说明与 SHA256（`fdea4ce3…c9f62b`）。
 - [x] 上传 ISO / EXE / SHA256 并在服务器上 `sha256sum -c` 通过。
+
+---
+
+# T9. 安装期配置网络与 SSH（真机体验）
+
+> 真机 <windows-host> 是笔记本，只有 Wi-Fi；装完必须能远程进入。网络与 SSH 选项进安装向导。
+
+- [x] `engine.rs`：`Network` 枚举（Wired / Wifi{ssid,password} / Skip）与 `Options.ssh`。
+- [x] `engine.rs::write_network`：非默认选择时写一次性单元 `aos-install-network.service`
+      （`/etc/aos/install-network.{conf,sh}`），首启在 NetworkManager 之前落成
+      `aos-wifi.nmconnection`（0600 root:root）并按需开关 sshd + firewalld；执行后自删。
+- [x] 图形安装器：新增「网络」「远程登录」两行 + Wi-Fi SSID/口令输入；确认页显示选择。
+- [x] 文本安装器：同样两行，`--net/--wifi-ssid/--wifi-pass/--ssh` 与 `aos.net=` 等内核参数。
+- [x] 缩放修正：按当前帧缓冲模式（而非 connector 支持的最大模式）计算 `SLINT_SCALE_FACTOR`，
+      否则 QEMU/外接屏上界面会被放大裁掉。
+- [x] `build/verify-image.sh`：镜像默认 sshd 已开启（远程维护），校验期望同步修正。
+- [x] 容器内验证首启脚本：Wi-Fi keyfile 内容/权限正确、SSH 关闭分支可执行、配置自删。
+- [x] QEMU 截图确认新界面 9 行完整显示、无裁切；Wi-Fi 行出现后仍完整（含左右箭头与底部按钮）。
+- [ ] 102 实机：Windows 运行安装包 → 重启进安装器 → 选 Wi-Fi + 开 SSH → 安装 → 进系统后
+      从别的机器 `ssh <user>@<windows-host>` 验证。

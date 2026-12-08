@@ -73,6 +73,12 @@ pub enum Event {
     SurfaceList { items: Vec<SurfaceInfo> },
     /// 输出尺寸或缩放变化
     OutputResized { width: i32, height: i32, scale: f64 },
+    /// 呈现位状态：kind 为空表示已关闭；layout ∈ none / dock / copilot / full / both
+    PresentChanged {
+        kind: String,
+        path: String,
+        layout: String,
+    },
     /// 主题变化，含当前变体、完整调色板与字体/壁纸
     ThemeChanged {
         theme: Box<crate::theme::ActiveTheme>,
@@ -94,6 +100,10 @@ pub enum Event {
     },
     /// Agent 状态更新
     AgentStatus { state: String, detail: String },
+    /// 请求开始一次语音输入；常驻的 `aos-voiced` 负责录音与识别
+    VoiceListen {
+        seconds: u32,
+    },
     /// Agent 回复正文（由 Agent 核心进程发布，面板追加到对话）
     AgentReply { text: String },
     /// 副驾状态：`mode` ∈ idle / observe / busy / waiting / paused / manual / error
@@ -102,8 +112,14 @@ pub enum Event {
         task: String,
         detail: String,
     },
-    /// 观察开关的权威值：开启后 Agent 才接收焦点窗口上下文
-    CopilotObserve { enabled: bool },
+    /// 副驾设置：观察开关、权限策略与每日预算（面板保存后广播）
+    CopilotSettings {
+        observe: bool,
+        /// ask | read-only | deny
+        permissions: String,
+        /// 每日预算上限（元），0 表示不限
+        budget: f64,
+    },
     /// 任务卡动作：pause / takeover / handback
     AgentControl { action: String },
     /// 权限卡回复（合成器转发给 Agent 核心）：response ∈ once / always / reject
@@ -139,6 +155,9 @@ pub enum Event {
     AgentModel {
         provider: String,
         model: String,
+        /// 已保存的 baseURL，供工作台回填；旧版上报为空
+        #[serde(default)]
+        base_url: String,
         state: String,
         detail: String,
     },
@@ -255,7 +274,15 @@ pub enum Request {
     Launch {
         command: Vec<String>,
     },
+    /// 拉起应用并让它以全屏呈现（媒体全屏观看）
+    LaunchFullscreen {
+        command: Vec<String>,
+    },
     Lock,
+    /// 请求一次语音输入，由常驻的 `aos-voiced` 录音识别后直接提问
+    VoiceListen {
+        seconds: u32,
+    },
     /// 空闲调暗：合成器在画面上叠加半透明黑色遮罩
     SetDim {
         enabled: bool,
@@ -285,6 +312,15 @@ pub enum Request {
     },
     /// 切换文件抽屉（舞台标签「文件」与文件架「＋」）
     ToggleFilesDrawer,
+    /// AI 呈现位：在右半屏展示文件或媒体（kind: file | media）
+    ShowPresent {
+        kind: String,
+        path: String,
+    },
+    /// 关闭呈现位（浏览器随之恢复全屏）
+    ClosePresent,
+    /// 查询呈现位状态，回复 `PresentChanged`
+    PresentStatus,
     /// 切换明暗主题
     ToggleTheme,
     /// 应用指定主题包并持久化
@@ -317,10 +353,15 @@ pub enum Request {
         task: String,
         detail: String,
     },
-    /// 面板切换观察开关
-    SetCopilotObserve {
-        enabled: bool,
+    /// 面板保存副驾设置，合成器缓存并广播
+    CopilotSettings {
+        observe: bool,
+        /// ask | read-only | deny
+        permissions: String,
+        budget: f64,
     },
+    /// 打开 Agent 工作台并切到模型连接页
+    ShowAgentModel,
     /// 面板任务卡动作
     AgentControl {
         action: String,
@@ -356,6 +397,8 @@ pub enum Request {
     AgentModel {
         provider: String,
         model: String,
+        #[serde(default)]
+        base_url: String,
         state: String,
         detail: String,
     },
@@ -512,7 +555,11 @@ mod tests {
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), state);
 
-        let observe = Event::CopilotObserve { enabled: true };
+        let observe = Event::CopilotSettings {
+            observe: true,
+            permissions: "read-only".into(),
+            budget: 2.0,
+        };
         let text = serde_json::to_string(&observe).unwrap();
         assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), observe);
 
@@ -530,8 +577,17 @@ mod tests {
         let text = serde_json::to_string(&request).unwrap();
         assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
 
-        let request = Request::SetCopilotObserve { enabled: true };
+        let request = Request::CopilotSettings {
+            observe: true,
+            permissions: "deny".into(),
+            budget: 5.0,
+        };
         let text = serde_json::to_string(&request).unwrap();
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
+
+        let request = Request::ShowAgentModel;
+        let text = serde_json::to_string(&request).unwrap();
+        assert_eq!(text, r#"{"type":"ShowAgentModel"}"#);
         assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
 
         let request = Request::AgentControl {
@@ -724,7 +780,7 @@ mod tests {
     fn network_detail_messages_roundtrip() {
         let event = Event::NetworkDetail {
             dns: "1.1.1.1,8.8.8.8".into(),
-            gateway: "<gateway>".into(),
+            gateway: "192.0.2.1".into(),
             band: "5 GHz · ch 44".into(),
             portal: false,
         };
@@ -823,6 +879,7 @@ mod tests {
         let event = Event::AgentModel {
             provider: "opencode".into(),
             model: "deepseek-v4.1-flash-free".into(),
+            base_url: "http://192.0.2.10:8092/v1".into(),
             state: "ready".into(),
             detail: String::new(),
         };
