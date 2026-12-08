@@ -109,7 +109,7 @@ mod tests {
             "hostname": "aos",
             "net": "wifi",
             "wifi_ssid": "<ssid>",
-            "wifi_pass": "secret",
+            "wifi_pass": "<wifi-password>",
             "ssh": "1",
             "timezone": "Asia/Shanghai"
         }"#;

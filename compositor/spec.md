@@ -1875,16 +1875,16 @@ Chromium，用 `--app=<url>` 打开无地址栏窗口，并生成 `.desktop` 让
 | 事件 | 字段 | 语义 |
 |---|---|---|
 | `CopilotState` | `mode` / `task` / `detail` | 副驾状态。`mode` ∈ `idle` / `observe` / `busy` / `waiting` / `paused` / `manual` / `error` |
-| `CopilotObserve` | `enabled` | 观察开关的权威值 |
+| `CopilotSettings` | `observe` / `permissions` / `budget` | 副驾设置的权威值（见 §31） |
 | `AgentControl` | `action` | 任务卡动作：`pause` / `takeover` / `handback` |
 
 请求：
 
 - `CopilotState`：Agent 核心上报状态，由合成器缓存并广播；
-- `SetCopilotObserve { enabled }`：面板切换观察，合成器广播 `CopilotObserve`；
+- `CopilotSettings { observe, permissions, budget }`：面板保存设置，合成器缓存并广播 `CopilotSettings`；
 - `AgentControl { action }`：面板任务卡动作，合成器广播 `AgentControl`。
 
-合成器在 `Subscribe` 时补发缓存中的 `CopilotState` 与 `CopilotObserve`，新面板无需等下一次状态变化。
+合成器在 `Subscribe` 时补发缓存中的 `CopilotState` 与 `CopilotSettings`，新面板无需等下一次状态变化。
 
 ### 28.3 非模态侧坞
 
@@ -1909,7 +1909,7 @@ Agent 核心（`aos-agent-chat`）是状态唯一来源：每次启动、收到�
 
 ### 28.5 观察开关
 
-- 默认关闭；面板「观察」行点击切换，发 `SetCopilotObserve`。
+- 默认关闭；面板「观察」行点击切换，写入 `copilot.json` 并发 `CopilotSettings`。
 - 关闭时 Agent 只能看到用户输入的提示词。
 - 开启后，`aos-agent-chat` 记住最近一次 `SurfaceFocused` 的窗口标题与 `app_id`，
   在调用 CLI 前把 `[AOS 上下文] 应用：… 窗口：…` 前置到提示词；没有焦点窗口时不添加。
@@ -2094,6 +2094,7 @@ AgentTrace { items: Vec<AgentTraceItem> },                     // 执行过程�
 AgentModel {
     provider: String,
     model: String,
+    base_url: String,  // 已保存的 baseURL，供工作台回填（旧版为空）
     state: String,   // ready | missing | error | saving
     detail: String,
 },
@@ -2264,4 +2265,258 @@ AgentModelSave {
 - 风险：保存模型会重启引擎，正在执行的任务被中断；UI 在保存前明确提示。
 
 
+
+
+---
+
+## 31. M14 副驾设置项（模型入口 / 权限策略 / 观察 / 预算）
+
+### 31.1 目标
+
+把原来只能改配置文件的四个副驾行为收进侧坞，做到「点击即生效、重启仍保留」：
+
+1. **模型入口**：显示当前 `provider/model`，点击打开工作台的「模型连接」页；
+2. **权限策略**：`ask`（每次询问，现状）/ `read-only`（只读工具自动允许）/ `deny`（全部拒绝）；
+3. **观察开关**：持久化，不再因重启回到关闭；
+4. **每日预算**：默认 2 元，到额后拒绝新任务并在副驾卡提示。
+
+### 31.2 配置与协议
+
+- 面板是设置的所有者，唯一落盘路径 `~/.config/aos/copilot.json`（0600，原子写入）：
+
+```json
+{ "observe": false, "permissions": "ask", "budget": 2.0 }
+```
+
+- 缺文件 / 字段非法时回落默认值：`observe=false`、`permissions=ask`、`budget=2.0`；
+  `budget=0` 表示不限。
+- 面板每次点击先改内存值 → 写文件 → `Request::CopilotSettings { observe, permissions, budget }`；
+  合成器缓存后广播 `Event::CopilotSettings`，`aos-agent-chat` 按策略执行。
+- 面板启动连上合成器后主动推送一次本地设置（`settings_published`），并忽略推送前的回环值，
+  避免把合成器缓存里的旧默认值写回文件。
+- 模型入口发 `Request::ShowAgentModel`：合成器拉起 `aos-agent-console` 并带
+  `AOS_CONSOLE_TAB=2`，工作台直接停在模型连接页（已打开时重启一次）。
+
+### 31.3 权限策略执行
+
+`aos-agent-chat` 在把桥接请求转发给面板之前拦截 `AgentPermission`：
+
+| 策略 | 行为 |
+|---|---|
+| `ask` | 原样下发授权卡，等用户点「允许本次 / 拒绝」 |
+| `read-only` | 工具名命中只读白名单（`read/list/glob/grep/webfetch/websearch/todoread`）时自动 `once`，其余仍弹卡 |
+| `deny` | 全部自动 `reject` |
+
+自动回复后引擎会回 `permission.replied`，执行过程时间线照常记录（`reject` 记为 error），
+面板不再出现授权卡。
+
+### 31.4 每日预算
+
+- 引擎按美元上报累计花费；`aos-agent-chat` 只累加增量，按近似汇率 `USD_CNY = 7.2`
+  折成人民币记入当天账本 `<state>/aos/copilot-spend.json`（`{ "day": "YYYY-MM-DD", "yuan": 0.0 }`）。
+- 跨天（`date +%F` 变化）自动清零。
+- 受理新提示词前检查：`budget > 0 && 已花费 >= budget` 时不再派发，回一条
+  「今日预算已用完（¥x / 上限 ¥y）」并置副驾 `error`；已在执行的任务不受影响。
+- 预算只在面板调高后恢复，不在工作台另开入口。
+
+### 31.5 验证
+
+1. `cargo fmt` / `clippy -D warnings` / `cargo test`（新增 `aos-ipc` 往返、面板设置读写、
+   只读白名单与预算判断单测）全绿。
+2. 真机：点「只读自动」后触发读文件工具不再弹卡；切「全部拒绝」后工具被拒且对话继续；
+   切回「每次询问」恢复弹卡。
+3. 真机：把预算调到最低档并累计花费到额，新任务被拒、副驾卡显示预算提示；调高预算后恢复。
+4. 真机：点模型行打开工作台并停在「模型连接」页；观察开关重启面板后保持上次选择
+   （`~/.config/aos/copilot.json` 的 `observe` 一致）。
+
+---
+
+## 32. M15 HiDPI 整屏比例与截图回读（2560×1600 / scale 2）
+
+### 32.1 目标
+
+2560×1600 面板在 `scale = 2` 下，整屏（顶栏、三栏舞台、底栏、壁纸、光标）铺满
+0..2559 × 0..1599，三栏按 29.4 / 41.2 / 29.4 切分；`grim` 截图与真实上屏内容一致。
+
+### 32.2 已核实的根因
+
+真机 `grim` 截图为 2560×1600，但只有 0..1279 × 0..799 有内容，主题底色 `#0b0e14`
+恰好填满这块矩形，其余像素为纯黑（从未被写过）。三个事实把问题钉在截图回读链上：
+
+1. 1280×800 = 输出**逻辑**尺寸（2560/2 × 1600/2），不是物理尺寸；
+2. 截图中顶栏高 88px = `bar` 逻辑高 44 × 2，说明元素确实是按输出 scale 2 绘制的；
+3. 纯黑区没有任何清除色，说明离屏渲染目标本身只有 1280×800。
+
+调用链：`AosState::output_rect()`（`OutputEntry::size()` 已除以缩放，返回 `Logical`）
+→ `backend/drm.rs::render` 把它塞进 `Size<Physical>` → `render::render_offscreen`
+按该尺寸建离屏纹理并渲染 → `screencopy::service` 再按 `state.output_size`
+（物理 2560×1600）从 1280×800 的 framebuffer 回读，越界部分即黑。
+
+DRM 主渲染路径不受影响：Smithay `DrmCompositor` 用 `OutputModeSource::Auto(output)`
+取物理 mode 与输出 scale=2，元素几何 = `view.dst`（缓冲 ÷ buffer_scale）× 2，理论正确。
+
+### 32.3 改动
+
+- `backend/drm.rs`：截图分支按输出 scale 换算物理尺寸后再调 `render_offscreen`
+  （`state.output_rect()` 给 `Logical`、`output_scale()` 给倍数，二者相乘）。
+- `render.rs`：`render_offscreen` 形参语义明确为 `Size<Physical>`，补文档；
+  `collect_elements` 的 `viewport` 保持逻辑坐标，不重复换算。
+- `screencopy.rs`：`service` 在 `framebuffer.size()` 小于请求 region 时直接 `failed()`，
+  避免越界回读静默产出黑图（回归防线）。
+
+### 32.4 验证
+
+1. `cargo test -p aos-comp`（新增 `logical → physical` 换算纯函数单测）、`clippy -D warnings`。
+2. 真机部署后 `grim /tmp/after.png`：非黑包围盒应为 0..2559 × 0..1599，且
+   `#0b0e14` 底色铺满全屏；顶栏 ~86px、底栏自 y≈1524 起、右侧副驾面板
+   x≈1760..2528（30vw，与 `theme::copilot_width()` 一致）。
+3. 若修复截图后真实桌面仍只占局部，则退回合成器侧排查：核对 `DrmCompositor`
+   `render_frame` 的 `output_scale` 与 `collect_elements` 传入的 scale 是否重复相乘，
+   以及客户端实际 attach 的缓冲尺寸与 `wl_surface.set_buffer_scale` 是否自洽。
+4. `docs/known-issues.md` 第 1 条按结论更新；`ROADMAP.md` 记当日第二条变更。
+
+## 33. M16 DECK-01 主桌面视觉落地（真机）
+
+### 33.1 目标
+
+把 `docs/design/aos-deck.html`（v2 定稿，2560×1600 / 逻辑 1280×800）的主桌面
+视觉落到真机：顶栏、舞台标签行、左窄轨、副驾坞、底栏、舞台文件架。
+启动器 / 通知中心 / 控制中心三份设计稿本轮不动。
+
+### 33.2 设计令牌（逻辑 px = 设计稿物理 px ÷ 2）
+
+| 项 | 值 | 落点 |
+| --- | --- | --- |
+| 底色 / 面板 | `#05080b` / `#0a1015` | `themes/deep-field.toml` `[dark]` |
+| 前景 / 静音 / 极弱 | `#d7e3e9` / `#6b808d` / `#3d4f5a` | `Theme.fg` / `muted` / `ghost` |
+| 发丝线 / 淡线 | `#202e36` / `#182229` | `Theme.border` / `faint` |
+| 信号琥珀 / 数据青 / 告警 | `#ffa028` / `#3fd2c7` / `#ff4d3d` | `accent` / `success` / `danger` |
+| 圆角 | 0（切角风格，Slint 无 clip-path） | `Theme.radius` / `radius-sm` |
+| 顶栏 / 底栏 / 左窄轨 | 44 / 38 / 33 | `BAR_HEIGHT` / `HUD_STATUS_HEIGHT` / `OBSERVER_STRIP_WIDTH` |
+| 副驾坞 | 384 宽，顶 60 / 底 54，右 16 | `copilot_width()` / `copilot_height()` / margins |
+| 标签行 / 文件架 | 28 / 28 | `STAGE_TABS_HEIGHT` / `shelf_height()` |
+
+字体：显示层 `Noto Sans CJK SC`（DIN/Avenir 在镜像中不存在），数据层 `IBM Plex Mono`。
+
+### 33.3 改动
+
+- `themes/deep-field.toml`：深色变体换成 DECK 色板（琥珀主信号、青为数据色），
+  终端 ANSI 同步；浅色变体只改强调色与语义色。
+- `aos-shell-kit/ui/theme.slint`：默认配色对齐 DECK，补 `ghost` / `line-hot` /
+  `data-cyan` / `hull`，圆角归零，字号阶梯收敛到 7–16。
+- `aos-shell-kit/src/theme.rs`：`OBSERVER_STRIP_WIDTH` 22→33、`STAGE_TABS_HEIGHT`
+  38→28、`shelf_height()` 改为 28、`copilot_height()` 改为铺满顶底栏之间。
+- `aos-shell-bar/ui/bar.slint`：三区（品牌六边形 Path + DECK//01 + NIGHT WATCH；
+  焦点 + 状态 chip；VOL/网络/BT/电量/LINK/时钟遥测簇）。
+- `aos-hud/ui/status.slint`：三段底栏（版本/构建/日期 · 智能体场/终端/副驾 · 时间/信号格/链路）。
+- `aos-hud/ui/tabs.slint`：编号式标签 + `STAGE / TTY-01`，右端留白给副驾坞。
+- `aos-hud/ui/shelf.slint`：方形 `＋`、计数与拖放提示；surface 右侧让出副驾坞。
+- `aos-hud/ui/left.slint`：常态 33px 窄轨（竖排 SENSORS、三个工具键、工作区 pips），
+  悬停展开原观测卡片；新增 `pick-files` / `pick-agent` / `pick-control` /
+  `switch-workspace` 四个回调，由 `LeftApp` 转成 IPC 请求。
+- `aos-agent-panel/ui/panel.slint`：副驾坞改版（头 + 引擎四页签 + 任务流 + 三键 +
+  授权卡 + 链路 + 2×2 遥测 + 设置 + 引擎输出 + 输入行 + 页脚）。
+- `aos-agent-panel/src/main.rs`：坞改为 `TOP|RIGHT|BOTTOM` 锚定，上下留出呼吸间距。
+
+### 33.4 约束与取舍
+
+1. Slint 软件渲染无 `clip-path`：切角用 `Path`（品牌六边形）与直角描边近似，
+   不做斜切边框。
+2. 设计稿的「工作区小地图」与窗口内读数条属于舞台/应用自身内容，本轮不绘制，
+   避免盖住真实窗口；小地图能力后续以独立 surface 实现。
+3. 副驾坞的链路节点由 `task-progress` 推导（未开始 → 解析 done → 规划 live →
+   执行 live → 回传 done），遥测 2×2 取 `usage.json` 真实行，不造假数据。
+4. 设计稿里的 5% 缩放、面包屑路径等纯装饰文案不落真机，保留真实数值。
+
+### 33.5 验证
+
+1. `cargo test -p aos-comp -p aos-shell-kit`：34 + 2 通过。
+2. 构建链：rsync → 164 `./build/build-shell.sh` → `bin-new` → 真机安装
+   `aos-shell-bar` / `aos-hud` / `aos-agent-panel` → 重启 shell 服务与 `aos-comp`。
+3. 真机 `grim` 复核：顶栏三区对齐、左窄轨 33px、标签行 28px、副驾坞
+   x≈880..1264 逻辑（物理 1760..2528）、底栏自 y≈762 逻辑起、文件架止于坞左侧。
+
+## 34. M17 外接屏镜像（默认拓扑）
+
+### 34.1 目标与范围
+
+外接屏先做「直接镜像」：已连接的第二块屏整屏显示主屏画面，等比缩放、居中、
+含光标 / 弹层 / 工作区动画。扩展模式（每屏独立窗口）本轮不实现，只在配置里
+保留入口，切换 UI 后续再做。
+
+现状缺口：`relayout_outputs` 把输出左右排开，`collect_elements` 对第二屏只镜像
+星图与顶栏 / 侧轨 / 底栏（`render::mirrored_layer`），窗口不会出现在第二屏，
+输入与布局按「扩展」假设。
+
+### 34.2 方案
+
+- **布局**：镜像模式下所有输出虚拟原点重合在 (0,0)。`output_at` 命中第一个
+  （主输出），新窗口归属、点击聚焦、绝对设备坐标校准全部自然落在主屏坐标系。
+- **渲染**：先把主屏整帧渲染进一张离屏 `GlesTexture`（物理尺寸 = 主屏模式尺寸），
+  第二屏只画这一个纹理元素：`scale = min(sec_w/pri_w, sec_h/pri_h)`，居中，
+  余下用主题底色填充。相比逐元素换算位置与缩放，弹层、动画、IME 候选窗、
+  光标都自动一致。纹理按主屏物理尺寸缓存，尺寸变化时重建。
+- **输入**：坐标重合，无需额外映射；`layer_at` 的镜像命中分支只在扩展模式生效。
+- **锁屏**：不改现有行为——锁定时每块屏各自渲染自己的锁屏 surface，不走镜像。
+- **配置**：`~/.config/aos/display.conf` / `/etc/aos/display.conf` 新增
+  `mode = mirror | extend`，默认 `mirror`；`scale` 键保持不变。本轮不提供运行时
+  切换入口（不做假接口），改配置后重启合成器生效。
+
+### 34.3 改动清单
+
+1. `crates/aos-comp/src/scale.rs`
+   - 新增 `DisplayMode { Mirror, Extend }`（`Default` = Mirror）。
+   - 新增 `load_mode()`：复用现有用户 / 系统配置候选路径，读 `mode` 键；
+     文件缺失、键缺失或非法值一律回退 Mirror。
+   - 新增 `parse_mode()` 纯函数；路径解析抽成 `config_paths()` 供 `from_config` 复用。
+2. `crates/aos-comp/src/state.rs`
+   - `AosState` 新增 `display_mode: DisplayMode` 与
+     `mirror_texture: Option<(GlesTexture, Size<i32, Physical>)>`。
+   - `AosState::new` 用 `crate::scale::load_mode()` 初始化。
+   - `relayout_outputs`：Mirror 时所有 `position = (0,0)`；Extend 保持
+     `stack_positions` 左右排布。
+   - `remove_output`：剩余输出不足 2 个时清空镜像纹理，释放显存。
+3. `crates/aos-comp/src/render.rs`
+   - `OutputRenderElement` 增加 `Texture(TextureRenderElement<GlesTexture>)` 变体。
+   - 新增 `update_mirror_texture(state, renderer)`：仅在 Mirror、未锁定、
+     `outputs.len() >= 2` 时，按主屏模式物理尺寸建 / 复用纹理，用
+     `Transform::Normal` 渲染一帧主屏内容（含光标与调暗遮罩）。
+   - `collect_elements` 顶部：Mirror + 非主输出 + 未锁定时直接返回单个镜像纹理元素；
+     新增 `mirror_element`，用 `fit_to` 计算居中位置与目标尺寸。
+   - 新增 `fit_to(src, dst) -> (Size<Physical>, Point<Physical>)` 纯函数：
+     等比缩放、居中、最小 1px。
+4. `crates/aos-comp/src/backend/drm.rs`
+   - 每帧在截图离屏之后、输出循环之前调用 `render::update_mirror_texture`。
+   - `winit` 后端只有单输出，不调用。
+5. 单测：`fit_to` 常见比例（放大 / 缩小 / 宽高比不同）与退化尺寸；
+   `parse_mode` 缺失 / 合法 / 非法。
+
+### 34.4 约束与取舍
+
+1. 每帧多一次主屏尺寸离屏渲染，仅在两块及以上输出且镜像模式时发生；
+   纹理常驻显存，主屏分辨率变化时重建。
+2. 第二屏缩放通常不是整数倍，画面有插值柔化，换取不变形与完整画面。
+3. 绝对坐标设备（触摸 / VNC 平板）按虚拟桌面并集校准；若第二屏逻辑尺寸大于主屏，
+   外接屏边缘的绝对坐标会落到主屏矩形之外。触摸屏支持已从本版本剔除，本轮不处理。
+4. 镜像纹理朝向依赖 GL 惯例，若真机出现上下颠倒，改为 `Transform::Flipped180`
+   渲染离屏帧（与截图路径 `render_offscreen` 一致）；此点单测覆盖不到，需真机确认。
+5. 扩展模式完整实现（窗口跨屏、拖动迁移、按屏工作区）不在本轮；配置里保留
+   `mode = extend`，行为沿用当前代码。
+
+### 34.5 验证
+
+1. `cargo test -p aos-comp`（新增 `fit_to` / `parse_mode` 用例）与
+   `cargo clippy -p aos-comp -- -D warnings` 通过。
+2. 164 构建机 `./build/build-shell.sh` 全量构建通过，产物含新 `aos-comp`。
+3. 单输出嵌套回归（Xvfb 2560×1600 + `AOS_SCALE=2` + `--backend winit`）：
+   截图与改动前一致，镜像分支不触发（`outputs.len() == 1`）。
+4. 双输出画面：QEMU 只有单扫描输出、真机 <device-host> 当前离线，本轮无法真机
+   验证；以「代码路径 + 单测 + 单输出回归」交付，并在 `tasks.md` 留真机复核项。
+5. 真机恢复后补：插拔外接屏一次 → 第二屏出现完整主屏画面、等比居中不变形、
+   光标与顶栏位置一致；拔掉后主屏不受影响；`mode = extend` 回到改动前行为。
+6. 虚拟化预检（2026-11-29）：`virtio-gpu-pci,max_outputs=2` 的 guest 能看到
+   `card0-Virtual-1/2` 两个 connector，但 QEMU 6.2 的 VNC / GTK 前端只挂第一头，
+   第二头始终 `disconnected`、无 EDID 与模式，虚拟机上无法点亮第二屏截图。
+7. 镜像纹理朝向已用离屏 EGL 两段渲染验证：`Transform::Normal` 渲主屏纹理 +
+   `Flipped180` 输出该纹理，回读标记仍在左上角，确认第二屏不会上下颠倒。
 

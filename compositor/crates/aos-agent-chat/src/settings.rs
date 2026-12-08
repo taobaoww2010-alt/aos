@@ -41,7 +41,23 @@ fn default_config() -> PathBuf {
     PathBuf::from("/etc/aos/opencode-engine.json")
 }
 
-/// 读取当前设置；文件缺失时回退镜像默认，再回退免费模型
+/// 兜底设置：AOS 局域网内的自建推理服务
+///
+/// 用户与系统配置都缺失时用它，保证新装机器开箱即有可用模型。
+///
+/// 默认指向本机端口：镜像里不写内网推理服务地址，部署时按实际环境改
+/// `/etc/aos/opencode-engine.json` 或用户配置。
+fn fallback() -> ModelSettings {
+    ModelSettings {
+        preset: "openai-compatible".into(),
+        provider: "aos-local".into(),
+        model: "Bonsai-2-27B".into(),
+        base_url: "http://127.0.0.1:8092/v1".into(),
+        api_key: String::new(),
+    }
+}
+
+/// 读取当前设置；文件缺失时回退镜像默认，再回退兜底模型
 pub fn load() -> ModelSettings {
     let path = config_path();
     let text = path
@@ -49,20 +65,10 @@ pub fn load() -> ModelSettings {
         .and_then(|path| fs::read_to_string(path).ok())
         .or_else(|| fs::read_to_string(default_config()).ok());
     let Some(text) = text else {
-        return ModelSettings {
-            preset: "opencode-free".into(),
-            provider: "opencode".into(),
-            model: "deepseek-v4.1-flash-free".into(),
-            ..ModelSettings::default()
-        };
+        return fallback();
     };
     let Ok(root) = serde_json::from_str::<Value>(&text) else {
-        return ModelSettings {
-            preset: "opencode-free".into(),
-            provider: "opencode".into(),
-            model: "deepseek-v4.1-flash-free".into(),
-            ..ModelSettings::default()
-        };
+        return fallback();
     };
     parse(&root)
 }

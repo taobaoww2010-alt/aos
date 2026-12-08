@@ -253,8 +253,8 @@ unknown-block(0,0)`（initramfs 损坏），只能回 Windows 重装。
 
 **真机验证（321JN1024GB，2026-11-29）**：
 
-- Windows 侧 `<windows-host>`，AOS 侧固定 `<device-host>`（`ssh aos@…`，口令见安装文档）；
-- 装完首启：`aos-wifi` 已激活（Wi-Fi <ssid>）、`sshd active`、用户 `aos` 在 `wheel`；
+- Windows 侧与 AOS 侧各一台机器，用默认账号 SSH 登录（口令见安装文档，不入库）；
+- 装完首启：`aos-wifi` 已激活（Wi-Fi `<ssid>`）、`sshd active`、用户 `aos` 在 `wheel`；
 - `lsblk`：`p1` ESP 200M、`p7` AOSBOOT 2G `/boot`、`p8` root 74G btrfs `/sysroot`，
   Windows 的 `p3/p5` 完好；临时 AOSLIVE 分区已被首启清理单元删除。
 

@@ -932,3 +932,94 @@ T6 是风险最高的一环，建议 T4 完成后先用 30 行最小样例验证
   - 拒绝路径（`reject`）由单测 `permission_reject_marks_trace_error` 覆盖；
     本地模型不稳定触发工具调用，未在运行时复现第二次授权
 - [x] `ROADMAP.md` 追加 M13 记录与验证结论
+
+---
+
+## M14：副驾设置项（模型入口 / 权限策略 / 观察 / 预算）
+
+> spec §31。目标：影响副驾行为的四个开关都能在侧坞里改，点击即生效、重启仍保留；
+> 面板是设置的所有者，Agent 核心只消费策略。
+
+- [x] `aos-ipc`：`Event::CopilotSettings` / `Request::CopilotSettings`
+      （`observe` / `permissions` / `budget`，取代 `CopilotObserve` / `SetCopilotObserve`）、
+      `Request::ShowAgentModel`，补 roundtrip 单测
+- [x] `aos-comp`：`state` 缓存 `copilot_observe` / `copilot_permissions` / `copilot_budget`；
+      `ipc_bridge` 落状态 + 广播 + `Subscribe` 补发；新增
+      `launch::show_agent_console_model`（`AOS_CONSOLE_TAB=2`，已打开则重启一次）
+- [x] `aos-agent-panel`：新增 `settings.rs`（读 / 写 / 校验 / 夹取，默认 `false` / `ask` / `2.0`，
+      0600 临时文件改名原子写）；`panel.slint` 设置区（模型行、观察 chip、权限三 chip、预算 −/+）；
+      点击回调改内存值 → 落盘 → 发请求；启动连上合成器后推一次本地设置并忽略推送前的回环值
+- [x] `aos-agent-chat`：消费设置；新增纯函数 `auto_reply(policy, tool)`
+      （`deny`→`reject`、`read-only` 白名单→`once`、`ask`→`None`）在事件转发前拦截；
+      新增 `Spend` 日账本（`~/.local/state/aos/copilot-spend.json`，`USD_CNY = 7.2`），
+      跨天清零，`budget = 0` 视为不限，到额拒绝新任务
+- [x] `aos-agent-console`：`AOS_CONSOLE_TAB` 支持初始页（0/1/2）
+- [x] 单测：`aos-ipc` 设置往返、`aos-agent-panel` 默认值 / 夹取 / 请求打包、
+      `aos-agent-chat` 策略矩阵 / 预算阈值 / 只读白名单
+- [x] 真机（<device-host>）：默认上报 `ask` / `2.0`；预置 `read-only` / `5.0` 后重启面板上报一致；
+      chat 收到 `deny` / `5.0`；账本 999 元时任务被拒；`ShowAgentModel` 拉起的 console 带
+      `AOS_CONSOLE_TAB=2`；测试后恢复默认文件（0600）、删除账本与测试文件
+- [ ] 面板按钮点击回归（受 HiDPI 半画影响，修复后补截图）
+- [x] `ROADMAP.md` / `spec.md` 同步
+
+## M15：HiDPI 整屏比例与截图回读（spec §32）
+
+> 2560×1600 / scale 2 下「内容只占左上角」的现象由截图回读链引起：
+> `output_rect()` 是逻辑尺寸，却被当成物理尺寸建离屏纹理再按物理尺寸回读。
+
+- [x] `render.rs`：抽出 `physical_size(logical, scale)` 纯函数 + 单测，`render_offscreen`
+      形参语义固定为 `Size<Physical>`
+- [x] `backend/drm.rs`：截图分支用 `output_scale(&name)` 把 `output_rect().size` 换成物理尺寸
+- [x] `screencopy.rs`：`service` 在 framebuffer 小于请求 region 时 `failed()`，不再静默出黑图
+- [x] 部署链：rsync → 164 `./build/build-shell.sh` → 取 `aos-comp` → AOS 安装并重启
+      `aos-comp`（连带重启 shell 组件）
+- [x] 真机 `grim` 核验：非黑包围盒 0..2559 × 0..1599；顶栏 ~86px、底栏自 y≈1524 起、
+      副驾面板 x≈1760..2528；截屏存 `build/output/before.png` / `after.png`
+- [x] `docs/known-issues.md` 第 1 条与 `ROADMAP.md` 同步
+
+## M16：DECK-01 主桌面视觉落地（spec §33）
+
+> 设计稿 `docs/design/aos-deck.html`（2560×1600 / scale 2）落到真机主桌面；
+> 只改桌面壳层，不改合成器行为。
+
+- [x] `themes/deep-field.toml`：深色变体换 DECK 色板，终端 ANSI 同步
+- [x] `aos-shell-kit/ui/theme.slint`：默认令牌对齐 DECK，补 `ghost` / `line-hot` /
+      `data-cyan`，圆角归零
+- [x] `aos-shell-kit/src/theme.rs`：窄轨 33、标签行 28、文件架 28、副驾坞铺满顶底栏之间
+- [x] `aos-shell-bar/ui/bar.slint`：品牌 / 焦点 / 遥测三区
+- [x] `aos-hud/ui/status.slint`：三段底栏
+- [x] `aos-hud/ui/tabs.slint`：编号标签 + STAGE 元信息
+- [x] `aos-hud/ui/shelf.slint`：方形 + 按钮、计数；surface 右侧让出副驾坞
+- [x] `aos-hud/ui/left.slint`：33px 窄轨（工具键 + 工作区 pips），悬停展开观测卡片
+- [x] `aos-hud/src/main.rs`：左窄轨四个回调 → IPC；工作区事件驱动 pips
+- [x] `aos-agent-panel/ui/panel.slint` + `main.rs`：副驾坞改版与上下锚定
+- [x] 单测 `cargo test -p aos-comp -p aos-shell-kit`（34 + 2 通过）
+- [x] 真机 `grim` 复核：坞 x≈1760..2528 物理、底栏自 1524 起、文件架止于坞左侧
+
+## M17：外接屏镜像（spec §34）
+
+> 第二块屏默认整屏镜像主屏（等比居中）；扩展模式保留配置入口，本轮不实现。
+
+- [x] `aos-comp/src/scale.rs`：`DisplayMode`（默认 Mirror）、`load_mode` /
+      `parse_mode`、`config_paths` 抽取，补单测
+- [x] `aos-comp/src/state.rs`：`display_mode` / `mirror_texture` 字段，
+      `relayout_outputs` 镜像时原点重合，`remove_output` 释放纹理
+- [x] `aos-comp/src/render.rs`：`Texture` 渲染元素、`update_mirror_texture`、
+      `mirror_element` 与 `collect_elements` 分支、`fit_to` 纯函数 + 单测
+- [x] `aos-comp/src/backend/drm.rs`：每帧更新镜像纹理
+- [x] `cargo test -p aos-comp` 与 `clippy -D warnings` 通过
+- [x] 164 `./build/build-shell.sh` 全量构建通过
+- [x] Xvfb 单输出嵌套回归截图与改动前一致（镜像分支不触发）
+- [ ] 真机双输出复核（待 <device-host> 恢复）：镜像等比居中、光标同步、
+      拔插恢复、`mode = extend` 回到旧行为
+
+虚拟化预检结论（2026-11-29，164 + QEMU 6.2）：
+
+- `virtio-gpu-pci,max_outputs=2` 在 guest 里确实出现两个 connector
+  （`card0-Virtual-1` / `card0-Virtual-2`），说明 DRM 枚举侧可覆盖双输出。
+- 但 QEMU 6.2 的 VNC 与 GTK 前端都只挂第一头，第二 connector 始终
+  `disconnected`、没有 EDID 与模式，合成器无法点亮它，因此虚拟机上做不了
+  镜像画面的端到端截图复核。
+- 镜像纹理朝向用离屏 EGL 两段渲染验证过：主屏按 `Transform::Normal` 渲进
+  纹理、第二屏按 `Flipped180` 绘制该纹理后回读，标记仍落在左上角（不上下颠倒）。
+- 真正点亮第二块屏需要在有双显示器/双 connector 且都能拿到 EDID 的机器上复核。

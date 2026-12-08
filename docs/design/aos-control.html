@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>AOS // 控制中心方案</title>
+<link rel="stylesheet" href="deck.css" />
+<style>
+  .control { right: 32px; top: 104px; width: 900px; bottom: 96px; display: flex; flex-direction: column; padding: 0 26px; }
+
+  .ch { flex: none; display: flex; align-items: flex-end; gap: 14px; padding: 26px 4px 20px; border-bottom: 1px solid var(--line); }
+  .ch h1 { font-size: 32px; font-weight: 700; letter-spacing: .16em; color: #fff; }
+  .ch .en { font-family: var(--mono); font-size: 11px; letter-spacing: .3em; color: var(--ink-ghost); }
+  .ch .spacer { flex: 1; }
+  .ch .ico { width: 40px; height: 36px; display: grid; place-items: center; border: 1px solid var(--line-2); color: var(--ink-dim); font-family: var(--mono); font-size: 14px; }
+
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 18px 0 0; }
+  .tile {
+    position: relative; height: 186px; padding: 20px 22px; cursor: pointer;
+    border: 1px solid var(--line-2); background: rgba(255,255,255,.012);
+    display: flex; flex-direction: column;
+  }
+  .tile.on { border-color: var(--line-hot); background: linear-gradient(160deg, rgba(255,160,40,.10), rgba(255,160,40,.02)); }
+  .tile .top { display: flex; align-items: center; gap: 10px; }
+  .tile .g { font-family: var(--mono); font-size: 17px; color: var(--ink-dim); }
+  .tile.on .g { color: var(--amber); }
+  .tile .n { font-size: 20px; letter-spacing: .12em; color: var(--ink); }
+  .tile .st { margin-left: auto; font-family: var(--mono); font-size: 11px; letter-spacing: .16em; color: var(--ink-ghost); }
+  .tile.on .st { color: var(--amber); }
+  .tile .big { margin-top: 16px; font-family: var(--mono); font-size: 26px; color: #f0f6f9; letter-spacing: .02em; }
+  .tile .sub { margin-top: 8px; font-family: var(--mono); font-size: 12px; line-height: 1.7; color: var(--ink-ghost); letter-spacing: .06em; }
+  .tile .meterline { margin-top: auto; display: flex; align-items: flex-end; gap: 3px; height: 22px; }
+  .tile .meterline i { width: 4px; background: var(--ink-ghost); }
+  .tile.on .meterline i { background: var(--amber); box-shadow: 0 0 8px rgba(255,160,40,.4); }
+  .tile .meterline i:nth-child(1) { height: 30%; } .tile .meterline i:nth-child(2) { height: 50%; }
+  .tile .meterline i:nth-child(3) { height: 70%; } .tile .meterline i:nth-child(4) { height: 90%; }
+
+  .sec { margin-top: 24px; }
+  .sec-hd { display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; border-bottom: 1px solid var(--line-2); font-family: var(--mono); font-size: 11px; letter-spacing: .24em; color: var(--ink-dim); }
+
+  .slider { display: flex; align-items: center; gap: 16px; padding: 16px 0 4px; }
+  .slider .g { width: 26px; font-family: var(--mono); font-size: 15px; color: var(--ink-dim); }
+  .slider .bar { flex: 1; display: flex; gap: 4px; }
+  .slider .bar i { flex: 1; height: 16px; background: rgba(96,132,150,.16); }
+  .slider .bar i.on { background: var(--amber); box-shadow: 0 0 10px rgba(255,160,40,.3); }
+  .slider .num { width: 62px; text-align: right; font-family: var(--mono); font-size: 15px; color: var(--ink); }
+  .slider .chip { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; color: var(--ink-ghost); border: 1px solid var(--line-2); padding: 6px 10px; }
+
+  .actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 18px; }
+  .act {
+    padding: 16px 0; text-align: center; cursor: pointer;
+    border: 1px solid var(--line-2); color: var(--ink-dim);
+    font-family: var(--mono); font-size: 12px; letter-spacing: .12em;
+    clip-path: polygon(0 7px, 7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%);
+  }
+  .act b { display: block; font-size: 16px; color: var(--ink-dim); margin-bottom: 6px; }
+  .act:hover { border-color: var(--line-hot); color: var(--amber); }
+
+  .now { display: flex; align-items: center; gap: 16px; margin-top: 16px; padding: 14px 16px; border: 1px solid var(--line-2); background: rgba(4,7,9,.4); }
+  .now .art { width: 56px; height: 56px; border: 1px solid var(--line); background: repeating-linear-gradient(135deg, rgba(63,210,199,.10) 0 6px, transparent 6px 12px); }
+  .now .t { font-size: 18px; letter-spacing: .06em; color: var(--ink); }
+  .now .a { margin-top: 4px; font-family: var(--mono); font-size: 11px; color: var(--ink-ghost); letter-spacing: .1em; }
+  .now .ctl { margin-left: auto; display: flex; gap: 8px; }
+  .now .ctl span { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid var(--line); color: var(--ink-dim); font-family: var(--mono); font-size: 12px; }
+  .now .ctl span.on { color: #05080b; background: var(--amber); border-color: var(--amber); }
+
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+  .stats > div { padding: 14px 16px; border: 1px solid var(--line-2); }
+  .stats .k { display: block; font-family: var(--mono); font-size: 11px; letter-spacing: .18em; color: var(--ink-ghost); }
+  .stats .v { display: block; margin-top: 8px; font-family: var(--mono); font-size: 22px; color: #f0f6f9; }
+  .stats .v i { font-style: normal; font-size: 10px; color: var(--ink-ghost); margin-left: 4px; }
+  .stats .s { display: block; margin-top: 6px; font-family: var(--mono); font-size: 11px; color: var(--ink-ghost); letter-spacing: .06em; }
+
+  .batt { display: flex; align-items: center; gap: 18px; margin-top: 18px; padding: 16px; border: 1px solid var(--line-2); }
+  .batt .cell { display: flex; gap: 3px; }
+  .batt .cell i { width: 14px; height: 22px; background: rgba(96,132,150,.16); }
+  .batt .cell i.on { background: var(--cyan); box-shadow: 0 0 8px rgba(63,210,199,.35); }
+  .batt .num { font-family: var(--mono); font-size: 24px; color: #f0f6f9; }
+  .batt .meta { font-family: var(--mono); font-size: 11px; line-height: 1.8; letter-spacing: .1em; color: var(--ink-ghost); }
+  .batt .right { margin-left: auto; text-align: right; }
+
+  .cf { flex: none; display: flex; justify-content: space-between; padding: 18px 4px 20px; margin-top: auto; border-top: 1px solid var(--line-2); font-family: var(--mono); font-size: 11px; letter-spacing: .16em; color: var(--ink-ghost); }
+  .cf b { color: var(--ink-dim); font-weight: 400; }
+</style>
+</head>
+<body>
+<div class="viewport">
+  <div class="deck" id="deck">
+
+    <div class="backdrop">
+      <div class="bd-bar"></div>
+      <div class="bd-tabs"><i></i><i></i><i></i><i></i></div>
+      <div class="bd-win"></div>
+      <div class="bd-lines"><i style="width:46%"></i><i style="width:62%"></i><i style="width:38%"></i><i style="width:55%"></i><i style="width:30%"></i></div>
+      <div class="bd-dock"></div>
+    </div>
+    <div class="scrim light"></div>
+
+    <div class="hud-top">
+      <div class="id"><b>CONTROL</b><span>// QUICK_DECK</span></div>
+      <div class="clock">09:13 <span style="font-size:11px;color:var(--ink-ghost)">CST</span></div>
+    </div>
+
+    <aside class="panel chamfer control">
+      <div class="ch">
+        <h1>控制</h1>
+        <span class="en">CENTER</span>
+        <span class="spacer"></span>
+        <span class="ico">⏻</span>
+        <span class="ico">⌘</span>
+      </div>
+
+      <div class="tiles">
+        <div class="tile on">
+          <div class="top"><span class="g">⌁</span><span class="n">网络</span><span class="st">已连接</span></div>
+          <div class="big">AOS-5G</div>
+          <div class="sub"><device-host> · 5 GHz · 路由器 <gateway></div>
+          <div class="meterline"><i></i><i></i><i></i><i></i></div>
+        </div>
+        <div class="tile on">
+          <div class="top"><span class="g">✦</span><span class="n">蓝牙</span><span class="st">开</span></div>
+          <div class="big">2 台设备</div>
+          <div class="sub">键盘 K380 · 耳机 WH-1000XM4</div>
+          <div class="meterline"><i></i><i></i><i></i><i></i></div>
+        </div>
+        <div class="tile">
+          <div class="top"><span class="g">◐</span><span class="n">勿扰</span><span class="st">关</span></div>
+          <div class="big">允许打扰</div>
+          <div class="sub">通知按常规节奏弹出</div>
+        </div>
+        <div class="tile on">
+          <div class="top"><span class="g">⚡</span><span class="n">电源模式</span><span class="st">平衡</span></div>
+          <div class="big">BALANCED</div>
+          <div class="sub">性能 60% · 风扇 低速 · 温度 44°C</div>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-hd"><span>输出 / OUTPUT</span><span>内部扬声器</span></div>
+        <div class="slider">
+          <span class="g">☀</span>
+          <div class="bar">
+            <i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i>
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          </div>
+          <span class="num">62%</span>
+        </div>
+        <div class="slider">
+          <span class="g">▮</span>
+          <div class="bar">
+            <i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i>
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          </div>
+          <span class="num">48%</span>
+          <span class="chip">麦克风 静音</span>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-hd"><span>正在播放 / NOW</span><span>环境</span></div>
+        <div class="now">
+          <div class="art"></div>
+          <div>
+            <div class="t">weightless</div>
+            <div class="a">MARCONI UNION · 8:04</div>
+          </div>
+          <div class="ctl">
+            <span>◀◀</span>
+            <span class="on">▶</span>
+            <span>▶▶</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-hd"><span>快速动作 / QUICK</span><span>4</span></div>
+        <div class="actions">
+          <div class="act"><b>▣</b>截图</div>
+          <div class="act"><b>⌘</b>锁屏</div>
+          <div class="act"><b>◫</b>切舞台</div>
+          <div class="act"><b>⌗</b>设置</div>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-hd"><span>系统 / SYSTEM</span><span>健康</span></div>
+        <div class="stats">
+          <div><span class="k">磁盘 /</span><span class="v">42<i>%</i></span><span class="s">182 / 432 GB</span></div>
+          <div><span class="k">内存</span><span class="v">6.2<i>GB</i></span><span class="s">共 32 GB</span></div>
+          <div><span class="k">进程</span><span class="v">214</span><span class="s">负载 0.42</span></div>
+        </div>
+      </div>
+
+      <div class="batt">
+        <div class="cell">
+          <i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i>
+          <i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i>
+        </div>
+        <div>
+          <div class="num">100%</div>
+          <div class="meta">充电中 · 预计 6H12M</div>
+        </div>
+        <div class="right">
+          <div class="meta">循环 42 次 · 健康 98%</div>
+          <div class="meta">44°C · 风扇 低速</div>
+        </div>
+      </div>
+
+      <div class="cf">
+        <span>AOS <b>1.1</b> · M13 夜间构建</span>
+        <span>系统设置 ›</span>
+      </div>
+    </aside>
+
+    <div class="hud-foot">
+      <div class="keys">
+        <span><b>⇧ Super C</b> 开关</span>
+        <span><b>↑ ↓</b> 选择</span>
+        <span><b>Esc</b> 关闭</span>
+      </div>
+      <div>QUICK DECK · 4 TOGGLES · 2 SLIDERS</div>
+    </div>
+  </div>
+</div>
+<script>
+  const deck = document.getElementById('deck');
+  const fit = () => deck.style.transform = `scale(${Math.min(innerWidth / 2560, innerHeight / 1600)})`;
+  fit(); addEventListener('resize', fit);
+</script>
+</body>
+</html>

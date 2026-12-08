@@ -21,7 +21,7 @@ if [[ ! -f $ENGINE_CONFIG ]]; then
   if [[ -f $DEFAULT_CONFIG ]]; then
     install -m 0600 "$DEFAULT_CONFIG" "$ENGINE_CONFIG"
   else
-    printf '%s\n' '{"model":"opencode/deepseek-v4.1-flash-free"}' >"$ENGINE_CONFIG"
+    printf '%s\n' '{"model":"aos-local/Bonsai-2-27B","provider":{"aos-local":{"name":"AOS Local","npm":"@ai-sdk/openai-compatible","options":{"baseURL":"http://127.0.0.1:8092/v1"},"models":{"Bonsai-2-27B":{"id":"Bonsai-2-27B","name":"Bonsai-2-27B","tool_call":true,"attachment":true,"limit":{"context":131072,"output":8192}}}}}}' >"$ENGINE_CONFIG"
     chmod 0600 "$ENGINE_CONFIG"
   fi
 fi
