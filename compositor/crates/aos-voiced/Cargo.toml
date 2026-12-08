@@ -1,0 +1,16 @@
+[package]
+name = "aos-voiced"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "AOS 语音守护：朗读副驾回复"
+
+[[bin]]
+name = "aos-voiced"
+path = "src/main.rs"
+
+[dependencies]
+aos-ipc.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow.workspace = true

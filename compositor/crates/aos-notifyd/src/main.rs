@@ -30,7 +30,7 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
 const GROUP_WINDOW: Duration = Duration::from_secs(20);
 
 /// 通知层高度：顶栏 + 4 张带动作的卡片
-const LAYER_HEIGHT: u32 = 600;
+const LAYER_WIDTH: u32 = (NOTICE_WIDTH + 2 + NOTICE_MARGIN * 2) as u32;
 
 struct Card {
     id: u32,
@@ -406,8 +406,14 @@ impl NotifyApp {
 
 /// 通知卡片高度，与 `notifyd.slint` 的 Card 保持一致
 fn card_height(card: &Card) -> i32 {
-    let base = if card.body.is_empty() { 66 } else { 102 };
-    base + if card.actions.is_empty() { 0 } else { 34 }
+    let mut height = 62;
+    if !card.body.is_empty() {
+        height += 34;
+    }
+    if !card.actions.is_empty() {
+        height += 34;
+    }
+    height
 }
 
 /// 把 `expire_timeout` 换算成截止时间
@@ -490,7 +496,8 @@ impl ShellApp for NotifyApp {
     }
 
     fn anchor() -> Anchor {
-        Anchor::TOP | Anchor::RIGHT
+        // 纵向铺满：不同分辨率下通讯坞始终贴住右上角
+        Anchor::TOP | Anchor::BOTTOM | Anchor::RIGHT
     }
 
     fn exclusive_zone() -> i32 {
@@ -498,7 +505,8 @@ impl ShellApp for NotifyApp {
     }
 
     fn size() -> (u32, u32) {
-        ((NOTICE_WIDTH + 2 + NOTICE_MARGIN * 2) as u32, LAYER_HEIGHT)
+        // 高度交给合成器补全，宽度由卡片宽度决定
+        (LAYER_WIDTH, 0)
     }
 
     /// 只有卡片所在列接收指针，其余透明区域交给下层窗口

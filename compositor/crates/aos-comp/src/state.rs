@@ -7,6 +7,7 @@ use aos_ipc::{Event, IpcServer};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 use smithay::backend::renderer::element::solid::SolidColorBuffer;
+use smithay::backend::renderer::gles::GlesTexture;
 use smithay::input::keyboard::KeyboardHandle;
 use smithay::input::pointer::{CursorImageStatus, PointerHandle};
 use smithay::input::{Seat, SeatState};
@@ -32,6 +33,7 @@ use smithay::wayland::shell::xdg::XdgShellState;
 use smithay::wayland::shm::ShmState;
 use smithay::wayland::text_input::TextInputManagerState;
 use smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState;
+use smithay::wayland::viewporter::ViewporterState;
 use smithay::wayland::xwayland_shell::XWaylandShellState;
 use smithay::xwayland::xwm::X11Surface;
 use smithay::xwayland::X11Wm;
@@ -234,6 +236,10 @@ pub struct AosState {
     pub output_manager_state: OutputManagerState,
     #[allow(dead_code)]
     pub fractional_scale_state: FractionalScaleManagerState,
+    /// `wp_viewporter`：分数缩放客户端用 viewport 声明逻辑尺寸，
+    /// 缺了它客户端会把 2 倍缓冲按逻辑尺寸画出来（界面整体放大两倍）
+    #[allow(dead_code)]
+    pub viewporter_state: ViewporterState,
     /// `zwp_input_method_v2` 全局；只作为协议状态存活
     #[allow(dead_code)]
     pub input_method_state: InputMethodManagerState,
@@ -267,6 +273,10 @@ pub struct AosState {
     /// 已登记输出；第一个视为主输出
     pub outputs: Vec<OutputEntry>,
     pub output_size: Size<i32, Physical>,
+    /// 多屏拓扑：镜像（默认）或扩展
+    pub display_mode: crate::scale::DisplayMode,
+    /// 镜像模式下主屏画面的离屏缓冲，附带源尺寸（物理像素）
+    pub mirror_texture: Option<(GlesTexture, Size<i32, Physical>)>,
     /// 最近一次指针位置，用于点击聚焦
     pub pointer_location: Point<f64, Logical>,
     /// 当前光标状态（客户端自绘 / 内置箭头 / 隐藏）
@@ -274,6 +284,8 @@ pub struct AosState {
     /// 内置箭头位图缓存，尺寸随输出缩放变化
     pub cursor_buffer: Option<MemoryRenderBuffer>,
     pub start_time: Instant,
+    /// 最近一次真实输入，用于抽屉自动收起
+    pub last_input: Instant,
     pub ipc: IpcServer,
     /// 按需拉起的一次性组件（启动器），再次唤起时作为关闭信号
     pub launcher: Option<std::process::Child>,
@@ -302,6 +314,11 @@ pub struct AosState {
     pub agent_console: Option<std::process::Child>,
     /// 文件抽屉进程（按需唤起，Super+Shift+F）
     pub files_drawer: Option<std::process::Child>,
+    /// AI 呈现位进程（右半屏：文件 / 媒体）
+    pub present: Option<std::process::Child>,
+    /// 当前呈现内容：kind（file / media）与路径
+    pub present_kind: String,
+    pub present_path: String,
     /// 截图菜单 / 剪贴板面板等用完即退的辅助进程
     pub helpers: Vec<std::process::Child>,
     /// `ext-idle-notify-v1` 服务端状态，由后端主循环建立后注入
@@ -332,6 +349,10 @@ pub struct AosState {
     pub copilot_detail: String,
     /// 观察开关：授权后 Agent 才接收焦点窗口上下文
     pub copilot_observe: bool,
+    /// 权限策略：ask / read-only / deny
+    pub copilot_permissions: String,
+    /// 每日预算上限（元），0 表示不限
+    pub copilot_budget: f64,
     /// 引擎状态缓存：供晚启动的面板 / 工作台补发
     pub agent_step: Option<Event>,
     pub agent_permission: Option<Event>,
@@ -363,6 +384,8 @@ pub struct AosState {
     pub quake: Option<std::process::Child>,
     /// 已请求拉起 Quake，等待下一个 toplevel 认领
     pub quake_pending: bool,
+    /// 下一个新窗口以全屏呈现（媒体全屏观看）
+    pub fullscreen_pending: bool,
 
     serial: u32,
 }
@@ -378,6 +401,7 @@ impl AosState {
         let session_lock_state = SessionLockManagerState::new::<Self, _>(dh, |_| true);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(dh);
         let fractional_scale_state = FractionalScaleManagerState::new::<Self>(dh);
+        let viewporter_state = ViewporterState::new::<Self>(dh);
 
         let input_method_state = InputMethodManagerState::new::<Self, _>(dh, |_| true);
         let text_input_state = TextInputManagerState::new::<Self>(dh);
@@ -409,6 +433,7 @@ impl AosState {
             session_lock_state,
             output_manager_state,
             fractional_scale_state,
+            viewporter_state,
             input_method_state,
             text_input_state,
             virtual_keyboard_state,
@@ -431,10 +456,13 @@ impl AosState {
             configured_scales: std::collections::HashSet::new(),
             outputs: Vec::new(),
             output_size: Size::from((1280, 800)),
+            display_mode: crate::scale::load_mode(),
+            mirror_texture: None,
             pointer_location: Point::from((0.0, 0.0)),
             cursor: CursorImageStatus::default_named(),
             cursor_buffer: None,
             start_time: Instant::now(),
+            last_input: Instant::now(),
             ipc,
             launcher: None,
             exclusive_layer: None,
@@ -449,6 +477,9 @@ impl AosState {
             agent_panel: None,
             agent_console: None,
             files_drawer: None,
+            present: None,
+            present_kind: String::new(),
+            present_path: String::new(),
             helpers: Vec::new(),
             idle_notifier: None,
             dimmed: false,
@@ -458,6 +489,8 @@ impl AosState {
             copilot_task: String::new(),
             copilot_detail: String::new(),
             copilot_observe: false,
+            copilot_permissions: "ask".to_string(),
+            copilot_budget: 2.0,
             agent_step: None,
             agent_permission: None,
             agent_usage: None,
@@ -476,6 +509,7 @@ impl AosState {
             theme_picker: None,
             quake: None,
             quake_pending: false,
+            fullscreen_pending: false,
             serial: 0,
         })
     }
@@ -525,10 +559,24 @@ impl AosState {
         }
         self.relayout_outputs();
         self.refresh_primary_size();
+        // 没有第二块屏就不再需要镜像缓冲
+        if self.outputs.len() < 2 {
+            self.mirror_texture = None;
+        }
     }
 
-    /// 按注册顺序从左到右重新摆放输出
+    /// 重新摆放输出
+    ///
+    /// 镜像模式下所有输出原点重合在 (0,0)：指针命中、新窗口归属与布局都落在主屏，
+    /// 第二屏只负责把主屏画面缩放后投出去（见 `render::update_mirror_texture`）。
+    /// 扩展模式按注册顺序从左到右排布。
     fn relayout_outputs(&mut self) {
+        if self.display_mode == crate::scale::DisplayMode::Mirror {
+            for entry in &mut self.outputs {
+                entry.position = Point::from((0, 0));
+            }
+            return;
+        }
         let sizes: Vec<Size<i32, Logical>> = self.outputs.iter().map(OutputEntry::size).collect();
         for (entry, position) in self.outputs.iter_mut().zip(stack_positions(&sizes)) {
             entry.position = position;
@@ -631,6 +679,22 @@ impl AosState {
             }
         }
         insets
+    }
+
+    /// 输出实际生效的独占区
+    ///
+    /// 第二屏没有自己的 layer surface（顶栏、侧轨与星图都是主屏镜像），
+    /// 此时沿用主屏的独占区，窗口才不会被摆到镜像顶栏底下。
+    pub fn effective_insets(&self, output: &str) -> Insets {
+        let primary = self.primary_name().unwrap_or_default();
+        let has_own_layers = self
+            .layer_surfaces
+            .iter()
+            .any(|entry| self.layer_output(&entry.surface).as_deref() == Some(output));
+        if output != primary && !has_own_layers {
+            return self.layer_insets(&primary);
+        }
+        self.layer_insets(output)
     }
 
     /// layer surface 在所属输出内的矩形

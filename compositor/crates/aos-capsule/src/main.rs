@@ -8,6 +8,8 @@
 
 slint::include_modules!();
 
+use std::io::Read;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use aos_ipc::{Event, IpcClient, Request};
@@ -50,6 +52,10 @@ struct CapsuleApp {
     /// 文件架 / 语音 / 模型按钮的通道
     action_tx: std::sync::mpsc::Sender<CapsuleAction>,
     action_rx: std::sync::mpsc::Receiver<CapsuleAction>,
+    /// 语音识别子进程与状态（0 空闲 / 1 正在听 / 2 正在识别）
+    voice: Option<std::process::Child>,
+    voice_at: Instant,
+    voice_state: i32,
     wired: bool,
 }
 
@@ -58,6 +64,7 @@ struct CapsuleApp {
 enum CapsuleAction {
     Add,
     Model,
+    Talk,
 }
 
 /// 一行文本的可见窗口
@@ -142,6 +149,9 @@ impl CapsuleApp {
             rx,
             action_tx,
             action_rx,
+            voice: None,
+            voice_at: Instant::now(),
+            voice_state: 0,
             wired: false,
         }
     }
@@ -290,12 +300,46 @@ impl CapsuleApp {
         ui.set_model(self.model.as_str().into());
         ui.set_focused(self.focused);
         ui.set_can_send(!self.text.trim().is_empty());
+        ui.set_voice(self.voice_state);
         // 每次按键/上屏都立刻显示光标，不用等下一次闪烁周期
         ui.set_caret(true);
     }
 
     fn set_note(&mut self, text: String, error: bool) {
         self.note = Some((text, error, Instant::now()));
+    }
+
+    /// 开始一次语音输入：录音 6 秒，识别结果在 Tick 里回收
+    fn start_listening(&mut self, ui: &Capsule) {
+        if self.voice.is_some() {
+            return;
+        }
+        match Command::new("/usr/libexec/aos/aos-voice")
+            .arg("listen")
+            .arg("6")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            Ok(child) => {
+                self.voice = Some(child);
+                self.voice_at = Instant::now();
+                self.voice_state = 1;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "启动语音识别失败");
+                self.voice_state = 0;
+                self.set_note(
+                    if self.lang.is_en() {
+                        "Voice engine missing".to_string()
+                    } else {
+                        "语音引擎未安装".to_string()
+                    },
+                    true,
+                );
+            }
+        }
+        self.render(ui);
     }
 
     fn sync_lang(&mut self, ui: &Capsule) {
@@ -589,6 +633,10 @@ impl ShellApp for CapsuleApp {
                     ui.on_model_pick(move || {
                         let _ = model_tx.send(CapsuleAction::Model);
                     });
+                    let talk_tx = self.action_tx.clone();
+                    ui.on_talk(move || {
+                        let _ = talk_tx.send(CapsuleAction::Talk);
+                    });
                 }
                 if self.rx.try_recv().is_ok() {
                     self.submit(ui);
@@ -609,6 +657,64 @@ impl ShellApp for CapsuleApp {
                             }
                             self.render(ui);
                         }
+                        CapsuleAction::Talk => {
+                            self.start_listening(ui);
+                        }
+                    }
+                }
+                // 录音结束后取识别文本：直接填进输入框，回车才真正发出
+                let finished = matches!(
+                    self.voice.as_mut().map(std::process::Child::try_wait),
+                    Some(Ok(Some(_)))
+                );
+                if finished {
+                    if let Some(mut child) = self.voice.take() {
+                        let mut out = String::new();
+                        if let Some(mut stdout) = child.stdout.take() {
+                            let _ = stdout.read_to_string(&mut out);
+                        }
+                        let text = out
+                            .lines()
+                            .rev()
+                            .find(|line| !line.trim().is_empty())
+                            .unwrap_or("")
+                            .trim()
+                            .to_string();
+                        self.voice_state = 0;
+                        if text.is_empty() {
+                            self.set_note(
+                                if self.lang.is_en() {
+                                    "Didn't catch that".to_string()
+                                } else {
+                                    "没有听清，再说一次".to_string()
+                                },
+                                true,
+                            );
+                        } else {
+                            self.insert_text(&text);
+                            self.set_note(
+                                if self.lang.is_en() {
+                                    "Heard you — press Enter to send".to_string()
+                                } else {
+                                    "已转写，回车发送".to_string()
+                                },
+                                false,
+                            );
+                        }
+                        self.render(ui);
+                    }
+                } else if self.voice.is_some() {
+                    // 录音 6 秒，之后进入识别阶段；引擎卡住时兜底退出
+                    if self.voice_state == 1 && self.voice_at.elapsed() > Duration::from_millis(6500) {
+                        self.voice_state = 2;
+                        self.render(ui);
+                    }
+                    if self.voice_at.elapsed() > Duration::from_secs(25) {
+                        if let Some(mut child) = self.voice.take() {
+                            let _ = child.kill();
+                        }
+                        self.voice_state = 0;
+                        self.render(ui);
                     }
                 }
                 if let Some((_, _, at)) = &self.note {

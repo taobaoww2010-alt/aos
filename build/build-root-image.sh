@@ -98,6 +98,12 @@ fi
 # 必须 chroot 到 deployment，并把顶层 boot 绑到它的 /boot 上。
 DEPLOY=$(ls -d "$MNT"/ostree/deploy/*/deploy/*.0 2>/dev/null | head -1)
 [[ -n $DEPLOY ]] || { echo "找不到 ostree deployment" >&2; exit 1; }
+for fw in adlp_dmc.bin.xz adlp_guc_70.bin.xz; do
+  [[ -f $DEPLOY/usr/lib/firmware/i915/$fw ]] || {
+    echo "根镜像缺少 Intel GPU 固件 i915/$fw（检查 intel-gpu-firmware 包）" >&2
+    exit 1
+  }
+done
 KVER=$(basename "$(ls -d "$DEPLOY"/usr/lib/modules/* | head -1)")
 INITRD=$(awk '/^initrd /{print $2; exit}' "$MNT"/boot/loader/entries/*.conf)
 echo "为内核 $KVER 重建 initramfs（$INITRD，含 crypt），deployment $DEPLOY"
@@ -112,7 +118,9 @@ mount --rbind /dev "$DEPLOY/dev"
 # host 的 /dev、/sys 是 shared 挂载，复制过来后改为 slave，否则卸载会 EBUSY
 mount --make-rslave "$DEPLOY/sys"
 mount --make-rslave "$DEPLOY/dev"
-chroot "$DEPLOY" dracut --force --no-hostonly --add crypt --kver "$KVER" "/boot$INITRD"
+# initramfs 用 gzip 压缩：镜像里 zstd 与其 libzstd 版本偶尔不同步（1.5.7 vs 1.6.0），
+# dracut 走 zstd 会直接失败；gzip 体积略大但对启动无影响。
+chroot "$DEPLOY" dracut --force --no-hostonly --compress gzip --add crypt --kver "$KVER" "/boot$INITRD"
 umount -R -l "$DEPLOY/dev" 2>/dev/null || true
 umount -R -l "$DEPLOY/sys" 2>/dev/null || true
 umount "$DEPLOY/proc" 2>/dev/null || true
@@ -135,4 +143,16 @@ zstd -T0 -"$ZSTD_LEVEL" -f --no-progress "$WORK/root.img" -o "$OUT/root.img.zst"
 zstd -T0 -19 -f --no-progress "$WORK/esp.tar" -o "$OUT/esp.tar.zst"
 zstd -T0 -19 -f --no-progress "$WORK/boot.tar" -o "$OUT/boot.tar.zst"
 ( cd "$OUT" && sha256sum root.img.zst esp.tar.zst boot.tar.zst > SHA256SUMS )
+# 载荷指纹：记录这批文件是从哪个镜像构建的。build-installer.sh 出 ISO 前会比对
+# 镜像 digest，防止拿旧载荷打新标（曾经把 7.3.5 的内核打进标称 7.3.4 的包）。
+cat > "$OUT/payload.json" <<EOF
+{
+  "image": "$IMAGE",
+  "image_id": "$(podman image inspect --format '{{.Id}}' "$IMAGE" 2>/dev/null || echo unknown)",
+  "image_digest": "$(podman image inspect --format '{{.Digest}}' "$IMAGE" 2>/dev/null || echo unknown)",
+  "kernel": "$KVER",
+  "built_at": "$(date -Is)"
+}
+EOF
+cat "$OUT/payload.json"
 ls -lh "$OUT"

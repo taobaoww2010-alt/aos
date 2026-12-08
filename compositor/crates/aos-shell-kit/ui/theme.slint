@@ -12,36 +12,42 @@ export global Theme {
 
     // 以下属性由合成器广播的主题调色板覆盖；默认值取自 deep-field，
     // 保证尚未收到主题事件时界面也是完整可读的。
-    // 观测台方向：深空底 + 单一信号色（琥珀），青色降为辅助。
-    in-out property <color> bg: #0b0e14;
-    in-out property <color> panel: #0f1218;
-    in-out property <color> panel-raised: #151a22;
-    in-out property <color> fg: #e6e8ee;
-    in-out property <color> muted: #8a93a6;
+    // DECK-01 方向：深空底 + 琥珀信号色 + 青色数据色。
+    in-out property <color> bg: #05080b;
+    in-out property <color> panel: #0a1015;
+    in-out property <color> panel-raised: #101a21;
+    in-out property <color> fg: #d7e3e9;
+    in-out property <color> muted: #6b808d;
     // 极淡的装饰线：行分隔、内框
-    in-out property <color> faint: #1b2028;
-    // 面板描边
-    in-out property <color> border: #262d38;
-    in-out property <color> accent: #7dcfff;
-    in-out property <color> accent-strong: #e6e8ee;
+    in-out property <color> faint: #182229;
+    // 面板描边（发丝线）
+    in-out property <color> border: #202e36;
+    in-out property <color> accent: #ffa028;
+    in-out property <color> accent-strong: #ffc07a;
     // 次级色：提示前缀、弱强调
-    in-out property <color> accent-dim: #2a3341;
-    in-out property <color> grid: #141922;
-    in-out property <color> inverse: #0b0e14;
-    in-out property <color> danger: #f7768e;
-    // 语义色：成功 / 运行中 · 警告 / 等待 · 第二强调（角色标识）
-    in-out property <color> success: #9ece6a;
-    in-out property <color> warning: #e0af68;
-    in-out property <color> accent-alt: #8a93a6;
+    in-out property <color> accent-dim: #4a3316;
+    in-out property <color> grid: #0f171d;
+    in-out property <color> inverse: #05080b;
+    in-out property <color> danger: #ff4d3d;
+    // 语义色：成功 / 运行中 · 警告 / 等待 · 第二强调（数据青）
+    in-out property <color> success: #3fd2c7;
+    in-out property <color> warning: #ffb648;
+    in-out property <color> accent-alt: #3fd2c7;
 
     // 信号色：Agent 活动的唯一主强调，不随主题变化
-    out property <color> signal: #f0b45f;
-    out property <color> signal-quiet: #5a4a2e;
+    out property <color> signal: #ffa028;
+    out property <color> signal-quiet: #4a3316;
 
-    // 字体：显示层用衬线，界面层用无衬线，数据层用等宽
+    // DECK-01 补充色：数据青、极弱文字、悬停描边
+    out property <color> data-cyan: #3fd2c7;
+    out property <color> ghost: #3d4f5a;
+    out property <color> line-hot: #6b4a1f;
+    out property <color> hull: #0a1015;
+
+    // 字体：显示层用无衬线，界面层用无衬线，数据层用等宽
     in-out property <string> mono: "IBM Plex Mono";
     in-out property <string> mono-fallback: "DejaVu Sans Mono";
-    in-out property <string> display: "Noto Serif CJK SC";
+    in-out property <string> display: "Noto Sans CJK SC";
     in-out property <string> ui: "Noto Sans CJK SC";
     out property <string> data: "IBM Plex Mono";
 
@@ -52,13 +58,13 @@ export global Theme {
     out property <length> chip-width: 24px;
     out property <length> chip-height: 20px;
     out property <length> hairline: 1px;
-    // 观测台：圆角与字号阶梯
-    out property <length> radius: 10px;
-    out property <length> radius-sm: 6px;
-    out property <length> text-display: 28px;
-    out property <length> text-title: 19px;
-    out property <length> text-body: 14px;
-    out property <length> text-meta: 11px;
+    // DECK：切角风格，不用圆角
+    out property <length> radius: 0px;
+    out property <length> radius-sm: 0px;
+    out property <length> text-display: 16px;
+    out property <length> text-title: 13px;
+    out property <length> text-body: 10px;
+    out property <length> text-meta: 7px;
     // 面板四角 L 形角标的臂长（仅用于活动面板）
     out property <length> bracket-arm: 12px;
     // 网格单元尺寸

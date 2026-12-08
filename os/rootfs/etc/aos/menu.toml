@@ -28,7 +28,7 @@ hint_en = "Apps"
 label = "CHROMIUM"
 hint = "网页浏览器"
 hint_en = "Web browser"
-command = ["chromium-browser"]
+command = ["chromium-browser", "--ozone-platform=wayland"]
 
 [[section.item]]
 label = "NAUTILUS"
@@ -52,7 +52,7 @@ command = ["libreoffice"]
 label = "MPV"
 hint = "音视频播放器"
 hint_en = "Audio/video player"
-command = ["mpv"]
+command = ["mpv", "--idle=yes", "--force-window=yes"]
 
 [[section.item]]
 label = "DISK UTILITY"

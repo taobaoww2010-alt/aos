@@ -112,6 +112,41 @@ pub fn broadcast_dnd(state: &mut AosState) {
     state.ipc.broadcast(&Event::DndChanged { enabled });
 }
 
+/// 广播呈现位状态；`both` 表示浏览器已占满舞台、正与坞并排（各占一半）
+pub fn broadcast_present(state: &mut AosState) {
+    let open = state.present.is_some();
+    let browser_open = state
+        .workspace
+        .workspace_windows(crate::workspace::BROWSER_WORKSPACE)
+        .next()
+        .is_some();
+    let layout = if !open {
+        "none"
+    } else if browser_open {
+        "both"
+    } else {
+        "dock"
+    };
+    state.ipc.broadcast(&Event::PresentChanged {
+        kind: state.present_kind.clone(),
+        path: state.present_path.clone(),
+        layout: layout.to_string(),
+    });
+}
+
+/// 呈现位进程自行退出（点 ✕ 之外的情况）时清掉缓存并广播
+pub fn sync_present(state: &mut AosState) {
+    let exited = match state.present.as_mut() {
+        Some(child) => matches!(child.try_wait(), Ok(Some(_))),
+        None => false,
+    };
+    if exited {
+        state.present = None;
+        state.present_kind.clear();
+        broadcast_present(state);
+    }
+}
+
 /// 比较生效值，变化才广播；由 IPC 轮询每个周期调用
 pub fn sync_dnd(state: &mut AosState) {
     if effective_dnd(state) != state.dnd_effective {
@@ -260,6 +295,8 @@ pub fn poll(state: &mut AosState) {
     crate::system::poll(state);
     // 全屏窗口出现 / 消失后同步生效的勿扰值
     sync_dnd(state);
+    // 呈现位进程已退出（含点 ✕ 关闭）时同步状态
+    sync_present(state);
 
     let requests = state.ipc.poll();
     for request in requests {
@@ -283,6 +320,10 @@ pub fn poll(state: &mut AosState) {
             }
             Request::ToggleLauncher => launch::toggle_launcher(state),
             Request::Lock => input::apply_action(state, Action::Lock),
+            Request::VoiceListen { seconds } => {
+                let seconds = seconds.clamp(1, 30);
+                state.ipc.broadcast(&Event::VoiceListen { seconds });
+            }
             Request::SetDim { enabled } => set_dim(state, enabled),
             Request::QueryFocusedWindow => broadcast_focused_geometry(state),
             Request::ClipboardHistory => broadcast_clipboard(state),
@@ -295,8 +336,12 @@ pub fn poll(state: &mut AosState) {
             Request::ToggleAgentPanel => launch::toggle_agent_panel(state),
             Request::ShowAgentPanel => launch::show_agent_panel(state),
             Request::ToggleAgentConsole => launch::toggle_agent_console(state),
+            Request::ShowAgentModel => launch::show_agent_console_model(state),
             Request::ActivateApp { app } => activate_app(state, &app),
             Request::ToggleFilesDrawer => launch::toggle_files_drawer(state),
+            Request::ShowPresent { kind, path } => launch::show_present(state, &kind, &path),
+            Request::ClosePresent => launch::close_present(state, true),
+            Request::PresentStatus => broadcast_present(state),
             Request::ToggleControlCenter => launch::toggle_control_center(state),
             Request::ToggleGlance => launch::toggle_glance(state),
             Request::ToggleTheme => toggle_theme(state),
@@ -304,8 +349,14 @@ pub fn poll(state: &mut AosState) {
             Request::TypeText { text } => input::inject_text(state, &text),
             Request::PressKey { key } => input::press_named(state, &key),
             Request::Launch { command } => launch::launch_command(&command),
+            Request::LaunchFullscreen { command } => {
+                // 下一个新窗口按全屏摆放（媒体全屏观看）
+                state.fullscreen_pending = true;
+                launch::launch_command(&command);
+            }
             Request::OpenPortal => launch::launch_command(&[
                 "chromium-browser".to_string(),
+                "--ozone-platform=wayland".to_string(),
                 "http://nmcheck.gnome.org/check_network_status.txt".to_string(),
             ]),
             Request::AgentPrompt { text } => {
@@ -332,10 +383,20 @@ pub fn poll(state: &mut AosState) {
                 state.copilot_detail = detail;
                 broadcast_copilot(state);
             }
-            Request::SetCopilotObserve { enabled } => {
-                state.copilot_observe = enabled;
-                tracing::info!(enabled, "副驾观察开关");
-                state.ipc.broadcast(&Event::CopilotObserve { enabled });
+            Request::CopilotSettings {
+                observe,
+                permissions,
+                budget,
+            } => {
+                state.copilot_observe = observe;
+                state.copilot_permissions = permissions.clone();
+                state.copilot_budget = budget;
+                tracing::info!(observe, %permissions, budget, "副驾设置");
+                state.ipc.broadcast(&Event::CopilotSettings {
+                    observe,
+                    permissions,
+                    budget,
+                });
             }
             Request::AgentControl { action } => {
                 tracing::info!(%action, "副驾任务控制");
@@ -403,12 +464,14 @@ pub fn poll(state: &mut AosState) {
             Request::AgentModel {
                 provider,
                 model,
+                base_url,
                 state: model_state,
                 detail,
             } => {
                 let event = Event::AgentModel {
                     provider,
                     model,
+                    base_url,
                     state: model_state,
                     detail,
                 };
@@ -463,8 +526,10 @@ pub fn poll(state: &mut AosState) {
                 broadcast_locale(state);
                 broadcast_dnd(state);
                 broadcast_copilot(state);
-                state.ipc.broadcast(&Event::CopilotObserve {
-                    enabled: state.copilot_observe,
+                state.ipc.broadcast(&Event::CopilotSettings {
+                    observe: state.copilot_observe,
+                    permissions: state.copilot_permissions.clone(),
+                    budget: state.copilot_budget,
                 });
                 let cached: Vec<Event> = [
                     state.agent_step.clone(),
@@ -519,10 +584,23 @@ fn activate_app(state: &mut AosState, app: &str) {
     }
     let command: &[&str] = match app {
         "terminal" => &["foot", "--title=bash"],
-        "browser" => &["chromium-browser"],
-        "media" => &["mpv"],
+        "browser" => &["chromium-browser", "--ozone-platform=wayland"],
+        "media" => &["mpv", "--idle=yes", "--force-window=yes"],
         _ => return,
     };
+    // 新窗口归属当前工作区，先切到该应用自己的舞台，
+    // 否则在浏览器舞台上点「媒体」会把播放器塞进全屏工作区
+    let workspace = match app {
+        "terminal" => Some(0),
+        "browser" => Some(crate::workspace::BROWSER_WORKSPACE),
+        "media" => Some(2),
+        _ => None,
+    };
+    if let Some(index) = workspace {
+        if state.workspace.current() != index {
+            input::apply_action(state, Action::SwitchWorkspace(index));
+        }
+    }
     let command: Vec<String> = command.iter().map(|part| part.to_string()).collect();
     launch::launch_command(&command);
 }

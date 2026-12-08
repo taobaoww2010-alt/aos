@@ -1,330 +1,839 @@
-// AOS 启动器
+// AOS 启动器（DECK-02 v3）
 //
-// 全屏半透明遮罩 + 居中面板。视觉延续顶栏的 eDEX-UI tron 风格：
-// 双层描边、四角角标、网格底纹、分段标题与方括号标签。
+// 全屏遮罩 + 居中控制台：左侧范围/存储、中间搜索与 3×3 模块网格、右侧最近记录。
+// 配色与装饰全部取自 aos-shell-kit/ui/theme.slint，这里不另写颜色。
 
-import { Theme, Tr, CornerBrackets, GridBackdrop, Scanlines } from "../../aos-shell-kit/ui/theme.slint";
+import { Theme, Tr, CornerBrackets, GridBackdrop, Scanlines, Meter } from "../../aos-shell-kit/ui/theme.slint";
 // 供 Rust 侧通过 `ui.global::<Theme>()` 切换明暗主题
 export { Theme, Tr }
 
 export struct AppItem {
     name: string,
     detail: string,
+    glyph: string,
+    badge: string,
+}
+
+export struct RecentItem {
+    time: string,
+    name: string,
+    detail: string,
+    kind: string,
+}
+
+// 左侧范围行：序号 + 名称 + 计数，选中行左侧亮条
+component ScopeRow inherits Rectangle {
+    in property <string> index-label: "";
+    in property <string> label: "";
+    in property <int> count: 0;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 52px;
+    background: root.active
+        ? @linear-gradient(90deg, Theme.accent.with-alpha(0.14) 0%, transparent 85%)
+        : transparent;
+
+    Rectangle {
+        visible: root.active;
+        x: 0;
+        y: 9px;
+        width: 2px;
+        height: parent.height - 18px;
+        background: Theme.accent;
+    }
+
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 12px;
+
+        Text {
+            text: root.index-label;
+            color: root.active ? Theme.accent : Theme.ghost;
+            font-family: Theme.mono;
+            font-size: 10px;
+            letter-spacing: 1px;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: root.label;
+            color: root.active ? Theme.fg : Theme.muted;
+            font-family: Theme.ui;
+            font-size: 14px;
+            letter-spacing: 1px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+
+        Text {
+            text: "\{root.count}";
+            color: root.active ? Theme.accent : Theme.ghost;
+            font-family: Theme.mono;
+            font-size: 10px;
+            vertical-alignment: center;
+        }
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// 应用磁贴：空条目不占视觉（网格保持 3×3 对齐）
+component AppTile inherits Rectangle {
+    in property <AppItem> item;
+    in property <bool> active: false;
+    callback clicked();
+
+    background: root.item.name == ""
+        ? transparent
+        : (root.active
+            ? @linear-gradient(180deg, Theme.accent.with-alpha(0.13) 0%, Theme.bg.with-alpha(0.40) 100%)
+            : @linear-gradient(180deg, Theme.panel-raised.with-alpha(0.70) 0%, Theme.bg.with-alpha(0.30) 100%));
+    border-width: root.item.name == "" ? 0px : 1px;
+    border-color: root.active ? Theme.accent : Theme.border;
+
+    // 图标底：六边形语言用方角 + 琥珀描边替代
+    Rectangle {
+        visible: root.item.name != "";
+        x: 16px;
+        y: 16px;
+        width: 40px;
+        height: 40px;
+        background: Theme.accent.with-alpha(0.08);
+        border-width: 1px;
+        border-color: Theme.accent-dim;
+
+        Text {
+            text: root.item.glyph;
+            color: Theme.accent;
+            font-family: Theme.mono;
+            font-size: 17px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    Text {
+        visible: root.item.name != "";
+        x: parent.width - self.width - 16px;
+        y: 20px;
+        text: root.item.badge;
+        color: Theme.ghost;
+        font-family: Theme.mono;
+        font-size: 8px;
+        letter-spacing: 1.5px;
+    }
+
+    Text {
+        visible: root.item.name != "";
+        x: 16px;
+        y: parent.height - 46px;
+        width: parent.width - 90px;
+        text: root.item.name;
+        color: root.active ? #ffffff : Theme.fg;
+        font-family: Theme.ui;
+        font-size: 15px;
+        letter-spacing: 0.5px;
+        overflow: elide;
+    }
+
+    Text {
+        visible: root.item.name != "";
+        x: 16px;
+        y: parent.height - 25px;
+        width: parent.width - 32px;
+        text: root.item.detail;
+        color: Theme.muted;
+        font-family: Theme.mono;
+        font-size: 9px;
+        letter-spacing: 0.5px;
+        overflow: elide;
+    }
+
+    Text {
+        visible: root.active && root.item.name != "";
+        x: parent.width - self.width - 14px;
+        y: parent.height - 22px;
+        text: Tr.en ? "ENTER" : "↵ 进入";
+        color: Theme.accent;
+        font-family: Theme.mono;
+        font-size: 9px;
+        letter-spacing: 1px;
+    }
+
+    CornerBrackets {
+        visible: root.active && root.item.name != "";
+        width: parent.width;
+        height: parent.height;
+        arm: 12px;
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// 最近记录行：时间 / 名称 + 详情 / 类型
+component RecentRow inherits Rectangle {
+    in property <RecentItem> item;
+
+    height: 54px;
+    background: transparent;
+
+    Text {
+        x: 0;
+        y: 6px;
+        width: 44px;
+        text: root.item.time;
+        color: Theme.ghost;
+        font-family: Theme.mono;
+        font-size: 9px;
+        letter-spacing: 0.5px;
+    }
+
+    Text {
+        x: 48px;
+        y: 4px;
+        width: parent.width - 100px;
+        text: root.item.name;
+        color: Theme.fg;
+        font-family: Theme.ui;
+        font-size: 12px;
+        overflow: elide;
+    }
+
+    Text {
+        x: 48px;
+        y: 24px;
+        width: parent.width - 100px;
+        text: root.item.detail;
+        color: Theme.ghost;
+        font-family: Theme.mono;
+        font-size: 8px;
+        letter-spacing: 0.5px;
+        overflow: elide;
+    }
+
+    Text {
+        x: parent.width - self.width;
+        y: 6px;
+        text: root.item.kind;
+        color: Theme.ghost;
+        font-family: Theme.mono;
+        font-size: 8px;
+        letter-spacing: 1px;
+    }
+
+    Rectangle {
+        x: 0;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.faint;
+        opacity: 0.7;
+    }
 }
 
 export component Launcher inherits Window {
     in property <string> query: "";
     in property <[AppItem]> items: [];
     in property <int> selected: 0;
-    // 过滤后的条目总数（items 只是当前可见的一页）
+    // 当前范围过滤后的条目总数（items 只是当前 9 条）
     in property <int> total: 0;
+    // 0 全部 / 1 工作 / 2 创作 / 3 系统 / 4 最近
+    in property <int> scope: 0;
+    in property <int> count-all: 0;
+    in property <int> count-work: 0;
+    in property <int> count-create: 0;
+    in property <int> count-system: 0;
+    in property <int> count-recent: 0;
+    in property <[RecentItem]> recents: [];
+    in property <string> storage-used: "";
+    in property <string> storage-total: "";
+    in property <float> storage-ratio: 0.0;
+    in property <bool> storage-visible: false;
+
+    callback scope-selected(int);
+    callback item-activated(int);
 
     background: transparent;
 
-    // 全屏遮罩：上下略深，中间略透，突出面板
+    // 全屏遮罩：真实桌面透过来，只压暗
     Rectangle {
         width: root.width;
         height: root.height;
-        background: @linear-gradient(180deg, Theme.bg.with-alpha(0.88) 0%, Theme.bg.with-alpha(0.72) 55%, Theme.bg.with-alpha(0.9) 100%);
+        background: Theme.bg.with-alpha(0.78);
+
+        TouchArea {}
     }
 
-    // 居中面板
+    // 控制台面板：尺寸按屏幕比例推导，夹在可读上限内
     Rectangle {
         x: (root.width - self.width) / 2;
-        y: Math.max(Theme.bar-height + 48px, (root.height - self.height) / 3);
-        width: 620px;
-        height: 432px;
-        background: Theme.bg;
+        y: (root.height - self.height) / 2;
+        width: Math.min(root.width * 0.86, 1560px);
+        height: Math.min(root.height * 0.84, 980px);
+        background: @linear-gradient(180deg, Theme.panel.with-alpha(0.98) 0%, Theme.bg.with-alpha(0.99) 100%);
         border-width: 1px;
-        border-color: Theme.accent-dim;
+        border-color: Theme.line-hot;
+        clip: true;
 
-        // 内缩 6px 的第二道细线，eDEX 的双层描边
-        Rectangle {
-            x: 6px;
-            y: 6px;
-            width: parent.width - 12px;
-            height: parent.height - 12px;
-            background: transparent;
-            border-width: 1px;
-            border-color: Theme.faint;
-        }
-
-        // 网格底纹与扫描线
         GridBackdrop {
             width: parent.width;
             height: parent.height;
-            columns: 16;
-            rows: 11;
-            cell: 40px;
-            line-color: Theme.grid.with-alpha(0.5);
+            columns: 30;
+            rows: 22;
+            cell: 52px;
+            line-color: Theme.grid.with-alpha(0.6);
         }
 
         Scanlines {
             width: parent.width;
             height: parent.height;
-            count: 108;
+            count: 240;
             step: 4px;
-            strength: 0.03;
+            strength: 0.025;
             line-color: Theme.accent;
-        }
-
-        // 左右两侧的竖向强调线
-        Rectangle {
-            x: 0;
-            y: 0;
-            width: 1px;
-            height: parent.height;
-            background: Theme.accent-dim;
-        }
-
-        Rectangle {
-            x: parent.width - 1px;
-            y: 0;
-            width: 1px;
-            height: parent.height;
-            background: Theme.accent-dim;
         }
 
         VerticalLayout {
             padding: 0px;
+            spacing: 0px;
 
-            // 标题行
+            // ---------- 标题 ----------
             Rectangle {
-                height: 38px;
-                background: Theme.panel;
+                height: 72px;
+                background: transparent;
+
+                Rectangle {
+                    x: 0;
+                    y: parent.height - 1px;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border;
+                }
 
                 HorizontalLayout {
-                    padding-left: Theme.padding;
-                    padding-right: Theme.padding;
-                    spacing: 10px;
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    spacing: 12px;
 
-                    VerticalLayout {
-                        alignment: center;
+                    Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        background: Theme.accent.with-alpha(0.08);
+                        border-width: 1px;
+                        border-color: Theme.line-hot;
 
-                        Rectangle {
-                            width: 6px;
-                            height: 6px;
-                            background: Theme.accent;
+                        Text {
+                            text: "▣";
+                            color: Theme.accent;
+                            font-family: Theme.mono;
+                            font-size: 13px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
                         }
                     }
 
                     Text {
-                        text: Tr.en ? "LAUNCHER" : "启动器";
-                        color: Theme.accent-strong;
-                        font-family: Theme.mono;
-                        font-size: 12px;
+                        text: Tr.en ? "LAUNCH BAY" : "启动器";
+                        color: Theme.fg;
+                        font-family: Theme.ui;
+                        font-size: 17px;
                         font-weight: 700;
+                        letter-spacing: 2px;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: "LAUNCH BAY";
+                        visible: !Tr.en;
+                        color: Theme.ghost;
+                        font-family: Theme.mono;
+                        font-size: 9px;
                         letter-spacing: 3px;
                         vertical-alignment: center;
                     }
 
-                    Text {
-                        text: Tr.en ? ":: SYS_MENU" : ":: 系统菜单";
-                        color: Theme.accent-dim;
-                        font-family: Theme.mono;
-                        font-size: 10px;
-                        letter-spacing: 1px;
-                        vertical-alignment: center;
+                    Rectangle {
+                        width: 1px;
+                        height: 20px;
+                        background: Theme.faint;
                     }
 
                     Text {
-                        text: Tr.en
-                            ? "[\{root.total} ENTRIES]"
-                            : "[\{root.total} 项]";
-                        color: Theme.muted;
-                        font-family: Theme.mono;
-                        font-size: 10px;
-                        letter-spacing: 1px;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        horizontal-alignment: right;
-                    }
-                }
-            }
-
-            // 分隔线：一条暗淡底线 + 左侧一小段亮线
-            Rectangle {
-                height: Theme.hairline;
-                background: Theme.faint;
-
-                Rectangle {
-                    x: Theme.padding;
-                    width: 56px;
-                    height: Theme.hairline;
-                    background: Theme.accent;
-                }
-            }
-
-            // 搜索行
-            Rectangle {
-                height: 58px;
-                background: transparent;
-
-                HorizontalLayout {
-                    padding-left: Theme.padding;
-                    padding-right: Theme.padding;
-                    spacing: 10px;
-
-                    Text {
-                        text: ">";
-                        color: Theme.accent-strong;
-                        font-family: Theme.mono;
-                        font-size: 16px;
-                        font-weight: 700;
-                        vertical-alignment: center;
-                    }
-
-                    Text {
-                        text: root.query == ""
-                            ? (Tr.en ? "Type an app name" : "输入应用名称")
-                            : root.query;
-                        color: root.query == "" ? Theme.muted : Theme.accent-strong;
-                        font-family: Theme.mono;
-                        font-size: 16px;
-                        letter-spacing: 1px;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        overflow: elide;
-                    }
-
-                    // 光标
-                    Text {
-                        text: "▌";
-                        color: Theme.accent;
-                        font-family: Theme.mono;
-                        font-size: 16px;
-                        vertical-alignment: center;
-                    }
-
-                    Text {
-                        text: Tr.en ? "[FILTER]" : "[筛选]";
+                        text: "\{root.total} " + (Tr.en ? "MODULES" : "个模块");
                         color: Theme.muted;
                         font-family: Theme.mono;
                         font-size: 9px;
-                        letter-spacing: 1px;
+                        letter-spacing: 1.5px;
                         vertical-alignment: center;
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        background: transparent;
+                    }
+
+                    Text {
+                        text: "SYS ONLINE";
+                        color: Theme.success;
+                        font-family: Theme.mono;
+                        font-size: 9px;
+                        letter-spacing: 1.5px;
+                        vertical-alignment: center;
+                    }
+
+                    Rectangle {
+                        width: 6px;
+                        height: 6px;
+                        background: Theme.success;
+                    }
+
+                    Rectangle {
+                        width: 66px;
+                        height: 24px;
+                        background: transparent;
+                        border-width: 1px;
+                        border-color: Theme.border;
+
+                        Text {
+                            text: Tr.en ? "ESC CLOSE" : "ESC 关闭";
+                            color: Theme.ghost;
+                            font-family: Theme.mono;
+                            font-size: 8px;
+                            letter-spacing: 1px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
                     }
                 }
             }
 
-            Rectangle {
-                height: Theme.hairline;
-                background: Theme.faint;
-            }
-
-            // 结果列表
-            Rectangle {
-                background: transparent;
+            // ---------- 主体三列 ----------
+            HorizontalLayout {
                 vertical-stretch: 1;
-                clip: true;
+                spacing: 0px;
 
-                VerticalLayout {
-                    alignment: start;
-                    spacing: 0px;
+                // 左：范围 + 存储
+                Rectangle {
+                    width: 272px;
+                    background: transparent;
 
-                    for item[index] in root.items : Rectangle {
-                        height: 34px;
-                        background: index == root.selected ? Theme.accent.with-alpha(0.12) : transparent;
+                    Rectangle {
+                        x: parent.width - 1px;
+                        y: 0;
+                        width: 1px;
+                        height: parent.height;
+                        background: Theme.border;
+                    }
 
-                        // 选中项的左侧亮条
+                    VerticalLayout {
+                        padding-top: 18px;
+                        spacing: 2px;
+
                         Rectangle {
-                            visible: index == root.selected;
-                            x: 0;
-                            y: 0;
-                            width: 2px;
-                            height: parent.height;
-                            background: Theme.accent;
+                            height: 22px;
+                            background: transparent;
+
+                            Text {
+                                x: 20px;
+                                height: parent.height;
+                                text: Tr.en ? "SCOPE" : "范围 / SCOPE";
+                                color: Theme.ghost;
+                                font-family: Theme.mono;
+                                font-size: 8px;
+                                letter-spacing: 2px;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        ScopeRow {
+                            index-label: "01";
+                            label: Tr.en ? "ALL" : "全部";
+                            count: root.count-all;
+                            active: root.scope == 0;
+                            clicked => { root.scope-selected(0); }
+                        }
+
+                        ScopeRow {
+                            index-label: "02";
+                            label: Tr.en ? "WORK" : "工作";
+                            count: root.count-work;
+                            active: root.scope == 1;
+                            clicked => { root.scope-selected(1); }
+                        }
+
+                        ScopeRow {
+                            index-label: "03";
+                            label: Tr.en ? "CREATE" : "创作";
+                            count: root.count-create;
+                            active: root.scope == 2;
+                            clicked => { root.scope-selected(2); }
+                        }
+
+                        ScopeRow {
+                            index-label: "04";
+                            label: Tr.en ? "SYSTEM" : "系统";
+                            count: root.count-system;
+                            active: root.scope == 3;
+                            clicked => { root.scope-selected(3); }
+                        }
+
+                        ScopeRow {
+                            index-label: "05";
+                            label: Tr.en ? "RECENT" : "最近";
+                            count: root.count-recent;
+                            active: root.scope == 4;
+                            clicked => { root.scope-selected(4); }
+                        }
+
+                        Rectangle {
+                            vertical-stretch: 1;
+                            background: transparent;
+                        }
+                    }
+
+                    // 存储：只在能读到 statvfs 时显示
+                    VerticalLayout {
+                        visible: root.storage-visible;
+                        y: parent.height - self.height;
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        padding-bottom: 18px;
+                        spacing: 6px;
+
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.faint;
+                        }
+
+                        Text {
+                            height: 20px;
+                            text: Tr.en ? "STORAGE" : "本地存储 / STORAGE";
+                            color: Theme.ghost;
+                            font-family: Theme.mono;
+                            font-size: 8px;
+                            letter-spacing: 2px;
+                            vertical-alignment: center;
+                        }
+
+                        Meter {
+                            value: root.storage-ratio;
+                            fill: Theme.success;
                         }
 
                         HorizontalLayout {
-                            padding-left: Theme.padding;
-                            padding-right: Theme.padding;
-                            spacing: 10px;
+                            height: 16px;
 
                             Text {
-                                text: index == root.selected ? "[>]" : "[\{index + 1}]";
-                                color: index == root.selected ? Theme.accent : Theme.muted;
+                                text: root.storage-used + (Tr.en ? " USED" : " 已用");
+                                color: Theme.ghost;
                                 font-family: Theme.mono;
-                                font-size: 10px;
-                                letter-spacing: 1px;
-                                vertical-alignment: center;
-                            }
-
-                            Text {
-                                text: item.name;
-                                color: index == root.selected ? Theme.accent-strong : Theme.fg;
-                                font-family: Theme.mono;
-                                font-size: 13px;
-                                letter-spacing: 1px;
+                                font-size: 8px;
+                                letter-spacing: 0.5px;
                                 vertical-alignment: center;
                                 horizontal-stretch: 1;
-                                overflow: elide;
                             }
 
                             Text {
-                                text: item.detail;
-                                color: Theme.muted;
+                                text: root.storage-total;
+                                color: Theme.ghost;
                                 font-family: Theme.mono;
-                                font-size: 10px;
+                                font-size: 8px;
+                                letter-spacing: 0.5px;
                                 vertical-alignment: center;
-                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+
+                // 中：搜索 + 3×3 网格
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: transparent;
+
+                    VerticalLayout {
+                        padding-left: 26px;
+                        padding-right: 26px;
+                        padding-top: 20px;
+                        padding-bottom: 18px;
+                        spacing: 0px;
+
+                        // 搜索框
+                        Rectangle {
+                            height: 60px;
+                            background: Theme.bg.with-alpha(0.70);
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            HorizontalLayout {
+                                padding-left: 18px;
+                                padding-right: 18px;
+                                spacing: 12px;
+
+                                Text {
+                                    text: "›";
+                                    color: Theme.accent;
+                                    font-family: Theme.mono;
+                                    font-size: 22px;
+                                    vertical-alignment: center;
+                                }
+
+                                Text {
+                                    text: root.query == ""
+                                        ? (Tr.en ? "Search apps, files or commands…" : "输入应用、文件或命令…")
+                                        : root.query;
+                                    color: root.query == "" ? Theme.muted : Theme.fg;
+                                    font-family: Theme.ui;
+                                    font-size: 15px;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+
+                                Text {
+                                    text: root.query == "" ? "" : "▌";
+                                    color: Theme.accent;
+                                    font-family: Theme.mono;
+                                    font-size: 15px;
+                                    vertical-alignment: center;
+                                }
+
+                                Rectangle {
+                                    width: 40px;
+                                    height: 22px;
+                                    background: transparent;
+                                    border-width: 1px;
+                                    border-color: Theme.faint;
+
+                                    Text {
+                                        text: "↵";
+                                        color: Theme.ghost;
+                                        font-family: Theme.mono;
+                                        font-size: 10px;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
                             }
                         }
 
-                        // 行分隔线
-                        Rectangle {
-                            x: Theme.padding;
-                            y: parent.height - 1px;
-                            width: parent.width - Theme.padding * 2;
-                            height: 1px;
-                            background: Theme.faint;
-                            opacity: 0.6;
+                        // 分节头
+                        HorizontalLayout {
+                            height: 46px;
+                            spacing: 14px;
+
+                            Text {
+                                text: (Tr.en ? "MODULES / " : "全部模块 / ")
+                                    + (root.scope == 0 ? (Tr.en ? "ALL" : "全部")
+                                        : root.scope == 1 ? (Tr.en ? "WORK" : "工作")
+                                        : root.scope == 2 ? (Tr.en ? "CREATE" : "创作")
+                                        : root.scope == 3 ? (Tr.en ? "SYSTEM" : "系统")
+                                        : (Tr.en ? "RECENT" : "最近"));
+                                color: Theme.muted;
+                                font-family: Theme.mono;
+                                font-size: 9px;
+                                letter-spacing: 2px;
+                                vertical-alignment: center;
+                            }
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 1px;
+                                background: Theme.faint;
+                            }
+
+                            Text {
+                                text: "\{root.total} / \{root.count-all}";
+                                color: Theme.ghost;
+                                font-family: Theme.mono;
+                                font-size: 9px;
+                                letter-spacing: 1px;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        // 3×3 网格
+                        VerticalLayout {
+                            vertical-stretch: 1;
+                            spacing: 10px;
+
+                            for row in 3 : HorizontalLayout {
+                                vertical-stretch: 1;
+                                spacing: 10px;
+
+                                for col in 3 : AppTile {
+                                    horizontal-stretch: 1;
+                                    item: root.items[row * 3 + col];
+                                    active: root.selected == row * 3 + col;
+                                    clicked => { root.item-activated(row * 3 + col); }
+                                }
+                            }
                         }
                     }
+                }
 
-                    if root.items.length == 0 : Text {
-                        text: Tr.en ? ":: NO MATCH" : ":: 无匹配结果";
-                        color: Theme.muted;
-                        font-family: Theme.mono;
-                        font-size: 12px;
-                        letter-spacing: 2px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        height: 120px;
-                        vertical-stretch: 1;
+                // 右：最近
+                Rectangle {
+                    width: 320px;
+                    background: transparent;
+
+                    Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: 1px;
+                        height: parent.height;
+                        background: Theme.border;
+                    }
+
+                    VerticalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        padding-top: 20px;
+                        padding-bottom: 16px;
+                        spacing: 2px;
+
+                        HorizontalLayout {
+                            height: 28px;
+
+                            Text {
+                                text: Tr.en ? "RECENT" : "最近 / RECENT";
+                                color: Theme.muted;
+                                font-family: Theme.mono;
+                                font-size: 9px;
+                                letter-spacing: 2px;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+
+                            Text {
+                                text: "● LIVE";
+                                color: Theme.success;
+                                font-family: Theme.mono;
+                                font-size: 8px;
+                                letter-spacing: 1px;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.border;
+                        }
+
+                        for entry in root.recents : RecentRow {
+                            item: entry;
+                        }
+
+                        Text {
+                            visible: root.recents.length == 0;
+                            height: 24px;
+                            text: Tr.en ? ":: NO RECENT LAUNCHES" : ":: 暂无启动记录";
+                            color: Theme.ghost;
+                            font-family: Theme.mono;
+                            font-size: 9px;
+                            letter-spacing: 1.5px;
+                        }
+
+                        Rectangle {
+                            vertical-stretch: 1;
+                            background: transparent;
+                        }
+
+                        Text {
+                            height: 24px;
+                            text: Tr.en ? "SESSION · LOCAL" : "会话 · 本地";
+                            color: Theme.ghost;
+                            font-family: Theme.mono;
+                            font-size: 8px;
+                            letter-spacing: 1.5px;
+                            vertical-alignment: center;
+                        }
                     }
                 }
             }
 
+            // ---------- 底栏 ----------
             Rectangle {
-                height: Theme.hairline;
-                background: Theme.faint;
-            }
+                height: 52px;
+                background: Theme.bg.with-alpha(0.35);
 
-            // 底部提示
-            Rectangle {
-                height: 32px;
-                background: Theme.panel;
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border;
+                }
 
-                Text {
-                    text: Tr.en
-                        ? "[↑↓] SELECT    [ENTER] LAUNCH    [ESC] CLOSE"
-                        : "[↑↓] 选择    [ENTER] 启动    [ESC] 关闭";
-                    color: Theme.muted;
-                    font-family: Theme.mono;
-                    font-size: 10px;
-                    letter-spacing: 1px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                HorizontalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    spacing: 22px;
+
+                    Text {
+                        text: "[↑↓] " + (Tr.en ? "SELECT" : "选择");
+                        color: Theme.ghost;
+                        font-family: Theme.mono;
+                        font-size: 8px;
+                        letter-spacing: 1.2px;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: "[⇥] " + (Tr.en ? "SCOPE" : "切换范围");
+                        color: Theme.ghost;
+                        font-family: Theme.mono;
+                        font-size: 8px;
+                        letter-spacing: 1.2px;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: "[↵] " + (Tr.en ? "LAUNCH" : "启动");
+                        color: Theme.ghost;
+                        font-family: Theme.mono;
+                        font-size: 8px;
+                        letter-spacing: 1.2px;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: "[ESC] " + (Tr.en ? "CLOSE" : "关闭");
+                        color: Theme.ghost;
+                        font-family: Theme.mono;
+                        font-size: 8px;
+                        letter-spacing: 1.2px;
+                        vertical-alignment: center;
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        background: transparent;
+                    }
+
+                    Text {
+                        text: "\{root.count-all} " + (Tr.en ? "MODULES" : "个模块")
+                            + " · " + "\{root.recents.length} " + (Tr.en ? "RECENT" : "条最近");
+                        color: Theme.accent-dim;
+                        font-family: Theme.mono;
+                        font-size: 8px;
+                        letter-spacing: 1.5px;
+                        vertical-alignment: center;
+                    }
                 }
             }
         }
 
-        // 最上层角标
         CornerBrackets {
             width: parent.width;
             height: parent.height;
-            arm: 16px;
+            arm: 18px;
         }
     }
 }

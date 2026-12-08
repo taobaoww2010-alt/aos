@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  AOS 默认公共区域：不开放任何入站服务。
+  AOS 默认公共区域：只放行 SSH，其余入站一律拒绝。
 
-  firewalld 只允许出站与已建立连接，未显式放行的入站请求会被拒绝。
-  临时放行：firewall-cmd 增加 ssh 服务；永久放行需带 permanent 再 reload。
-  日常开关 SSH 请用 aos-security ssh on/off，它会同时处理防火墙。
+  远程维护必需：真机没有屏幕/键盘时只能靠 SSH 进入，因此 sshd 与防火墙放行
+  都是镜像默认值。关闭远程入口用 `aos-security ssh off`，它会同时撤掉防火墙规则。
+  VNC（wayvnc）只监听 127.0.0.1:5900，走 SSH 隧道，不需要单独放行。
 -->
 <zone>
   <short>Public</short>
-  <description>AOS 默认：拒绝所有入站，仅允许出站与已建立连接</description>
+  <description>AOS 默认：仅放行 SSH（远程维护用），其余入站拒绝</description>
+  <service name="ssh"/>
 </zone>

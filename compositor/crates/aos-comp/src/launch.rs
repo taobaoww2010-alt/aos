@@ -34,6 +34,8 @@ fn command(program: &str, args: &[String]) -> Command {
     if let Some(display) = X11_DISPLAY.get() {
         command.env("DISPLAY", display);
     }
+    // GTK 应用优先走 Wayland，才能跟随输出 2 倍缩放
+    command.env("GDK_BACKEND", "wayland,x11");
     command
 }
 
@@ -222,9 +224,69 @@ pub fn toggle_files_drawer(state: &mut AosState) {
     }
 }
 
+/// 打开 AI 呈现位（右半屏），展示文件或媒体
+///
+/// 呈现位是 layer surface（独占区 = 屏宽一半），合成器据此把舞台让到左半，
+/// 因此这里只负责拉起进程；窗口让位由 layer 独占区自动完成。
+pub fn show_present(state: &mut AosState, kind: &str, path: &str) {
+    // 同一内容重复请求直接忽略，避免一次任务里界面闪一下
+    if state.present.is_some() && state.present_kind == kind && state.present_path == path {
+        return;
+    }
+    close_present(state, false);
+    // 右侧同一条侧带只允许一个面板：副驾让位（收起，不并排）
+    hide_agent_panel(state);
+    let binary = hud_binary();
+    let args = vec![
+        "--region".to_string(),
+        "present".to_string(),
+        "--kind".to_string(),
+        kind.to_string(),
+        "--path".to_string(),
+        path.to_string(),
+    ];
+    match command(&binary, &args).spawn() {
+        Ok(child) => {
+            state.present = Some(child);
+            state.present_kind = kind.to_string();
+            state.present_path = path.to_string();
+            tracing::info!(kind, path, "拉起 AI 呈现位");
+        }
+        Err(error) => tracing::warn!(binary, %error, "呈现位拉起失败"),
+    }
+    crate::ipc_bridge::broadcast_present(state);
+}
+
+/// 关闭呈现位；`broadcast` 为 false 时由调用方负责广播
+pub fn close_present(state: &mut AosState, broadcast: bool) {
+    if let Some(mut child) = state.present.take() {
+        let _ = child.kill();
+        let _ = child.wait();
+        tracing::info!("关闭 AI 呈现位");
+    }
+    state.present_kind.clear();
+    // present_path 保留为“最近一次交付”，供键位再次唤起
+    if broadcast {
+        crate::ipc_bridge::broadcast_present(state);
+    }
+}
+
+/// Super+Shift+F / M：有呈现位就收起，没有就按 kind 重新打开最近一次内容
+pub fn toggle_present(state: &mut AosState, kind: &str) {
+    if state.present.is_some() {
+        close_present(state, true);
+        return;
+    }
+    let path = if state.present_path.is_empty() {
+        std::env::var("HOME").unwrap_or_else(|_| "/".to_string())
+    } else {
+        state.present_path.clone()
+    };
+    show_present(state, kind, &path);
+}
+
 /// 拉起截图菜单或直接截图
-pub fn spawn_capture(state: &mut AosState, args: &[&str]) {
-    spawn_helper(state, &capture_binary(), args);
+pub fn spawn_capture(state: &mut AosState, args: &[&str]) {    spawn_helper(state, &capture_binary(), args);
 }
 
 /// 拉起剪贴板历史面板
@@ -388,6 +450,8 @@ pub fn toggle_agent_panel(state: &mut AosState) {
     }
 
     let binary = agent_panel_binary();
+    // 副驾与呈现位共用右侧侧带：副驾出现时坞让位
+    close_present(state, true);
     match command(&binary, &[]).spawn() {
         Ok(child) => {
             state.agent_panel = Some(child);
@@ -429,6 +493,35 @@ pub fn toggle_agent_console(state: &mut AosState) {
         Ok(child) => {
             state.agent_console = Some(child);
             tracing::info!(binary, "拉起 Agent 工作台");
+        }
+        Err(error) => tracing::warn!(binary, %error, "Agent 工作台拉起失败"),
+    }
+}
+
+/// 打开 Agent 工作台并直接停在模型连接页
+///
+/// 工作台关闭时拉起并在环境变量里带初始页；已打开时重启一次，
+/// 避免额外引入「切页」协议。
+pub fn show_agent_console_model(state: &mut AosState) {
+    if let Some(mut child) = state.agent_console.take() {
+        match child.try_wait() {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            Err(error) => tracing::warn!(%error, "无法查询 Agent 工作台状态"),
+        }
+    }
+
+    let binary =
+        std::env::var("AOS_AGENT_CONSOLE").unwrap_or_else(|_| "aos-agent-console".to_string());
+    let mut spawner = command(&binary, &[]);
+    spawner.env("AOS_CONSOLE_TAB", "2");
+    match spawner.spawn() {
+        Ok(child) => {
+            state.agent_console = Some(child);
+            tracing::info!(binary, "拉起 Agent 工作台（模型页）");
         }
         Err(error) => tracing::warn!(binary, %error, "Agent 工作台拉起失败"),
     }

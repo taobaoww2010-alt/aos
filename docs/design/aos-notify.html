@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>AOS // 通知中心方案</title>
+<link rel="stylesheet" href="deck.css" />
+<style>
+  .notify { right: 32px; top: 104px; width: 900px; bottom: 96px; display: flex; flex-direction: column; }
+
+  .nh { flex: none; padding: 26px 30px 20px; display: flex; align-items: flex-end; gap: 14px; border-bottom: 1px solid var(--line); }
+  .nh h1 { font-size: 32px; font-weight: 700; letter-spacing: .16em; color: #fff; }
+  .nh .en { font-family: var(--mono); font-size: 11px; letter-spacing: .3em; color: var(--ink-ghost); }
+  .nh .count {
+    margin-left: 6px; padding: 4px 9px; border: 1px solid var(--line-hot); color: var(--amber);
+    font-family: var(--mono); font-size: 12px; letter-spacing: .1em;
+  }
+  .nh .spacer { flex: 1; }
+  .nh .chip {
+    padding: 8px 12px; border: 1px solid var(--line-2); color: var(--ink-dim);
+    font-family: var(--mono); font-size: 11px; letter-spacing: .14em; cursor: pointer;
+  }
+  .nh .chip.on { border-color: var(--line-hot); color: var(--amber); background: rgba(255,160,40,.08); }
+
+  .list { flex: 1; min-height: 0; padding: 18px 22px 0; }
+  .gsep { display: flex; align-items: center; gap: 12px; padding: 14px 8px 12px; }
+  .gsep span { font-family: var(--mono); font-size: 11px; letter-spacing: .26em; color: var(--ink-ghost); }
+  .gsep i { flex: 1; height: 1px; background: var(--line-2); }
+
+  .card {
+    position: relative; margin-bottom: 12px; padding: 18px 20px 18px 22px;
+    background: linear-gradient(180deg, rgba(14,21,27,.9), rgba(9,13,17,.9));
+    border: 1px solid var(--line-2);
+    animation: rise 420ms cubic-bezier(.2,.9,.2,1) both;
+  }
+  @keyframes rise { from { opacity: 0; transform: translateX(10px); } }
+  .card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--ink-ghost); }
+  .card.amber::before { background: var(--amber); box-shadow: 0 0 18px rgba(255,160,40,.45); }
+  .card.cyan::before { background: var(--cyan); box-shadow: 0 0 18px rgba(63,210,199,.4); }
+  .card.bad::before { background: var(--red); box-shadow: 0 0 18px rgba(255,77,61,.4); }
+
+  .c-top { display: flex; align-items: center; gap: 12px; }
+  .c-app { display: flex; align-items: center; gap: 9px; font-family: var(--mono); font-size: 12px; letter-spacing: .14em; color: var(--ink-dim); }
+  .c-app .g { width: 24px; height: 24px; display: grid; place-items: center; border: 1px solid var(--line); font-size: 11px; color: var(--ink-dim); }
+  .c-time { font-family: var(--mono); font-size: 11px; color: var(--ink-ghost); letter-spacing: .1em; }
+  .c-x { margin-left: auto; color: var(--ink-ghost); font-family: var(--mono); font-size: 14px; cursor: pointer; }
+  .c-x:hover { color: var(--ink); }
+
+  .c-title { margin-top: 12px; font-size: 23px; letter-spacing: .08em; color: #f2f7fa; }
+  .c-body { margin-top: 8px; font-size: 15px; line-height: 1.65; color: var(--ink-dim); letter-spacing: .02em; }
+
+  .meter { display: flex; gap: 3px; margin-top: 14px; }
+  .meter i { flex: 1; height: 8px; background: rgba(96,132,150,.16); }
+  .meter i.on { background: var(--amber); box-shadow: 0 0 10px rgba(255,160,40,.35); }
+  .mline { display: flex; justify-content: space-between; margin-top: 8px; font-family: var(--mono); font-size: 11px; letter-spacing: .16em; color: var(--ink-ghost); }
+
+  .c-acts { display: flex; gap: 10px; margin-top: 16px; }
+  .c-acts .btn { padding: 10px 18px; font-size: 12px; }
+
+  .media { display: flex; align-items: center; gap: 16px; margin-top: 14px; }
+  .media .art { width: 64px; height: 64px; border: 1px solid var(--line); background: repeating-linear-gradient(135deg, rgba(63,210,199,.10) 0 6px, transparent 6px 12px); }
+  .media .t { font-size: 19px; letter-spacing: .06em; color: var(--ink); }
+  .media .a { margin-top: 5px; font-family: var(--mono); font-size: 11px; letter-spacing: .12em; color: var(--ink-ghost); }
+  .media .ctl { margin-left: auto; display: flex; gap: 10px; }
+  .media .ctl span { width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--line); color: var(--ink-dim); font-family: var(--mono); font-size: 13px; }
+  .media .ctl span.on { color: #05080b; background: var(--amber); border-color: var(--amber); }
+
+  .nf { flex: none; display: flex; justify-content: space-between; padding: 16px 30px 20px; border-top: 1px solid var(--line-2); font-family: var(--mono); font-size: 11px; letter-spacing: .16em; color: var(--ink-ghost); }
+  .nf b { color: var(--ink-dim); font-weight: 400; }
+</style>
+</head>
+<body>
+<div class="viewport">
+  <div class="deck" id="deck">
+
+    <div class="backdrop">
+      <div class="bd-bar"></div>
+      <div class="bd-tabs"><i></i><i></i><i></i><i></i></div>
+      <div class="bd-win"></div>
+      <div class="bd-lines"><i style="width:46%"></i><i style="width:62%"></i><i style="width:38%"></i><i style="width:55%"></i><i style="width:30%"></i></div>
+      <div class="bd-dock"></div>
+    </div>
+    <div class="scrim light"></div>
+
+    <div class="hud-top">
+      <div class="id"><b>NOTIFY</b><span>// CENTER</span></div>
+      <div class="clock">09:13 <span style="font-size:11px;color:var(--ink-ghost)">CST</span></div>
+    </div>
+
+    <aside class="panel chamfer notify">
+      <div class="nh">
+        <h1>通知</h1>
+        <span class="en">CENTER</span>
+        <span class="count">4</span>
+        <span class="spacer"></span>
+        <span class="chip">勿扰：关</span>
+        <span class="chip">全部清除</span>
+      </div>
+
+      <div class="list">
+        <div class="gsep"><span>刚刚</span><i></i></div>
+
+        <article class="card amber">
+          <div class="c-top">
+            <span class="c-app"><span class="g">⟳</span>系统更新</span>
+            <span class="c-time">09:12</span>
+            <span class="c-x">✕</span>
+          </div>
+          <div class="c-title">更新下载中 · 3 个包</div>
+          <div class="c-body">bootc-fetch-apply-updates 上一次失败，已回退到上一个部署版本。本次重新拉取。</div>
+          <div class="meter">
+            <i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i>
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          </div>
+          <div class="mline"><span>下载 42% · 128 / 302 MB</span><span>1.2 MB/S</span></div>
+          <div class="c-acts">
+            <button class="btn ghost">查看日志</button>
+            <button class="btn ghost">暂停</button>
+          </div>
+        </article>
+
+        <article class="card bad">
+          <div class="c-top">
+            <span class="c-app"><span class="g">⌁</span>系统服务</span>
+            <span class="c-time">09:12</span>
+            <span class="c-x">✕</span>
+          </div>
+          <div class="c-title">bootc-fetch-apply-updates.service 失败</div>
+          <div class="c-body">退出码 1 · 最近一次成功部署 11-27 22:48。</div>
+          <div class="c-acts">
+            <button class="btn ghost">查看单元</button>
+            <button class="btn ghost">忽略</button>
+          </div>
+        </article>
+
+        <div class="gsep"><span>今天</span><i></i></div>
+
+        <article class="card cyan">
+          <div class="c-top">
+            <span class="c-app"><span class="g">◇</span>副驾</span>
+            <span class="c-time">09:11</span>
+            <span class="c-x">✕</span>
+          </div>
+          <div class="c-title">会话 #128 已恢复</div>
+          <div class="c-body">3 个窗口回到工作区 01 · opencode。等待下一步指令。</div>
+        </article>
+
+        <article class="card cyan">
+          <div class="c-top">
+            <span class="c-app"><span class="g">✦</span>蓝牙</span>
+            <span class="c-time">08:41</span>
+            <span class="c-x">✕</span>
+          </div>
+          <div class="c-title">WH-1000XM4 已连接</div>
+          <div class="c-body">音频输出已切换到耳机 · 电量 78% · 已开启降噪。</div>
+        </article>
+
+        <article class="card cyan">
+          <div class="c-top">
+            <span class="c-app"><span class="g">☊</span>媒体</span>
+            <span class="c-time">08:55</span>
+            <span class="c-x">✕</span>
+          </div>
+          <div class="c-title">正在播放</div>
+          <div class="media">
+            <div class="art"></div>
+            <div>
+              <div class="t">weightless</div>
+              <div class="a">MARCONI UNION · 环境</div>
+            </div>
+            <div class="ctl">
+              <span>◀◀</span>
+              <span class="on">▶</span>
+              <span>▶▶</span>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="nf">
+        <span>保留 <b>7 天</b> · 勿扰 <b>关</b> · 通知 4 条</span>
+        <span>通知设置 ›</span>
+      </div>
+    </aside>
+
+    <div class="hud-foot">
+      <div class="keys">
+        <span><b>Super N</b> 开关</span>
+        <span><b>D</b> 勿扰</span>
+        <span><b>Esc</b> 关闭</span>
+      </div>
+      <div>QUEUE · 4 · 0 UNREAD</div>
+    </div>
+  </div>
+</div>
+<script>
+  const deck = document.getElementById('deck');
+  const fit = () => deck.style.transform = `scale(${Math.min(innerWidth / 2560, innerHeight / 1600)})`;
+  fit(); addEventListener('resize', fit);
+</script>
+</body>
+</html>

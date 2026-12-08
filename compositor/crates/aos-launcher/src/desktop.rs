@@ -13,7 +13,91 @@ pub struct AppEntry {
     /// 已去掉字段码、可直接交给 `Command` 的参数列表
     pub exec: Vec<String>,
     pub comment: String,
+    /// `.desktop` 的 `Categories`，按 `;` 切分后的原始分类名
+    pub categories: Vec<String>,
 }
+
+/// 启动器左侧范围
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    All,
+    Work,
+    Create,
+    System,
+    Recent,
+}
+
+impl AppEntry {
+    /// freedesktop 主分类：按 Categories 顺序取第一个已知顶级分类
+    fn main_category(&self) -> Option<&str> {
+        const KNOWN: &[&str] = &[
+            "Development",
+            "Office",
+            "Network",
+            "Science",
+            "Education",
+            "Graphics",
+            "AudioVideo",
+            "Audio",
+            "Video",
+            "Photography",
+            "System",
+            "Settings",
+            "Utility",
+            "Game",
+        ];
+        self.categories
+            .iter()
+            .map(String::as_str)
+            .find(|category| KNOWN.contains(category))
+    }
+
+    /// 是否属于某个范围；`Recent` 由调用方按启动记录判断，这里只认「全部」
+    pub fn in_scope(&self, scope: Scope) -> bool {
+        let category = self.main_category();
+        match scope {
+            Scope::All | Scope::Recent => true,
+            Scope::Work => matches!(
+                category,
+                Some("Development" | "Office" | "Network" | "Science" | "Education")
+            ),
+            Scope::Create => matches!(
+                category,
+                Some("Graphics" | "AudioVideo" | "Audio" | "Video" | "Photography")
+            ),
+            Scope::System => matches!(category, Some("System" | "Settings" | "Utility")),
+        }
+    }
+
+    /// 磁贴图标
+    pub fn glyph(&self) -> &'static str {
+        match self.main_category() {
+            Some("Development") => "◇",
+            Some("Network") => "◍",
+            Some("Office" | "Utility" | "Education") => "▤",
+            Some("AudioVideo" | "Audio" | "Video") => "◈",
+            Some("Graphics" | "Photography") => "✦",
+            Some("System" | "Settings") => "⌾",
+            _ => "◇",
+        }
+    }
+
+    /// 磁贴右上角徽章
+    pub fn badge(&self) -> &'static str {
+        match self.main_category() {
+            Some("Development") => "DEV",
+            Some("Network") => "NET",
+            Some("Office" | "Utility" | "Education") => "DOC",
+            Some("AudioVideo" | "Audio" | "Video" | "Photography") => "MEDIA",
+            Some("Graphics") => "IMG",
+            Some("System" | "Settings") => "SYS",
+            Some("Science") => "SCI",
+            Some("Game") => "GAME",
+            _ => "",
+        }
+    }
+}
+
 
 /// 扫描所有应用目录，按名称去重并排序
 pub fn scan() -> Vec<AppEntry> {
@@ -74,6 +158,7 @@ pub fn parse(text: &str) -> Option<AppEntry> {
     let mut name = None;
     let mut exec = None;
     let mut comment = String::new();
+    let mut categories = Vec::new();
     let mut hidden = false;
     let mut no_display = false;
     let mut entry_type = None;
@@ -98,6 +183,14 @@ pub fn parse(text: &str) -> Option<AppEntry> {
             "Name" => name = Some(value.trim().to_string()),
             "Exec" => exec = Some(value.trim().to_string()),
             "Comment" => comment = value.trim().to_string(),
+            "Categories" => {
+                categories = value
+                    .split(';')
+                    .map(str::trim)
+                    .filter(|category| !category.is_empty())
+                    .map(str::to_string)
+                    .collect();
+            }
             "Hidden" => hidden = value.trim() == "true",
             "NoDisplay" => no_display = value.trim() == "true",
             _ => {}
@@ -114,6 +207,7 @@ pub fn parse(text: &str) -> Option<AppEntry> {
         name,
         exec,
         comment,
+        categories,
     })
 }
 
@@ -241,5 +335,43 @@ Exec=nautilus --new-window %U
     fn keeps_literal_percent() {
         assert_eq!(strip_field_codes("100%%").as_deref(), Some("100%"));
         assert_eq!(strip_field_codes("%F"), None);
+    }
+
+    #[test]
+    fn parses_categories_into_scopes() {
+        let text = "\
+[Desktop Entry]
+Type=Application
+Name=Code
+Exec=code
+Categories=Development;IDE;
+";
+        let app = parse(text).unwrap();
+        assert_eq!(app.categories, vec!["Development", "IDE"]);
+        assert!(app.in_scope(Scope::Work));
+        assert!(!app.in_scope(Scope::Create));
+        assert_eq!(app.glyph(), "◇");
+        assert_eq!(app.badge(), "DEV");
+    }
+
+    #[test]
+    fn unknown_category_only_matches_all() {
+        let text = "[Desktop Entry]\nType=Application\nName=Game\nExec=game\nCategories=Game;\n";
+        let app = parse(text).unwrap();
+        assert!(app.in_scope(Scope::All));
+        assert!(!app.in_scope(Scope::Work));
+        assert!(!app.in_scope(Scope::Create));
+        assert!(!app.in_scope(Scope::System));
+        assert_eq!(app.badge(), "GAME");
+    }
+
+    #[test]
+    fn media_category_maps_to_create() {
+        let text =
+            "[Desktop Entry]\nType=Application\nName=Player\nExec=play\nCategories=AudioVideo;\n";
+        let app = parse(text).unwrap();
+        assert!(app.in_scope(Scope::Create));
+        assert_eq!(app.glyph(), "◈");
+        assert_eq!(app.badge(), "MEDIA");
     }
 }

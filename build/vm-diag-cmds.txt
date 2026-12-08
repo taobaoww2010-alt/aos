@@ -1,0 +1,8 @@
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+echo "=== mounts ==="; grep -c . /proc/mounts; grep " / " /proc/mounts
+echo "=== versions ==="; sgdisk --version; sfdisk --version | head -1
+echo "=== print (read-only) ==="; timeout 15 sgdisk --print /dev/vda >/dev/null 2>&1; echo "print_rc=$?"
+echo "=== create AOSBOOT ==="; timeout 25 sgdisk --new=0:17434624:19531776 --typecode=0:0fc63daf-8483-4772-8e79-3d69d8477de4 --change-name=0:AOSBOOT /dev/vda; echo "create_rc=$?"
+echo "=== after state ==="; timeout 15 sgdisk --print /dev/vda
+echo "=== dmesg tail ==="; dmesg | tail -15

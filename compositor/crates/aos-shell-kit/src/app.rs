@@ -18,6 +18,8 @@ pub enum ShellEvent {
     Ipc(aos_ipc::Event),
     /// 周期心跳（约 500ms），用于时钟与 IPC 轮询
     Tick,
+    /// 动画帧：只有声明了 `frame_interval` 的组件才会收到
+    Frame,
     /// 键盘按下（只上报按下，重复输入由组件自行过滤）
     Key {
         keysym: Keysym,
@@ -64,9 +66,25 @@ pub trait ShellApp {
     /// 初始尺寸，宽或高为 0 表示由 compositor 补全
     fn size() -> (u32, u32);
 
+    /// 渲染缓冲的产品缩放倍数；`None` 表示跟随输出缩放
+    ///
+    /// 全屏动态背景不需要逐像素锐利，按 1 倍渲染再由合成器放大，
+    /// 可以把像素填充量降到 1/4。
+    fn render_scale() -> Option<i32> {
+        None
+    }
+
     /// 相对锚定边的外边距（上、右、下、左），用于让出顶栏/底栏/侧栏区域
     fn margin() -> (i32, i32, i32, i32) {
         (0, 0, 0, 0)
+    }
+
+    /// 动画帧间隔；返回 `Some` 时 `run` 会按该节奏推送 `ShellEvent::Frame`
+    ///
+    /// 需要持续动画的组件（星图）用它驱动时间轴：软件渲染下由宿主循环
+    /// 统一推进，比在 Slint 里挂 Timer 更可控，也能按需限帧省电。
+    fn frame_interval() -> Option<std::time::Duration> {
+        None
     }
 
     fn keyboard_interactivity() -> KeyboardInteractivity {

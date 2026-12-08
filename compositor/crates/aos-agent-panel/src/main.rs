@@ -6,14 +6,17 @@
 
 slint::include_modules!();
 
+mod settings;
+
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use aos_ipc::{Event, IpcClient, Request};
 use aos_shell_kit::app::{ShellAction, ShellApp, ShellEvent};
 use aos_shell_kit::i18n::{self, Lang};
-use aos_shell_kit::theme::{copilot_height, copilot_width, float_gap, BAR_HEIGHT};
+use aos_shell_kit::theme::{copilot_height, copilot_width, float_gap, BAR_HEIGHT, HUD_STATUS_HEIGHT};
 use serde_json::Value;
 use slint::{ComponentHandle, ModelRc, VecModel};
 use smithay_client_toolkit::seat::keyboard::{Keysym, Modifiers};
@@ -68,11 +71,26 @@ struct PanelApp {
     stream_id: Option<String>,
     /// 授权按钮回调共享的 permission id
     perm_id_handle: Option<std::rc::Rc<std::cell::RefCell<String>>>,
+    /// 副驾设置：观察 / 权限策略 / 每日预算，面板是唯一写入方
+    settings: Rc<std::cell::RefCell<settings::CopilotSettings>>,
+    /// 首次连上合成器后把本地设置推上去（只推一次）
+    settings_published: bool,
+    /// 当前模型：provider/model，初始值读引擎配置
+    model: String,
+    /// 模型连接状态：ready / missing / error / saving
+    model_state: String,
+    /// 语音回复开关（朗读由 aos-voiced 守护进程负责）
+    voice_on: bool,
+    toggle_tx: Sender<()>,
+    toggle_rx: Receiver<()>,
 }
 
 impl PanelApp {
     fn new() -> Self {
         let (tx, rx) = mpsc::channel();
+        let (toggle_tx, toggle_rx) = mpsc::channel();
+        let settings = Rc::new(std::cell::RefCell::new(settings::load()));
+        let observe = settings.borrow().observe;
         Self {
             ipc: None,
             lang: i18n::current(),
@@ -83,7 +101,7 @@ impl PanelApp {
             copilot_mode: "idle".to_string(),
             copilot_task: String::new(),
             copilot_detail: String::new(),
-            observe: false,
+            observe,
             tx,
             rx,
             wired: false,
@@ -105,6 +123,13 @@ impl PanelApp {
             engine_usage: None,
             stream_id: None,
             perm_id_handle: None,
+            settings,
+            settings_published: false,
+            model: model_from_config(),
+            model_state: "missing".to_string(),
+            voice_on: voice_flag(),
+            toggle_tx,
+            toggle_rx,
         }
     }
 
@@ -155,6 +180,12 @@ impl PanelApp {
         ui.set_perm_path(self.perm_detail.as_str().into());
         ui.set_queue_task(self.queue_task.as_str().into());
         ui.set_runtime(self.runtime.as_str().into());
+        let settings = self.settings.borrow();
+        ui.set_permissions(settings.permissions.as_str().into());
+        ui.set_budget_text(settings.budget_label(self.lang.is_en()).into());
+        ui.set_model_label(self.model.as_str().into());
+        ui.set_model_state(self.model_state.as_str().into());
+        ui.set_voice_on(self.voice_on);
     }
 
     /// 任务卡第二行：有步骤时显示「步骤 n/m · 标题」，否则显示副驾详情
@@ -241,9 +272,31 @@ impl PanelApp {
             return;
         }
         self.wired = true;
+        // 设置项的点击回调统一走「改本地值 → 发请求」，落盘在 flush_actions
+        let settings = self.settings.clone();
         let observe_tx = self.tx.clone();
         ui.on_set_observe(move |enabled| {
-            let _ = observe_tx.send(Request::SetCopilotObserve { enabled });
+            let mut current = settings.borrow_mut();
+            current.observe = enabled;
+            let _ = observe_tx.send(current.request());
+        });
+        let settings = self.settings.clone();
+        let permissions_tx = self.tx.clone();
+        ui.on_set_permissions(move |permissions| {
+            let mut current = settings.borrow_mut();
+            current.set_permissions(permissions.as_str());
+            let _ = permissions_tx.send(current.request());
+        });
+        let settings = self.settings.clone();
+        let budget_tx = self.tx.clone();
+        ui.on_bump_budget(move |delta| {
+            let mut current = settings.borrow_mut();
+            current.bump_budget(delta as f64);
+            let _ = budget_tx.send(current.request());
+        });
+        let model_tx = self.tx.clone();
+        ui.on_open_model(move || {
+            let _ = model_tx.send(Request::ShowAgentModel);
         });
         let pause_tx = self.tx.clone();
         ui.on_pause_task(move || {
@@ -290,19 +343,56 @@ impl PanelApp {
         ui.on_view_log(move || {
             let _ = log_tx.send(Request::ToggleAgentConsole);
         });
+        // 语音回复开关：只改本地状态，Tick 里落盘并重绘
+        let toggle_tx = self.toggle_tx.clone();
+        ui.on_toggle_voice(move || {
+            let _ = toggle_tx.send(());
+        });
         // 把当前 permission id 同步给回调闭包
         self.perm_id_handle = Some(allow_id);
     }
 
+    /// 语音开关：写盘后由 aos-voiced 决定是否朗读
+    fn tick_voice(&mut self, ui: &Panel) -> bool {
+        if self.toggle_rx.try_recv().is_err() {
+            return false;
+        }
+        self.voice_on = !self.voice_on;
+        save_voice_flag(self.voice_on);
+        ui.set_voice_on(self.voice_on);
+        true
+    }
+
     fn flush_actions(&mut self) {
         while let Ok(request) = self.rx.try_recv() {
+            // 设置项点击即落盘，再转发给合成器
+            if matches!(request, Request::CopilotSettings { .. }) {
+                if let Err(error) = self.settings.borrow().save() {
+                    tracing::warn!(%error, "保存副驾设置失败");
+                }
+            }
             if let Some(client) = self.ipc.as_mut() {
                 if let Err(error) = client.send(&request) {
                     tracing::warn!(%error, "发送侧坞请求失败");
                     self.ipc = None;
+                    self.settings_published = false;
                     break;
                 }
             }
+        }
+    }
+
+    /// 连上合成器后把本地设置推一次，让 Agent 核心与工作台看到权威值
+    fn publish_settings(&mut self) {
+        if self.settings_published {
+            return;
+        }
+        let Some(client) = self.ipc.as_mut() else {
+            return;
+        };
+        let request = self.settings.borrow().request();
+        if client.send(&request).is_ok() {
+            self.settings_published = true;
         }
     }
 
@@ -599,8 +689,39 @@ impl PanelApp {
                     self.copilot_detail = detail;
                     dirty = true;
                 }
-                Event::CopilotObserve { enabled } => {
-                    self.observe = enabled;
+                Event::CopilotSettings {
+                    observe,
+                    permissions,
+                    budget,
+                } => {
+                    // 面板是设置的所有者：连上并推送过之后才接受回环值，
+                    // 否则会把合成器缓存里的旧默认值写回本地文件
+                    if self.settings_published {
+                        let mut current = self.settings.borrow_mut();
+                        if current.observe != observe
+                            || current.permissions != permissions
+                            || current.budget != budget
+                        {
+                            current.observe = observe;
+                            current.permissions = permissions;
+                            current.budget = budget;
+                        }
+                    }
+                    self.observe = observe;
+                    dirty = true;
+                }
+                Event::AgentModel {
+                    provider,
+                    model,
+                    state,
+                    ..
+                } => {
+                    self.model = if provider.is_empty() {
+                        model
+                    } else {
+                        format!("{provider}/{model}")
+                    };
+                    self.model_state = state;
                     dirty = true;
                 }
                 Event::AgentPrompt { .. } => {
@@ -616,6 +737,7 @@ impl PanelApp {
         if self.ipc.as_ref().map(IpcClient::is_closed).unwrap_or(false) {
             tracing::warn!("合成器 IPC 已断开，准备重连");
             self.ipc = None;
+            self.settings_published = false;
         }
         dirty
     }
@@ -640,8 +762,8 @@ impl ShellApp for PanelApp {
     }
 
     fn anchor() -> Anchor {
-        // 右侧悬浮卡片：只锚右上，不参与平铺区计算
-        Anchor::TOP | Anchor::RIGHT
+        // 右侧常驻侧坞：上下都锚定，铺满顶栏与底栏之间的高度
+        Anchor::TOP | Anchor::RIGHT | Anchor::BOTTOM
     }
 
     fn exclusive_zone() -> i32 {
@@ -653,7 +775,12 @@ impl ShellApp for PanelApp {
     }
 
     fn margin() -> (i32, i32, i32, i32) {
-        (BAR_HEIGHT + float_gap(), float_gap(), 0, 0)
+        (
+            BAR_HEIGHT + float_gap(),
+            float_gap(),
+            HUD_STATUS_HEIGHT + float_gap(),
+            0,
+        )
     }
 
     fn keyboard_interactivity() -> KeyboardInteractivity {
@@ -674,11 +801,13 @@ impl ShellApp for PanelApp {
             ShellEvent::KeyboardFocus(_) => ShellAction::Continue,
             ShellEvent::Tick => {
                 self.ensure_ipc();
+                self.publish_settings();
                 self.wire(ui);
                 self.flush_actions();
                 let usage_dirty = self.refresh_usage();
                 let timed = self.tick_runtime();
-                if self.poll_ipc(ui) || usage_dirty || timed {
+                let voice_dirty = self.tick_voice(ui);
+                if self.poll_ipc(ui) || usage_dirty || timed || voice_dirty {
                     self.render(ui);
                 }
                 ShellAction::Continue
@@ -699,6 +828,37 @@ fn trim_transcript(transcript: &mut Vec<(String, String)>) {
         let drop = transcript.len() - MAX_MESSAGES;
         transcript.drain(..drop);
     }
+}
+
+/// 语音回复开关落盘位置：`~/.config/aos/voice`，内容为 on / off
+fn voice_path() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|home| !home.is_empty())
+                .map(|home| PathBuf::from(home).join(".config"))
+        })?;
+    Some(base.join("aos/voice"))
+}
+
+fn voice_flag() -> bool {
+    match voice_path().and_then(|path| std::fs::read_to_string(path).ok()) {
+        Some(text) => !text.trim().eq_ignore_ascii_case("off"),
+        // 默认开启：语音是主要交互方式
+        None => true,
+    }
+}
+
+fn save_voice_flag(on: bool) {
+    let Some(path) = voice_path() else {
+        return;
+    };
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(path, if on { "on\n" } else { "off\n" });
 }
 
 fn main() -> anyhow::Result<()> {    tracing_subscriber::fmt()
@@ -724,6 +884,28 @@ fn state_dir() -> Option<PathBuf> {
     std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
         .map(|home| PathBuf::from(home).join(".local/state/aos"))
+}
+
+/// 引擎配置里的模型引用（`provider/model`），作为事件到达前的初始值
+fn model_from_config() -> String {
+    let path = match std::env::var_os("XDG_CONFIG_HOME") {
+        Some(dir) if !dir.is_empty() => PathBuf::from(dir).join("aos/opencode-engine.json"),
+        _ => match std::env::var_os("HOME") {
+            Some(home) if !home.is_empty() => {
+                PathBuf::from(home).join(".config/aos/opencode-engine.json")
+            }
+            _ => return String::new(),
+        },
+    };
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|root| {
+            root.get("model")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .unwrap_or_default()
 }
 
 /// 从 usage.json 取展示行：首启选择优先，其次第一个已安装的 Agent

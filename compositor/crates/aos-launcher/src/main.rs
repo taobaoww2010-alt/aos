@@ -1,31 +1,64 @@
 //! AOS 启动器
 //!
-//! 由合成器按需 spawn：进程启动即显示全屏遮罩与搜索面板，
-//! Enter 发送 IPC `Launch`，Esc 或失焦即退出进程（退出后合成器自动收回键盘）。
+//! 由合成器按需 spawn：进程启动即显示全屏控制台，Enter 发送 IPC `Launch`，
+//! Esc 或失焦即退出进程（退出后合成器自动收回键盘）。
+//!
+//! 左侧范围按 `.desktop` 的 `Categories` 真实分类过滤，「最近」来自本进程记录的
+//! 启动历史（`~/.cache/aos/launcher-recent.tsv`），存储用量取自 `statvfs`。
 
 slint::include_modules!();
 
 mod desktop;
 
+use std::collections::HashSet;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+
 use aos_ipc::{Event, IpcClient, Request};
 use aos_shell_kit::app::{ShellAction, ShellApp, ShellEvent};
 use aos_shell_kit::i18n::{self, Lang};
-use desktop::AppEntry;
+use chrono::{Local, TimeZone};
+use desktop::{AppEntry, Scope};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use smithay_client_toolkit::seat::keyboard::{Keysym, Modifiers};
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};
 
-/// 面板一次最多展示的条目数
-const MAX_VISIBLE: usize = 8;
+/// 3×3 网格一次展示的条目数
+const MAX_VISIBLE: usize = 9;
+
+/// 最近启动保留的条数
+const RECENT_LIMIT: usize = 12;
+
+/// 一条最近启动记录
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RecentEntry {
+    epoch: i64,
+    name: String,
+    detail: String,
+}
+
+/// 网格与范围内的点击操作
+enum UiAction {
+    Scope(i32),
+    Activate(usize),
+}
 
 struct LauncherApp {
     apps: Vec<AppEntry>,
-    /// 匹配当前搜索词的条目下标
+    /// 匹配当前范围与搜索词的条目下标
     filtered: Vec<usize>,
     query: String,
     selected: usize,
     /// 当前页的第一条在 filtered 中的偏移（超过一页时滑动）
     offset: usize,
+    scope: Scope,
+    recent: Vec<RecentEntry>,
+    /// 已用 / 总量 / 比例；读不到 statvfs 时为 None
+    storage: Option<(String, String, f32)>,
+    ui_tx: Sender<UiAction>,
+    ui_rx: Receiver<UiAction>,
+    wired: bool,
     lang: Lang,
     ipc: Option<IpcClient>,
     had_focus: bool,
@@ -33,16 +66,65 @@ struct LauncherApp {
 
 impl LauncherApp {
     fn new(apps: Vec<AppEntry>) -> Self {
+        let recent = load_recent();
+        let storage = storage_usage();
         let filtered = (0..apps.len()).collect();
+        let (ui_tx, ui_rx) = mpsc::channel();
         Self {
             apps,
             filtered,
             query: String::new(),
             selected: 0,
             offset: 0,
+            scope: Scope::All,
+            recent,
+            storage,
+            ui_tx,
+            ui_rx,
+            wired: false,
             lang: i18n::current(),
             ipc: None,
             had_focus: false,
+        }
+    }
+
+    /// 绑定面板回调；回调只往 channel 里塞操作，状态仍由本进程持有
+    fn wire(&mut self, ui: &Launcher) {
+        if self.wired {
+            return;
+        }
+        self.wired = true;
+        let scope_tx = self.ui_tx.clone();
+        ui.on_scope_selected(move |scope| {
+            let _ = scope_tx.send(UiAction::Scope(scope));
+        });
+        let item_tx = self.ui_tx.clone();
+        ui.on_item_activated(move |index| {
+            let _ = item_tx.send(UiAction::Activate(index.max(0) as usize));
+        });
+    }
+
+    /// 处理点击；返回 true 表示已请求启动，事件循环应退出
+    fn drain_ui(&mut self) -> bool {
+        loop {
+            match self.ui_rx.try_recv() {
+                Ok(UiAction::Scope(index)) => {
+                    let scope = match index {
+                        1 => Scope::Work,
+                        2 => Scope::Create,
+                        3 => Scope::System,
+                        4 => Scope::Recent,
+                        _ => Scope::All,
+                    };
+                    self.set_scope(scope);
+                }
+                Ok(UiAction::Activate(index)) => {
+                    if self.activate_page_item(index) == ShellAction::Exit {
+                        return true;
+                    }
+                }
+                Err(TryRecvError::Empty) | Err(TryRecvError::Disconnected) => return false,
+            }
         }
     }
 
@@ -83,17 +165,73 @@ impl LauncherApp {
         }
     }
 
+    /// 最近启动过的应用名集合
+    fn recent_names(&self) -> HashSet<&str> {
+        self.recent
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect()
+    }
+
     fn refilter(&mut self) {
         let query = self.query.to_lowercase();
+        // 拥有所有权的名字集合：后面要可变借用 filtered
+        let recent: HashSet<String> = self.recent.iter().map(|e| e.name.clone()).collect();
         self.filtered = self
             .apps
             .iter()
             .enumerate()
+            .filter(|(_, app)| match self.scope {
+                Scope::Recent => recent.contains(&app.name),
+                scope => app.in_scope(scope),
+            })
             .filter(|(_, app)| app.name.to_lowercase().contains(&query))
             .map(|(index, _)| index)
             .collect();
         self.selected = 0;
         self.offset = 0;
+    }
+
+    fn set_scope(&mut self, scope: Scope) {
+        if self.scope == scope {
+            return;
+        }
+        self.scope = scope;
+        self.refilter();
+    }
+
+    fn cycle_scope(&mut self, delta: i32) {
+        const ORDER: [Scope; 5] = [
+            Scope::All,
+            Scope::Work,
+            Scope::Create,
+            Scope::System,
+            Scope::Recent,
+        ];
+        let current = ORDER.iter().position(|scope| *scope == self.scope).unwrap_or(0) as i32;
+        let next = ((current + delta) % ORDER.len() as i32 + ORDER.len() as i32) % ORDER.len() as i32;
+        self.set_scope(ORDER[next as usize]);
+    }
+
+    /// 各范围的条目数：全部 / 工作 / 创作 / 系统 / 最近
+    fn scope_counts(&self) -> (i32, i32, i32, i32, i32) {
+        let recent = self.recent_names();
+        let count = |scope: Scope| {
+            self.apps
+                .iter()
+                .filter(|app| match scope {
+                    Scope::Recent => recent.contains(app.name.as_str()),
+                    scope => app.in_scope(scope),
+                })
+                .count() as i32
+        };
+        (
+            self.apps.len() as i32,
+            count(Scope::Work),
+            count(Scope::Create),
+            count(Scope::System),
+            count(Scope::Recent),
+        )
     }
 
     fn move_selection(&mut self, delta: isize) {
@@ -111,9 +249,9 @@ impl LauncherApp {
         }
     }
 
-    /// 渲染当前状态到 Slint
+    /// 渲染当前状态到 Slint；网格固定 9 槽，空槽用空条目占位
     fn render(&self, ui: &Launcher) {
-        let items: Vec<AppItem> = self
+        let mut items: Vec<AppItem> = self
             .filtered
             .iter()
             .skip(self.offset)
@@ -123,14 +261,64 @@ impl LauncherApp {
                 AppItem {
                     name: app.name.as_str().into(),
                     detail: app.comment.as_str().into(),
+                    glyph: app.glyph().into(),
+                    badge: app.badge().into(),
                 }
             })
             .collect();
+        items.resize(
+            MAX_VISIBLE,
+            AppItem {
+                name: "".into(),
+                detail: "".into(),
+                glyph: "".into(),
+                badge: "".into(),
+            },
+        );
 
+        let recents: Vec<RecentItem> = self
+            .recent
+            .iter()
+            .map(|entry| RecentItem {
+                time: Local
+                    .timestamp_opt(entry.epoch, 0)
+                    .single()
+                    .map(|time| time.format("%H:%M").to_string())
+                    .unwrap_or_default()
+                    .into(),
+                name: entry.name.as_str().into(),
+                detail: entry.detail.as_str().into(),
+                kind: "APP".into(),
+            })
+            .collect();
+
+        let (all, work, create, system, recent) = self.scope_counts();
         ui.set_query(self.query.as_str().into());
         ui.set_selected((self.selected - self.offset) as i32);
         ui.set_total(self.filtered.len() as i32);
+        ui.set_scope(match self.scope {
+            Scope::All => 0,
+            Scope::Work => 1,
+            Scope::Create => 2,
+            Scope::System => 3,
+            Scope::Recent => 4,
+        });
+        ui.set_count_all(all);
+        ui.set_count_work(work);
+        ui.set_count_create(create);
+        ui.set_count_system(system);
+        ui.set_count_recent(recent);
         ui.set_items(ModelRc::new(VecModel::from(items)));
+        ui.set_recents(ModelRc::new(VecModel::from(recents)));
+        match &self.storage {
+            Some((used, total, ratio)) => {
+                ui.set_storage_used(used.as_str().into());
+                ui.set_storage_total(total.as_str().into());
+                ui.set_storage_ratio(*ratio);
+                ui.set_storage_visible(true);
+            }
+            None => ui.set_storage_visible(false),
+        }
     }
 
     fn selected_app(&self) -> Option<&AppEntry> {
@@ -138,17 +326,30 @@ impl LauncherApp {
         self.apps.get(index)
     }
 
+    /// 点击网格中的第 `page_index` 个槽位：换成全局选中并启动
+    fn activate_page_item(&mut self, page_index: usize) -> ShellAction {
+        let index = self.offset + page_index;
+        if index >= self.filtered.len() {
+            return ShellAction::Continue;
+        }
+        self.selected = index;
+        self.launch()
+    }
+
     fn launch(&mut self) -> ShellAction {
         let Some(app) = self.selected_app() else {
             return ShellAction::Continue;
         };
         let name = app.name.clone();
+        let detail = app.comment.clone();
         let command = app.exec.clone();
         self.ensure_ipc();
         match self.ipc.as_mut() {
             Some(client) => match client.send(&Request::Launch { command }) {
                 Ok(()) => {
                     tracing::info!(app = %name, "请求启动应用");
+                    self.remember(&name, &detail);
+                    save_recent(&self.recent);
                     ShellAction::Exit
                 }
                 Err(error) => {
@@ -158,6 +359,20 @@ impl LauncherApp {
             },
             None => ShellAction::Continue,
         }
+    }
+
+    /// 记录一次启动（只更新内存；落盘在真正启动成功后进行）
+    fn remember(&mut self, name: &str, detail: &str) {
+        self.recent.retain(|entry| entry.name != name);
+        self.recent.insert(
+            0,
+            RecentEntry {
+                epoch: Local::now().timestamp(),
+                name: name.to_string(),
+                detail: detail.to_string(),
+            },
+        );
+        self.recent.truncate(RECENT_LIMIT);
     }
 
     fn on_key(
@@ -170,6 +385,9 @@ impl LauncherApp {
         match keysym {
             Keysym::Escape => return ShellAction::Exit,
             Keysym::Return | Keysym::KP_Enter => return self.launch(),
+            Keysym::Tab => self.cycle_scope(if modifiers.shift { -1 } else { 1 }),
+            Keysym::Left => self.cycle_scope(-1),
+            Keysym::Right => self.cycle_scope(1),
             Keysym::Up => self.move_selection(-1),
             Keysym::Down => self.move_selection(1),
             Keysym::BackSpace => {
@@ -192,6 +410,91 @@ impl LauncherApp {
         }
         self.render(ui);
         ShellAction::Continue
+    }
+}
+
+/// 最近启动记录文件
+fn recent_path() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .map(|home| home.join(".cache/aos/launcher-recent.tsv"))
+}
+
+fn load_recent() -> Vec<RecentEntry> {
+    let Some(path) = recent_path() else {
+        return Vec::new();
+    };
+    let Ok(text) = fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    text.lines()
+        .filter_map(|line| {
+            let mut parts = line.splitn(3, '\t');
+            let epoch = parts.next()?.parse().ok()?;
+            let name = parts.next()?.to_string();
+            let detail = parts.next().unwrap_or_default().to_string();
+            if name.is_empty() {
+                None
+            } else {
+                Some(RecentEntry {
+                    epoch,
+                    name,
+                    detail,
+                })
+            }
+        })
+        .take(RECENT_LIMIT)
+        .collect()
+}
+
+fn save_recent(entries: &[RecentEntry]) {
+    let Some(path) = recent_path() else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let mut text = String::new();
+    for entry in entries {
+        // 字段本身可能带制表符/换行，落盘前压成空格
+        let name = entry.name.replace(['\t', '\n'], " ");
+        let detail = entry.detail.replace(['\t', '\n'], " ");
+        text.push_str(&format!("{}\t{}\t{}\n", entry.epoch, name, detail));
+    }
+    if let Err(error) = fs::write(&path, text) {
+        tracing::warn!(%error, path = %path.display(), "写入最近记录失败");
+    }
+}
+
+/// 根分区已用 / 总量 / 比例；读不到时返回 None，界面不显示存储块
+fn storage_usage() -> Option<(String, String, f32)> {
+    // SAFETY: statvfs 只写入调用方提供的结构体，路径是静态 NUL 结尾字符串
+    unsafe {
+        let mut stat: libc::statvfs = std::mem::zeroed();
+        if libc::statvfs(c"/".as_ptr(), &mut stat) != 0 {
+            return None;
+        }
+        let total = stat.f_blocks as f64 * stat.f_frsize as f64;
+        let available = stat.f_bavail as f64 * stat.f_frsize as f64;
+        if total <= 0.0 {
+            return None;
+        }
+        let used = (total - available).max(0.0);
+        Some((
+            format_size(used),
+            format_size(total),
+            (used / total).clamp(0.0, 1.0) as f32,
+        ))
+    }
+}
+
+fn format_size(bytes: f64) -> String {
+    const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+    const MIB: f64 = 1024.0 * 1024.0;
+    if bytes >= GIB {
+        format!("{:.0} GB", bytes / GIB)
+    } else {
+        format!("{:.0} MB", bytes / MIB)
     }
 }
 
@@ -251,12 +554,18 @@ impl ShellApp for LauncherApp {
                 }
             }
             ShellEvent::Tick => {
+                self.wire(ui);
                 self.ensure_ipc();
                 self.poll_ipc(ui);
+                if self.drain_ui() {
+                    return ShellAction::Exit;
+                }
+                self.render(ui);
                 ShellAction::Continue
             }
             ShellEvent::Configure { .. } => {
                 // 首次 configure 后把初始列表画出来
+                self.wire(ui);
                 self.render(ui);
                 ShellAction::Continue
             }
@@ -292,6 +601,7 @@ mod tests {
             name: name.into(),
             exec: vec!["x".into()],
             comment: String::new(),
+            categories: Vec::new(),
         }
     }
 
@@ -304,11 +614,11 @@ mod tests {
             launcher.move_selection(1);
         }
         assert_eq!(launcher.selected, 9);
-        assert_eq!(launcher.offset, 2);
+        assert_eq!(launcher.offset, 1);
 
         // 往回走后窗口才需要滑动
         launcher.move_selection(-1);
-        assert_eq!(launcher.offset, 2);
+        assert_eq!(launcher.offset, 1);
 
         for _ in 0..8 {
             launcher.move_selection(-1);
@@ -324,6 +634,60 @@ mod tests {
 
         launcher.move_selection(-1);
         assert_eq!(launcher.selected, 9);
-        assert_eq!(launcher.offset, 2);
+        assert_eq!(launcher.offset, 1);
+    }
+
+    #[test]
+    fn scope_counts_follow_categories() {
+        let mut code = app("code");
+        code.categories = vec!["Development".into()];
+        let mut files = app("files");
+        files.categories = vec!["Utility".into()];
+        let mut player = app("player");
+        player.categories = vec!["AudioVideo".into()];
+        let launcher = LauncherApp::new(vec![code, files, player]);
+
+        let (all, work, create, system, recent) = launcher.scope_counts();
+        assert_eq!((all, work, create, system, recent), (3, 1, 1, 1, 0));
+    }
+
+    #[test]
+    fn scope_filter_and_recent_membership() {
+        let mut code = app("code");
+        code.categories = vec!["Development".into()];
+        let mut player = app("player");
+        player.categories = vec!["AudioVideo".into()];
+        let mut launcher = LauncherApp::new(vec![code, player]);
+
+        launcher.set_scope(Scope::Work);
+        assert_eq!(launcher.filtered.len(), 1);
+
+        launcher.remember("player", "");
+        launcher.set_scope(Scope::Recent);
+        assert_eq!(launcher.filtered.len(), 1);
+        assert_eq!(launcher.selected_app().map(|app| app.name.as_str()), Some("player"));
+    }
+
+    #[test]
+    fn recent_entries_deduplicate_and_truncate() {
+        let mut launcher = LauncherApp::new((0..20).map(|i| app(&format!("app{i}"))).collect());
+        launcher.recent.clear();
+
+        for i in 0..20 {
+            launcher.remember(&format!("app{i}"), "");
+        }
+        assert_eq!(launcher.recent.len(), RECENT_LIMIT);
+        // 最近一次排在最前
+        assert_eq!(launcher.recent[0].name, "app19");
+
+        launcher.remember("app19", "");
+        assert_eq!(launcher.recent.len(), RECENT_LIMIT);
+        assert_eq!(launcher.recent[0].name, "app19");
+    }
+
+    #[test]
+    fn format_size_switches_units() {
+        assert_eq!(format_size(512.0 * 1024.0 * 1024.0), "512 MB");
+        assert_eq!(format_size(212.0 * 1024.0 * 1024.0 * 1024.0), "212 GB");
     }
 }

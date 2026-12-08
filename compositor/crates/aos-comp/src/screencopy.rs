@@ -216,6 +216,18 @@ pub fn service(
         // 渲染目标是物理像素坐标，回读接口要 Buffer 坐标；缩放为 1 时数值一致。
         // GL 的 Y 轴原点在左下，需要把顶左坐标翻到左下。
         let total = framebuffer.size();
+        // 帧缓冲比请求区域小时不能回读：越界部分是未定义内容，会静默产出黑图。
+        if total.w < item.region.size.w || total.h < item.region.size.h {
+            warn!(
+                buffer_width = total.w,
+                buffer_height = total.h,
+                want_width = item.region.size.w,
+                want_height = item.region.size.h,
+                "截图区域超出帧缓冲，已判定失败"
+            );
+            item.frame.failed();
+            continue;
+        }
         let target = Rectangle::new(
             smithay::utils::Point::from((
                 item.region.loc.x,

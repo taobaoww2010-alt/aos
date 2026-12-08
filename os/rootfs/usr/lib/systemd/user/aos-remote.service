@@ -1,0 +1,15 @@
+[Unit]
+Description=AOS 远程桌面（wayvnc，仅监听 127.0.0.1:5900）
+# 真机远程维护：随桌面会话自启，客户端经 SSH 隧道连 localhost:5900
+After=aos-comp.service
+Requires=aos-comp.service
+PartOf=aos-shell.target
+
+[Service]
+ExecStart=/usr/bin/wayvnc 127.0.0.1 5900
+Restart=on-failure
+RestartSec=2
+Environment=WAYLAND_DISPLAY=wayland-1
+
+[Install]
+WantedBy=aos-shell.target

@@ -1,0 +1,16 @@
+#!/bin/sh
+# AOS 语音：speak / listen
+#
+# 引擎在用户目录（venv + 模型），系统侧只保留这个入口；
+# 界面调用 `/usr/libexec/aos/aos-voice speak|listen`，不需要知道 Python 细节。
+set -eu
+
+STATE="${XDG_DATA_HOME:-$HOME/.local/share}/aos/voice"
+PY="$STATE/venv/bin/python"
+
+if [ ! -x "$PY" ]; then
+  echo "voice: python venv missing at $STATE" >&2
+  exit 1
+fi
+
+exec "$PY" /usr/libexec/aos/aos-voice.py "$@"

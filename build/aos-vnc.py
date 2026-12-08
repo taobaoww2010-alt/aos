@@ -15,6 +15,7 @@ import time
 from PIL import Image
 
 ENTER = 0xFF0D
+AUTH_NONE = 1
 AUTH_VNC = 2
 
 
@@ -61,14 +62,21 @@ class Rfb:
             reason_len = struct.unpack(">I", self._recv(4))[0]
             raise RuntimeError(self._recv(reason_len).decode(errors="replace"))
         types = self._recv(n)
-        if AUTH_VNC not in types or not self.password:
+        if AUTH_NONE in types and not self.password:
+            # QEMU 的 -vnc 默认不设口令；RFB 3.8 仍会回一个 SecurityResult
+            self.sock.sendall(bytes([AUTH_NONE]))
+            result = struct.unpack(">I", self._recv(4))[0]
+            if result != 0:
+                raise RuntimeError(f"认证失败: {result}")
+        elif AUTH_VNC in types and self.password:
+            self.sock.sendall(bytes([AUTH_VNC]))
+            challenge = self._recv(16)
+            self.sock.sendall(_des_response(self.password, challenge))
+            result = struct.unpack(">I", self._recv(4))[0]
+            if result != 0:
+                raise RuntimeError(f"认证失败: {result}")
+        else:
             raise RuntimeError(f"服务端要求认证，支持类型 {list(types)}")
-        self.sock.sendall(bytes([AUTH_VNC]))
-        challenge = self._recv(16)
-        self.sock.sendall(_des_response(self.password, challenge))
-        result = struct.unpack(">I", self._recv(4))[0]
-        if result != 0:
-            raise RuntimeError(f"认证失败: {result}")
         self.sock.sendall(bytes([1]))  # shared
         self.w, self.h = struct.unpack(">HH", self._recv(4))
         self._recv(16)  # pixel format

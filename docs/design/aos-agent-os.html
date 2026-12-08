@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AOS · 智能体操作系统 · 设计原型</title>
+<style>
+  :root{
+    --bg:#05070c;
+    --panel:#0b0f18;
+    --panel-2:#0e1320;
+    --line:rgba(120,160,220,.14);
+    --line-strong:rgba(120,180,255,.3);
+    --txt:#dbe6f5;
+    --txt-dim:#7d8da6;
+    --txt-faint:#4d5b73;
+    --cyan:#43e0ff;
+    --violet:#8b7bff;
+    --amber:#ffb648;
+    --rose:#ff6b8b;
+    --green:#3ddc97;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:var(--bg);color:var(--txt);
+    font-family:"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    -webkit-font-smoothing:antialiased;}
+  body{padding:34px 28px 80px;max-width:1500px;margin:0 auto;}
+  .glow-top{position:fixed;inset:0 0 auto 0;height:320px;pointer-events:none;
+    background:radial-gradient(60% 100% at 50% 0%,rgba(67,224,255,.10),transparent 70%);}
+
+  /* ---------- 标题 ---------- */
+  header{position:relative;padding-bottom:26px;border-bottom:1px solid var(--line);margin-bottom:34px}
+  .kicker{font-size:11px;letter-spacing:.32em;color:var(--cyan);text-transform:uppercase;margin-bottom:14px;opacity:.85}
+  h1{font-size:31px;font-weight:600;letter-spacing:.01em;line-height:1.35}
+  h1 span{color:var(--txt-faint);font-weight:400;font-size:17px;display:block;margin-top:10px;letter-spacing:.02em}
+  .meta{margin-top:16px;display:flex;gap:26px;flex-wrap:wrap;font-size:12px;color:var(--txt-faint)}
+  .meta b{color:var(--txt-dim);font-weight:500}
+
+  /* ---------- 通用块 ---------- */
+  section{margin-bottom:46px}
+  .sec-head{display:flex;align-items:baseline;gap:12px;margin-bottom:18px}
+  .sec-num{font-family:ui-monospace,monospace;font-size:12px;color:var(--cyan);opacity:.7}
+  .sec-title{font-size:16px;font-weight:600;letter-spacing:.04em}
+  .sec-note{font-size:12px;color:var(--txt-faint);margin-left:auto}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px}
+
+  /* ---------- 三层架构 ---------- */
+  .layers{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .layer{padding:18px 18px 16px;position:relative;overflow:hidden}
+  .layer::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--cyan);opacity:.55}
+  .layer.l2::before{background:var(--violet)}
+  .layer.l3::before{background:var(--amber)}
+  .layer h3{font-size:14px;margin-bottom:6px;font-weight:600}
+  .layer .tag{font-size:10px;letter-spacing:.18em;color:var(--txt-faint);text-transform:uppercase;margin-bottom:10px}
+  .layer p{font-size:12.5px;line-height:1.75;color:var(--txt-dim)}
+  .layer ul{margin-top:10px;list-style:none;font-size:11.5px;color:var(--txt-faint);line-height:1.9}
+  .layer li::before{content:"›";margin-right:7px;color:var(--cyan);opacity:.7}
+
+  /* ---------- 主界面 mockup ---------- */
+  .mock{background:linear-gradient(180deg,#070b12,#05070c);border:1px solid var(--line-strong);
+    border-radius:14px;overflow:hidden;box-shadow:0 30px 90px -40px rgba(67,224,255,.22)}
+  .mock-bar{height:34px;display:flex;align-items:center;padding:0 14px;gap:12px;
+    background:rgba(12,18,28,.9);border-bottom:1px solid var(--line)}
+  .mock-bar .dots{display:flex;gap:6px}
+  .mock-bar .dots i{width:8px;height:8px;border-radius:50%;background:#1c2942;display:block}
+  .mock-bar .title{font-size:11.5px;color:var(--txt-faint);letter-spacing:.06em}
+  .mock-bar .clock{margin-left:auto;font-size:11px;color:var(--txt-faint);font-family:ui-monospace,monospace}
+  .mock-body{display:grid;grid-template-columns:1fr 344px;min-height:520px}
+  .mock-left{position:relative;padding:16px;display:flex;flex-direction:column;gap:12px;
+    background:radial-gradient(120% 90% at 20% 0%,rgba(67,224,255,.06),transparent 60%)}
+
+  /* 窗口（终端 + 轨迹分栏） */
+  .win{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:rgba(8,12,20,.92);flex:1;display:flex;flex-direction:column}
+  .win-hd{height:30px;display:flex;align-items:center;gap:9px;padding:0 12px;border-bottom:1px solid var(--line);
+    font-size:11.5px;color:var(--txt-dim);background:rgba(15,21,33,.8)}
+  .win-hd .badge{font-size:9.5px;padding:2px 7px;border-radius:20px;border:1px solid rgba(67,224,255,.35);
+    color:var(--cyan);letter-spacing:.06em}
+  .win-hd .r{margin-left:auto;display:flex;gap:10px;color:var(--txt-faint)}
+  .win-cols{display:grid;grid-template-columns:1fr 1fr;flex:1;min-height:0}
+  .term{padding:12px 14px;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11.5px;line-height:1.9;
+    color:#a9bad3;border-right:1px solid var(--line);overflow:hidden}
+  .term .p{color:var(--green)}
+  .term .c{color:var(--txt)}
+  .term .o{color:var(--txt-faint)}
+  .term .cursor{display:inline-block;width:7px;height:13px;background:var(--cyan);vertical-align:-2px;animation:blink 1.1s steps(1) infinite}
+  @keyframes blink{50%{opacity:0}}
+
+  /* 轨迹 pane */
+  .trace{padding:12px 14px;font-size:11.5px;line-height:1.85;overflow:hidden;position:relative}
+  .trace .th{font-size:9.5px;letter-spacing:.2em;color:var(--txt-faint);margin-bottom:10px;text-transform:uppercase}
+  .step{display:flex;gap:9px;margin-bottom:9px;color:var(--txt-dim)}
+  .step .n{flex:0 0 16px;height:16px;border-radius:50%;border:1px solid var(--line-strong);
+    display:grid;place-items:center;font-size:9px;color:var(--cyan);margin-top:2px}
+  .step.done .n{border-color:rgba(61,220,151,.5);color:var(--green)}
+  .step.run .n{border-color:var(--amber);color:var(--amber);box-shadow:0 0 0 3px rgba(255,182,72,.1)}
+  .step .t{flex:1}
+  .step .t em{font-style:normal;color:var(--txt);font-size:11.5px}
+  .step .t span{display:block;font-size:10.5px;color:var(--txt-faint);margin-top:2px}
+  .step code{background:rgba(67,224,255,.07);border:1px solid rgba(67,224,255,.14);border-radius:4px;
+    padding:1px 5px;font-size:10.5px;color:#9fe6f7}
+
+  /* 左条 */
+  .strip{position:absolute;left:0;top:0;bottom:0;width:6px;
+    background:linear-gradient(180deg,rgba(67,224,255,.5),rgba(139,123,255,.35),transparent);
+    box-shadow:0 0 18px rgba(67,224,255,.28)}
+
+  /* 右侧副驾 */
+  .copilot{background:var(--panel-2);border-left:1px solid var(--line-strong);display:flex;flex-direction:column}
+  .cp-tabs{display:flex;border-bottom:1px solid var(--line);font-size:11px}
+  .cp-tabs div{flex:1;text-align:center;padding:9px 0;color:var(--txt-faint);cursor:default;letter-spacing:.04em}
+  .cp-tabs div.on{color:var(--cyan);box-shadow:inset 0 -2px 0 var(--cyan);background:rgba(67,224,255,.05)}
+  .cp-scroll{flex:1;padding:14px;overflow:hidden}
+  .cp-h{font-size:9.5px;letter-spacing:.2em;color:var(--txt-faint);text-transform:uppercase;margin:2px 0 10px}
+
+  .task{display:flex;gap:9px;padding:9px 10px;border-radius:8px;margin-bottom:7px;background:rgba(255,255,255,.02);
+    border:1px solid transparent}
+  .task.run{border-color:rgba(255,182,72,.28);background:rgba(255,182,72,.05)}
+  .task.wait{border-color:rgba(139,123,255,.3);background:rgba(139,123,255,.06)}
+  .task .dot{width:6px;height:6px;border-radius:50%;margin-top:6px;flex:0 0 6px;background:var(--txt-faint)}
+  .task.run .dot{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+  .task.wait .dot{background:var(--violet);box-shadow:0 0 8px var(--violet)}
+  .task.done .dot{background:var(--green);opacity:.7}
+  .task .tt{font-size:11.5px;color:var(--txt);line-height:1.5}
+  .task .ts{font-size:10px;color:var(--txt-faint);margin-top:3px}
+
+  .approve{margin-top:4px;border:1px solid rgba(139,123,255,.3);border-radius:9px;padding:11px;
+    background:linear-gradient(180deg,rgba(139,123,255,.09),rgba(139,123,255,.03))}
+  .approve .ah{font-size:11px;color:#c3b9ff;margin-bottom:6px;letter-spacing:.03em}
+  .approve .ab{font-size:11px;color:var(--txt-dim);line-height:1.6}
+  .approve .ab code{background:rgba(255,255,255,.05);padding:1px 4px;border-radius:3px;font-size:10.5px;color:#b9c8de}
+  .approve .btns{display:flex;gap:7px;margin-top:10px}
+  .btn{font-size:10.5px;padding:5px 11px;border-radius:5px;border:1px solid var(--line-strong);
+    color:var(--txt-dim);background:transparent}
+  .btn.primary{border-color:rgba(67,224,255,.45);color:#03131a;background:var(--cyan);font-weight:600}
+
+  /* 档位 */
+  .dial{margin-top:14px;padding:11px;border:1px solid var(--line);border-radius:9px;background:rgba(255,255,255,.015)}
+  .dial .dl{display:flex;justify-content:space-between;font-size:10px;color:var(--txt-faint);margin-bottom:8px}
+  .dial .track{height:3px;border-radius:3px;background:#182234;position:relative}
+  .dial .track i{position:absolute;left:0;top:0;bottom:0;width:72%;border-radius:3px;
+    background:linear-gradient(90deg,var(--cyan),var(--violet))}
+  .dial .track b{position:absolute;top:50%;left:72%;width:11px;height:11px;border-radius:50%;
+    background:#eaf6ff;transform:translate(-50%,-50%);box-shadow:0 0 12px rgba(67,224,255,.8)}
+  .dial .dz{display:flex;justify-content:space-between;font-size:9px;color:var(--txt-faint);margin-top:8px}
+
+  .cost{margin-top:10px;display:flex;justify-content:space-between;font-size:10.5px;color:var(--txt-faint);
+    padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:rgba(255,255,255,.015)}
+  .cost b{color:var(--cyan);font-weight:600;font-family:ui-monospace,monospace}
+
+  /* ---------- 缺口台账 ---------- */
+  .gap-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  .gap{padding:15px}
+  .gap .num{font-size:26px;font-weight:600;font-family:ui-monospace,monospace;letter-spacing:-.02em}
+  .gap .lb{font-size:11px;color:var(--txt-dim);margin-top:5px}
+  .gap .sub{font-size:10px;color:var(--txt-faint);margin-top:8px;line-height:1.6}
+  .gap.a .num{color:var(--amber)}
+  .gap.b .num{color:var(--violet)}
+  .gap.c .num{color:var(--cyan)}
+  .gap.d .num{color:var(--green)}
+
+  .flow{margin-top:14px;padding:16px 18px}
+  .flow-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--txt-dim)}
+  .chip{padding:5px 11px;border-radius:20px;border:1px solid var(--line-strong);color:var(--txt-dim);font-size:11px;white-space:nowrap}
+  .chip.hi{border-color:rgba(67,224,255,.4);color:#b6ecfa;background:rgba(67,224,255,.06)}
+  .arrow{color:var(--txt-faint);font-size:12px}
+
+  /* ---------- 底部规则 ---------- */
+  .rules{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .rule{padding:17px 18px}
+  .rule .rh{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:600;margin-bottom:9px}
+  .rule .pin{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 9px var(--green)}
+  .rule.warn .pin{background:var(--amber);box-shadow:0 0 9px var(--amber)}
+  .rule p{font-size:12px;line-height:1.8;color:var(--txt-dim)}
+  .rule p code{background:rgba(255,255,255,.05);padding:1px 5px;border-radius:3px;font-size:11px}
+
+  footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);
+    font-size:11px;color:var(--txt-faint);display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+
+  @media (max-width:1080px){
+    .layers,.gap-grid,.rules{grid-template-columns:1fr 1fr}
+    .mock-body{grid-template-columns:1fr}
+    .copilot{border-left:none;border-top:1px solid var(--line-strong)}
+  }
+</style>
+</head>
+<body>
+<div class="glow-top"></div>
+
+<header>
+  <div class="kicker">AOS · Agent-Native Operating System</div>
+  <h1>给智能体居住的地方
+    <span>桌面是给人看的窗，智能体在窗后自己活着、干活、积累。</span>
+  </h1>
+  <div class="meta">
+    <div><b>底座</b> Fedora 44 + bootc</div>
+    <div><b>交互层</b> 自研 Wayland 合成器</div>
+    <div><b>界面原则</b> 不列清单，用聚合格局，点开才看明细</div>
+  </div>
+</header>
+
+<!-- 01 三层 -->
+<section>
+  <div class="sec-head">
+    <span class="sec-num">01</span>
+    <span class="sec-title">三层职责</span>
+    <span class="sec-note">窗口关掉，它照样活着</span>
+  </div>
+  <div class="layers">
+    <div class="card layer l1">
+      <div class="tag">Life</div>
+      <h3>生命层</h3>
+      <p>常驻的智能体运行时与记忆。会话独立于窗口，断电可续，有自己的目标与作息。</p>
+      <ul><li>任务状态机 + 检查点</li><li>长期记忆与知识库</li><li>事件订阅与唤醒</li></ul>
+    </div>
+    <div class="card layer l2">
+      <div class="tag">Work</div>
+      <h3>工作层</h3>
+      <p>空闲时自己推进，被插入时让路。每个动作留证据，每个任务可整体回滚。</p>
+      <ul><li>任务队列，抢占式插入</li><li>btrfs 快照 = 可撤销的世界</li><li>执行器：内置 / OpenCode 可选</li></ul>
+    </div>
+    <div class="card layer l3">
+      <div class="tag">Observe</div>
+      <h3>观察层</h3>
+      <p>桌面只回答四个问题：在干什么、到哪了、产出了什么、要不要你拍板。</p>
+      <ul><li>副驾指挥台</li><li>产物即窗口</li><li>识海：积累的可视化</li></ul>
+    </div>
+  </div>
+</section>
+
+<!-- 02 主界面 -->
+<section>
+  <div class="sec-head">
+    <span class="sec-num">02</span>
+    <span class="sec-title">主界面</span>
+    <span class="sec-note">左：人与智能体各自的现场　右：指挥台</span>
+  </div>
+
+  <div class="mock">
+    <div class="mock-bar">
+      <div class="dots"><i></i><i></i><i></i></div>
+      <div class="title">AOS · 单桌面</div>
+      <div class="clock">22:54</div>
+    </div>
+
+    <div class="mock-body">
+      <div class="mock-left">
+        <div class="strip"></div>
+
+        <div class="win">
+          <div class="win-hd">
+            <span class="badge">终端</span>
+            <span>aos@localhost</span>
+            <span class="r"><span>＋</span><span>⌄</span></span>
+          </div>
+          <div class="win-cols">
+            <!-- 人 pane -->
+            <div class="term">
+              <div><span class="p">aos@aos</span>:<span class="c">~</span>$ ls projects</div>
+              <div class="o">aos-os/  docs/  site/</div>
+              <div><span class="p">aos@aos</span>:<span class="c">~</span>$ git status</div>
+              <div class="o">On branch main</div>
+              <div class="o">nothing to commit</div>
+              <div><span class="p">aos@aos</span>:<span class="c">~</span>$ <span class="cursor"></span></div>
+              <div style="margin-top:14px;font-size:10.5px;color:#3b4a60">
+                右侧是你自己的输入，<br>AI 的动作在它自己那栏。
+              </div>
+            </div>
+            <!-- AI pane -->
+            <div class="trace">
+              <div class="th">智能体轨迹 · 只读</div>
+              <div class="step done"><span class="n">✓</span><div class="t"><em>读取项目结构</em><span>扫描 3 个仓库 · 0.8s</span></div></div>
+              <div class="step done"><span class="n">✓</span><div class="t"><em>定位到构建脚本</em><span><code>build/build-iso.sh</code> · 127 行</span></div></div>
+              <div class="step run"><span class="n">3</span><div class="t"><em>正在补缺口</em><span>检索「bootc 部署校验」· 2 个来源</span></div></div>
+              <div class="step"><span class="n">4</span><div class="t"><em>等待审批</em><span>写入 /etc/aos/config.toml</span></div></div>
+              <div style="margin-top:12px;padding-top:10px;border-top:1px dashed rgba(120,160,220,.15);
+                          font-size:10px;color:var(--txt-faint);line-height:1.7">
+                每一行都可追溯到证据：<br>读了什么、依据什么、谁批准的。
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 副驾 -->
+      <div class="copilot">
+        <div class="cp-tabs">
+          <div class="on">任务</div><div>轨迹</div><div>产物</div><div>缺口</div><div>识海</div>
+        </div>
+        <div class="cp-scroll">
+          <div class="cp-h">任务队列</div>
+
+          <div class="task run">
+            <span class="dot"></span>
+            <div><div class="tt">整理下载目录并归档</div><div class="ts">执行中 · 12/37 文件 · 预计 1 分钟</div></div>
+          </div>
+          <div class="task wait">
+            <span class="dot"></span>
+            <div><div class="tt">补课：bootc 部署校验</div><div class="ts">待你验证 2 条知识 · 来源 3 个</div></div>
+          </div>
+          <div class="task done">
+            <span class="dot"></span>
+            <div><div class="tt">项目文档补齐</div><div class="ts">已完成 · 08:12 · 产物 4 个</div></div>
+          </div>
+
+          <div class="cp-h" style="margin-top:16px">需要你拍板</div>
+          <div class="approve">
+            <div class="ah">删除 37 个旧文件</div>
+            <div class="ab">路径 <code>~/Downloads/old-2024</code><br>已打包备份，可一键还原。</div>
+            <div class="btns"><span class="btn primary">允许</span><span class="btn">拒绝</span><span class="btn">改条件</span></div>
+          </div>
+
+          <div class="dial">
+            <div class="dl"><span>自治档位</span><span style="color:var(--violet)">逐项确认</span></div>
+            <div class="track"><i></i><b></b></div>
+            <div class="dz"><span>观察</span><span>建议</span><span>确认</span><span>自主</span></div>
+          </div>
+
+          <div class="cost">
+            <span>今日用量</span><b>0.32 元 / 2.00 元</b>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 03 缺口台账 -->
+<section>
+  <div class="sec-head">
+    <span class="sec-num">03</span>
+    <span class="sec-title">缺口驱动学习</span>
+    <span class="sec-note">只学被问过的方向，不漫游</span>
+  </div>
+
+  <div class="gap-grid">
+    <div class="card gap a"><div class="num">03</div><div class="lb">待补缺口</div><div class="sub">被问过、答不好<br>按阻塞度加权排序</div></div>
+    <div class="card gap b"><div class="num">01</div><div class="lb">正在学习</div><div class="sub">闲置时段执行<br>每日预算内</div></div>
+    <div class="card gap c"><div class="num">02</div><div class="lb">待你验证</div><div class="sub">学完先答原题<br>你点了才算数</div></div>
+    <div class="card gap d"><div class="num">148</div><div class="lb">已入库知识</div><div class="sub">带出处、时效<br>与置信度</div></div>
+  </div>
+
+  <div class="card flow">
+    <div class="flow-row">
+      <span class="chip hi">人提问</span><span class="arrow">→</span>
+      <span class="chip">发现缺口</span><span class="arrow">→</span>
+      <span class="chip">合并加权</span><span class="arrow">→</span>
+      <span class="chip">闲置时检索</span><span class="arrow">→</span>
+      <span class="chip">提炼成条目</span><span class="arrow">→</span>
+      <span class="chip hi">回答原问题</span><span class="arrow">→</span>
+      <span class="chip">人确认入库</span>
+    </div>
+    <div style="margin-top:13px;font-size:11.5px;color:var(--txt-faint);line-height:1.8">
+      三道闸门：只学被问过的方向 · 关键结论需两个独立来源 · 每条带有效期，过期自动降级复核。
+    </div>
+  </div>
+</section>
+
+<!-- 04 行为准则 -->
+<section>
+  <div class="sec-head">
+    <span class="sec-num">04</span>
+    <span class="sec-title">默认边界</span>
+    <span class="sec-note">它在忙，但不烦你</span>
+  </div>
+  <div class="rules">
+    <div class="card rule">
+      <div class="rh"><span class="pin"></span>无需批准：只读的事</div>
+      <p>巡检、整理、提炼技能、补课学习、生成产物。<strong>不改变系统状态</strong>，默认自主完成，结束后只汇报结果。</p>
+    </div>
+    <div class="card rule warn">
+      <div class="rh"><span class="pin"></span>必须批准：改系统的事</div>
+      <p>装包、删文件、改配置、动网络。走审批卡片，卡片必须带 <code>证据</code> 与 <code>回滚承诺</code>；越界即停下等指令。</p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <span>AOS 设计原型 · 2026-11-27</span>
+  <span>三层职责 / 副驾指挥台 / 缺口驱动学习 / 可撤销的世界</span>
+</footer>
+
+</body>
+</html>

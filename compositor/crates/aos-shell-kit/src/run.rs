@@ -196,6 +196,9 @@ pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
     let (screen_w, screen_h, scale) = probe_output().unwrap_or((1024, 768, 1));
     let _ = SCREEN_SIZE.set((screen_w, screen_h));
 
+    // 全屏动态背景可以按更低倍数渲染，由合成器放大，省下像素填充与共享内存拷贝
+    let scale = A::render_scale().unwrap_or(scale).clamp(1, 4);
+
     // 每帧从 SlotPool 取新缓冲，必须用 NewBuffer 让 Slint 全量重绘
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     // Slint 没有直接设置缩放的公开接口，通过 ScaleFactorChanged 事件下发初始缩放
@@ -300,6 +303,7 @@ pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
     WaylandSource::new(conn.clone(), event_queue).insert(event_loop.handle())?;
 
     let mut last_tick = std::time::Instant::now();
+    let mut last_frame = std::time::Instant::now();
 
     loop {
         slint::platform::update_timers_and_animations();
@@ -307,6 +311,13 @@ pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
         if last_tick.elapsed() >= Duration::from_millis(500) {
             last_tick = std::time::Instant::now();
             state.events.push(ShellEvent::Tick);
+        }
+
+        if let Some(interval) = A::frame_interval() {
+            if last_frame.elapsed() >= interval {
+                last_frame = std::time::Instant::now();
+                state.events.push(ShellEvent::Frame);
+            }
         }
 
         if state.configured {
@@ -356,11 +367,15 @@ pub fn run<A: ShellApp + 'static>(mut app: A) -> Result<()> {
         }
 
         // 有动画时 16ms 一轮保证流畅；否则放慢轮询，Wayland 事件仍会立即唤醒
-        let timeout = if window.window().has_active_animations() {
+        let mut timeout = if window.window().has_active_animations() {
             Duration::from_millis(16)
         } else {
             Duration::from_millis(100)
         };
+        // 自驱动画按帧间隔唤醒，避免等满整段 timeout 才推进一帧
+        if let Some(interval) = A::frame_interval() {
+            timeout = timeout.min(interval);
+        }
         event_loop.dispatch(timeout, &mut state)?;
 
         let events = std::mem::take(&mut state.events);

@@ -1,0 +1,607 @@
+// AOS 知识库星图背景（Background layer）
+//
+// 全屏动态星图：三圈刻度环、知识节点轨道、数据流点链、扫描带与环境光。
+// 所有坐标、字号、半径都按窗口尺寸的比例计算，不写死像素；
+// 时间轴只有一个 `t`（秒），由宿主每 66ms 推进一步，其余全部由绑定推导。
+
+import { Theme, Tr, CornerBrackets } from "../../aos-shell-kit/ui/theme.slint";
+export { Theme, Tr }
+
+export struct StarNode {
+    title: string,
+    source: string,
+    // 所属星座中心（归一化 0..1）
+    cluster-x: float,
+    cluster-y: float,
+    // 轨道半径（相对星域半径）
+    orbit: float,
+    phase: float,
+    speed: float,
+    size: float,
+    rel: float,
+    hot: bool,
+}
+
+export struct StarCluster {
+    name: string,
+    role: string,
+    state: string,
+    count: int,
+    x: float,
+    y: float,
+    phase: float,
+    hot: bool,
+}
+
+export struct StarDust {
+    x: float,
+    y: float,
+    size: float,
+    alpha: float,
+    twinkle: float,
+}
+
+// 一级学科：人类知识骨架上的一个挂载点
+export struct Discipline {
+    name: string,
+    // 子域数量
+    count: int,
+    // 在星环上的初始角度（弧度）
+    phase: float,
+}
+
+// 刻度环：定长刻点阵列，亮度波沿环传播，形成缓慢旋转的观感
+component TickRing inherits Rectangle {
+    in property <float> t: 0.0;
+    in property <length> radius: 100px;
+    in property <int> count: 56;
+    in property <float> spin: 0.05;
+    in property <float> phase: 0.0;
+    in property <length> tick: 2px;
+    in property <color> line-color: Theme.data-cyan;
+
+    background: transparent;
+
+    for i in count : Rectangle {
+        property <angle> ang: (i * 6.28318 / count + root.phase + root.t * root.spin) * 1rad;
+        property <float> wave: 0.38 + 0.52 * Math.max(0.0, Math.sin((i * 0.62 - root.t * root.spin * 26.0) * 1rad));
+        x: parent.width / 2 + Math.cos(self.ang) * root.radius - root.tick / 2;
+        y: parent.height / 2 + Math.sin(self.ang) * root.radius - root.tick / 2;
+        width: root.tick;
+        height: root.tick;
+        background: root.line-color.with-alpha(self.wave);
+    }
+}
+
+// 知识节点：核心亮点 + 十字准线 + 四段数据流 + 标题
+component KnowledgeNode inherits Rectangle {
+    in property <StarNode> node;
+    in property <float> t: 0.0;
+    in property <float> u: 1.0;
+    in property <length> field: 300px;
+
+    // 轨道角与节点、星座中心的屏幕坐标
+    property <angle> ang: (node.phase + root.t * node.speed) * 1rad;
+    property <angle> drift: (node.phase * 0.35 + root.t * 0.05) * 1rad;
+    property <length> kx: node.cluster-x * root.width + Math.cos(self.drift) * 7px * root.u;
+    property <length> ky: node.cluster-y * root.height + Math.sin(self.drift) * 5px * root.u;
+    property <length> nx: self.kx + Math.cos(self.ang) * node.orbit * root.field;
+    property <length> ny: self.ky + Math.sin(self.ang) * node.orbit * root.field * 0.72;
+    property <float> pulse: 0.5 + 0.5 * Math.sin((root.t * 1.6 + node.phase * 3.0) * 1rad);
+    property <length> dot: Math.max(1.5, node.size * (0.8 + 0.3 * self.pulse)) * root.u * 1px;
+    property <color> tint: node.hot ? Theme.signal : (node.rel > 0.5 ? Theme.data-cyan : Theme.muted);
+    property <length> grain: Math.max(1.0, 1.1 * root.u) * 1px;
+
+    background: transparent;
+
+    // 数据流：从星座中心流向节点
+    for k in 4 : Rectangle {
+        property <float> p: Math.mod(root.t * 0.42 + node.phase + k * 0.25, 1.0);
+        x: root.kx + (root.nx - root.kx) * self.p;
+        y: root.ky + (root.ny - root.ky) * self.p;
+        width: root.grain;
+        height: root.grain;
+        background: root.tint.with-alpha(0.55 * self.p);
+    }
+
+    // 外层准线框
+    Rectangle {
+        x: root.nx - root.dot * 2;
+        y: root.ny - root.dot * 2;
+        width: root.dot * 4;
+        height: root.dot * 4;
+        border-width: 1px;
+        border-color: root.tint.with-alpha(0.30 + 0.20 * root.pulse);
+        background: transparent;
+    }
+
+    // 节点本体
+    Rectangle {
+        x: root.nx - root.dot / 2;
+        y: root.ny - root.dot / 2;
+        width: root.dot;
+        height: root.dot;
+        background: root.tint;
+        opacity: 0.75 + 0.25 * root.pulse;
+    }
+
+    // 标题：高相关节点常显，其余随脉冲浮现
+    Text {
+        x: root.nx + root.dot * 2.4;
+        y: root.ny - 5px * root.u;
+        width: 150px * root.u;
+        text: node.title;
+        color: root.tint;
+        font-family: Theme.data;
+        font-size: 7px * root.u;
+        letter-spacing: 0.6px;
+        opacity: node.hot ? 1.0 : (0.45 + 0.55 * root.pulse) * node.rel;
+        overflow: elide;
+    }
+
+    // 来源标签：错一行，避免与标题重叠
+    Text {
+        x: root.nx + root.dot * 2.4;
+        y: root.ny + 5px * root.u;
+        width: 120px * root.u;
+        text: node.source;
+        color: Theme.ghost;
+        font-family: Theme.data;
+        font-size: 6px * root.u;
+        letter-spacing: 1.2px;
+        opacity: node.hot ? 0.9 : 0.6 * root.pulse;
+        overflow: elide;
+    }
+}
+
+// 智能体星座核心：六边形准星 + 名称 + 知识计数
+component ClusterCore inherits Rectangle {
+    in property <StarCluster> cluster;
+    in property <float> t: 0.0;
+    in property <float> u: 1.0;
+
+    property <angle> drift: (cluster.phase + root.t * 0.05) * 1rad;
+    property <length> kx: cluster.x * root.width + Math.cos(self.drift) * 7px * root.u;
+    property <length> ky: cluster.y * root.height + Math.sin(self.drift) * 5px * root.u;
+    property <float> pulse: 0.5 + 0.5 * Math.sin((root.t * 0.9 + cluster.phase * 2.0) * 1rad);
+    property <length> mark: 18px * root.u;
+    property <color> tint: cluster.hot ? Theme.signal : Theme.data-cyan;
+
+    background: transparent;
+
+    Path {
+        x: root.kx - root.mark / 2;
+        y: root.ky - root.mark / 2;
+        width: root.mark;
+        height: root.mark;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: "M 50 3 L 92 26 L 92 74 L 50 97 L 8 74 L 8 26 Z";
+        fill: Theme.bg.with-alpha(0.45);
+        stroke: root.tint.with-alpha(0.55 + 0.35 * root.pulse);
+        stroke-width: 1px;
+    }
+
+    Path {
+        x: root.kx - root.mark * 0.8;
+        y: root.ky - root.mark * 0.8;
+        width: root.mark * 1.6;
+        height: root.mark * 1.6;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: "M 50 3 L 92 26 L 92 74 L 50 97 L 8 74 L 8 26 Z";
+        fill: transparent;
+        stroke: root.tint.with-alpha(0.10 + 0.16 * root.pulse);
+        stroke-width: 1px;
+    }
+
+    // 中心十字
+    Rectangle {
+        x: root.kx - root.mark * 0.22;
+        y: root.ky - 0.5px;
+        width: root.mark * 0.44;
+        height: 1px;
+        background: root.tint.with-alpha(0.6);
+    }
+
+    Rectangle {
+        x: root.kx - 0.5px;
+        y: root.ky - root.mark * 0.22;
+        width: 1px;
+        height: root.mark * 0.44;
+        background: root.tint.with-alpha(0.6);
+    }
+
+    Text {
+        x: root.kx + root.mark * 0.85;
+        y: root.ky - 9px * root.u;
+        text: cluster.name;
+        color: root.tint;
+        font-family: Theme.data;
+        font-size: 9px * root.u;
+        font-weight: 700;
+        letter-spacing: 2px;
+        opacity: 0.85;
+    }
+
+    Text {
+        x: root.kx + root.mark * 0.85;
+        y: root.ky + 2px * root.u;
+        text: "\{cluster.role} · \{cluster.count}";
+        color: Theme.muted;
+        font-family: Theme.data;
+        font-size: 6px * root.u;
+        letter-spacing: 1.4px;
+        opacity: 0.6;
+    }
+}
+
+// 学科星环：人类知识的一级学科骨架
+//
+// 与知识节点区分：只画环上的方点、短引线和学科名，不画轨道与准线；
+// 整环以极慢的公转推进，作为后续定向知识积累的挂载层。
+component DisciplineRing inherits Rectangle {
+    in property <[Discipline]> items: [];
+    in property <float> t: 0.0;
+    in property <float> u: 1.0;
+    in property <length> radius: 300px;
+    in property <length> label-width: 96px;
+
+    background: transparent;
+
+    for d in items : Rectangle {
+        property <angle> ang: (d.phase + root.t * 0.012) * 1rad;
+        property <length> cx: root.width / 2 + Math.cos(self.ang) * root.radius;
+        property <length> cy: root.height / 2 + Math.sin(self.ang) * root.radius;
+        property <bool> east: Math.cos(self.ang) > 0.0;
+        property <float> glow: 0.55 + 0.45 * Math.max(0.0, Math.sin((root.t * 0.7 + d.phase * 5.0) * 1rad));
+
+        // 环上的方点
+        Rectangle {
+            x: parent.cx - 1.4px * root.u;
+            y: parent.cy - 1.4px * root.u;
+            width: 2.8px * root.u;
+            height: 2.8px * root.u;
+            background: Theme.data-cyan.with-alpha(0.28 + 0.42 * parent.glow);
+        }
+
+        // 向外的短引线
+        Rectangle {
+            x: parent.east ? parent.cx + 4px * root.u : parent.cx - 8px * root.u;
+            y: parent.cy;
+            width: 4px * root.u;
+            height: 1px;
+            background: Theme.data-cyan.with-alpha(0.20 + 0.24 * parent.glow);
+        }
+
+        // 学科名：东侧左对齐、西侧右对齐，始终水平可读
+        Text {
+            x: parent.east ? parent.cx + 10px * root.u : parent.cx - 10px * root.u - root.label-width;
+            y: parent.cy - 6px * root.u;
+            width: root.label-width;
+            text: d.name;
+            color: Theme.muted;
+            font-family: Theme.display;
+            font-size: 7px * root.u;
+            letter-spacing: 1.2px;
+            horizontal-alignment: parent.east ? left : right;
+            opacity: 0.55 + 0.35 * parent.glow;
+            overflow: elide;
+        }
+
+        // 子域数量：错一行，弱于学科名
+        Text {
+            x: parent.east ? parent.cx + 10px * root.u : parent.cx - 10px * root.u - root.label-width;
+            y: parent.cy + 3px * root.u;
+            width: root.label-width;
+            text: "·\{d.count}";
+            color: Theme.ghost;
+            font-family: Theme.data;
+            font-size: 5.5px * root.u;
+            letter-spacing: 1px;
+            horizontal-alignment: parent.east ? left : right;
+            opacity: 0.55 * parent.glow;
+        }
+    }
+}
+
+export component StarMap inherits Window {
+    in property <[StarNode]> nodes: [];
+    in property <[StarCluster]> clusters: [];
+    in property <[StarDust]> dust: [];
+    in property <[Discipline]> disciplines: [];
+    in property <int> node-count: 0;
+    in property <int> agent-count: 0;
+    in property <int> discipline-count: 0;
+    in property <int> subdomain-count: 0;
+    in property <string> sync-time: "--:--";
+    in property <string> field-label: "";
+
+    // 单一时间轴（秒）
+    in-out property <float> t: 0.0;
+    // 比例基准：短边 / 800，所有尺寸都乘它（纯数值，乘 px 得到长度）
+    in property <float> u: Math.min(root.width / 1px, root.height / 1px) / 800.0;
+    in property <length> field-radius: Math.min(root.width, root.height) * 0.42;
+
+    background: #04070a;
+
+    // 深空底色与两侧环境光
+    Rectangle {
+        width: root.width;
+        height: root.height;
+        background: @linear-gradient(180deg, #060b10 0%, #04070a 52%, #030608 100%);
+    }
+
+    // 微网格
+    for i in 22 : Rectangle {
+        x: root.width / 22 * i;
+        y: 0;
+        width: 1px;
+        height: root.height;
+        background: Theme.border.with-alpha(0.18);
+    }
+
+    for j in 14 : Rectangle {
+        x: 0;
+        y: root.height / 14 * j;
+        width: root.width;
+        height: 1px;
+        background: Theme.border.with-alpha(0.18);
+    }
+
+    // 背景星尘
+    for d[i] in root.dust : Rectangle {
+        x: d.x * root.width;
+        y: d.y * root.height;
+        width: Math.max(1.0, d.size) * root.u * 1px;
+        height: Math.max(1.0, d.size) * root.u * 1px;
+        background: Theme.fg.with-alpha(d.alpha * (0.45 + 0.55 * Math.max(0.0, Math.sin((root.t * 0.55 + d.twinkle) * 1rad))));
+    }
+
+    // 三圈刻度环
+    TickRing {
+        width: root.width;
+        height: root.height;
+        t: root.t;
+        radius: root.field-radius;
+        count: 64;
+        spin: 0.055;
+        tick: Math.max(1.0, 2.2 * root.u) * 1px;
+        line-color: Theme.data-cyan;
+    }
+
+    TickRing {
+        width: root.width;
+        height: root.height;
+        t: root.t;
+        radius: root.field-radius * 0.78;
+        count: 48;
+        spin: -0.032;
+        phase: 0.4;
+        tick: Math.max(1.0, 1.9 * root.u) * 1px;
+        line-color: Theme.signal;
+    }
+
+    TickRing {
+        width: root.width;
+        height: root.height;
+        t: root.t;
+        radius: root.field-radius * 0.56;
+        count: 36;
+        spin: 0.021;
+        phase: 1.1;
+        tick: Math.max(1.0, 1.5 * root.u) * 1px;
+        line-color: Theme.muted;
+    }
+
+    // 学科星环：人类知识的一级骨架，位于外圈刻度环内侧
+    DisciplineRing {
+        width: root.width;
+        height: root.height;
+        items: root.disciplines;
+        t: root.t;
+        u: root.u;
+        radius: root.field-radius * 0.87;
+        label-width: 96px * root.u;
+    }
+
+    // 节点与星座
+    for n in root.nodes : KnowledgeNode {
+        width: root.width;
+        height: root.height;
+        node: n;
+        t: root.t;
+        u: root.u;
+        field: root.field-radius;
+    }
+
+    for c in root.clusters : ClusterCore {
+        width: root.width;
+        height: root.height;
+        cluster: c;
+        t: root.t;
+        u: root.u;
+    }
+
+    // 扫描带
+    Rectangle {
+        y: (Math.mod(root.t * 0.045, 1.35) - 0.18) * root.height;
+        width: root.width;
+        height: root.height * 0.16;
+        background: @linear-gradient(180deg, transparent 0%, Theme.data-cyan.with-alpha(0.018) 55%, Theme.data-cyan.with-alpha(0.05) 92%, transparent 100%);
+    }
+
+    // 四角暗角
+    Rectangle {
+        width: root.width;
+        height: root.height * 0.16;
+        background: @linear-gradient(180deg, rgba(0, 0, 0, 0.55) 0%, transparent 100%);
+    }
+
+    Rectangle {
+        y: root.height * 0.84;
+        width: root.width;
+        height: root.height * 0.16;
+        background: @linear-gradient(0deg, rgba(0, 0, 0, 0.6) 0%, transparent 100%);
+    }
+
+    // 左上：星图抬头
+    Rectangle {
+        x: 22px * root.u;
+        y: Theme.bar-height + 14px * root.u;
+        width: 330px * root.u;
+        height: 46px * root.u;
+        background: transparent;
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: 5px * root.u;
+            height: 5px * root.u;
+            background: Theme.signal;
+        }
+
+        Text {
+            x: 14px * root.u;
+            y: -2px * root.u;
+            text: Tr.en ? "KNOWLEDGE FIELD" : "知识库星图";
+            color: Theme.fg;
+            font-family: Theme.display;
+            font-size: 13px * root.u;
+            font-weight: 700;
+            letter-spacing: 3px;
+            opacity: 0.72;
+        }
+
+        Text {
+            x: 14px * root.u;
+            y: 20px * root.u;
+            text: "AOS // STELLAR CARTOGRAPHY · \{root.sync-time}";
+            color: Theme.muted;
+            font-family: Theme.data;
+            font-size: 7px * root.u;
+            letter-spacing: 2px;
+            opacity: 0.7;
+        }
+
+        Rectangle {
+            x: 0;
+            y: 40px * root.u;
+            width: 220px * root.u;
+            height: 1px;
+            background: @linear-gradient(90deg, Theme.signal.with-alpha(0.55) 0%, transparent 100%);
+        }
+    }
+
+    // 右上：节点计数
+    Rectangle {
+        x: root.width - 22px * root.u - self.width;
+        y: Theme.bar-height + 14px * root.u;
+        width: 250px * root.u;
+        height: 46px * root.u;
+        background: transparent;
+
+        Text {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            text: "NODES \{root.node-count} · AGENTS \{root.agent-count} · DISC \{root.discipline-count}";
+            color: Theme.data-cyan;
+            font-family: Theme.data;
+            font-size: 8px * root.u;
+            letter-spacing: 2px;
+            horizontal-alignment: right;
+            opacity: 0.75;
+        }
+
+        Text {
+            x: 0;
+            y: 18px * root.u;
+            width: parent.width;
+            text: root.field-label;
+            color: Theme.ghost;
+            font-family: Theme.data;
+            font-size: 6.5px * root.u;
+            letter-spacing: 1.6px;
+            horizontal-alignment: right;
+            overflow: elide;
+            opacity: 0.8;
+        }
+
+        Text {
+            x: 0;
+            y: 38px * root.u;
+            width: parent.width;
+            text: "TAXONOMY · \{root.discipline-count} FIELDS / \{root.subdomain-count} DOMAINS";
+            color: Theme.muted;
+            font-family: Theme.data;
+            font-size: 6px * root.u;
+            letter-spacing: 1.4px;
+            horizontal-alignment: right;
+            opacity: 0.6;
+        }
+
+        Rectangle {
+            x: parent.width - 220px * root.u;
+            y: 32px * root.u;
+            width: 220px * root.u;
+            height: 1px;
+            background: @linear-gradient(90deg, transparent 0%, Theme.data-cyan.with-alpha(0.45) 100%);
+        }
+    }
+
+    // 左下巨型幽灵字
+    Text {
+        x: 16px * root.u;
+        y: root.height - 142px * root.u;
+        text: "STARMAP";
+        color: Theme.fg.with-alpha(0.02);
+        font-family: Theme.display;
+        font-size: 118px * root.u;
+        font-weight: 700;
+        letter-spacing: -6px;
+    }
+
+    // 右下：坐标系读数
+    Text {
+        x: root.width - 200px * root.u;
+        y: root.height - 82px * root.u;
+        width: 178px * root.u;
+        text: "RA 17h 45m · DEC −29° 00′\nSECTOR 04 · GAIN 1.24";
+        color: Theme.ghost;
+        font-family: Theme.data;
+        font-size: 6.5px * root.u;
+        letter-spacing: 1.6px;
+        horizontal-alignment: right;
+        opacity: 0.55;
+    }
+
+    // 边缘刻度尺
+    for i in 40 : Rectangle {
+        property <bool> major: Math.mod(i, 5) == 0.0;
+        x: 0;
+        y: root.height / 40 * i;
+        width: self.major ? 8px * root.u : 3px * root.u;
+        height: 1px;
+        background: Theme.border.with-alpha(self.major ? 0.55 : 0.28);
+    }
+
+    for i in 40 : Rectangle {
+        property <bool> major: Math.mod(i, 5) == 0.0;
+        x: root.width - (self.major ? 8px * root.u : 3px * root.u);
+        y: root.height / 40 * i;
+        width: self.major ? 8px * root.u : 3px * root.u;
+        height: 1px;
+        background: Theme.border.with-alpha(self.major ? 0.55 : 0.28);
+    }
+
+    // 角标
+    CornerBrackets {
+        x: 14px * root.u;
+        y: 14px * root.u;
+        width: root.width - 28px * root.u;
+        height: root.height - 28px * root.u;
+        arm: 26px * root.u;
+        line-color: Theme.signal.with-alpha(0.28);
+    }
+}

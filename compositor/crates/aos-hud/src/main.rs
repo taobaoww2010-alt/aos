@@ -10,6 +10,7 @@ mod agents;
 mod files;
 mod gpu;
 mod network;
+mod player;
 mod shelf;
 mod sysinfo;
 
@@ -23,9 +24,8 @@ use aos_ipc::{Event, IpcClient, Request};
 use aos_shell_kit::app::{ShellAction, ShellApp, ShellEvent};
 use aos_shell_kit::i18n::{self, Lang};
 use aos_shell_kit::theme::{
-    capsule_height, files_height, float_gap, observer_width, shelf_bottom, shelf_height, BAR_HEIGHT,
-    HUD_STATUS_HEIGHT, OBSERVER_FLOAT_GAP, OBSERVER_STRIP_WIDTH,
-    STAGE_TABS_HEIGHT,
+    capsule_height, copilot_width, files_height, float_gap, observer_width, shelf_bottom,
+    shelf_height, BAR_HEIGHT, HUD_STATUS_HEIGHT, OBSERVER_STRIP_WIDTH, STAGE_TABS_HEIGHT,
 };
 use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};
@@ -42,6 +42,8 @@ enum Region {
     Status,
     Tabs,
     Shelf,
+    /// AI 呈现位：右半屏展示文件 / 媒体
+    Present,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -60,6 +62,7 @@ fn main() -> anyhow::Result<()> {
         Region::Status => aos_shell_kit::run(StatusApp::new()),
         Region::Tabs => aos_shell_kit::run(TabsApp::new()),
         Region::Shelf => aos_shell_kit::run(ShelfApp::new()),
+        Region::Present => aos_shell_kit::run(PresentApp::new()),
     }
 }
 
@@ -80,12 +83,31 @@ fn parse_region() -> Region {
             Some("status") => return Region::Status,
             Some("tabs") => return Region::Tabs,
             Some("shelf") => return Region::Shelf,
+            Some("present") => return Region::Present,
             Some(other) => tracing::warn!(%other, "未知 HUD 区域，按左栏处理"),
             None => {}
         }
         index += 1;
     }
     Region::Left
+}
+
+/// 读取 `--name value` 或 `--name=value` 形式的启动参数
+fn arg_value(name: &str) -> Option<String> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let flag = format!("--{name}");
+    let prefix = format!("--{name}=");
+    let mut index = 0;
+    while index < args.len() {
+        if args[index] == flag {
+            return args.get(index + 1).cloned();
+        }
+        if let Some(value) = args[index].strip_prefix(&prefix) {
+            return Some(value.to_string());
+        }
+        index += 1;
+    }
+    None
 }
 
 /// 简单的 IPC 连接：订阅一次，之后每轮拉取事件
@@ -153,24 +175,28 @@ struct LeftApp {
     expanded: bool,
     hover_tx: Sender<bool>,
     hover_rx: Receiver<bool>,
+    /// 窄轨工具键与工作区 pips 发来的请求
+    req_tx: Sender<Request>,
+    req_rx: Receiver<Request>,
     wired: bool,
     lang: Lang,
 }
 
-/// 观测栏悬浮卡片的高度：避开顶栏、底栏与上下留白
+/// 观测栏悬浮卡片的高度：顶栏与底栏之间铺满
 fn observer_height() -> i32 {
     let (_, height) = aos_shell_kit::screen_size();
-    (height - BAR_HEIGHT - HUD_STATUS_HEIGHT - 16).max(320)
+    (height - BAR_HEIGHT - HUD_STATUS_HEIGHT).max(320)
 }
 
-/// 舞台内容的左边距：观测栏悬浮在左侧，内容从它右侧开始，避免被遮住
+/// 舞台内容的左边距：左窄轨右侧
 fn stage_left() -> i32 {
-    observer_width() + OBSERVER_FLOAT_GAP
+    OBSERVER_STRIP_WIDTH
 }
 
 impl LeftApp {
     fn new() -> Self {
         let (hover_tx, hover_rx) = mpsc::channel();
+        let (req_tx, req_rx) = mpsc::channel();
         Self {
             sys: sysinfo::Sampler::new(),
             net: network::Sampler::new(),
@@ -187,6 +213,8 @@ impl LeftApp {
             expanded: false,
             hover_tx,
             hover_rx,
+            req_tx,
+            req_rx,
             wired: false,
             lang: i18n::current(),
         }
@@ -373,12 +401,12 @@ impl ShellApp for LeftApp {
     }
 
     fn exclusive_zone() -> i32 {
-        // 悬浮卡片：浮在舞台之上，不占用平铺区域
-        -1
+        // 收起态窄条占位：窗口左缘让出一条，终端文字不会被压住
+        OBSERVER_STRIP_WIDTH
     }
 
     fn margin() -> (i32, i32, i32, i32) {
-        (BAR_HEIGHT + 8, 0, HUD_STATUS_HEIGHT + 8, 12)
+        (BAR_HEIGHT, 0, HUD_STATUS_HEIGHT, 0)
     }
 
     fn size() -> (u32, u32) {
@@ -405,6 +433,27 @@ impl ShellApp for LeftApp {
             ui.on_hover_changed(move |value| {
                 let _ = tx.send(value);
             });
+            let req = self.req_tx.clone();
+            ui.on_pick_files(move || {
+                let _ = req.send(Request::ToggleFilesDrawer);
+            });
+            let req = self.req_tx.clone();
+            ui.on_pick_agent(move || {
+                let _ = req.send(Request::ToggleAgentPanel);
+            });
+            let req = self.req_tx.clone();
+            ui.on_pick_control(move || {
+                let _ = req.send(Request::ToggleControlCenter);
+            });
+            let req = self.req_tx.clone();
+            ui.on_switch_workspace(move |index| {
+                let _ = req.send(Request::SwitchWorkspace {
+                    index: index.max(0) as usize,
+                });
+            });
+        }
+        while let Ok(request) = self.req_rx.try_recv() {
+            self.ipc.send(&request);
         }
         // 悬停状态由 UI 定时器上报，这里只需要处理最后一次变化
         let mut hovered = None;
@@ -422,8 +471,15 @@ impl ShellApp for LeftApp {
             self.sync_lang(ui);
             self.ipc.ensure();
             for event in self.ipc.events() {
-                if let Event::ThemeChanged { theme } = event {
-                    aos_shell_kit::apply_theme!(ui, &theme);
+                match event {
+                    Event::ThemeChanged { theme } => {
+                        aos_shell_kit::apply_theme!(ui, &theme);
+                    }
+                    Event::WorkspaceChanged { index, count } => {
+                        ui.set_workspace_index(index as i32);
+                        ui.set_workspace_count(count as i32);
+                    }
+                    _ => {}
                 }
             }
 
@@ -613,6 +669,8 @@ enum BottomOut {
     Page(i32),
     /// 在外部播放器中打开当前媒体
     OpenMedia,
+    /// 关闭抽屉：让合成器结束本进程
+    Close,
 }
 
 /// 右侧预览的内容
@@ -713,6 +771,10 @@ impl BottomApp {
         let tx = self.tx.clone();
         ui.on_open_media(move || {
             let _ = tx.send(BottomOut::OpenMedia);
+        });
+        let tx = self.tx.clone();
+        ui.on_dismiss(move || {
+            let _ = tx.send(BottomOut::Close);
         });
     }
 
@@ -919,6 +981,434 @@ impl BottomApp {
     }
 }
 
+// ─────────────────────── AI 呈现位（右半屏） ───────────────────────
+
+/// 呈现位回调交给主循环处理
+enum PresentOut {
+    Pick(usize),
+    Close,
+    Open,
+    Play,
+    Fullscreen,
+}
+
+/// 右半屏呈现位：AI 交付的文件或媒体
+///
+/// 不做路径导航，只展示“当前这一份 + 同目录候选”；宽度由合成器按屏宽一半下发。
+struct PresentApp {
+    ipc: SharedIpc,
+    kind: String,
+    task: String,
+    path: PathBuf,
+    dir: PathBuf,
+    entries: Vec<files::Entry>,
+    selected: usize,
+    preview: PreviewState,
+    lang: Lang,
+    initialized: bool,
+    /// 坞内播放器：有值表示正在播放（暂停时进程冻结）
+    player: Option<player::Player>,
+    tx: Sender<PresentOut>,
+    rx: Receiver<PresentOut>,
+}
+
+impl PresentApp {
+    fn new() -> Self {
+        let kind = arg_value("kind").unwrap_or_else(|| "file".to_string());
+        let task = arg_value("task").unwrap_or_default();
+        let target = arg_value("path")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".to_string()))
+            });
+        let dir = if target.is_dir() {
+            target.clone()
+        } else {
+            target
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| PathBuf::from("/"))
+        };
+        let entries = files::list(&dir).unwrap_or_default();
+        // 交付的是目录时，先展示目录里第一个可预览的文件，路径条仍显示该目录
+        let current = if target.is_dir() {
+            entries
+                .iter()
+                .find(|entry| !entry.parent && !entry.is_dir)
+                .map(|entry| entry.path.clone())
+                .unwrap_or(target)
+        } else {
+            target
+        };
+        let selected = entries
+            .iter()
+            .position(|entry| entry.path == current)
+            .unwrap_or(0);
+        let lang = i18n::current();
+        let preview = Self::load(&current, lang);
+        let (tx, rx) = mpsc::channel();
+        Self {
+            ipc: Rc::new(RefCell::new(None)),
+            kind,
+            task,
+            path: current,
+            dir,
+            entries,
+            selected,
+            preview,
+            lang,
+            initialized: false,
+            player: None,
+            tx,
+            rx,
+        }
+    }
+
+    fn ensure(&self) {
+        if self.ipc.borrow().is_some() {
+            return;
+        }
+        match IpcClient::connect(aos_ipc::default_socket_path()) {
+            Ok(mut client) => {
+                let _ = client.send(&Request::Subscribe {
+                    name: "aos-hud-present".into(),
+                });
+                *self.ipc.borrow_mut() = Some(client);
+            }
+            Err(error) => tracing::debug!(%error, "等待合成器 IPC"),
+        }
+    }
+
+    fn events(&self) -> Vec<Event> {
+        self.ipc
+            .borrow_mut()
+            .as_mut()
+            .map(|client| client.poll())
+            .unwrap_or_default()
+    }
+
+    fn wire(&self, ui: &HudPresent) {
+        let tx = self.tx.clone();
+        ui.on_pick(move |index| {
+            let _ = tx.send(PresentOut::Pick(index.max(0) as usize));
+        });
+        let tx = self.tx.clone();
+        ui.on_dismiss(move || {
+            let _ = tx.send(PresentOut::Close);
+        });
+        let tx = self.tx.clone();
+        ui.on_open_external(move || {
+            let _ = tx.send(PresentOut::Open);
+        });
+        let tx = self.tx.clone();
+        ui.on_play(move || {
+            let _ = tx.send(PresentOut::Play);
+        });
+        let tx = self.tx.clone();
+        ui.on_fullscreen(move || {
+            let _ = tx.send(PresentOut::Fullscreen);
+        });
+    }
+
+    fn load(path: &Path, lang: Lang) -> PreviewState {
+        match files::preview(path, lang) {
+            files::Preview::Text { text, detail } => PreviewState::Text { text, detail },
+            files::Preview::Image { rgba, detail } => {
+                let buffer = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
+                    rgba.as_raw(),
+                    rgba.width(),
+                    rgba.height(),
+                );
+                PreviewState::Image {
+                    image: Image::from_rgba8(buffer),
+                    detail,
+                }
+            }
+            files::Preview::Media { detail } => PreviewState::Media {
+                path: path.to_path_buf(),
+                player: files::media_player(),
+                detail,
+            },
+            files::Preview::Unsupported { message, detail } => {
+                PreviewState::Unsupported { message, detail }
+            }
+        }
+    }
+
+    /// 坞内画面尺寸：按坞宽铺满，16:9 常规比例（偶数对齐）
+    fn frame_size() -> (u32, u32) {
+        let width = (aos_shell_kit::theme::present_width() - 32).max(240) as u32;
+        ((width & !1), (width * 9 / 16) & !1)
+    }
+
+    /// 播放 / 暂停：第一次点开始解码，之后在坞内暂停或继续
+    fn toggle_play(&mut self, ui: &HudPresent) {
+        // 播完后再点：从头开始
+        if self.player.as_ref().is_some_and(|player| player.ended()) {
+            self.stop_playback(ui);
+        }
+        if let Some(player) = self.player.as_mut() {
+            let paused = player.toggle_pause();
+            ui.set_playing(!paused);
+            return;
+        }
+        let PreviewState::Media { path, .. } = &self.preview else {
+            return;
+        };
+        let (width, height) = Self::frame_size();
+        self.player = player::Player::start(path, width, height);
+        if self.player.is_none() {
+            tracing::warn!(path = %path.display(), "坞内播放启动失败（gst-launch-1.0 缺失或无法拉起）");
+        }
+        ui.set_video(false);
+        ui.set_playing(self.player.is_some());
+    }
+
+    /// 停止坞内播放（换文件或关闭时）
+    fn stop_playback(&mut self, ui: &HudPresent) {
+        if self.player.take().is_some() {
+            ui.set_playing(false);
+            ui.set_video(false);
+            ui.set_frame(Image::default());
+        }
+    }
+
+    /// 切到同目录的另一个文件：路径不变、只换内容
+    fn pick(&mut self, index: usize, ui: &HudPresent) {
+        let picked = self
+            .entries
+            .iter()
+            .filter(|entry| !entry.parent)
+            .nth(index)
+            .cloned();
+        let Some(entry) = picked else {
+            return;
+        };
+        if entry.is_dir {
+            return;
+        }
+        self.selected = self
+            .entries
+            .iter()
+            .position(|candidate| candidate.path == entry.path)
+            .unwrap_or(self.selected);
+        self.stop_playback(ui);
+        self.path = entry.path;
+        self.preview = Self::load(&self.path, self.lang);
+        self.refresh(ui);
+    }
+
+    fn send(&self, request: &Request) {
+        let mut ipc = self.ipc.borrow_mut();
+        match ipc.as_mut() {
+            Some(client) => {
+                if let Err(error) = client.send(request) {
+                    tracing::warn!(%error, "呈现位 IPC 发送失败");
+                }
+            }
+            None => tracing::warn!("合成器 IPC 未连接"),
+        }
+    }
+
+    fn refresh(&self, ui: &HudPresent) {
+        let en = self.lang.is_en();
+        let label = if self.kind == "media" {
+            if en { "MEDIA" } else { "媒体" }
+        } else if en {
+            "FILE"
+        } else {
+            "文件"
+        };
+        ui.set_kind_label(label.into());
+        ui.set_task(self.task.as_str().into());
+
+        // 路径条常驻显示当前目录（不是单个文件）
+        let home = std::env::var("HOME").unwrap_or_default();
+        let shown = self.dir.display().to_string();
+        let shown = match shown.strip_prefix(&home) {
+            Some(rest) if !rest.is_empty() => format!("~{rest}"),
+            _ => shown,
+        };
+        ui.set_path_text(shown.as_str().into());
+
+        let count = self.entries.iter().filter(|entry| !entry.parent).count();
+        let position = self
+            .entries
+            .iter()
+            .take(self.selected + 1)
+            .filter(|entry| !entry.parent)
+            .count()
+            .max(1);
+        ui.set_count_text(
+            if en {
+                format!("{count} IN FOLDER - #{position}")
+            } else {
+                format!("同目录 {count} 项 · 第 {position} 项")
+            }
+            .as_str()
+            .into(),
+        );
+
+        let chips: Vec<slint::SharedString> = self
+            .entries
+            .iter()
+            .filter(|entry| !entry.parent)
+            .take(8)
+            .map(|entry| entry.name.as_str().into())
+            .collect();
+        let selected_chip = self
+            .entries
+            .iter()
+            .take(self.selected + 1)
+            .filter(|entry| !entry.parent)
+            .count()
+            .saturating_sub(1);
+        ui.set_chips(ModelRc::new(VecModel::from(chips)));
+        ui.set_selected(selected_chip as i32);
+
+        ui.set_doc_title(
+            self.path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| shown.clone())
+                .as_str()
+                .into(),
+        );
+
+        match &self.preview {
+            PreviewState::Text { text, detail } => {
+                ui.set_preview_mode("text".into());
+                ui.set_body(text.as_str().into());
+                ui.set_meta(detail.as_str().into());
+            }
+            PreviewState::Image { image, detail } => {
+                ui.set_preview_mode("image".into());
+                ui.set_picture(image.clone());
+                ui.set_meta(detail.as_str().into());
+            }
+            PreviewState::Media { detail, .. } => {
+                ui.set_preview_mode("media".into());
+                ui.set_meta(detail.as_str().into());
+            }
+            PreviewState::Unsupported { message, detail } => {
+                ui.set_preview_mode("unsupported".into());
+                ui.set_hint(message.as_str().into());
+                ui.set_meta(detail.as_str().into());
+            }
+            PreviewState::Empty { hint } => {
+                ui.set_preview_mode("empty".into());
+                ui.set_hint(hint.as_str().into());
+                ui.set_meta("".into());
+            }
+        }
+    }
+}
+
+impl ShellApp for PresentApp {
+    type Ui = HudPresent;
+
+    fn build_ui() -> HudPresent {
+        let ui = HudPresent::new().expect("创建呈现位 UI 失败");
+        ui.global::<Tr>().set_en(i18n::current().is_en());
+        ui
+    }
+
+    fn namespace() -> &'static str {
+        "aos-hud-present"
+    }
+
+    fn layer() -> Layer {
+        Layer::Top
+    }
+
+    fn anchor() -> Anchor {
+        Anchor::RIGHT | Anchor::TOP | Anchor::BOTTOM
+    }
+
+    /// 独占区 = 屏宽一半：合成器据此把舞台窗口让到左半（浏览器随之变半屏）
+    fn exclusive_zone() -> i32 {
+        aos_shell_kit::theme::present_width()
+    }
+
+    fn margin() -> (i32, i32, i32, i32) {
+        (0, 0, 0, 0)
+    }
+
+    fn size() -> (u32, u32) {
+        (aos_shell_kit::theme::present_width() as u32, 0)
+    }
+
+    fn keyboard_interactivity() -> KeyboardInteractivity {
+        // 呈现位只做展示：不抢浏览器的键盘焦点，点击仍然有效
+        KeyboardInteractivity::None
+    }
+
+    fn on_event(&mut self, ui: &HudPresent, event: ShellEvent) -> ShellAction {
+        if let ShellEvent::Tick = event {
+            self.ensure();
+            if !self.initialized {
+                self.initialized = true;
+                self.wire(ui);
+                self.refresh(ui);
+            }
+            if i18n::current() != self.lang {
+                self.lang = i18n::current();
+                ui.global::<Tr>().set_en(self.lang.is_en());
+                self.refresh(ui);
+            }
+            for event in self.events() {
+                if let Event::ThemeChanged { theme } = event {
+                    aos_shell_kit::apply_theme!(ui, &theme);
+                }
+            }
+            // 坞内播放：每个 Tick 取最新一帧（解码线程通过通道交付）
+            if let Some(player) = self.player.as_mut() {
+                if let Some(pixels) = player.take_frame() {
+                    let (width, height) = player.size();
+                    let image = Image::from_rgba8(
+                        SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&pixels, width, height),
+                    );
+                    ui.set_frame(image);
+                    ui.set_video(true);
+                }
+                if player.ended() {
+                    ui.set_playing(false);
+                }
+            }
+            while let Ok(out) = self.rx.try_recv() {
+                match out {
+                    PresentOut::Pick(index) => self.pick(index, ui),
+                    PresentOut::Close => {
+                        self.stop_playback(ui);
+                        self.send(&Request::ClosePresent);
+                    }
+                    PresentOut::Open => {
+                        let path = self.path.display().to_string();
+                        self.send(&Request::Launch {
+                            command: vec!["xdg-open".into(), path],
+                        });
+                    }
+                    PresentOut::Play => self.toggle_play(ui),
+                    // 全屏观看：先拉起系统播放器，再收起坞让出整块屏幕
+                    PresentOut::Fullscreen => {
+                        if let PreviewState::Media {
+                            player: Some(player),
+                            ..
+                        } = &self.preview
+                        {
+                            let command = files::media_command(&self.path, player);
+                            self.send(&Request::LaunchFullscreen { command });
+                            self.stop_playback(ui);
+                            self.send(&Request::ClosePresent);
+                        }
+                    }
+                }
+            }
+        }
+        ShellAction::Continue
+    }
+}
+
 impl ShellApp for BottomApp {
     type Ui = HudBottom;
 
@@ -980,6 +1470,13 @@ impl ShellApp for BottomApp {
                     BottomOut::Activate(index) => self.activate(index),
                     BottomOut::Page(delta) => self.turn_page(delta),
                     BottomOut::OpenMedia => self.open_media(),
+                    BottomOut::Close => {
+                        if let Some(client) = self.ipc.borrow_mut().as_mut() {
+                            if let Err(error) = client.send(&Request::ToggleFilesDrawer) {
+                                tracing::warn!(%error, "关闭文件抽屉失败");
+                            }
+                        }
+                    }
                 }
                 self.refresh(ui);
             }
@@ -1102,8 +1599,10 @@ impl ShellApp for TabsApp {
                     1 => self.ipc.send(&Request::ActivateApp {
                         app: "browser".into(),
                     }),
-                    2 => self.ipc.send(&Request::ActivateApp { app: "media".into() }),
-                    3 => self.ipc.send(&Request::ToggleFilesDrawer),
+                    2 => self.ipc.send(&Request::ShowPresent {
+                        kind: "file".into(),
+                        path: std::env::var("HOME").unwrap_or_else(|_| "/".to_string()),
+                    }),
                     _ => {}
                 }
             }
@@ -1213,7 +1712,8 @@ impl ShellApp for ShelfApp {
     }
 
     fn margin() -> (i32, i32, i32, i32) {
-        (0, 0, shelf_bottom(), 0)
+        // 文件架只占舞台宽度：右边让出副驾坞
+        (0, copilot_width() + float_gap(), shelf_bottom(), 0)
     }
 
     fn size() -> (u32, u32) {

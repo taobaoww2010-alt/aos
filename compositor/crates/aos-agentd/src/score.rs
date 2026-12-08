@@ -40,7 +40,11 @@ pub fn relevance_threshold(personality: Personality) -> f32 {
     (0.50 - 0.35 * personality.interest - 0.10 * personality.risk).clamp(0.05, 0.90)
 }
 
-/// 话题命中率：标题权重 1.0，摘要权重 0.6，按话题数归一
+/// 话题命中率：标题权重 1.0，摘要权重 0.6
+///
+/// 话题是「关注面」而不是「必须全中」：命中任意一个就说明这条资讯对上了
+/// 这个智能体的兴趣，多命中几个再给少量奖励。早先按话题数归一化，
+/// 话题一多就永远过不了门槛，导致一轮轮抓取全是 quarantined、知识库不增长。
 pub fn relevance(item: &RawItem, agent: &AgentConfig) -> f32 {
     if agent.topics.is_empty() {
         // 没有明确话题时给一个中性值，交给来源信任与门槛决定
@@ -48,27 +52,27 @@ pub fn relevance(item: &RawItem, agent: &AgentConfig) -> f32 {
     }
     let title = item.title.to_lowercase();
     let summary = item.summary.to_lowercase();
-    let mut score = 0.0;
+    let mut best: f32 = 0.0;
+    let mut hits = 0usize;
     for topic in &agent.topics {
         let topic = topic.trim().to_lowercase();
         if topic.is_empty() {
             continue;
         }
-        if title.contains(&topic) {
-            score += 1.0;
+        let weight = if title.contains(&topic) {
+            1.0
         } else if summary.contains(&topic) {
-            score += 0.6;
-        }
+            0.6
+        } else {
+            continue;
+        };
+        hits += 1;
+        best = best.max(weight);
     }
-    let topic_count = agent
-        .topics
-        .iter()
-        .filter(|topic| !topic.trim().is_empty())
-        .count();
-    if topic_count == 0 {
-        return 0.4;
+    if hits == 0 {
+        return 0.0;
     }
-    (score / topic_count as f32).clamp(0.0, 1.0)
+    (best + 0.15 * (hits - 1) as f32).clamp(0.0, 1.0)
 }
 
 /// 只做「新条目」的基础判定；重复与冲突由存储层按 key 决定
@@ -189,8 +193,31 @@ mod tests {
     }
 
     #[test]
-    fn 无话题时用中性相关度() {
-        let mut a = agent(0.5, 0.5, 0.2);
+    fn 话题多也能命中单条() {
+        // 回归：按话题数归一化时，六个话题只中一个 = 0.17，永远过不了门槛
+        let mut a = agent(0.8, 0.6, 0.3);
+        a.topics = vec![
+            "rust".into(),
+            "kernel".into(),
+            "gpu".into(),
+            "网络".into(),
+            "安全".into(),
+            "存储".into(),
+        ];
+        let scored = evaluate(&item("Rust 编译器优化", "无"), &a, &source(0.8));
+        assert_eq!(scored.verdict, Verdict::Accepted);
+        assert!(scored.relevance > relevance_threshold(a.personality));
+    }
+
+    #[test]
+    fn 只命中摘要也算相关() {
+        let a = agent(0.5, 0.5, 0.2);
+        let scored = evaluate(&item("本周要闻", "kernel 调度器改动"), &a, &source(0.8));
+        assert_eq!(scored.verdict, Verdict::Accepted);
+    }
+
+    #[test]
+    fn 无话题时用中性相关度() {        let mut a = agent(0.5, 0.5, 0.2);
         a.topics.clear();
         let scored = evaluate(&item("任意", "任意"), &a, &source(0.9));
         assert_eq!(scored.relevance, 0.4);

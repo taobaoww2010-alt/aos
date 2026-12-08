@@ -112,6 +112,7 @@ export component HudBottom inherits Window {
     callback activate(int);
     callback page(int);
     callback open-media();
+    callback dismiss();
 
     // 设计稿：中栏 660 宽时列表 380 / 预览 280
     property <length> filesystem-width: root.width * 0.576;
@@ -182,6 +183,16 @@ export component HudBottom inherits Window {
             active: root.can-next;
             pressed => {
                 root.page(1);
+            }
+        }
+
+        PageButton {
+            x: parent.width - 26px;
+            y: 10px;
+            glyph: "x";
+            active: true;
+            pressed => {
+                root.dismiss();
             }
         }
     }

@@ -108,22 +108,28 @@ pub fn observer_width() -> i32 {
     ((width as f32 * 0.21).round() as i32).clamp(260, 380)
 }
 
-/// 观测栏收起后的窄条宽度（悬浮态的热区）
-pub const OBSERVER_STRIP_WIDTH: i32 = 22;
+/// 观测栏收起后的窄条宽度（DECK 左窄轨，66 物理像素）
+pub const OBSERVER_STRIP_WIDTH: i32 = 33;
 
 /// 观测栏悬浮时距舞台左边缘的留白
 pub const OBSERVER_FLOAT_GAP: i32 = 12;
 
-/// 副驾浮层宽度：30vw，360–520px（--copilot-w）
+/// 副驾浮层宽度：30vw，360–520px（--copilot-w，DECK 768 物理像素）
 pub fn copilot_width() -> i32 {
     let (width, _) = crate::run::screen_size();
     ((width as f32 * 0.30).round() as i32).clamp(360, 520)
 }
 
-/// 副驾浮层高度：72vh，至少 420px，避免小屏压到输入胶囊
+/// AI 呈现位宽度：屏宽的一半（随分辨率，不写死像素）
+pub fn present_width() -> i32 {
+    let (width, _) = crate::run::screen_size();
+    (width / 2).max(360)
+}
+
+/// 副驾坞高度：顶栏与底栏之间铺满，保留呼吸间距
 pub fn copilot_height() -> i32 {
     let (_, height) = crate::run::screen_size();
-    ((height as f32 * 0.72).round() as i32).max(420)
+    (height - BAR_HEIGHT - HUD_STATUS_HEIGHT - float_gap() * 2).max(420)
 }
 
 /// 文件抽屉高度：34vh，240–380px（按需唤起的浮层）
@@ -156,15 +162,15 @@ pub fn capsule_input_width() -> i32 {
     (width - CAPSULE_PAD * 2 - CAPSULE_ACTION * 3 - CAPSULE_CHIP - CAPSULE_GAP * 4).max(120)
 }
 
-/// 舞台标签行高度
-pub const STAGE_TABS_HEIGHT: i32 = 38;
+/// 舞台标签行高度（DECK 56 物理像素）
+pub const STAGE_TABS_HEIGHT: i32 = 28;
 
 /// 舞台文件架高度：与输入胶囊同一行
-pub const STAGE_SHELF_HEIGHT: i32 = 36;
+pub const STAGE_SHELF_HEIGHT: i32 = 26;
 
-/// 文件架高度：与胶囊一致，底部合并为单行工具条
+/// 文件架高度：DECK 52 物理像素的拖放条
 pub fn shelf_height() -> i32 {
-    capsule_height()
+    STAGE_SHELF_HEIGHT
 }
 
 /// 文件架底部间距：与胶囊同一条基线

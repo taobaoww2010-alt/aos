@@ -10,6 +10,7 @@ use smithay::delegate_compositor;
 use smithay::delegate_data_device;
 use smithay::delegate_foreign_toplevel_list;
 use smithay::delegate_fractional_scale;
+use smithay::delegate_viewporter;
 use smithay::delegate_idle_notify;
 use smithay::delegate_input_method_manager;
 use smithay::delegate_layer_shell;
@@ -162,6 +163,13 @@ impl XdgShellHandler for AosState {
             self.quake_pending = false;
             self.workspace.mark_quake(id);
             info!(id, "Quake 控制台窗口");
+        }
+
+        // 全屏观看：本次拉起的播放器铺满可用区域
+        if self.fullscreen_pending {
+            self.fullscreen_pending = false;
+            self.workspace.toggle_fullscreen(id);
+            info!(id, "窗口以全屏打开");
         }
 
         // 对外发布 toplevel，任务切换器据此列出窗口
@@ -348,9 +356,10 @@ impl AosState {
             .and_then(|entry| entry.requested)
             .unwrap_or(pending.0);
         let output = self.layer_output(surface).unwrap_or_default();
-        // overlay 层铺满整个输出，不被顶栏/HUD 的独占区压缩
+        // overlay 与 background 层铺满整个输出，不被顶栏/HUD 的独占区压缩
         let overlay = self.layer_surfaces.iter().any(|entry| {
-            entry.surface.wl_surface() == surface.wl_surface() && entry.layer == Layer::Overlay
+            entry.surface.wl_surface() == surface.wl_surface()
+                && matches!(entry.layer, Layer::Overlay | Layer::Background)
         });
         self.layer_rect_in_output(&output, pending.1, requested, pending.2, !overlay)
             .size
@@ -389,7 +398,8 @@ impl AosState {
         });
         let output = self.layer_output(layer).unwrap_or_default();
         let overlay = self.layer_surfaces.iter().any(|entry| {
-            entry.surface.wl_surface() == layer.wl_surface() && entry.layer == Layer::Overlay
+            entry.surface.wl_surface() == layer.wl_surface()
+                && matches!(entry.layer, Layer::Overlay | Layer::Background)
         });
         self.layer_rect_in_output(&output, anchor, size, margin, !overlay)
             .loc
@@ -567,6 +577,7 @@ impl InputMethodHandler for AosState {
 delegate_compositor!(AosState);
 delegate_output!(AosState);
 delegate_fractional_scale!(AosState);
+delegate_viewporter!(AosState);
 delegate_xdg_shell!(AosState);
 delegate_layer_shell!(AosState);
 delegate_shm!(AosState);

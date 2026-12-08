@@ -4,5 +4,5 @@ Description=AOS Shell 会话
 # aos-session 里的 `systemctl --wait` 才会返回，greetd 回到登录界面。
 BindsTo=aos-comp.service
 After=aos-comp.service
-Wants=aos-shell-bar.service aos-notifyd.service aos-hud-status.service aos-hud-left.service aos-hud-tabs.service aos-hud-shelf.service aos-capsule.service aos-terminal.service aos-idle.service aos-agentd.service aos-opencode.service aos-agent-chat.service aos-welcome.service aos-dev-setup.service aos-ime.service
-After=aos-shell-bar.service aos-notifyd.service aos-hud-status.service aos-hud-left.service aos-hud-tabs.service aos-hud-shelf.service aos-capsule.service aos-terminal.service aos-idle.service aos-agentd.service aos-opencode.service aos-agent-chat.service aos-welcome.service aos-dev-setup.service aos-ime.service
+Wants=aos-starmap.service aos-voiced.service aos-shell-bar.service aos-notifyd.service aos-hud-status.service aos-hud-left.service aos-hud-tabs.service aos-idle.service aos-agentd.service aos-opencode.service aos-agent-chat.service aos-welcome.service aos-dev-setup.service aos-ime.service aos-remote.service
+After=aos-starmap.service aos-voiced.service aos-shell-bar.service aos-notifyd.service aos-hud-status.service aos-hud-left.service aos-hud-tabs.service aos-idle.service aos-agentd.service aos-opencode.service aos-agent-chat.service aos-welcome.service aos-dev-setup.service aos-ime.service aos-remote.service

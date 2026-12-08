@@ -1,7 +1,94 @@
-// AOS 全宽底栏：版本 / 三栏模式 / 时间与链路状态
+// AOS 全宽底栏（DECK-01）
+//
+// 左：版本 / 构建 / 日期；中：三个模式开关（智能体场 / 终端 / 副驾）；
+// 右：时间 / 信号格 / 链路。整条 38px，顶部一条发丝线。
+
 import { Theme, Tr } from "../../aos-shell-kit/ui/theme.slint";
 
 export { Theme, Tr }
+
+// 竖向发丝分隔
+component Sep inherits Rectangle {
+    width: 1px;
+    height: 14px;
+    background: Theme.border;
+}
+
+// 中间的模式项：激活项用琥珀描边 + 淡底
+component ModeStat inherits Rectangle {
+    in property <string> glyph: "";
+    in property <string> label: "";
+    in property <bool> active: false;
+
+    height: 24px;
+    border-width: 1px;
+    border-color: root.active ? Theme.line-hot : transparent;
+    background: root.active ? Theme.signal.with-alpha(0.06) : transparent;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 7px;
+
+        Text {
+            text: root.glyph;
+            color: root.active ? Theme.signal : Theme.ghost;
+            font-family: Theme.data;
+            font-size: 9px;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: root.label;
+            color: root.active ? Theme.signal : Theme.muted;
+            font-family: Theme.data;
+            font-size: 8px;
+            letter-spacing: 1px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// 信号格：四根递增竖条
+component WifiBars inherits Rectangle {
+    in property <bool> on: true;
+
+    width: 16px;
+    height: 10px;
+    background: transparent;
+
+    Rectangle {
+        x: 0px;
+        y: parent.height - 3px;
+        width: 2px;
+        height: 3px;
+        background: root.on ? Theme.data-cyan : Theme.ghost;
+    }
+
+    Rectangle {
+        x: 4px;
+        y: parent.height - 5px;
+        width: 2px;
+        height: 5px;
+        background: root.on ? Theme.data-cyan : Theme.ghost;
+    }
+
+    Rectangle {
+        x: 8px;
+        y: parent.height - 7px;
+        width: 2px;
+        height: 7px;
+        background: root.on ? Theme.data-cyan : Theme.ghost;
+    }
+
+    Rectangle {
+        x: 12px;
+        y: parent.height - 10px;
+        width: 2px;
+        height: 10px;
+        background: root.on ? Theme.data-cyan : Theme.ghost;
+    }
+}
 
 export component HudStatus inherits Window {
     in property <string> clock: "00:00:00";
@@ -10,7 +97,7 @@ export component HudStatus inherits Window {
     // 有线 / 无线 / 离线
     in property <string> link: "";
 
-    background: Theme.panel;
+    background: @linear-gradient(0deg, Theme.panel 0%, Theme.bg 100%);
 
     Rectangle {
         x: 0;
@@ -20,41 +107,101 @@ export component HudStatus inherits Window {
         background: Theme.border;
     }
 
-    Text {
-        x: 18px;
-        y: 0;
-        height: root.height;
-        text: "AOS " + root.version + (Tr.en ? "  ·  M13 NIGHTLY" : "  ·  M13 夜间构建");
-        color: Theme.muted;
-        font-family: Theme.mono;
-        font-size: 10px;
-        vertical-alignment: center;
-    }
+    HorizontalLayout {
+        padding-left: 22px;
+        padding-right: 22px;
+        spacing: 0;
 
-    Text {
-        x: 0;
-        y: 0;
-        width: root.width;
-        height: root.height;
-        text: Tr.en ? "◆ AGENT FIELD    ▣ TERMINAL    ◈ COPILOT" : "◆ 智能体场    ▣ 终端    ◈ 副驾";
-        color: Theme.muted;
-        font-family: Theme.mono;
-        font-size: 10px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
+        // 左：版本 / 构建 / 日期
+        HorizontalLayout {
+            width: 360px;
+            spacing: 10px;
+            alignment: start;
 
-    Text {
-        x: root.width - 218px;
-        y: 0;
-        width: 200px;
-        height: root.height;
-        text: root.date + "  " + root.clock + (root.link == "" ? "" : "  ·  " + root.link);
-        color: Theme.muted;
-        font-family: Theme.mono;
-        font-size: 10px;
-        horizontal-alignment: right;
-        vertical-alignment: center;
-        overflow: elide;
+            Text {
+                text: "AOS " + root.version;
+                color: Theme.fg;
+                font-family: Theme.data;
+                font-size: 9px;
+                letter-spacing: 1px;
+                vertical-alignment: center;
+            }
+
+            Sep {}
+
+            Text {
+                text: Tr.en ? "M13 NIGHTLY" : "M13 夜间构建";
+                color: Theme.muted;
+                font-family: Theme.data;
+                font-size: 8px;
+                letter-spacing: 1px;
+                vertical-alignment: center;
+            }
+
+            Sep {}
+
+            Text {
+                text: root.date;
+                color: Theme.ghost;
+                font-family: Theme.data;
+                font-size: 8px;
+                letter-spacing: 1px;
+                vertical-alignment: center;
+            }
+        }
+
+        // 中：三个模式
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 4px;
+
+            ModeStat {
+                glyph: "◇";
+                label: Tr.en ? "AGENT FIELD" : "智能体场";
+                active: true;
+            }
+
+            ModeStat {
+                glyph: "⑂";
+                label: Tr.en ? "TERMINAL" : "终端";
+            }
+
+            ModeStat {
+                glyph: "✦";
+                label: Tr.en ? "COPILOT" : "副驾";
+            }
+        }
+
+        // 右：时间 / 信号 / 链路
+        HorizontalLayout {
+            width: 360px;
+            spacing: 10px;
+            alignment: end;
+
+            Text {
+                text: root.clock;
+                color: Theme.fg;
+                font-family: Theme.data;
+                font-size: 10px;
+                letter-spacing: 1px;
+                vertical-alignment: center;
+            }
+
+            Sep {}
+
+            WifiBars {
+                on: root.link != "" && root.link != "离线" && root.link != "Offline";
+            }
+
+            Text {
+                text: root.link == "" ? (Tr.en ? "OFFLINE" : "离线") : root.link;
+                color: Theme.muted;
+                font-family: Theme.data;
+                font-size: 8px;
+                letter-spacing: 1px;
+                vertical-alignment: center;
+            }
+        }
     }
 }
