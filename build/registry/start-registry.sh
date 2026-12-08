@@ -2,7 +2,7 @@
 # 启动 AOS 自建快照仓库（zot OCI registry）
 #
 # 用法（在构建服务器上运行）：./build/registry/start-registry.sh
-# 数据目录：DATA，默认 /home/<builder-user>/aos-registry
+# 数据目录：DATA，默认 /home/<user>/aos-registry
 
 set -euo pipefail
 

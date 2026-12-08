@@ -1,9 +1,10 @@
-// AOS 系统控制中心
+// AOS 控制中心（DECK-02 v3）
 //
-// 音频 / 网络 / 蓝牙 / 显示 / 电源 / 安全六个面板。所有操作经 IPC 交给合成器执行，
-// 本进程只显示状态与收集输入；缺失硬件的子系统显示 N/A。
+// 右侧纵向长坞：音量 / 亮度 / 连接（无线·以太网·蓝牙·Tailscale）/ 环境 / 安全 / 会话。
+// 设计稿里的演示性数据（构建失败条、M13 徽章、固定电池百分比等）一律不渲染，
+// 每个分区只在对应硬件或状态真实存在时显示。所有操作经 IPC 交给合成器执行。
 
-import { Theme, CornerBrackets, Tr } from "../../aos-shell-kit/ui/theme.slint";
+import { Theme, CornerBrackets, Tr, Meter } from "../../aos-shell-kit/ui/theme.slint";
 export { Theme, Tr }
 
 export struct WifiRow {
@@ -20,6 +21,7 @@ export struct BtRow {
     connected: bool,
 }
 
+// v3 动作按钮：透明底 + 发丝描边，主操作琥珀色
 component ActionButton inherits Rectangle {
     in property <string> label: "";
     in property <bool> active: false;
@@ -29,16 +31,20 @@ component ActionButton inherits Rectangle {
 
     width: button-width;
     height: 28px;
-    background: active ? Theme.accent : transparent;
+    background: root.active
+        ? Theme.accent.with-alpha(0.10)
+        : (root.danger ? Theme.danger.with-alpha(0.06) : transparent);
     border-width: 1px;
-    border-color: danger ? Theme.danger : Theme.border;
+    border-color: root.danger
+        ? Theme.danger.with-alpha(0.38)
+        : (root.active ? Theme.line-hot : Theme.border);
 
     Text {
         text: root.label;
-        color: root.active ? Theme.inverse : (root.danger ? Theme.danger : Theme.fg);
+        color: root.danger ? Theme.danger : (root.active ? Theme.accent : Theme.muted);
         font-family: Theme.mono;
-        font-size: 10px;
-        letter-spacing: 1px;
+        font-size: 9px;
+        letter-spacing: 1.2px;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -54,9 +60,13 @@ component LevelBar inherits Rectangle {
     in property <color> fill: Theme.accent;
     callback set(int);
 
-    height: 26px;
+    height: 20px;
+    background: Theme.bg.with-alpha(0.55);
+    border-width: 1px;
+    border-color: Theme.border;
 
     HorizontalLayout {
+        padding: 3px;
         spacing: 2px;
 
         for index in 20 : Rectangle {
@@ -71,33 +81,6 @@ component LevelBar inherits Rectangle {
     }
 }
 
-// 左侧页签
-component NavItem inherits Rectangle {
-    in property <string> label: "";
-    in property <bool> active: false;
-    callback clicked();
-
-    height: 38px;
-    background: root.active ? Theme.accent.with-alpha(0.12) : transparent;
-    border-width: 1px;
-    border-color: root.active ? Theme.accent-dim : transparent;
-
-    Text {
-        x: 10px;
-        height: parent.height;
-        text: root.label;
-        color: root.active ? Theme.accent-strong : Theme.muted;
-        font-family: Theme.mono;
-        font-size: 10px;
-        letter-spacing: 2px;
-        vertical-alignment: center;
-    }
-
-    TouchArea {
-        clicked => { root.clicked(); }
-    }
-}
-
 // 通用列表行
 component ListRow inherits Rectangle {
     in property <string> title: "";
@@ -107,8 +90,14 @@ component ListRow inherits Rectangle {
 
     height: 34px;
     background: root.active ? Theme.accent.with-alpha(0.08) : transparent;
-    border-width: 1px;
-    border-color: root.active ? Theme.accent-dim : Theme.faint;
+
+    Rectangle {
+        x: 0;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.faint;
+    }
 
     HorizontalLayout {
         padding-left: 10px;
@@ -117,9 +106,9 @@ component ListRow inherits Rectangle {
 
         Text {
             text: root.title;
-            color: root.active ? Theme.accent-strong : Theme.fg;
-            font-family: Theme.mono;
-            font-size: 11px;
+            color: root.active ? Theme.accent : Theme.fg;
+            font-family: Theme.ui;
+            font-size: 12px;
             vertical-alignment: center;
             horizontal-stretch: 1;
             overflow: elide;
@@ -127,9 +116,10 @@ component ListRow inherits Rectangle {
 
         Text {
             text: root.meta;
-            color: Theme.muted;
+            color: Theme.ghost;
             font-family: Theme.mono;
-            font-size: 9px;
+            font-size: 8px;
+            letter-spacing: 0.5px;
             vertical-alignment: center;
         }
     }
@@ -139,20 +129,141 @@ component ListRow inherits Rectangle {
     }
 }
 
-// 面板副标题
-component SectionTitle inherits Text {
-    color: Theme.accent-dim;
-    font-family: Theme.mono;
-    font-size: 9px;
-    letter-spacing: 2px;
-    height: 16px;
-    vertical-alignment: center;
+// 分区标题：左侧等宽小标题 + 右侧真实元信息 + 虚线
+component SectionHead inherits Rectangle {
+    in property <string> title: "";
+    in property <string> meta: "";
+    height: 26px;
+
+    HorizontalLayout {
+        spacing: 12px;
+
+        Text {
+            text: root.title;
+            color: Theme.muted;
+            font-family: Theme.mono;
+            font-size: 8px;
+            letter-spacing: 2px;
+            vertical-alignment: center;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 1px;
+            background: Theme.faint;
+        }
+
+        Text {
+            text: root.meta;
+            color: Theme.ghost;
+            font-family: Theme.mono;
+            font-size: 8px;
+            letter-spacing: 1px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// 连接磁贴：图标 + 名称 + 状态点 + 两行真实信息
+component Tile inherits Rectangle {
+    in property <string> glyph: "";
+    in property <string> name: "";
+    in property <string> detail: "";
+    in property <string> value: "";
+    in property <color> value-color: Theme.success;
+    in property <bool> linked: false;
+    in property <bool> warn: false;
+    callback clicked();
+
+    height: 76px;
+    background: root.linked
+        ? @linear-gradient(180deg, Theme.accent.with-alpha(0.07) 0%, Theme.bg.with-alpha(0.35) 100%)
+        : @linear-gradient(180deg, Theme.panel-raised.with-alpha(0.55) 0%, Theme.bg.with-alpha(0.25) 100%);
+    border-width: 1px;
+    border-color: root.warn
+        ? Theme.warning.with-alpha(0.40)
+        : (root.linked ? Theme.line-hot : Theme.border);
+
+    Rectangle {
+        x: 14px;
+        y: 14px;
+        width: 28px;
+        height: 28px;
+        background: Theme.accent.with-alpha(0.07);
+        border-width: 1px;
+        border-color: root.linked ? Theme.accent-dim : Theme.border;
+
+        Text {
+            text: root.glyph;
+            color: root.linked ? Theme.accent : Theme.muted;
+            font-family: Theme.mono;
+            font-size: 12px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    Text {
+        x: 52px;
+        y: 12px;
+        width: parent.width - 90px;
+        text: root.name;
+        color: Theme.fg;
+        font-family: Theme.ui;
+        font-size: 13px;
+        letter-spacing: 0.5px;
+        overflow: elide;
+    }
+
+    Text {
+        x: 52px;
+        y: 32px;
+        width: parent.width - 90px;
+        text: root.detail;
+        color: Theme.ghost;
+        font-family: Theme.mono;
+        font-size: 8px;
+        letter-spacing: 0.5px;
+        overflow: elide;
+    }
+
+    Text {
+        x: 52px;
+        y: 50px;
+        width: parent.width - 66px;
+        text: root.value;
+        color: root.value-color;
+        font-family: Theme.mono;
+        font-size: 9px;
+        letter-spacing: 0.5px;
+        overflow: elide;
+    }
+
+    Rectangle {
+        x: parent.width - 22px;
+        y: 18px;
+        width: 8px;
+        height: 8px;
+        background: root.linked ? root.value-color : Theme.ghost;
+
+        Rectangle {
+            visible: root.linked;
+            x: -3px;
+            y: -3px;
+            width: 14px;
+            height: 14px;
+            background: transparent;
+            border-width: 1px;
+            border-color: root.value-color.with-alpha(0.35);
+        }
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
 }
 
 export component Control inherits Window {
-    // 当前页签：0 音频 / 1 网络 / 2 蓝牙 / 3 显示 / 4 电源 / 5 安全
-    in-out property <int> tab: 0;
-
     // 音频
     in property <bool> audio-available: false;
     in property <int> volume: 0;
@@ -241,153 +352,203 @@ export component Control inherits Window {
     Rectangle {
         width: parent.width;
         height: parent.height;
-        background: Theme.bg.with-alpha(0.60);
+        background: Theme.bg.with-alpha(0.62);
 
         TouchArea {
             clicked => { root.dismiss(); }
         }
     }
 
+    // 右侧长坞：宽度与高度都按屏占比推导
     Rectangle {
-        x: (root.width - self.width) / 2;
-        y: Math.max(Theme.bar-height + 20px, (root.height - self.height) / 2);
-        width: 720px;
-        height: 520px;
-        background: Theme.panel;
+        x: root.width - self.width - Math.max(24px, root.width * 0.016);
+        y: Math.max(24px, (root.height - self.height) / 2);
+        width: Math.min(root.width * 0.42, 980px);
+        height: root.height - Math.max(48px, root.height * 0.08);
+        background: @linear-gradient(180deg, Theme.panel.with-alpha(0.985) 0%, Theme.bg.with-alpha(0.995) 100%);
         border-width: 1px;
-        border-color: Theme.border;
+        border-color: Theme.line-hot;
+        clip: true;
+
+        // 顶部一条琥珀→青的渐变发丝线
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width * 0.62;
+            height: 1px;
+            background: @linear-gradient(90deg, Theme.accent 0%, Theme.success.with-alpha(0.5) 100%);
+        }
 
         VerticalLayout {
-            padding: 14px;
-            spacing: 8px;
+            spacing: 0px;
 
-            // 标题
+            // ---------- 标题 ----------
             Rectangle {
-                height: 28px;
+                height: 84px;
                 background: transparent;
 
+                Rectangle {
+                    x: 0;
+                    y: parent.height - 1px;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border;
+                }
+
                 HorizontalLayout {
-                    spacing: 8px;
+                    padding-left: 22px;
+                    padding-right: 22px;
+                    spacing: 12px;
+
+                    Rectangle {
+                        width: 30px;
+                        height: 30px;
+                        background: Theme.accent.with-alpha(0.08);
+                        border-width: 1px;
+                        border-color: Theme.line-hot;
+
+                        Text {
+                            text: "⌾";
+                            color: Theme.accent;
+                            font-family: Theme.mono;
+                            font-size: 14px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
 
                     Text {
-                        text: Tr.en ? "// AOS CONTROL" : "// AOS 控制中心";
-                        color: Theme.accent-strong;
-                        font-family: Theme.mono;
-                        font-size: 13px;
+                        text: Tr.en ? "CONTROL" : "系统台";
+                        color: Theme.fg;
+                        font-family: Theme.ui;
+                        font-size: 18px;
                         font-weight: 700;
+                        letter-spacing: 2px;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        visible: !Tr.en;
+                        text: "CONTROL";
+                        color: Theme.ghost;
+                        font-family: Theme.mono;
+                        font-size: 9px;
                         letter-spacing: 3px;
                         vertical-alignment: center;
                     }
 
-                    Text {
-                        text: root.status;
-                        color: Theme.accent-dim;
-                        font-family: Theme.mono;
-                        font-size: 10px;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        horizontal-alignment: right;
-                        overflow: elide;
-                    }
-                }
-            }
-
-            Rectangle {
-                height: 1px;
-                background: Theme.faint;
-            }
-
-            HorizontalLayout {
-                spacing: 10px;
-
-                // 页签列
-                Rectangle {
-                    width: 122px;
-                    background: transparent;
-
-                    VerticalLayout {
-                        spacing: 2px;
-
-                        NavItem {
-                            label: Tr.en ? "AUDIO" : "音频";
-                            active: root.tab == 0;
-                            clicked => { root.tab = 0; }
-                        }
-
-                        NavItem {
-                            label: Tr.en ? "NETWORK" : "网络";
-                            active: root.tab == 1;
-                            clicked => { root.tab = 1; }
-                        }
-
-                        NavItem {
-                            label: Tr.en ? "BLUETOOTH" : "蓝牙";
-                            active: root.tab == 2;
-                            clicked => { root.tab = 2; }
-                        }
-
-                        NavItem {
-                            label: Tr.en ? "DISPLAY" : "显示";
-                            active: root.tab == 3;
-                            clicked => { root.tab = 3; }
-                        }
-
-                        NavItem {
-                            label: Tr.en ? "POWER" : "电源";
-                            active: root.tab == 4;
-                            clicked => { root.tab = 4; }
-                        }
-
-                        NavItem {
-                            label: Tr.en ? "SECURITY" : "安全";
-                            active: root.tab == 5;
-                            clicked => { root.tab = 5; }
-                        }
-
-                        NavItem {
-                            label: "TAILSCALE";
-                            active: root.tab == 6;
-                            clicked => { root.tab = 6; }
-                        }
-                    }
-                }
-
-                Rectangle {
-                    horizontal-stretch: 1;
-                    background: transparent;
-
-                    // ---------- 音频 ----------
                     Rectangle {
-                        visible: root.tab == 0;
-                        width: parent.width;
-                        height: parent.height;
+                        visible: root.status != "";
+                        width: status-label.width + 18px;
+                        height: 24px;
+                        background: Theme.accent.with-alpha(0.06);
+                        border-width: 1px;
+                        border-color: Theme.accent-dim;
+
+                        status-label := Text {
+                            x: 9px;
+                            height: parent.height;
+                            text: root.status;
+                            color: Theme.accent;
+                            font-family: Theme.mono;
+                            font-size: 8px;
+                            letter-spacing: 1px;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
                         background: transparent;
+                    }
+
+                    ActionButton {
+                        label: Tr.en ? "CLOSE" : "关闭";
+                        button-width: 62px;
+                        clicked => { root.dismiss(); }
+                    }
+                }
+            }
+
+            // ---------- 滚动内容 ----------
+            Flickable {
+                vertical-stretch: 1;
+                content-width: self.width;
+                content-height: content.preferred-height;
+                interactive: true;
+
+                content := VerticalLayout {
+                    width: parent.content-width;
+                    padding-left: 22px;
+                    padding-right: 22px;
+                    padding-top: 18px;
+                    padding-bottom: 18px;
+                    spacing: 10px;
+
+                    // ===== 音量 =====
+                    SectionHead {
+                        visible: root.audio-available;
+                        title: Tr.en ? "OUTPUT / VOLUME" : "输出 / 音量";
+                        meta: root.muted ? (Tr.en ? "MUTED" : "已静音") : "\{root.volume}%";
+                    }
+
+                    HorizontalLayout {
+                        visible: root.audio-available;
+                        spacing: 18px;
+
+                        // 同心圆表盘：设计稿的锥形环用双描边 + 刻度块替代
+                        Rectangle {
+                            width: 132px;
+                            height: 132px;
+                            background: transparent;
+                            border-radius: 66px;
+                            border-width: 1px;
+                            border-color: Theme.accent-dim;
+
+                            Rectangle {
+                                x: 10px;
+                                y: 10px;
+                                width: parent.width - 20px;
+                                height: parent.height - 20px;
+                                background: transparent;
+                                border-radius: 999px;
+                                border-width: 1px;
+                                border-color: Theme.faint;
+                            }
+
+                            // 四向刻度
+                            Rectangle { x: 65px; y: 2px; width: 2px; height: 8px; background: Theme.accent; }
+                            Rectangle { x: 65px; y: parent.height - 10px; width: 2px; height: 8px; background: Theme.ghost; }
+                            Rectangle { x: 2px; y: 65px; width: 8px; height: 2px; background: Theme.ghost; }
+                            Rectangle { x: parent.width - 10px; y: 65px; width: 8px; height: 2px; background: Theme.ghost; }
+
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 4px;
+
+                                Text {
+                                    text: root.muted ? "MUTE" : "\{root.volume}%";
+                                    color: root.muted ? Theme.warning : Theme.fg;
+                                    font-family: Theme.mono;
+                                    font-size: 24px;
+                                    horizontal-alignment: center;
+                                }
+
+                                Text {
+                                    text: Tr.en ? "VOLUME" : "音量";
+                                    color: Theme.ghost;
+                                    font-family: Theme.mono;
+                                    font-size: 7px;
+                                    letter-spacing: 2px;
+                                    horizontal-alignment: center;
+                                }
+                            }
+                        }
 
                         VerticalLayout {
+                            vertical-stretch: 1;
+                            alignment: center;
                             spacing: 10px;
-
-                            Text {
-                                text: Tr.en ? "VOLUME" : "音量";
-                                color: Theme.muted;
-                                font-family: Theme.mono;
-                                font-size: 10px;
-                                letter-spacing: 2px;
-                                height: 16px;
-                            }
-
-                            Text {
-                                text: root.audio-available
-                                    ? (root.muted
-                                        ? (Tr.en ? "MUTE" : "静音")
-                                        : "\{root.volume}%")
-                                    : "N/A";
-                                color: root.audio-available ? Theme.muted : Theme.accent-strong;
-                                font-family: Theme.mono;
-                                font-size: 40px;
-                                font-weight: 700;
-                                height: 58px;
-                                vertical-alignment: center;
-                            }
 
                             LevelBar {
                                 value: root.volume;
@@ -399,634 +560,327 @@ export component Control inherits Window {
 
                                 ActionButton {
                                     label: "-5";
-                                    button-width: 46px;
+                                    button-width: 42px;
                                     clicked => { root.volume-set(Math.max(0, root.volume - 5)); }
                                 }
 
                                 ActionButton {
                                     label: "+5";
-                                    button-width: 46px;
+                                    button-width: 42px;
                                     clicked => { root.volume-set(Math.min(100, root.volume + 5)); }
                                 }
 
                                 ActionButton {
                                     label: Tr.en ? "MUTE" : "静音";
                                     active: root.muted;
+                                    button-width: 66px;
                                     clicked => { root.toggle-mute(); }
                                 }
 
                                 ActionButton {
                                     label: Tr.en ? "MIC" : "麦克风";
                                     active: root.mic-muted;
+                                    button-width: 70px;
                                     clicked => { root.toggle-mic(); }
                                 }
                             }
-
-                            SectionTitle {
-                                text: root.audio-available
-                                    ? (Tr.en ? "OUTPUT // DEFAULT SINK" : "输出 // 默认设备")
-                                    : (Tr.en ? "NO AUDIO DEVICE // N/A" : "无音频设备 // N/A");
-                            }
                         }
                     }
 
-                    // ---------- 网络 ----------
+                    Text {
+                        visible: !root.audio-available;
+                        height: 22px;
+                        text: Tr.en ? "AUDIO // N/A · no sink detected" : "音频 // N/A · 未检测到输出设备";
+                        color: Theme.ghost;
+                        font-family: Theme.mono;
+                        font-size: 8px;
+                        letter-spacing: 1.5px;
+                        vertical-alignment: center;
+                    }
+
+                    // ===== 亮度 =====
+                    SectionHead {
+                        visible: root.brightness-available;
+                        title: Tr.en ? "DISPLAY / BRIGHTNESS" : "显示 / 亮度";
+                        meta: "\{root.brightness}%";
+                    }
+
+                    HorizontalLayout {
+                        visible: root.brightness-available;
+                        spacing: 8px;
+
+                        LevelBar {
+                            horizontal-stretch: 1;
+                            value: root.brightness;
+                            fill: Theme.success;
+                            set(value) => { root.brightness-set(value); }
+                        }
+
+                        ActionButton {
+                            label: Tr.en ? "AUTO" : "默认";
+                            button-width: 60px;
+                            clicked => { root.brightness-set(70); }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        visible: root.brightness-available;
+                        spacing: 6px;
+
+                        ActionButton {
+                            label: "25";
+                            button-width: 46px;
+                            clicked => { root.brightness-set(25); }
+                        }
+
+                        ActionButton {
+                            label: "50";
+                            button-width: 46px;
+                            clicked => { root.brightness-set(50); }
+                        }
+
+                        ActionButton {
+                            label: "100";
+                            button-width: 46px;
+                            clicked => { root.brightness-set(100); }
+                        }
+                    }
+
+                    // ===== 连接 =====
+                    SectionHead {
+                        title: Tr.en ? "UPLINK" : "连接 / UPLINK";
+                        meta: root.network-available
+                            ? (root.ssid != "" ? (Tr.en ? "WI-FI LINKED" : "无线已连接")
+                                : (root.ethernet ? (Tr.en ? "ETHERNET" : "以太网") : (Tr.en ? "OFFLINE" : "离线")))
+                            : (Tr.en ? "NM UNAVAILABLE" : "NM 不可用");
+                    }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+
+                        Tile {
+                            horizontal-stretch: 1;
+                            glyph: "⌁";
+                            name: Tr.en ? "WIRELESS" : "无线";
+                            detail: !root.network-available
+                                ? (Tr.en ? "NetworkManager offline" : "NetworkManager 未就绪")
+                                : (root.ssid == "" ? (Tr.en ? "No SSID" : "未连接网络")
+                                    : root.ssid + (root.band == "" ? "" : " · " + root.band));
+                            value: !root.network-available ? "N/A"
+                                : (root.ssid == "" ? (Tr.en ? "DISCONNECTED" : "未连接")
+                                    : root.signal + (Tr.en ? "% SIGNAL" : "% 信号"));
+                            linked: root.ssid != "";
+                            clicked => { root.wifi-toggle(!root.wifi-enabled); }
+                        }
+
+                        Tile {
+                            horizontal-stretch: 1;
+                            glyph: "◈";
+                            name: Tr.en ? "BLUETOOTH" : "蓝牙";
+                            detail: !root.bt-available
+                                ? (Tr.en ? "No adapter" : "无适配器")
+                                : (root.bt-adapter == "" ? (Tr.en ? "Adapter ready" : "适配器就绪") : root.bt-adapter);
+                            value: !root.bt-available ? "N/A"
+                                : (root.bt-powered
+                                    ? (Tr.en ? "ON · " : "已开启 · ") + root.bt-items.length + (Tr.en ? " DEVICES" : " 台设备")
+                                    : (Tr.en ? "OFF" : "已关闭"));
+                            linked: root.bt-powered;
+                            clicked => { root.bt-toggle(!root.bt-powered); }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+
+                        Tile {
+                            horizontal-stretch: 1;
+                            glyph: "⌘";
+                            name: "TAILSCALE";
+                            detail: !root.ts-installed
+                                ? (Tr.en ? "Not installed" : "未安装")
+                                : (root.ts-ip == "" ? (Tr.en ? "No tailnet address" : "无 tailnet 地址") : root.ts-ip);
+                            value: !root.ts-installed ? "N/A"
+                                : !root.ts-running ? (Tr.en ? "SERVICE STOPPED" : "服务未运行")
+                                : !root.ts-logged-in ? (Tr.en ? "NOT LOGGED IN" : "未登录")
+                                : (Tr.en ? "CONNECTED · " : "已连接 · ") + root.ts-peers + (Tr.en ? " PEERS" : " 个节点");
+                            linked: root.ts-logged-in;
+                            clicked => { root.tailscale-connect(); }
+                        }
+
+                        Tile {
+                            visible: root.ethernet;
+                            horizontal-stretch: 1;
+                            glyph: "⌗";
+                            name: Tr.en ? "ETHERNET" : "以太网";
+                            detail: root.ip == "" ? "--" : root.ip;
+                            value: Tr.en ? "WIRED LINK" : "有线连接";
+                            linked: true;
+                            clicked => {}
+                        }
+
+                        // 有线不存在时，让 Tailscale 独占整行
+                        Rectangle {
+                            visible: !root.ethernet;
+                            horizontal-stretch: 1;
+                            background: transparent;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+
+                        ActionButton {
+                            label: root.wifi-enabled
+                                ? (Tr.en ? "WI-FI ON" : "WI-FI 开")
+                                : (Tr.en ? "WI-FI OFF" : "WI-FI 关");
+                            active: root.wifi-enabled;
+                            button-width: 78px;
+                            clicked => { root.wifi-toggle(!root.wifi-enabled); }
+                        }
+
+                        ActionButton {
+                            label: Tr.en ? "SCAN" : "扫描";
+                            button-width: 60px;
+                            clicked => { root.wifi-scan(); }
+                        }
+
+                        ActionButton {
+                            label: Tr.en ? "DISCONNECT" : "断开";
+                            button-width: 78px;
+                            danger: root.ssid != "";
+                            clicked => { root.wifi-disconnect(); }
+                        }
+
+                        ActionButton {
+                            label: "TAILSCALE";
+                            button-width: 84px;
+                            clicked => { root.tailscale-connect(); }
+                        }
+
+                        ActionButton {
+                            label: Tr.en ? "RECEIVE" : "接收";
+                            button-width: 68px;
+                            clicked => { root.tailscale-receive(); }
+                        }
+                    }
+
+                    // 链路细节
+                    Text {
+                        height: 18px;
+                        text: "SSID: \{root.ssid == "" ? "--" : root.ssid}   IP: \{root.ip == "" ? "--" : root.ip}   DNS: \{root.dns == "" ? "--" : root.dns}   GW: \{root.gateway == "" ? "--" : root.gateway}";
+                        color: Theme.muted;
+                        font-family: Theme.mono;
+                        font-size: 8px;
+                        letter-spacing: 0.5px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+
+                        ActionButton {
+                            label: Tr.en ? "SPEED" : "测速";
+                            button-width: 60px;
+                            clicked => { root.speed-test(); }
+                        }
+
+                        ActionButton {
+                            label: Tr.en ? "SHARE" : "分享";
+                            button-width: 60px;
+                            clicked => { root.wifi-share(); }
+                        }
+
+                        ActionButton {
+                            label: Tr.en ? "PORTAL" : "门户登录";
+                            active: root.portal;
+                            danger: root.portal;
+                            button-width: 78px;
+                            clicked => { root.open-portal(); }
+                        }
+
+                        ActionButton {
+                            label: Tr.en ? "EXIT NODE" : "出口节点";
+                            button-width: 78px;
+                            clicked => { root.tailscale-exit-node(); }
+                        }
+
+                        Text {
+                            text: root.speed-text;
+                            color: Theme.accent;
+                            font-family: Theme.mono;
+                            font-size: 8px;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            horizontal-alignment: right;
+                            overflow: elide;
+                        }
+                    }
+
+                    // 可用网络
+                    SectionHead {
+                        title: Tr.en ? "NETWORKS" : "可用网络";
+                        meta: "\{root.wifi-items.length}";
+                    }
+
+                    for row in root.wifi-items : ListRow {
+                        title: row.ssid;
+                        meta: row.meta;
+                        active: row.active;
+                        clicked => { root.wifi-pick(row.ssid, row.secure); }
+                    }
+
+                    Text {
+                        visible: root.wifi-items.length == 0;
+                        height: 24px;
+                        text: Tr.en
+                            ? "No networks found (virtual machines rarely expose a wireless adapter)"
+                            : "没有扫描到网络（虚拟机通常没有无线网卡）";
+                        color: Theme.ghost;
+                        font-family: Theme.mono;
+                        font-size: 8px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    // 密码输入（内联，不再整屏弹层）
                     Rectangle {
-                        visible: root.tab == 1;
-                        width: parent.width;
-                        height: parent.height;
-                        background: transparent;
+                        visible: root.password-prompt;
+                        height: 84px;
+                        background: Theme.bg.with-alpha(0.7);
+                        border-width: 1px;
+                        border-color: Theme.accent-dim;
 
                         VerticalLayout {
+                            padding: 10px;
                             spacing: 8px;
 
-                            HorizontalLayout {
-                                spacing: 6px;
-
-                                ActionButton {
-                                    label: root.wifi-enabled
-                                        ? (Tr.en ? "WI-FI ON" : "WI-FI 开")
-                                        : (Tr.en ? "WI-FI OFF" : "WI-FI 关");
-                                    active: root.wifi-enabled;
-                                    clicked => { root.wifi-toggle(!root.wifi-enabled); }
-                                }
-
-                                ActionButton {
-                                    label: Tr.en ? "SCAN" : "扫描";
-                                    clicked => { root.wifi-scan(); }
-                                }
-
-                                ActionButton {
-                                    label: Tr.en ? "DISCONNECT" : "断开";
-                                    danger: true;
-                                    clicked => { root.wifi-disconnect(); }
-                                }
-                            }
-
-                            SectionTitle {
-                                text: root.ssid != ""
-                                    ? (root.ethernet
-                                        ? (Tr.en ? "LINK // ETHERNET + WI-FI" : "链路 // 以太网 + WI-FI")
-                                        : (Tr.en ? "LINK // WI-FI" : "链路 // WI-FI"))
-                                    : (root.ethernet
-                                        ? (Tr.en ? "LINK // ETHERNET" : "链路 // 以太网")
-                                        : (Tr.en ? "LINK // OFFLINE" : "链路 // 离线"));
-                            }
-
                             Text {
-                                text: root.network-available
-                                    ? (Tr.en
-                                        ? "SSID: \{root.ssid == "" ? "--" : root.ssid}     SIGNAL: \{root.signal}%     IP: \{root.ip == "" ? "--" : root.ip}"
-                                        : "SSID：\{root.ssid == "" ? "--" : root.ssid}     信号：\{root.signal}%     IP：\{root.ip == "" ? "--" : root.ip}")
-                                    : (Tr.en
-                                        ? "N/A // cannot read NetworkManager state"
-                                        : "N/A // 无法读取 NetworkManager 状态");
-                                color: root.network-available ? Theme.fg : Theme.muted;
-                                font-family: Theme.mono;
-                                font-size: 11px;
-                                height: 20px;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-
-                            Rectangle {
-                                height: 1px;
-                                background: Theme.faint;
-                            }
-
-                            Text {
-                                text: Tr.en
-                                    ? "DNS: \{root.dns == "" ? "--" : root.dns}   GW: \{root.gateway == "" ? "--" : root.gateway}   BAND: \{root.band == "" ? "--" : root.band}"
-                                    : "DNS：\{root.dns == "" ? "--" : root.dns}   网关：\{root.gateway == "" ? "--" : root.gateway}   频段：\{root.band == "" ? "--" : root.band}";
-                                color: Theme.fg;
-                                font-family: Theme.mono;
-                                font-size: 10px;
-                                height: 18px;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-
-                            HorizontalLayout {
-                                spacing: 6px;
-
-                                ActionButton {
-                                    label: Tr.en ? "SPEED" : "测速";
-                                    clicked => { root.speed-test(); }
-                                }
-
-                                ActionButton {
-                                    label: Tr.en ? "SHARE QR" : "分享二维码";
-                                    button-width: 96px;
-                                    clicked => { root.wifi-share(); }
-                                }
-
-                                ActionButton {
-                                    label: Tr.en ? "LOGIN" : "门户登录";
-                                    active: root.portal;
-                                    danger: root.portal;
-                                    button-width: 96px;
-                                    clicked => { root.open-portal(); }
-                                }
-
-                                Text {
-                                    text: root.speed-text;
-                                    color: Theme.accent-strong;
-                                    font-family: Theme.mono;
-                                    font-size: 10px;
-                                    horizontal-stretch: 1;
-                                    vertical-alignment: center;
-                                    horizontal-alignment: right;
-                                    overflow: elide;
-                                }
-                            }
-
-                            SectionTitle {
-                                text: Tr.en ? "AVAILABLE NETWORKS" : "可用网络";
-                            }
-
-                            for row in root.wifi-items : ListRow {
-                                title: row.ssid;
-                                meta: row.meta;
-                                active: row.active;
-                                clicked => { root.wifi-pick(row.ssid, row.secure); }
-                            }
-
-                            Text {
-                                visible: root.wifi-items.length == 0;
-                                text: Tr.en
-                                    ? "No networks found (virtual machines usually have no wireless adapter)"
-                                    : "没有扫描到网络（虚拟机通常没有无线网卡）";
-                                color: Theme.muted;
-                                font-family: Theme.mono;
-                                font-size: 10px;
-                                height: 32px;
-                                vertical-alignment: center;
-                            }
-
-                            // 密码输入
-                            Rectangle {
-                                visible: root.password-prompt;
-                                height: 92px;
-                                background: Theme.bg.with-alpha(0.85);
-                                border-width: 1px;
-                                border-color: Theme.accent-dim;
-
-                                VerticalLayout {
-                                    padding: 10px;
-                                    spacing: 8px;
-
-                                    Text {
-                                        text: (Tr.en ? "Connect to " : "连接到 ") + root.pending-ssid;
-                                        color: Theme.accent-strong;
-                                        font-family: Theme.mono;
-                                        font-size: 11px;
-                                        height: 16px;
-                                    }
-
-                                    Rectangle {
-                                        height: 30px;
-                                        background: Theme.panel;
-                                        border-width: 1px;
-                                        border-color: Theme.border;
-
-                                        TextInput {
-                                            x: 8px;
-                                            width: parent.width - 16px;
-                                            height: parent.height;
-                                            text <=> root.password;
-                                            color: Theme.fg;
-                                            font-family: Theme.mono;
-                                            font-size: 12px;
-                                            vertical-alignment: center;
-                                        }
-                                    }
-
-                                    HorizontalLayout {
-                                        spacing: 6px;
-
-                                        ActionButton {
-                                            label: Tr.en ? "CONNECT" : "连接";
-                                            active: true;
-                                            clicked => {
-                                                root.wifi-connect(root.pending-ssid, root.password);
-                                            }
-                                        }
-
-                                        ActionButton {
-                                            label: Tr.en ? "CANCEL" : "取消";
-                                            clicked => { root.wifi-cancel(); }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // ---------- 蓝牙 ----------
-                    Rectangle {
-                        visible: root.tab == 2;
-                        width: parent.width;
-                        height: parent.height;
-                        background: transparent;
-
-                        VerticalLayout {
-                            spacing: 8px;
-
-                            HorizontalLayout {
-                                spacing: 6px;
-
-                                ActionButton {
-                                    label: root.bt-powered
-                                        ? (Tr.en ? "BT ON" : "BT 开")
-                                        : (Tr.en ? "BT OFF" : "BT 关");
-                                    active: root.bt-powered;
-                                    clicked => { root.bt-toggle(!root.bt-powered); }
-                                }
-
-                                ActionButton {
-                                    label: Tr.en ? "SCAN" : "扫描";
-                                    clicked => { root.bt-scan(); }
-                                }
-                            }
-
-                            SectionTitle {
-                                text: root.bt-available
-                                    ? (Tr.en ? "ADAPTER // " : "适配器 // ") + root.bt-adapter
-                                    : (Tr.en ? "NO ADAPTER // N/A" : "无适配器 // N/A");
-                            }
-
-                            for row in root.bt-items : ListRow {
-                                title: row.label;
-                                meta: row.meta;
-                                active: row.connected;
-                                clicked => { root.bt-pick(row.address); }
-                            }
-
-                            Text {
-                                visible: root.bt-items.length == 0;
-                                text: root.bt-available
-                                    ? (Tr.en
-                                        ? "No devices found, click SCAN to search"
-                                        : "没有已发现设备，点击扫描开始搜索")
-                                    : (Tr.en
-                                        ? "The virtual machine provides no Bluetooth adapter"
-                                        : "虚拟机未提供蓝牙适配器");
-                                color: Theme.muted;
-                                font-family: Theme.mono;
-                                font-size: 10px;
-                                height: 32px;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-
-                    // ---------- 显示 ----------
-                    Rectangle {
-                        visible: root.tab == 3;
-                        width: parent.width;
-                        height: parent.height;
-                        background: transparent;
-
-                        VerticalLayout {
-                            spacing: 10px;
-
-                            Text {
-                                text: Tr.en ? "BRIGHTNESS" : "亮度";
-                                color: Theme.muted;
-                                font-family: Theme.mono;
-                                font-size: 10px;
-                                letter-spacing: 2px;
                                 height: 16px;
-                            }
-
-                            Text {
-                                text: root.brightness-available ? "\{root.brightness}%" : "N/A";
-                                color: root.brightness-available ? Theme.accent-strong : Theme.muted;
-                                font-family: Theme.mono;
-                                font-size: 40px;
-                                font-weight: 700;
-                                height: 58px;
-                                vertical-alignment: center;
-                            }
-
-                            LevelBar {
-                                value: root.brightness;
-                                set(value) => { root.brightness-set(value); }
-                            }
-
-                            HorizontalLayout {
-                                spacing: 6px;
-
-                                ActionButton {
-                                    label: "-5";
-                                    button-width: 46px;
-                                    clicked => { root.brightness-set(Math.max(0, root.brightness - 5)); }
-                                }
-
-                                ActionButton {
-                                    label: "+5";
-                                    button-width: 46px;
-                                    clicked => { root.brightness-set(Math.min(100, root.brightness + 5)); }
-                                }
-
-                                ActionButton {
-                                    label: "25";
-                                    button-width: 46px;
-                                    clicked => { root.brightness-set(25); }
-                                }
-
-                                ActionButton {
-                                    label: "50";
-                                    button-width: 46px;
-                                    clicked => { root.brightness-set(50); }
-                                }
-
-                                ActionButton {
-                                    label: "100";
-                                    button-width: 46px;
-                                    clicked => { root.brightness-set(100); }
-                                }
-                            }
-
-                            SectionTitle {
-                                text: root.brightness-available
-                                    ? (Tr.en ? "PANEL // BACKLIGHT" : "面板 // 背光")
-                                    : (Tr.en ? "NO BACKLIGHT // N/A" : "无背光 // N/A");
-                            }
-                        }
-                    }
-
-                    // ---------- 电源 ----------
-                    Rectangle {
-                        visible: root.tab == 4;
-                        width: parent.width;
-                        height: parent.height;
-                        background: transparent;
-
-                        VerticalLayout {
-                            spacing: 10px;
-
-                            SectionTitle {
-                                text: Tr.en ? "BATTERY" : "电池";
-                            }
-
-                            Text {
-                                text: root.battery-present
-                                    ? "\{root.battery-percent}%  " + (Tr.en
-                                        ? (root.battery-charging ? "CHARGING" : "DISCHARGING")
-                                        : (root.battery-charging ? "充电中" : "放电中"))
-                                    : (Tr.en
-                                        ? "No battery // desktop or virtual machine"
-                                        : "无电池 // 台式机或虚拟机");
-                                color: root.battery-present ? Theme.accent-strong : Theme.muted;
-                                font-family: Theme.mono;
-                                font-size: 22px;
-                                height: 34px;
-                                vertical-alignment: center;
-                            }
-
-                            SectionTitle {
-                                text: root.power-profile == ""
-                                    ? (Tr.en ? "POWER PROFILE // N/A" : "电源模式 // N/A")
-                                    : (Tr.en ? "POWER PROFILE // " : "电源模式 // ") + root.power-profile;
-                            }
-
-                            HorizontalLayout {
-                                spacing: 6px;
-
-                                ActionButton {
-                                    label: Tr.en ? "SAVER" : "节能";
-                                    active: root.power-profile == "power-saver";
-                                    clicked => { root.power-action("profile:power-saver"); }
-                                }
-
-                                ActionButton {
-                                    label: Tr.en ? "BALANCED" : "均衡";
-                                    active: root.power-profile == "balanced";
-                                    clicked => { root.power-action("profile:balanced"); }
-                                }
-
-                                ActionButton {
-                                    label: Tr.en ? "PERFORMANCE" : "性能";
-                                    active: root.power-profile == "performance";
-                                    clicked => { root.power-action("profile:performance"); }
-                                }
-                            }
-
-                            Rectangle {
-                                height: 1px;
-                                background: Theme.faint;
-                            }
-
-                            SectionTitle {
-                                text: Tr.en ? "SESSION" : "会话";
-                            }
-
-                            HorizontalLayout {
-                                spacing: 6px;
-
-                                ActionButton {
-                                    label: Tr.en ? "LOCK" : "锁定";
-                                    clicked => { root.power-action("lock"); }
-                                }
-
-                                ActionButton {
-                                    label: Tr.en ? "LOGOUT" : "注销";
-                                    clicked => { root.power-action("logout"); }
-                                }
-
-                                ActionButton {
-                                    label: Tr.en ? "SUSPEND" : "挂起";
-                                    clicked => { root.power-action("suspend"); }
-                                }
-
-                                ActionButton {
-                                    label: Tr.en ? "REBOOT" : "重启";
-                                    danger: true;
-                                    clicked => { root.power-action("reboot"); }
-                                }
-
-                                ActionButton {
-                                    label: Tr.en ? "POWER OFF" : "关机";
-                                    danger: true;
-                                    button-width: 96px;
-                                    clicked => { root.power-action("poweroff"); }
-                                }
-                            }
-
-                            Text {
-                                text: Tr.en
-                                    ? "Dangerous actions require a second click within 3 seconds"
-                                    : "危险操作需在 3 秒内再次点击确认";
-                                color: Theme.muted;
+                                text: (Tr.en ? "Connect to " : "连接到 ") + root.pending-ssid;
+                                color: Theme.accent;
                                 font-family: Theme.mono;
                                 font-size: 9px;
-                                height: 18px;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-
-                    // ---------- 安全 ----------
-                    Rectangle {
-                        visible: root.tab == 5;
-                        width: parent.width;
-                        height: parent.height;
-                        background: transparent;
-
-                        VerticalLayout {
-                            spacing: 10px;
-
-                            SectionTitle {
-                                text: Tr.en
-                                    ? "SSH // public key only + connection rate limit"
-                                    : "SSH // 仅公钥 + 连接限速";
-                            }
-
-                            Text {
-                                text: root.ssh-enabled
-                                    ? (Tr.en ? "SSH enabled" : "SSH 已开启")
-                                    : (Tr.en ? "SSH disabled" : "SSH 已关闭");
-                                color: root.ssh-enabled ? Theme.accent-strong : Theme.muted;
-                                font-family: Theme.mono;
-                                font-size: 22px;
-                                height: 34px;
-                                vertical-alignment: center;
-                            }
-
-                            HorizontalLayout {
-                                spacing: 6px;
-
-                                ActionButton {
-                                    label: root.ssh-enabled
-                                        ? (Tr.en ? "DISABLE SSH" : "关闭 SSH")
-                                        : (Tr.en ? "ENABLE SSH" : "启用 SSH");
-                                    active: root.ssh-enabled;
-                                    button-width: 110px;
-                                    clicked => { root.ssh-toggle(); }
-                                }
-                            }
-
-                            Text {
-                                text: Tr.en
-                                    ? "Only public key login is allowed; add keys to ~/.ssh/authorized_keys"
-                                    : "开启后仅允许公钥登录；把公钥写入 ~/.ssh/authorized_keys";
-                                color: Theme.muted;
-                                font-family: Theme.mono;
-                                font-size: 9px;
-                                height: 18px;
+                                letter-spacing: 1px;
                                 vertical-alignment: center;
                             }
 
                             Rectangle {
-                                height: 1px;
-                                background: Theme.faint;
-                            }
+                                height: 28px;
+                                background: Theme.panel;
+                                border-width: 1px;
+                                border-color: Theme.border;
 
-                            SectionTitle {
-                                text: Tr.en
-                                    ? "FIREWALL // deny inbound by default"
-                                    : "FIREWALL // 默认拒绝入站";
-                            }
-
-                            Text {
-                                text: root.firewall-running
-                                    ? (Tr.en
-                                        ? "firewalld is running; inbound connections not explicitly allowed are rejected"
-                                        : "firewalld 运行中，未显式放行的入站连接被拒绝")
-                                    : (Tr.en ? "firewalld is not running" : "firewalld 未运行");
-                                color: root.firewall-running ? Theme.fg : Theme.muted;
-                                font-family: Theme.mono;
-                                font-size: 12px;
-                                height: 24px;
-                                vertical-alignment: center;
-                            }
-
-                            Rectangle {
-                                height: 1px;
-                                background: Theme.faint;
-                            }
-
-                            SectionTitle {
-                                text: Tr.en ? "SUDO // passwordless" : "SUDO // 免密";
-                            }
-
-                            Text {
-                                text: root.sudo-active
-                                    ? (root.sudo-until == ""
-                                        ? (Tr.en
-                                            ? "Passwordless sudo is enabled (permanent)"
-                                            : "免密 sudo 已开启（永久）")
-                                        : (Tr.en ? "Passwordless sudo enabled until " : "免密 sudo 开启至 ") + root.sudo-until)
-                                    : (Tr.en
-                                        ? "Passwordless sudo is off (password required by default)"
-                                        : "免密 sudo 关闭（默认需要密码）");
-                                color: root.sudo-active ? Theme.accent-strong : Theme.fg;
-                                font-family: Theme.mono;
-                                font-size: 12px;
-                                height: 24px;
-                                vertical-alignment: center;
-                            }
-
-                            Text {
-                                text: Tr.en
-                                    ? "Temporary: sudo aos-security sudo 15m|1h|1d"
-                                    : "临时免密：sudo aos-security sudo 15m|1h|1d";
-                                color: Theme.muted;
-                                font-family: Theme.mono;
-                                font-size: 9px;
-                                height: 18px;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-
-                    // ---------- Tailscale ----------
-                    Rectangle {
-                        visible: root.tab == 6;
-                        width: parent.width;
-                        height: parent.height;
-                        background: transparent;
-
-                        VerticalLayout {
-                            spacing: 8px;
-
-                            SectionTitle {
-                                text: Tr.en ? "TAILSCALE // mesh VPN" : "TAILSCALE // 网状 VPN";
-                            }
-
-                            Text {
-                                text: !root.ts-installed
-                                    ? (Tr.en ? "Not installed" : "未安装")
-                                    : (!root.ts-running
-                                        ? (Tr.en ? "Service stopped" : "服务未运行")
-                                        : (!root.ts-logged-in
-                                            ? (Tr.en ? "Daemon running · not logged in" : "服务运行中 · 未登录")
-                                            : (Tr.en ? "Connected" : "已连接")));
-                                color: root.ts-logged-in ? Theme.accent-strong : Theme.muted;
-                                font-family: Theme.mono;
-                                font-size: 20px;
-                                height: 30px;
-                                vertical-alignment: center;
-                            }
-
-                            Text {
-                                text: "TAILNET: \{root.ts-ip == "" ? "--" : root.ts-ip}   HOST: \{root.ts-host == "" ? "--" : root.ts-host}   PEERS: \{root.ts-peers}";
-                                color: Theme.fg;
-                                font-family: Theme.mono;
-                                font-size: 10px;
-                                height: 18px;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-
-                            Text {
-                                text: "EXIT NODE: \{root.ts-exit-node == "" ? "--" : root.ts-exit-node}";
-                                color: Theme.fg;
-                                font-family: Theme.mono;
-                                font-size: 10px;
-                                height: 18px;
-                                vertical-alignment: center;
+                                TextInput {
+                                    x: 8px;
+                                    width: parent.width - 16px;
+                                    height: parent.height;
+                                    text <=> root.password;
+                                    color: Theme.fg;
+                                    font-family: Theme.mono;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                }
                             }
 
                             HorizontalLayout {
@@ -1034,46 +888,392 @@ export component Control inherits Window {
 
                                 ActionButton {
                                     label: Tr.en ? "CONNECT" : "连接";
-                                    active: root.ts-logged-in;
-                                    button-width: 90px;
-                                    clicked => { root.tailscale-connect(); }
+                                    active: true;
+                                    clicked => { root.wifi-connect(root.pending-ssid, root.password); }
                                 }
 
                                 ActionButton {
-                                    label: Tr.en ? "DISCONNECT" : "断开";
-                                    button-width: 100px;
-                                    clicked => { root.tailscale-disconnect(); }
+                                    label: Tr.en ? "CANCEL" : "取消";
+                                    clicked => { root.wifi-cancel(); }
                                 }
-
-                                ActionButton {
-                                    label: Tr.en ? "EXIT NODE" : "出口节点";
-                                    button-width: 100px;
-                                    clicked => { root.tailscale-exit-node(); }
-                                }
-
-                                ActionButton {
-                                    label: Tr.en ? "RECEIVE" : "接收";
-                                    button-width: 90px;
-                                    clicked => { root.tailscale-receive(); }
-                                }
-                            }
-
-                            Rectangle {
-                                height: 1px;
-                                background: Theme.faint;
-                            }
-
-                            Text {
-                                text: Tr.en
-                                    ? "CONNECT opens a terminal: auth URL first, then tailscale up. Files land in ~/Downloads/taildrop."
-                                    : "连接会在终端里打开认证链接；Taildrop 文件收到 ~/Downloads/taildrop。";
-                                color: Theme.muted;
-                                font-family: Theme.mono;
-                                font-size: 9px;
-                                height: 32px;
-                                wrap: word-wrap;
                             }
                         }
+                    }
+
+                    // 蓝牙设备
+                    SectionHead {
+                        visible: root.bt-available;
+                        title: Tr.en ? "DEVICES" : "已发现设备";
+                        meta: "\{root.bt-items.length}";
+                    }
+
+                    for row in root.bt-items : ListRow {
+                        title: row.label;
+                        meta: row.meta;
+                        active: row.connected;
+                        clicked => { root.bt-pick(row.address); }
+                    }
+
+                    HorizontalLayout {
+                        visible: root.bt-available && root.bt-items.length == 0;
+                        spacing: 8px;
+
+                        Text {
+                            horizontal-stretch: 1;
+                            height: 24px;
+                            text: Tr.en ? "No devices yet, press SCAN" : "还没有设备，点扫描开始搜索";
+                            color: Theme.ghost;
+                            font-family: Theme.mono;
+                            font-size: 8px;
+                            vertical-alignment: center;
+                        }
+
+                        ActionButton {
+                            label: Tr.en ? "SCAN" : "扫描";
+                            button-width: 60px;
+                            clicked => { root.bt-scan(); }
+                        }
+                    }
+
+                    // ===== 环境 =====
+                    SectionHead {
+                        title: Tr.en ? "TELEMETRY" : "环境 / TELEMETRY";
+                        meta: root.battery-present ? "\{root.battery-percent}%" : "";
+                    }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+
+                        Rectangle {
+                            visible: root.battery-present;
+                            horizontal-stretch: 1;
+                            height: 64px;
+                            background: Theme.bg.with-alpha(0.35);
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            VerticalLayout {
+                                padding: 10px;
+                                spacing: 6px;
+
+                                Text {
+                                    height: 14px;
+                                    text: "BATTERY";
+                                    color: Theme.ghost;
+                                    font-family: Theme.mono;
+                                    font-size: 7px;
+                                    letter-spacing: 2px;
+                                    vertical-alignment: center;
+                                }
+
+                                Text {
+                                    height: 22px;
+                                    text: "\{root.battery-percent}%  " + (root.battery-charging
+                                        ? (Tr.en ? "CHARGING" : "充电中")
+                                        : (Tr.en ? "DISCHARGING" : "放电中"));
+                                    color: root.battery-charging ? Theme.success : Theme.fg;
+                                    font-family: Theme.mono;
+                                    font-size: 15px;
+                                    vertical-alignment: center;
+                                }
+
+                                Meter {
+                                    value: root.battery-percent / 100.0;
+                                    fill: root.battery-percent <= 15 ? Theme.danger : Theme.success;
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            visible: root.power-profile != "";
+                            horizontal-stretch: 1;
+                            height: 64px;
+                            background: Theme.bg.with-alpha(0.35);
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            VerticalLayout {
+                                padding: 10px;
+                                spacing: 6px;
+
+                                Text {
+                                    height: 14px;
+                                    text: "POWER PROFILE";
+                                    color: Theme.ghost;
+                                    font-family: Theme.mono;
+                                    font-size: 7px;
+                                    letter-spacing: 2px;
+                                    vertical-alignment: center;
+                                }
+
+                                Text {
+                                    height: 22px;
+                                    text: root.power-profile;
+                                    color: Theme.success;
+                                    font-family: Theme.mono;
+                                    font-size: 15px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 64px;
+                            background: Theme.bg.with-alpha(0.35);
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            VerticalLayout {
+                                padding: 10px;
+                                spacing: 6px;
+
+                                Text {
+                                    height: 14px;
+                                    text: Tr.en ? "THEME" : "主题";
+                                    color: Theme.ghost;
+                                    font-family: Theme.mono;
+                                    font-size: 7px;
+                                    letter-spacing: 2px;
+                                    vertical-alignment: center;
+                                }
+
+                                Text {
+                                    height: 22px;
+                                    text: Theme.theme-name;
+                                    color: Theme.fg;
+                                    font-family: Theme.mono;
+                                    font-size: 13px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                Text {
+                                    height: 12px;
+                                    text: Theme.dark ? (Tr.en ? "DARK PALETTE" : "深色") : (Tr.en ? "LIGHT PALETTE" : "浅色");
+                                    color: Theme.ghost;
+                                    font-family: Theme.mono;
+                                    font-size: 7px;
+                                    letter-spacing: 1px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        visible: root.power-profile != "";
+                        spacing: 6px;
+
+                        ActionButton {
+                            label: Tr.en ? "SAVER" : "节能";
+                            active: root.power-profile == "power-saver";
+                            button-width: 64px;
+                            clicked => { root.power-action("profile:power-saver"); }
+                        }
+
+                        ActionButton {
+                            label: Tr.en ? "BALANCED" : "均衡";
+                            active: root.power-profile == "balanced";
+                            button-width: 70px;
+                            clicked => { root.power-action("profile:balanced"); }
+                        }
+
+                        ActionButton {
+                            label: Tr.en ? "PERFORMANCE" : "性能";
+                            active: root.power-profile == "performance";
+                            button-width: 86px;
+                            clicked => { root.power-action("profile:performance"); }
+                        }
+                    }
+
+                    // ===== 安全 =====
+                    SectionHead {
+                        title: Tr.en ? "SECURITY" : "安全 / SECURITY";
+                        meta: root.ssh-enabled ? "SSH ON" : "SSH OFF";
+                    }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+
+                        ActionButton {
+                            label: root.ssh-enabled
+                                ? (Tr.en ? "SSH ENABLED" : "SSH 已开启")
+                                : (Tr.en ? "SSH DISABLED" : "SSH 已关闭");
+                            active: root.ssh-enabled;
+                            button-width: 110px;
+                            clicked => { root.ssh-toggle(); }
+                        }
+
+                        Text {
+                            horizontal-stretch: 1;
+                            height: 28px;
+                            text: root.firewall-running
+                                ? (Tr.en ? "FIREWALL ACTIVE · DENY INBOUND" : "防火墙运行中 · 默认拒绝入站")
+                                : (Tr.en ? "FIREWALL STOPPED" : "防火墙未运行");
+                            color: root.firewall-running ? Theme.success : Theme.warning;
+                            font-family: Theme.mono;
+                            font-size: 8px;
+                            letter-spacing: 1px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+
+                    Text {
+                        height: 18px;
+                        text: root.sudo-active
+                            ? (root.sudo-until == ""
+                                ? (Tr.en ? "SUDO // passwordless (permanent)" : "SUDO // 免密（永久）")
+                                : (Tr.en ? "SUDO // passwordless until " : "SUDO // 免密至 ") + root.sudo-until)
+                            : (Tr.en ? "SUDO // password required" : "SUDO // 需要密码");
+                        color: root.sudo-active ? Theme.accent : Theme.ghost;
+                        font-family: Theme.mono;
+                        font-size: 8px;
+                        letter-spacing: 1px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        height: 16px;
+                        text: Tr.en
+                            ? "SSH allows public keys only; temporary sudo: sudo aos-security sudo 15m|1h|1d"
+                            : "SSH 仅允许公钥登录；临时免密：sudo aos-security sudo 15m|1h|1d";
+                        color: Theme.ghost;
+                        font-family: Theme.mono;
+                        font-size: 7px;
+                        letter-spacing: 0.5px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    // ===== 会话 =====
+                    SectionHead {
+                        title: Tr.en ? "SESSION" : "会话 / SESSION";
+                        meta: Tr.en ? "DANGEROUS ACTIONS NEED CONFIRM" : "危险操作需二次确认";
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 28px;
+                            background: transparent;
+
+                            ActionButton {
+                                button-width: parent.width;
+                                label: Tr.en ? "LOCK" : "锁定";
+                                clicked => { root.power-action("lock"); }
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 28px;
+                            background: transparent;
+
+                            ActionButton {
+                                button-width: parent.width;
+                                label: Tr.en ? "LOGOUT" : "注销";
+                                clicked => { root.power-action("logout"); }
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 28px;
+                            background: transparent;
+
+                            ActionButton {
+                                button-width: parent.width;
+                                label: Tr.en ? "SUSPEND" : "挂起";
+                                clicked => { root.power-action("suspend"); }
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 28px;
+                            background: transparent;
+
+                            ActionButton {
+                                button-width: parent.width;
+                                label: Tr.en ? "REBOOT" : "重启";
+                                danger: true;
+                                clicked => { root.power-action("reboot"); }
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 28px;
+                            background: transparent;
+
+                            ActionButton {
+                                button-width: parent.width;
+                                label: Tr.en ? "POWER OFF" : "关机";
+                                danger: true;
+                                clicked => { root.power-action("poweroff"); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---------- 底栏 ----------
+            Rectangle {
+                height: 56px;
+                background: Theme.bg.with-alpha(0.4);
+
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.border;
+                }
+
+                HorizontalLayout {
+                    padding-left: 22px;
+                    padding-right: 22px;
+                    spacing: 14px;
+
+                    ActionButton {
+                        label: Tr.en ? "LOCK" : "锁屏";
+                        button-width: 64px;
+                        clicked => { root.power-action("lock"); }
+                    }
+
+                    ActionButton {
+                        label: Tr.en ? "NETWORK" : "网络设置";
+                        button-width: 78px;
+                        clicked => { root.wifi-scan(); }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        background: transparent;
+                    }
+
+                    Rectangle {
+                        width: 6px;
+                        height: 6px;
+                        background: Theme.success;
+                    }
+
+                    Text {
+                        text: root.status == ""
+                            ? (Tr.en ? "SYSTEM NOMINAL" : "系统正常")
+                            : root.status;
+                        color: Theme.ghost;
+                        font-family: Theme.mono;
+                        font-size: 8px;
+                        letter-spacing: 1.5px;
+                        vertical-alignment: center;
+                        overflow: elide;
                     }
                 }
             }
@@ -1082,6 +1282,7 @@ export component Control inherits Window {
         CornerBrackets {
             width: parent.width;
             height: parent.height;
+            arm: 16px;
         }
     }
 
@@ -1090,29 +1291,39 @@ export component Control inherits Window {
         visible: root.qr-visible;
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
-        width: 300px;
-        height: 360px;
+        width: 320px;
+        height: 400px;
         background: Theme.panel;
         border-width: 1px;
-        border-color: Theme.accent-dim;
+        border-color: Theme.line-hot;
+        clip: true;
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: 1px;
+            background: @linear-gradient(90deg, Theme.accent 0%, transparent 100%);
+        }
 
         VerticalLayout {
-            padding: 14px;
-            spacing: 10px;
+            padding: 18px;
+            spacing: 12px;
 
             Text {
-                text: Tr.en ? "// SHARE WI-FI" : "// 分享 WI-FI";
-                color: Theme.accent-strong;
-                font-family: Theme.mono;
-                font-size: 12px;
+                height: 22px;
+                text: Tr.en ? "SHARE WI-FI" : "分享 WI-FI";
+                color: Theme.fg;
+                font-family: Theme.ui;
+                font-size: 14px;
                 font-weight: 700;
                 letter-spacing: 2px;
-                height: 20px;
+                vertical-alignment: center;
             }
 
             Rectangle {
                 background: #ffffff;
-                height: 220px;
+                height: 240px;
 
                 Image {
                     source: root.qr-image;
@@ -1123,20 +1334,31 @@ export component Control inherits Window {
             }
 
             Text {
+                height: 40px;
                 text: root.qr-text;
                 color: Theme.muted;
                 font-family: Theme.mono;
                 font-size: 8px;
-                height: 32px;
                 wrap: word-wrap;
                 overflow: elide;
             }
 
-            ActionButton {
-                label: Tr.en ? "CLOSE" : "关闭";
-                button-width: 90px;
-                clicked => { root.close-qr(); }
+            HorizontalLayout {
+                spacing: 8px;
+
+                ActionButton {
+                    label: Tr.en ? "CLOSE" : "关闭";
+                    active: true;
+                    button-width: 84px;
+                    clicked => { root.close-qr(); }
+                }
             }
+        }
+
+        CornerBrackets {
+            width: parent.width;
+            height: parent.height;
+            arm: 14px;
         }
     }
 }

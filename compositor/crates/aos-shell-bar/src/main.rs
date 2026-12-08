@@ -182,13 +182,6 @@ impl BarApp {
             return;
         }
         self.wired = true;
-        let switch_tx = self.tx.clone();
-        ui.on_switch_workspace(move |index| {
-            tracing::debug!(index, "顶栏点击工作区");
-            let _ = switch_tx.send(Request::SwitchWorkspace {
-                index: index.max(0) as usize,
-            });
-        });
         let dnd_tx = self.tx.clone();
         ui.on_toggle_dnd(move || {
             tracing::debug!("顶栏点击 DND");
@@ -240,9 +233,6 @@ impl BarApp {
         };
         for event in client.poll() {
             match event {
-                Event::WorkspaceChanged { index, .. } => {
-                    ui.set_workspace(index as i32);
-                }
                 Event::SurfaceFocused { id, title, app_id } => {
                     let label = if id == 0 {
                         String::new()

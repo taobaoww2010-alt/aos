@@ -23,6 +23,9 @@ rustix.workspace = true
 # systemd 就绪通知（DRM 路径）
 sd-notify = "0.4"
 
+# libinput 设备配置（触摸板轻点/自然滚动/加速）；与 smithay 依赖的版本一致
+input = "0.9"
+
 # 嵌套后端：没有窗口管理器时手动设置 X11 输入焦点
 x11rb = "0.13"
 

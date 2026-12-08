@@ -1,8 +1,8 @@
-// AOS 观测栏
+// AOS 左侧观测栏（DECK-01）
 //
-// 与 docs/design-observatory.html 对齐：标题「观测 / LIVE」+ 五张 1px 描边圆角
-// 卡片（智能体 / 本地 GPU / TOKEN / 上下文流量 / 知识库）。数值用衬线大号，
-// 标签用小号无衬线，数据用等宽；强调色只用信号琥珀。
+// 常态是一条 33px 窄轨：竖排 SENSORS、三个工具键、底部工作区 pips；
+// 鼠标移入后展开成观测卡片组（智能体 / 本地算力 / TOKEN / 上下文 / 知识库）。
+// 全部 1px 描边、无圆角，强调色只用信号琥珀。
 
 import { Theme, Tr, Sparkline } from "../../aos-shell-kit/ui/theme.slint";
 
@@ -29,35 +29,34 @@ export struct Agent {
     exec: bool,
 }
 
-// 卡片外壳：描边 + 圆角 + 标题行
+// 卡片外壳：1px 发丝描边 + 标题行
 component Card inherits Rectangle {
     in property <string> title: "";
     in property <string> note: "";
 
     border-width: 1px;
-    border-color: Theme.faint;
-    border-radius: Theme.radius;
-    background: @linear-gradient(180deg, rgba(21, 26, 34, 0.55) 0%, rgba(15, 18, 24, 0.35) 100%);
+    border-color: Theme.border;
+    background: @linear-gradient(180deg, rgba(16, 26, 33, 0.55) 0%, rgba(10, 16, 21, 0.35) 100%);
     clip: true;
 
     Text {
-        x: 14px;
-        y: 9px;
+        x: 12px;
+        y: 8px;
         text: root.title;
         color: Theme.muted;
-        font-family: Theme.ui;
-        font-size: 11px;
-        letter-spacing: 0.5px;
+        font-family: Theme.data;
+        font-size: 9px;
+        letter-spacing: 1px;
     }
 
     Text {
-        x: parent.width - 120px;
-        y: 9px;
-        width: 106px;
+        x: parent.width - 112px;
+        y: 8px;
+        width: 100px;
         text: root.note;
-        color: Theme.muted;
-        font-family: Theme.mono;
-        font-size: 10px;
+        color: Theme.ghost;
+        font-family: Theme.data;
+        font-size: 8px;
         horizontal-alignment: right;
     }
 }
@@ -67,8 +66,7 @@ component InfoRow inherits Rectangle {
     in property <string> key: "";
     in property <string> value: "";
     in property <color> value-color: Theme.fg;
-    in property <length> value-size: 12px;
-    in property <string> value-font: Theme.data;
+    in property <length> value-size: 10px;
 
     background: transparent;
 
@@ -77,8 +75,8 @@ component InfoRow inherits Rectangle {
         y: 0;
         text: root.key;
         color: Theme.muted;
-        font-family: Theme.ui;
-        font-size: 11px;
+        font-family: Theme.data;
+        font-size: 8px;
         vertical-alignment: center;
         height: parent.height;
     }
@@ -90,7 +88,7 @@ component InfoRow inherits Rectangle {
         height: parent.height;
         text: root.value;
         color: root.value-color;
-        font-family: root.value-font;
+        font-family: Theme.data;
         font-size: root.value-size;
         horizontal-alignment: right;
         vertical-alignment: center;
@@ -98,13 +96,12 @@ component InfoRow inherits Rectangle {
     }
 }
 
-// 进度条：3px 细线，圆角
+// 进度条：2px 细线
 component MeterTrack inherits Rectangle {
     in property <float> value: 0.0;
     in property <color> fill: Theme.signal;
 
-    height: 3px;
-    border-radius: 2px;
+    height: 2px;
     background: Theme.faint;
     clip: true;
 
@@ -113,9 +110,40 @@ component MeterTrack inherits Rectangle {
         y: 0;
         width: parent.width * Math.max(0.0, Math.min(1.0, root.value));
         height: parent.height;
-        border-radius: 2px;
         background: root.fill;
     }
+}
+
+// 窄轨工具键：方形描边，悬停转琥珀
+component RailTool inherits Rectangle {
+    in property <string> glyph: "";
+    in property <bool> hot: false;
+
+    width: 24px;
+    height: 24px;
+    border-width: 1px;
+    border-color: root.hot || touch.has-hover ? Theme.line-hot : Theme.border;
+    background: root.hot || touch.has-hover ? Theme.signal.with-alpha(0.06) : transparent;
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.glyph;
+        color: root.hot || touch.has-hover ? Theme.signal : Theme.muted;
+        font-family: Theme.data;
+        font-size: 11px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    callback clicked();
 }
 
 export component HudLeft inherits Window {
@@ -169,83 +197,139 @@ export component HudLeft inherits Window {
     in property <string> knowledge-today: "今日 +0";
     in property <string> knowledge-meta: "来源 0 · 采集规则 0";
 
-    // 悬浮展开态：鼠标进入左缘窄条后展开
+    // ── 工作区（pips） ──────────────────────
+    in property <int> workspace-index: 0;
+    in property <int> workspace-count: 5;
+
+    // 悬浮展开态：鼠标进入左缘窄轨后展开
     in-out property <bool> expanded: false;
     callback hover-changed(bool);
+    callback pick-files();
+    callback pick-agent();
+    callback pick-control();
+    callback switch-workspace(int);
 
     background: transparent;
 
-    // 收起态：左缘窄条，鼠标移上来展开完整卡片
+    // ── 收起态：DECK 左窄轨 ─────────────────
     Rectangle {
         x: 0;
         y: 0;
-        width: 22px;
+        width: 33px;
         height: parent.height;
-        border-width: 1px;
-        border-color: Theme.faint;
-        border-radius: 11px;
-        background: @linear-gradient(180deg, rgba(20, 25, 34, 0.92) 0%, rgba(12, 15, 21, 0.96) 100%);
+        background: @linear-gradient(90deg, rgba(10, 16, 21, 0.92) 0%, rgba(8, 12, 16, 0.45) 100%);
         visible: !root.expanded;
 
-        Text {
-            x: 0;
-            y: 14px;
-            width: parent.width;
-            text: "观";
-            color: Theme.muted;
-            font-family: Theme.ui;
-            font-size: 10px;
-            horizontal-alignment: center;
-        }
-
-        Text {
-            x: 0;
-            y: 28px;
-            width: parent.width;
-            text: "测";
-            color: Theme.muted;
-            font-family: Theme.ui;
-            font-size: 10px;
-            horizontal-alignment: center;
-        }
-
         Rectangle {
-            x: 9px;
-            y: 48px;
-            width: 4px;
-            height: 4px;
-            border-radius: 2px;
-            background: Theme.signal;
+            x: parent.width - 1px;
+            y: 0;
+            width: 1px;
+            height: parent.height;
+            background: Theme.border;
         }
 
-        // GPU 占用：收起态也能扫一眼
+        // 竖排单词
         Text {
             x: 0;
-            y: 58px;
+            y: 18px;
             width: parent.width;
-            text: root.gpu-value;
-            color: Theme.signal;
-            font-family: Theme.mono;
-            font-size: 9px;
+            text: "S\nE\nN\nS\nO\nR\nS";
+            color: Theme.muted;
+            font-family: Theme.data;
+            font-size: 7px;
             horizontal-alignment: center;
+        }
+
+        Text {
+            x: 0;
+            y: 82px;
+            width: parent.width;
+            text: "5%";
+            color: Theme.ghost;
+            font-family: Theme.data;
+            font-size: 7px;
+            horizontal-alignment: center;
+        }
+
+        VerticalLayout {
+            x: 4px;
+            y: 98px;
+            width: 24px;
+            spacing: 8px;
+
+            RailTool {
+                glyph: "◇";
+                hot: true;
+                clicked => {
+                    root.pick-agent();
+                }
+            }
+
+            RailTool {
+                glyph: "▤";
+                clicked => {
+                    root.pick-files();
+                }
+            }
+
+            RailTool {
+                glyph: "⌾";
+                clicked => {
+                    root.pick-control();
+                }
+            }
+        }
+
+        // 工作区 pips：贴底
+        VerticalLayout {
+            x: 8px;
+            y: parent.height - 116px;
+            width: 18px;
+            spacing: 6px;
+
+            for i in 5 : Rectangle {
+                width: 18px;
+                height: 18px;
+                border-width: 1px;
+                border-color: root.workspace-index == i ? Theme.signal : Theme.border;
+                background: root.workspace-index == i ? Theme.signal : transparent;
+                visible: i < root.workspace-count;
+
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: "\{i + 1}";
+                    color: root.workspace-index == i ? Theme.bg : Theme.ghost;
+                    font-family: Theme.data;
+                    font-size: 7px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.switch-workspace(i);
+                    }
+                }
+            }
         }
     }
 
-    // 悬浮卡片外壳：圆角、描边、轻微投影
+    // 悬浮卡片外壳：1px 描边，无圆角
     Rectangle {
         x: 0;
         y: 0;
         width: parent.width;
         height: parent.height;
         border-width: 1px;
-        border-color: Theme.faint;
-        border-radius: 12px;
-        background: @linear-gradient(180deg, rgba(15, 18, 24, 0.99) 0%, rgba(10, 13, 19, 1) 100%);
+        border-color: Theme.border;
+        background: @linear-gradient(180deg, rgba(10, 16, 21, 0.99) 0%, rgba(6, 11, 15, 1) 100%);
         clip: true;
         visible: root.expanded;
     }
 
-    // 整窗热区：仅在包围盒内时 has-hover 为真（收起时输入区域只有窄条）
+    // 整窗热区：仅在包围盒内时 has-hover 为真（收起时输入区域只有窄轨）
     touch := TouchArea {
     }
 
@@ -259,47 +343,47 @@ export component HudLeft inherits Window {
 
     VerticalLayout {
         visible: root.expanded;
-        padding-top: 8px;
+        padding-top: 10px;
         padding-bottom: 10px;
         padding-left: 10px;
         padding-right: 10px;
-        spacing: 8px;
+        spacing: 7px;
 
         // 标题
         Rectangle {
-            height: 32px;
+            height: 28px;
             background: transparent;
 
             Text {
-                x: 4px;
+                x: 2px;
                 y: 0;
                 height: parent.height;
                 text: Tr.en ? "Observatory" : "观测";
                 color: Theme.fg;
                 font-family: Theme.display;
-                font-size: 19px;
-                font-weight: 600;
+                font-size: 14px;
+                font-weight: 700;
+                letter-spacing: 2px;
                 vertical-alignment: center;
             }
 
             Rectangle {
-                x: parent.width - 44px;
-                y: parent.height / 2 - 3px;
-                width: 6px;
-                height: 6px;
-                border-radius: 3px;
+                x: parent.width - 42px;
+                y: parent.height / 2 - 2px;
+                width: 5px;
+                height: 5px;
                 background: Theme.signal;
             }
 
             Text {
-                x: parent.width - 34px;
+                x: parent.width - 32px;
                 y: 0;
-                width: 34px;
+                width: 32px;
                 height: parent.height;
                 text: "LIVE";
-                color: Theme.muted;
-                font-family: Theme.mono;
-                font-size: 11px;
+                color: Theme.ghost;
+                font-family: Theme.data;
+                font-size: 7px;
                 letter-spacing: 1px;
                 vertical-alignment: center;
             }
@@ -307,68 +391,67 @@ export component HudLeft inherits Window {
 
         // 智能体
         Card {
-            height: 122px;
-            title: Tr.en ? "Agent" : "智能体";
+            height: 110px;
+            title: Tr.en ? "AGENT" : "智能体";
 
             Text {
-                x: 14px;
-                y: 32px;
+                x: 12px;
+                y: 28px;
                 text: root.agent-state;
                 color: Theme.signal;
                 font-family: Theme.display;
-                font-size: 21px;
-                font-weight: 600;
+                font-size: 15px;
+                font-weight: 700;
             }
 
             Text {
-                x: parent.width - 90px;
-                y: 32px;
-                width: 76px;
-                height: 28px;
+                x: parent.width - 80px;
+                y: 28px;
+                width: 68px;
+                height: 24px;
                 text: root.agent-time;
                 color: Theme.signal;
-                font-family: Theme.mono;
-                font-size: 11px;
+                font-family: Theme.data;
+                font-size: 9px;
                 horizontal-alignment: right;
                 vertical-alignment: center;
             }
 
             Rectangle {
-                x: 14px;
-                y: 62px;
-                width: 6px;
-                height: 6px;
-                border-radius: 3px;
+                x: 12px;
+                y: 54px;
+                width: 5px;
+                height: 5px;
                 background: root.agent-waiting ? Theme.warning : Theme.signal;
             }
 
             Text {
-                x: 26px;
-                y: 56px;
-                width: parent.width - 40px;
-                height: 18px;
+                x: 23px;
+                y: 48px;
+                width: parent.width - 36px;
+                height: 16px;
                 text: root.agent-task;
                 color: Theme.fg;
                 font-family: Theme.ui;
-                font-size: 13px;
+                font-size: 10px;
                 vertical-alignment: center;
                 overflow: elide;
             }
 
             InfoRow {
-                x: 14px;
-                y: 80px;
-                width: parent.width - 28px;
-                height: 16px;
+                x: 12px;
+                y: 72px;
+                width: parent.width - 24px;
+                height: 14px;
                 key: Tr.en ? "Queue" : "队列";
                 value: root.agent-queue;
             }
 
             InfoRow {
-                x: 14px;
-                y: 98px;
-                width: parent.width - 28px;
-                height: 16px;
+                x: 12px;
+                y: 90px;
+                width: parent.width - 24px;
+                height: 14px;
                 key: Tr.en ? "Permission" : "权限";
                 value: root.agent-permission;
                 value-color: root.agent-waiting ? Theme.warning : Theme.fg;
@@ -377,70 +460,70 @@ export component HudLeft inherits Window {
 
         // 本地算力
         Card {
-            height: 116px;
+            height: 106px;
             title: root.gpu-title;
 
             Text {
-                x: 14px;
-                y: 30px;
+                x: 12px;
+                y: 26px;
                 text: root.gpu-value;
                 color: Theme.fg;
                 font-family: Theme.display;
-                font-size: 21px;
-                font-weight: 600;
+                font-size: 15px;
+                font-weight: 700;
             }
 
             Text {
-                x: parent.width - 140px;
-                y: 32px;
-                width: 126px;
-                height: 22px;
+                x: parent.width - 120px;
+                y: 28px;
+                width: 108px;
+                height: 20px;
                 text: root.gpu-note;
                 color: Theme.muted;
-                font-family: Theme.mono;
-                font-size: 10px;
+                font-family: Theme.data;
+                font-size: 8px;
                 horizontal-alignment: right;
                 vertical-alignment: center;
                 overflow: elide;
             }
 
             Sparkline {
-                x: 14px;
-                y: 58px;
-                width: parent.width - 28px;
-                height: 26px;
+                x: 12px;
+                y: 52px;
+                width: parent.width - 24px;
+                height: 24px;
                 values: root.gpu-spark;
                 line-color: Theme.signal;
             }
 
             InfoRow {
-                x: 14px;
-                y: 88px;
-                width: parent.width - 28px;
-                height: 14px;
+                x: 12px;
+                y: 80px;
+                width: parent.width - 24px;
+                height: 12px;
                 key: Tr.en ? "Memory" : "显存";
                 value: root.gpu-memory;
-                value-size: 11px;
+                value-size: 9px;
             }
 
             MeterTrack {
-                x: 14px;
-                y: 108px;
-                width: parent.width - 28px;
+                x: 12px;
+                y: 98px;
+                width: parent.width - 24px;
                 value: root.gpu-memory-ratio;
             }
         }
 
         // TOKEN
         Card {
-            height: 96px;
+            height: 86px;
             title: "TOKEN";
 
             Rectangle {
-                x: 14px;
-                y: 34px;
-                width: (parent.width - 28px) / 2;
-                height: 34px;
+                x: 12px;
+                y: 30px;
+                width: (parent.width - 24px) / 2;
+                height: 30px;
                 background: transparent;
 
                 Text {
@@ -448,25 +531,25 @@ export component HudLeft inherits Window {
                     y: 0;
                     text: Tr.en ? "Input" : "输入";
                     color: Theme.muted;
-                    font-family: Theme.ui;
-                    font-size: 11px;
+                    font-family: Theme.data;
+                    font-size: 8px;
                 }
 
                 Text {
                     x: 0;
-                    y: 15px;
+                    y: 13px;
                     text: root.token-input;
                     color: Theme.signal;
-                    font-family: Theme.mono;
-                    font-size: 14px;
+                    font-family: Theme.data;
+                    font-size: 11px;
                 }
             }
 
             Rectangle {
                 x: parent.width / 2;
-                y: 34px;
-                width: (parent.width - 28px) / 2;
-                height: 34px;
+                y: 30px;
+                width: (parent.width - 24px) / 2;
+                height: 30px;
                 background: transparent;
 
                 Text {
@@ -474,167 +557,166 @@ export component HudLeft inherits Window {
                     y: 0;
                     text: Tr.en ? "Sessions" : "会话";
                     color: Theme.muted;
-                    font-family: Theme.ui;
-                    font-size: 11px;
+                    font-family: Theme.data;
+                    font-size: 8px;
                 }
 
                 Text {
                     x: 0;
-                    y: 15px;
+                    y: 13px;
                     text: root.token-output;
                     color: Theme.fg;
-                    font-family: Theme.mono;
-                    font-size: 14px;
+                    font-family: Theme.data;
+                    font-size: 11px;
                 }
             }
 
             InfoRow {
-                x: 14px;
-                y: 70px;
-                width: parent.width - 28px;
-                height: 14px;
+                x: 12px;
+                y: 64px;
+                width: parent.width - 24px;
+                height: 12px;
                 key: Tr.en ? "Today" : "今日花费";
                 value: root.token-cost;
-                value-size: 11px;
+                value-size: 9px;
             }
 
             MeterTrack {
-                x: 14px;
-                y: 88px;
-                width: parent.width - 28px;
+                x: 12px;
+                y: 78px;
+                width: parent.width - 24px;
                 value: root.token-ratio;
-                fill: Theme.accent;
+                fill: Theme.data-cyan;
             }
         }
 
         // 上下文流量
         Card {
-            height: 108px;
+            height: 100px;
             title: Tr.en ? "Context traffic" : "上下文流量";
 
             Text {
-                x: 14px;
-                y: 30px;
+                x: 12px;
+                y: 26px;
                 text: "↑";
                 color: Theme.signal;
-                font-family: Theme.mono;
-                font-size: 16px;
+                font-family: Theme.data;
+                font-size: 12px;
             }
 
             Text {
-                x: 28px;
-                y: 30px;
+                x: 24px;
+                y: 26px;
                 text: root.flow-out;
                 color: Theme.fg;
-                font-family: Theme.mono;
-                font-size: 16px;
+                font-family: Theme.data;
+                font-size: 12px;
             }
 
             Text {
-                x: 14px;
-                y: 52px;
+                x: 12px;
+                y: 44px;
                 text: Tr.en ? "sent / s" : "发出 / 秒";
-                color: Theme.muted;
-                font-family: Theme.ui;
-                font-size: 10px;
+                color: Theme.ghost;
+                font-family: Theme.data;
+                font-size: 8px;
             }
 
             Text {
-                x: 118px;
-                y: 30px;
+                x: 108px;
+                y: 26px;
                 text: "↓";
-                color: Theme.accent;
-                font-family: Theme.mono;
-                font-size: 16px;
+                color: Theme.data-cyan;
+                font-family: Theme.data;
+                font-size: 12px;
             }
 
             Text {
-                x: 132px;
-                y: 30px;
+                x: 120px;
+                y: 26px;
                 text: root.flow-in;
                 color: Theme.fg;
-                font-family: Theme.mono;
-                font-size: 16px;
+                font-family: Theme.data;
+                font-size: 12px;
             }
 
             Text {
-                x: 118px;
-                y: 52px;
+                x: 108px;
+                y: 44px;
                 text: Tr.en ? "recv / s" : "接收 / 秒";
-                color: Theme.muted;
-                font-family: Theme.ui;
-                font-size: 10px;
+                color: Theme.ghost;
+                font-family: Theme.data;
+                font-size: 8px;
             }
 
             InfoRow {
-                x: 14px;
-                y: 74px;
-                width: parent.width - 28px;
-                height: 14px;
+                x: 12px;
+                y: 66px;
+                width: parent.width - 24px;
+                height: 12px;
                 key: Tr.en ? "out / in" : "出 / 入";
                 value: root.traffic;
-                value-size: 11px;
+                value-size: 9px;
             }
 
             InfoRow {
-                x: 14px;
-                y: 90px;
-                width: parent.width - 28px;
-                height: 14px;
+                x: 12px;
+                y: 82px;
+                width: parent.width - 24px;
+                height: 12px;
                 key: Tr.en ? "Retries" : "重试";
                 value: root.retries;
-                value-size: 11px;
+                value-size: 9px;
             }
         }
 
         // 知识库
         Card {
-            height: 116px;
+            height: 104px;
             vertical-stretch: 1;
             title: Tr.en ? "Knowledge" : "知识库";
 
             Text {
-                x: 14px;
-                y: 30px;
+                x: 12px;
+                y: 26px;
                 text: root.knowledge;
                 color: Theme.fg;
                 font-family: Theme.display;
-                font-size: 21px;
-                font-weight: 600;
+                font-size: 15px;
+                font-weight: 700;
             }
 
             Text {
-                x: parent.width - 130px;
-                y: 32px;
-                width: 116px;
-                height: 22px;
+                x: parent.width - 118px;
+                y: 28px;
+                width: 106px;
+                height: 20px;
                 text: root.knowledge-today;
                 color: Theme.muted;
-                font-family: Theme.mono;
-                font-size: 10px;
+                font-family: Theme.data;
+                font-size: 8px;
                 horizontal-alignment: right;
                 vertical-alignment: center;
             }
 
             Text {
-                x: 14px;
-                y: 56px;
-                width: parent.width - 28px;
+                x: 12px;
+                y: 50px;
+                width: parent.width - 24px;
                 text: root.knowledge-meta;
                 color: Theme.muted;
-                font-family: Theme.ui;
-                font-size: 11px;
+                font-family: Theme.data;
+                font-size: 8px;
                 overflow: elide;
             }
 
             Rectangle {
-                x: 14px;
-                y: 76px;
-                width: parent.width - 28px;
-                height: 28px;
+                x: 12px;
+                y: 68px;
+                width: parent.width - 24px;
+                height: 24px;
                 border-width: 1px;
                 border-color: Theme.border;
-                border-radius: Theme.radius-sm;
                 background: transparent;
 
                 Text {
@@ -642,8 +724,8 @@ export component HudLeft inherits Window {
                     height: parent.height;
                     text: Tr.en ? "Manage sources & rules" : "管理来源与采集规则";
                     color: Theme.fg;
-                    font-family: Theme.ui;
-                    font-size: 11px;
+                    font-family: Theme.data;
+                    font-size: 8px;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }

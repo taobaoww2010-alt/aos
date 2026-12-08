@@ -36,7 +36,7 @@ pub fn usable_area(state: &AosState, output: &str) -> Rectangle<i32, Logical> {
     let rect = state
         .output_rect(output)
         .unwrap_or_else(|| Rectangle::new(Point::from((0, 0)), state.logical_output_size()));
-    let insets = state.layer_insets(output);
+    let insets = state.effective_insets(output);
     let width = (rect.size.w - insets.left - insets.right).max(1);
     let height = (rect.size.h - insets.top - insets.bottom).max(1);
     Rectangle::new(
@@ -248,6 +248,11 @@ pub fn focus_window(state: &mut AosState, window: &Window) {
 pub fn reveal_window(state: &mut AosState, window: &Window) {
     if window.workspace != state.workspace.current() {
         switch_workspace(state, window.workspace);
+    } else if !state.workspace.drawer_open(window.workspace) {
+        // 空闲收起后再次点标签：把抽屉重新滑出来
+        state.workspace.expand(window.workspace);
+        relayout(state);
+        ipc_bridge::broadcast_surface_list(state);
     }
     focus_window(state, window);
 }
@@ -388,7 +393,8 @@ pub fn apply_action(state: &mut AosState, action: Action) {
         }
         Action::ToggleLauncher => launch::toggle_launcher(state),
         Action::ToggleAgentPanel => launch::toggle_agent_panel(state),
-        Action::FilesDrawer => launch::toggle_files_drawer(state),
+        Action::PresentFile => launch::toggle_present(state, "file"),
+        Action::PresentMedia => launch::toggle_present(state, "media"),
         Action::SpawnTerminal => spawn_terminal(),
         Action::Lock => launch::spawn_lock(state),
         Action::ToggleTheme => ipc_bridge::toggle_theme(state),
@@ -404,7 +410,13 @@ pub fn apply_action(state: &mut AosState, action: Action) {
         Action::Menu => launch::toggle_menu(state),
         Action::QuakeConsole => launch::toggle_quake(state),
         Action::LatestNotification => ipc_bridge::invoke_latest_notification(state),
+        Action::VoiceInput => start_voice_input(state),
     }
+}
+
+/// 唤起一次语音输入：常驻的 `aos-voiced` 录音、识别并直接提问
+fn start_voice_input(state: &mut AosState) {
+    state.ipc.broadcast(&aos_ipc::Event::VoiceListen { seconds: 6 });
 }
 
 /// 指针移动：layer surface 优先，其次窗口
@@ -465,6 +477,8 @@ pub fn on_pointer_motion(state: &mut AosState, location: Point<f64, Logical>) {
 /// 找出该坐标下的 layer surface（按层序从高到低，位置由 anchor 决定）
 ///
 /// 全屏透明 overlay（通知层）把输入区域设成空，这里据此实现点击穿透。
+/// 第二屏上的顶栏 / 侧轨是主屏那张 surface 的镜像（见 `render::mirrored_layer`），
+/// 命中位置要按「镜像后的虚拟坐标」计算，客户端才会收到正确的局部坐标。
 fn layer_at(
     state: &AosState,
     location: Point<f64, Logical>,
@@ -472,32 +486,58 @@ fn layer_at(
     // 从最高的 overlay 往 background 命中，同层内后创建的在上
     let mut order: Vec<Layer> = LAYER_ORDER.to_vec();
     order.reverse();
-    let output = state
-        .output_at(location)
-        .map(|entry| entry.name.clone())
-        .or_else(|| state.primary_name());
+    let output = state.output_at(location).map(|entry| entry.name.clone());
+    let primary = state.primary_name();
+    let primary_origin = primary
+        .as_deref()
+        .and_then(|name| state.output_rect(name))
+        .map(|rect| rect.loc);
+    let output_origin = output
+        .as_deref()
+        .and_then(|name| state.output_rect(name))
+        .map(|rect| rect.loc);
+    let mirror = output.as_deref() != primary.as_deref();
 
     for layer in order {
-        if let Some(entry) = state
+        let hit = state
             .layer_surfaces
             .iter()
             .rev()
             .filter(|entry| entry.layer == layer)
-            .filter(|entry| state.layer_output(&entry.surface).as_deref() == output.as_deref())
-            .find(|entry| {
+            .find_map(|entry| {
                 let surface = &entry.surface;
+                let bound = state.layer_output(surface);
                 let origin = state.layer_origin(surface);
+                let hit_origin = if bound == output {
+                    Some(origin)
+                } else if let (true, true, Some(primary_origin), Some(output_origin)) = (
+                    mirror,
+                    crate::render::mirrored_layer(layer),
+                    primary_origin,
+                    output_origin,
+                ) {
+                    if bound != primary {
+                        return None;
+                    }
+                    Some(Point::from((
+                        output_origin.x + origin.x - primary_origin.x,
+                        output_origin.y + origin.y - primary_origin.y,
+                    )))
+                } else {
+                    None
+                }?;
+
                 // 客户端可能还没有提交 buffer，不能用 wl_surface 的 current size，
                 // 必须用合成器下发的 configure 尺寸做命中
                 let size = state.layer_configure_size(surface);
-                let local_x = location.x - origin.x as f64;
-                let local_y = location.y - origin.y as f64;
+                let local_x = location.x - hit_origin.x as f64;
+                let local_y = location.y - hit_origin.y as f64;
                 if local_x < 0.0
                     || local_y < 0.0
                     || local_x >= size.w as f64
                     || local_y >= size.h as f64
                 {
-                    return false;
+                    return None;
                 }
 
                 let region = with_states(surface.wl_surface(), |states| {
@@ -509,18 +549,17 @@ fn layer_at(
                         .clone()
                 });
                 match region {
-                    None => true,
+                    None => Some((surface.wl_surface().clone(), hit_origin)),
                     Some(region) => {
                         let point = Point::<i32, Logical>::from((local_x as i32, local_y as i32));
-                        region.contains(point)
+                        region
+                            .contains(point)
+                            .then(|| (surface.wl_surface().clone(), hit_origin))
                     }
                 }
-            })
-        {
-            return Some((
-                entry.surface.wl_surface().clone(),
-                state.layer_origin(&entry.surface),
-            ));
+            });
+        if hit.is_some() {
+            return hit;
         }
     }
     None
@@ -619,6 +658,7 @@ pub fn on_pointer_axis(state: &mut AosState, horizontal: f64, vertical: f64) {
 /// 把任意后端（winit / libinput）的原始输入翻译成合成器动作
 pub fn handle_input_event<B: InputBackend>(state: &mut AosState, input: InputEvent<B>) {
     // 有输入就重置空闲计时；锁屏界面上的操作同样算活动
+    state.last_input = std::time::Instant::now();
     let seat = state.seat.clone();
     if let Some(notifier) = state.idle_notifier.as_mut() {
         notifier.notify_activity(&seat);
@@ -661,6 +701,22 @@ pub fn handle_input_event<B: InputBackend>(state: &mut AosState, input: InputEve
     }
 }
 
+/// 新接入的输入设备按桌面习惯配置一次。
+///
+/// libinput 默认关闭 tap-to-click：笔记本上轻点触摸板不会产生点击，只能用力按下去，
+/// 体感就是“鼠标不好用”。这里对触摸板打开轻点与轻点拖动、滚动改为自然方向、
+/// 指针加速调低一点。鼠标等非触摸板设备上 `config_tap_set_enabled` 会返回不支持，
+/// 据此跳过，不动滚轮方向。
+pub fn configure_device(device: &mut input::Device) {
+    if device.config_tap_set_enabled(true).is_err() {
+        return;
+    }
+    let _ = device.config_tap_set_drag_enabled(true);
+    let _ = device.config_scroll_set_natural_scroll_enabled(true);
+    let _ = device.config_accel_set_speed(0.3);
+    tracing::info!("触摸板已启用轻点点击与自然滚动");
+}
+
 /// 相对移动后把光标约束到虚拟桌面范围内
 fn clamp_to_desktop(state: &AosState, location: &mut Point<f64, Logical>) {
     let bounds = state.virtual_bounds();
@@ -694,12 +750,47 @@ fn step_workspace(state: &mut AosState, delta: i32) {
 fn switch_workspace(state: &mut AosState, index: usize) {
     let from = state.workspace.current();
     if !state.workspace.set_current(index) {
+        // 再点当前标签：窗口收起 / 展开（浏览器同样适用）
+        if state.workspace.has_windows(index) {
+            if state.workspace.drawer_open(index) {
+                state.workspace.collapse(index);
+            } else {
+                state.workspace.expand(index);
+            }
+            focus_visible_window(state);
+            relayout(state);
+            ipc_bridge::broadcast_surface_list(state);
+        }
         return;
     }
+    // 切回工作区时自动展开上次收起的窗口
+    state.workspace.expand(index);
     state.workspace_anim = Some(WorkspaceAnim::new(from, index));
     ipc_bridge::broadcast_workspace(state);
     focus_visible_window(state);
     relayout(state);
+}
+
+/// 三分钟无输入就收起当前工作区的窗口，回到星图
+pub fn tick_idle_drawers(state: &mut AosState) {
+    const IDLE: std::time::Duration = std::time::Duration::from_secs(180);
+    if state.last_input.elapsed() < IDLE {
+        return;
+    }
+    let current = state.workspace.current();
+    if !state.workspace.collapse(current) {
+        return;
+    }
+    // 抽屉 / 浏览器都退回主桌面（星图）；不用 switch_workspace，
+    // 否则会把主桌面里刚收起的窗口又展开
+    if current != 0 {
+        state.workspace.set_current(0);
+        state.workspace_anim = Some(WorkspaceAnim::new(current, 0));
+        ipc_bridge::broadcast_workspace(state);
+    }
+    focus_visible_window(state);
+    relayout(state);
+    ipc_bridge::broadcast_surface_list(state);
 }
 
 fn cycle_focus(state: &mut AosState, forward: bool) {

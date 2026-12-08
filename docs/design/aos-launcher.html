@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>AOS // 启动器方案</title>
+<link rel="stylesheet" href="deck.css" />
+<style>
+  .launcher { left: 180px; top: 190px; width: 2200px; height: 1180px; display: flex; flex-direction: column; }
+
+  .lh { height: 86px; flex: none; display: flex; align-items: center; gap: 20px; padding: 0 34px; border-bottom: 1px solid var(--line); }
+  .lh .t { font-size: 25px; font-weight: 700; letter-spacing: .2em; color: #fff; }
+  .lh .s { font-family: var(--mono); font-size: 12px; letter-spacing: .3em; color: var(--ink-ghost); }
+  .lh .spacer { flex: 1; }
+  .lh .stat { font-family: var(--mono); font-size: 12px; letter-spacing: .18em; color: var(--ink-dim); }
+  .lh .stat b { color: var(--amber); font-weight: 500; }
+
+  .body { flex: 1; display: flex; min-height: 0; }
+
+  /* 左：作用域 */
+  .scopes { width: 340px; flex: none; padding: 22px 0; border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+  .scopes .hd { padding: 0 26px 14px; }
+  .scope {
+    position: relative; display: flex; align-items: center; gap: 14px;
+    height: 72px; padding: 0 26px; cursor: pointer;
+    color: var(--ink-dim); font-size: 20px; letter-spacing: .12em;
+  }
+  .scope i { font-family: var(--mono); font-style: normal; font-size: 11px; color: var(--ink-ghost); }
+  .scope .n { margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--ink-ghost); }
+  .scope.on { color: #fff; background: linear-gradient(90deg, rgba(255,160,40,.10), transparent 72%); }
+  .scope.on::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 2px; background: var(--amber); box-shadow: 0 0 12px var(--amber); }
+  .scope.on i, .scope.on .n { color: var(--amber); }
+  .sys { margin-top: auto; padding: 18px 26px 0; border-top: 1px solid var(--line-2); }
+  .sys .row { display: flex; align-items: center; gap: 12px; height: 52px; font-family: var(--mono); font-size: 13px; color: var(--ink-dim); letter-spacing: .1em; }
+  .sys .row.danger { color: #c9736a; }
+  .sys .row .g { width: 26px; color: var(--ink-ghost); }
+
+  /* 中：搜索 + 结果 */
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .search { height: 110px; flex: none; display: flex; align-items: center; gap: 20px; padding: 0 34px; border-bottom: 1px solid var(--line); }
+  .search .caret { font-family: var(--mono); font-size: 30px; color: var(--amber); }
+  .search .q { font-family: var(--mono); font-size: 34px; letter-spacing: .04em; color: #eef6fa; }
+  .search .cursor { width: 3px; height: 38px; background: var(--amber); animation: blink 1.05s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .search .right { margin-left: auto; display: flex; align-items: center; gap: 16px; }
+
+  .results { flex: 1; overflow: hidden; padding: 10px 0; }
+  .res {
+    position: relative; display: grid; grid-template-columns: 66px 52px 1fr 220px 110px;
+    align-items: center; gap: 18px; height: 88px; padding: 0 34px; cursor: pointer;
+    border-bottom: 1px dashed var(--line-2);
+  }
+  .res .idx { font-family: var(--mono); font-size: 12px; color: var(--ink-ghost); letter-spacing: .1em; }
+  .res .glyph {
+    width: 44px; height: 44px; display: grid; place-items: center;
+    border: 1px solid var(--line); color: var(--ink-dim); font-family: var(--mono); font-size: 16px;
+  }
+  .res .name { font-size: 23px; letter-spacing: .1em; color: var(--ink); }
+  .res .detail { margin-top: 6px; font-family: var(--mono); font-size: 12px; color: var(--ink-ghost); letter-spacing: .06em; }
+  .res .meta { font-family: var(--mono); font-size: 11px; letter-spacing: .16em; color: var(--ink-ghost); text-align: right; }
+  .res .kind { font-family: var(--mono); font-size: 11px; letter-spacing: .16em; color: var(--ink-dim); text-align: right; }
+  .res.on { background: linear-gradient(90deg, rgba(255,160,40,.12), rgba(255,160,40,.02) 70%); }
+  .res.on::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--amber); box-shadow: 0 0 16px var(--amber); }
+  .res.on .glyph { border-color: var(--line-hot); color: var(--amber); background: rgba(255,160,40,.08); }
+  .res.on .name { color: #fff; }
+  .res.on .idx { color: var(--amber); }
+
+  /* 右：预览 */
+  .preview { width: 520px; flex: none; border-left: 1px solid var(--line); padding: 30px; display: flex; flex-direction: column; }
+  .preview .tile {
+    width: 132px; height: 132px; display: grid; place-items: center;
+    border: 1px solid var(--line-hot); color: var(--amber); background: rgba(255,160,40,.06);
+    font-family: var(--mono); font-size: 40px;
+    clip-path: polygon(0 14px, 14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%);
+  }
+  .preview h2 { margin-top: 22px; font-size: 30px; font-weight: 700; letter-spacing: .12em; color: #fff; }
+  .preview .sub { margin-top: 8px; font-family: var(--mono); font-size: 12px; letter-spacing: .18em; color: var(--ink-ghost); }
+  .preview .kv { margin-top: 26px; border-top: 1px solid var(--line-2); }
+  .preview .kv div { display: flex; justify-content: space-between; padding: 13px 0; border-bottom: 1px solid var(--line-2); font-family: var(--mono); font-size: 12px; }
+  .preview .kv .k { color: var(--ink-ghost); letter-spacing: .16em; }
+  .preview .kv .v { color: var(--ink-dim); }
+  .preview .acts { margin-top: auto; display: flex; gap: 12px; }
+  .preview .acts .btn { flex: 1; }
+
+  .ghost-idx { position: absolute; right: 40px; bottom: 20px; font-family: var(--mono); font-size: 150px; line-height: 1; letter-spacing: -.06em; color: rgba(215,227,233,.028); pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="viewport">
+  <div class="deck" id="deck">
+
+    <!-- 背景桌面 -->
+    <div class="backdrop">
+      <div class="bd-bar"></div>
+      <div class="bd-tabs"><i></i><i></i><i></i><i></i></div>
+      <div class="bd-win"></div>
+      <div class="bd-lines"><i style="width:46%"></i><i style="width:62%"></i><i style="width:38%"></i><i style="width:55%"></i><i style="width:30%"></i></div>
+      <div class="bd-dock"></div>
+    </div>
+    <div class="scrim"></div>
+
+    <div class="hud-top">
+      <div class="id"><b>LAUNCH</b><span>// SYS_MENU</span></div>
+      <div class="clock">09:13 <span style="font-size:11px;color:var(--ink-ghost)">CST</span></div>
+    </div>
+
+    <section class="panel chamfer launcher">
+      <div class="lh">
+        <span class="t">启动器</span>
+        <span class="s">LAUNCH CONSOLE</span>
+        <span class="spacer"></span>
+        <span class="stat"><b>12</b> RESULTS · 3.2MS</span>
+      </div>
+
+      <div class="body">
+        <aside class="scopes">
+          <div class="hd label">SCOPE / 范围</div>
+          <div class="scope on"><i>01</i>全部<span class="n">12</span></div>
+          <div class="scope"><i>02</i>应用<span class="n">7</span></div>
+          <div class="scope"><i>03</i>文件<span class="n">3</span></div>
+          <div class="scope"><i>04</i>命令<span class="n">2</span></div>
+          <div class="scope"><i>05</i>会话<span class="n">—</span></div>
+
+          <div class="sys">
+            <div class="row"><span class="g">⌘</span>锁屏</div>
+            <div class="row"><span class="g">⟳</span>重启</div>
+            <div class="row danger"><span class="g">⏻</span>退出登录</div>
+          </div>
+        </aside>
+
+        <div class="main">
+          <div class="search">
+            <span class="caret">&gt;</span>
+            <span class="q">sys</span>
+            <span class="cursor"></span>
+            <div class="right">
+              <span class="key">⇥ 切换范围</span>
+              <span class="key">⌘⏎ 以管理员运行</span>
+            </div>
+          </div>
+
+          <div class="results">
+            <div class="res on">
+              <span class="idx">[&gt;]</span>
+              <span class="glyph">▤</span>
+              <span><div class="name">系统监视器</div><div class="detail">/usr/libexec/aos/aos-mon · 进程 / 内存 / 温度</div></span>
+              <span class="meta">最近 2 分钟</span>
+              <span class="kind">应用</span>
+            </div>
+            <div class="res">
+              <span class="idx">[02]</span>
+              <span class="glyph">⌗</span>
+              <span><div class="name">系统设置</div><div class="detail">/usr/libexec/aos/aos-control · 显示 / 网络 / 电源</div></span>
+              <span class="meta">昨天</span>
+              <span class="kind">应用</span>
+            </div>
+            <div class="res">
+              <span class="idx">[03]</span>
+              <span class="glyph">⌘</span>
+              <span><div class="name">systemctl --user status</div><div class="detail">命令 · 查看用户级服务状态</div></span>
+              <span class="meta">常用</span>
+              <span class="kind">命令</span>
+            </div>
+            <div class="res">
+              <span class="idx">[04]</span>
+              <span class="glyph">▦</span>
+              <span><div class="name">systemd-failed-units.log</div><div class="detail">~/notes · 12 KB · 修改于 09:13</div></span>
+              <span class="meta">今天</span>
+              <span class="kind">文件</span>
+            </div>
+            <div class="res">
+              <span class="idx">[05]</span>
+              <span class="glyph">◇</span>
+              <span><div class="name">智能体场 · 会话 #128</div><div class="detail">恢复 opencode 会话 · 3 个窗口</div></span>
+              <span class="meta">09:11</span>
+              <span class="kind">会话</span>
+            </div>
+            <div class="res">
+              <span class="idx">[06]</span>
+              <span class="glyph">⌁</span>
+              <span><div class="name">系统更新</div><div class="detail">/usr/libexec/aos/aos-update · bootc 检查</div></span>
+              <span class="meta">3 天前</span>
+              <span class="kind">应用</span>
+            </div>
+            <div class="res">
+              <span class="idx">[07]</span>
+              <span class="glyph">▣</span>
+              <span><div class="name">sysfs-browser</div><div class="detail">~/workspace · 项目 · 42 MB</div></span>
+              <span class="meta">上周</span>
+              <span class="kind">文件</span>
+            </div>
+            <div class="res">
+              <span class="idx">[08]</span>
+              <span class="glyph">⌂</span>
+              <span><div class="name">系统日志</div><div class="detail">journalctl --user -b · 本次启动</div></span>
+              <span class="meta">常用</span>
+              <span class="kind">命令</span>
+            </div>
+            <div class="res">
+              <span class="idx">[09]</span>
+              <span class="glyph">◨</span>
+              <span><div class="name">系统主题</div><div class="detail">/usr/libexec/aos/aos-theme · tron-disrupted</div></span>
+              <span class="meta">今天</span>
+              <span class="kind">应用</span>
+            </div>
+            <div class="res">
+              <span class="idx">[10]</span>
+              <span class="glyph">⌸</span>
+              <span><div class="name">sysinfo.md</div><div class="detail">~/notes · 3 KB · 修改于昨天</div></span>
+              <span class="meta">昨天</span>
+              <span class="kind">文件</span>
+            </div>
+          </div>
+        </div>
+
+        <aside class="preview">
+          <div class="tile">▤</div>
+          <h2>系统监视器</h2>
+          <div class="sub">AOS-MON · V1.1 · 系统组件</div>
+          <div class="kv">
+            <div><span class="k">路径</span><span class="v">/usr/libexec/aos/aos-mon</span></div>
+            <div><span class="k">启动方式</span><span class="v">layer-shell · --region left</span></div>
+            <div><span class="k">内存</span><span class="v">18.4 MB</span></div>
+            <div><span class="k">最近</span><span class="v">2 分钟前</span></div>
+            <div><span class="k">来源</span><span class="v">系统 / 内置</span></div>
+          </div>
+          <div class="acts">
+            <button class="btn primary">⏎ 启动</button>
+            <button class="btn ghost">打开所在目录</button>
+          </div>
+        </aside>
+      </div>
+      <span class="ghost-idx">01</span>
+    </section>
+
+    <div class="hud-foot">
+      <div class="keys">
+        <span><b>↑ ↓</b> 选择</span>
+        <span><b>⏎</b> 启动</span>
+        <span><b>⇥</b> 切换范围</span>
+        <span><b>Esc</b> 关闭</span>
+      </div>
+      <div>SEARCH · 12 MATCHES · 0.8–3.2MS</div>
+    </div>
+  </div>
+</div>
+<script>
+  const deck = document.getElementById('deck');
+  const fit = () => deck.style.transform = `scale(${Math.min(innerWidth / 2560, innerHeight / 1600)})`;
+  fit(); addEventListener('resize', fit);
+</script>
+</body>
+</html>

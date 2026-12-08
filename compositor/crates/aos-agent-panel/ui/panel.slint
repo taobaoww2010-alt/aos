@@ -1,7 +1,7 @@
-// AOS 副驾卡片
+// AOS 副驾坞（DECK-01）
 //
-// 与设计稿一致：标题「副驾 / 工作中」、Agent chips、任务卡（进度 + 操作）、
-// 等待授权卡、排队卡，底部是交给副驾的输入行。整卡圆角，浮在舞台右上。
+// 右侧常驻侧坞：标题 / 引擎四页签 / 任务流 / 链路 / 遥测 / 设置 / 输入。
+// 1px 发丝描边、2px 琥珀左缘、无圆角；数据用等宽，标题用无衬线。
 
 import { Theme, Tr } from "../../aos-shell-kit/ui/theme.slint";
 // 供 Rust 侧通过 `ui.global::<Theme>()` 切换明暗主题
@@ -17,25 +17,25 @@ export struct UsageItem {
     value: string,
 }
 
-// 卡片上的小按钮：主操作带信号色底
+// 小按钮：主操作带琥珀描边
 component Act inherits Rectangle {
     in property <string> label: "";
     in property <bool> primary: false;
 
     height: 26px;
     horizontal-stretch: 1;
-    border-radius: Theme.radius-sm;
     border-width: 1px;
-    border-color: root.primary ? Theme.signal-quiet : Theme.border;
-    background: root.primary ? Theme.signal.with-alpha(0.10) : transparent;
+    border-color: root.primary ? Theme.line-hot : Theme.border;
+    background: root.primary ? Theme.signal.with-alpha(0.07) : transparent;
 
     Text {
         width: parent.width;
         height: parent.height;
         text: root.label;
-        color: root.primary ? Theme.signal : Theme.fg;
-        font-family: Theme.ui;
-        font-size: 11px;
+        color: root.primary ? Theme.signal : Theme.muted;
+        font-family: Theme.data;
+        font-size: 8px;
+        letter-spacing: 1px;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -50,27 +50,288 @@ component Act inherits Rectangle {
     }
 }
 
-// Agent 切换 chip
-component AgentChip inherits Rectangle {
+// 引擎页签：激活项琥珀实底
+component EngineTab inherits Rectangle {
     in property <string> label: "";
     in property <bool> on: false;
 
-    height: 24px;
-    width: 78px;
-    border-radius: 12px;
+    height: 28px;
+    horizontal-stretch: 1;
     border-width: 1px;
-    border-color: root.on ? Theme.signal-quiet : Theme.faint;
+    border-color: root.on ? Theme.signal : Theme.border;
+    background: root.on ? Theme.signal : transparent;
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: 5px;
+
+        Rectangle {
+            width: 4px;
+            height: 4px;
+            border-radius: 2px;
+            background: root.on ? Theme.bg : Theme.ghost;
+        }
+
+        Text {
+            text: root.label;
+            color: root.on ? Theme.bg : (touch.has-hover ? Theme.fg : Theme.muted);
+            font-family: Theme.data;
+            font-size: 8px;
+            letter-spacing: 1px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+    }
+}
+
+// 分区块标题：左标题 + 右注记
+component BlockHead inherits Rectangle {
+    in property <string> title: "";
+    in property <string> note: "";
+    in property <color> note-color: Theme.ghost;
+
+    height: 16px;
+    background: transparent;
+
+    Text {
+        x: 0;
+        y: 0;
+        width: parent.width - 100px;
+        height: parent.height;
+        text: root.title;
+        color: Theme.muted;
+        font-family: Theme.data;
+        font-size: 7px;
+        letter-spacing: 3px;
+        vertical-alignment: center;
+    }
+
+    Text {
+        x: parent.width - 120px;
+        y: 0;
+        width: 120px;
+        height: parent.height;
+        text: root.note;
+        color: root.note-color;
+        font-family: Theme.data;
+        font-size: 7px;
+        letter-spacing: 1px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Rectangle {
+        x: 0;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.border.with-alpha(0.6);
+    }
+}
+
+// 任务流一行
+component LogRow inherits Rectangle {
+    in property <string> tag: "";
+    in property <string> text: "";
+    in property <string> meta: "";
+    in property <color> tag-color: Theme.ghost;
+    in property <bool> active: false;
+
+    height: 24px;
+    background: root.active ? @linear-gradient(90deg, rgba(255, 160, 40, 0.07) 0%, transparent 62%) : transparent;
+
+    Rectangle {
+        visible: root.active;
+        x: 0;
+        y: 0;
+        width: 2px;
+        height: parent.height;
+        background: Theme.signal;
+    }
+
+    Text {
+        x: 8px;
+        y: 0;
+        width: 58px;
+        height: parent.height;
+        text: root.tag;
+        color: root.tag-color;
+        font-family: Theme.data;
+        font-size: 7px;
+        letter-spacing: 1px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Text {
+        x: 70px;
+        y: 0;
+        width: parent.width - 148px;
+        height: parent.height;
+        text: root.text;
+        color: root.active ? Theme.fg : Theme.muted;
+        font-family: Theme.data;
+        font-size: 9px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Text {
+        x: parent.width - 74px;
+        y: 0;
+        width: 74px;
+        height: parent.height;
+        text: root.meta;
+        color: Theme.ghost;
+        font-family: Theme.data;
+        font-size: 7px;
+        letter-spacing: 1px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Rectangle {
+        x: 0;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.faint;
+    }
+}
+
+// 链路节点
+component PipeNode inherits Rectangle {
+    in property <string> label: "";
+    // idle | done | live
+    in property <string> state: "idle";
+
+    height: 22px;
+    border-width: 1px;
+    border-color: root.state == "live"
+        ? Theme.signal
+        : (root.state == "done" ? Theme.data-cyan.with-alpha(0.4) : Theme.border);
+    background: root.state == "live"
+        ? Theme.signal
+        : (root.state == "done" ? Theme.data-cyan.with-alpha(0.05) : transparent);
+
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+
+        Text {
+            text: root.label;
+            color: root.state == "live" ? Theme.bg : (root.state == "done" ? Theme.data-cyan : Theme.ghost);
+            font-family: Theme.data;
+            font-size: 8px;
+            letter-spacing: 1px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// 遥测格
+component MetricCell inherits Rectangle {
+    in property <string> key: "";
+    in property <string> value: "";
+
+    height: 30px;
+    border-width: 1px;
+    border-color: Theme.border.with-alpha(0.7);
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.key;
+            color: Theme.ghost;
+            font-family: Theme.data;
+            font-size: 7px;
+            letter-spacing: 2px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            text: root.value;
+            color: Theme.fg;
+            font-family: Theme.data;
+            font-size: 11px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// 设置区开关 chip
+component ToggleChip inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> on: false;
+
+    height: 20px;
+    border-width: 1px;
+    border-color: root.on ? Theme.line-hot : Theme.border;
     background: root.on ? Theme.signal.with-alpha(0.08) : transparent;
+
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+
+        Text {
+            text: root.label;
+            color: root.on ? Theme.signal : Theme.muted;
+            font-family: Theme.data;
+            font-size: 7px;
+            letter-spacing: 1px;
+            vertical-alignment: center;
+        }
+    }
+
+    callback clicked();
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 预算增减小键
+component MiniAct inherits Rectangle {
+    in property <string> label: "";
+
+    height: 20px;
+    width: 20px;
+    border-width: 1px;
+    border-color: Theme.border;
 
     Text {
         width: parent.width;
         height: parent.height;
         text: root.label;
-        color: root.on ? Theme.fg : Theme.muted;
-        font-family: Theme.mono;
-        font-size: 10px;
+        color: Theme.muted;
+        font-family: Theme.data;
+        font-size: 9px;
         horizontal-alignment: center;
         vertical-alignment: center;
+    }
+
+    callback clicked();
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
     }
 }
 
@@ -100,6 +361,15 @@ export component Panel inherits Window {
     in property <string> agent-on: "opencode";
     // 真实计时（MM:SS）
     in property <string> runtime: "00:00";
+    // 设置区：模型入口 / 权限策略 / 每日预算
+    in property <string> model-label: "";
+    in property <string> model-state: "missing";
+    in property <string> permissions: "ask";
+    in property <string> budget-text: "¥2.00/天";
+    // 语音回复：开关状态与朗读中的脉冲
+    in property <bool> voice-on: false;
+    in property <bool> speaking: false;
+    property <bool> pulse: false;
 
     callback set-observe(bool);
     callback pause-task();
@@ -108,269 +378,318 @@ export component Panel inherits Window {
     callback view-log();
     callback allow-once();
     callback deny-once();
+    callback open-model();
+    callback set-permissions(string);
+    callback bump-budget(float);
+    callback toggle-voice();
 
     background: transparent;
 
-    // 右侧悬浮卡片：圆角 + 1px 描边，浮在舞台之上
+    property <bool> running: root.copilot-mode == "busy" || root.copilot-mode == "waiting" || root.copilot-mode == "retry";
+
+    // 朗读时指示灯轻微闪烁
+    Timer {
+        interval: 240ms;
+        running: root.speaking;
+        triggered => {
+            root.pulse = !root.pulse;
+        }
+    }
+
+    // 侧坞底板
     Rectangle {
         x: 0;
         y: 0;
         width: root.width;
         height: root.height;
-        background: @linear-gradient(180deg, rgba(21, 26, 34, 0.96) 0%, rgba(12, 15, 21, 0.97) 100%);
-        border-radius: Theme.radius * 1.2;
+        background: @linear-gradient(180deg, rgba(13, 21, 27, 0.97) 0%, rgba(8, 12, 16, 0.99) 100%);
         border-width: 1px;
         border-color: Theme.border;
         clip: true;
 
+        // 左缘信号条：琥珀渐隐
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: 2px;
+            height: parent.height * 0.55;
+            background: @linear-gradient(180deg, Theme.signal 0%, rgba(255, 160, 40, 0) 100%);
+        }
+
         VerticalLayout {
-            // 标题
-            Rectangle {
-                height: 46px;
-                background: transparent;
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 0;
 
-                HorizontalLayout {
-                    padding-left: 16px;
-                    padding-right: 16px;
-                    spacing: 10px;
-                    alignment: center;
+            // ── 头部 ──────────────────────────
+            HorizontalLayout {
+                height: 44px;
+                spacing: 8px;
 
-                    Text {
-                        text: Tr.en ? "Copilot" : "副驾";
-                        color: Theme.fg;
-                        font-family: Theme.display;
-                        font-size: 17px;
-                        font-weight: 600;
-                        vertical-alignment: center;
+                Text {
+                    text: Tr.en ? "Copilot" : "副驾";
+                    color: Theme.fg;
+                    font-family: Theme.display;
+                    font-size: 16px;
+                    font-weight: 700;
+                    letter-spacing: 3px;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: "CO-PILOT";
+                    color: Theme.ghost;
+                    font-family: Theme.data;
+                    font-size: 7px;
+                    letter-spacing: 2px;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    width: 44px;
+                    height: 44px;
+                    background: transparent;
+
+                    Rectangle {
+                        y: (parent.height - 18px) / 2;
+                        width: parent.width;
+                        height: 18px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+
+                        HorizontalLayout {
+                            padding-left: 7px;
+                            padding-right: 7px;
+
+                            Text {
+                                text: Tr.en ? "SPACE" : "空间";
+                                color: Theme.muted;
+                                font-family: Theme.data;
+                                font-size: 7px;
+                                letter-spacing: 2px;
+                                vertical-alignment: center;
+                            }
+                        }
                     }
+                }
 
-                    Text {
-                        horizontal-stretch: 1;
-                        // 只有执行中的状态才带计时；暂停/接管/错误直接显示状态名
-                        text: root.copilot-mode == "busy" || root.copilot-mode == "waiting" || root.copilot-mode == "retry"
-                            ? root.copilot-label + " " + root.runtime
-                            : root.copilot-label;
-                        color: root.copilot-mode == "idle" || root.copilot-mode == "paused" || root.copilot-mode == "manual"
-                            ? Theme.muted
-                            : Theme.signal;
-                        font-family: Theme.mono;
-                        font-size: 10px;
-                        horizontal-alignment: right;
-                        vertical-alignment: center;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: 1px;
+                    background: transparent;
+                }
+
+                Rectangle {
+                    width: 26px;
+                    height: 44px;
+                    background: transparent;
+
+                    Rectangle {
+                        y: (parent.height - 22px) / 2;
+                        width: parent.width;
+                        height: 22px;
+                        border-width: 1px;
+                        border-color: root.voice-on ? Theme.signal : Theme.border;
+                        background: root.voice-on ? Theme.signal.with-alpha(0.10) : transparent;
+
+                        Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: root.speaking && root.pulse ? "◉" : "◍";
+                            color: root.voice-on ? Theme.signal : Theme.muted;
+                            font-family: Theme.data;
+                            font-size: 10px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.toggle-voice();
+                            }
+                        }
                     }
+                }
 
-                    Text {
-                        text: "⋯";
-                        color: Theme.muted;
-                        font-family: Theme.mono;
-                        font-size: 13px;
-                        vertical-alignment: center;
+                Rectangle {
+                    width: 26px;
+                    height: 44px;
+                    background: transparent;
+
+                    Rectangle {
+                        y: (parent.height - 22px) / 2;
+                        width: parent.width;
+                        height: 22px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+
+                        Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: "⋯";
+                            color: Theme.muted;
+                            font-family: Theme.data;
+                            font-size: 10px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
                     }
                 }
             }
 
+            // ── 引擎页签 ──────────────────────
             Rectangle {
-                height: Theme.hairline;
-                background: Theme.faint;
-            }
-
-            // Agent chips
-            Rectangle {
-                height: 38px;
+                height: 40px;
                 background: transparent;
 
                 HorizontalLayout {
-                    padding-left: 14px;
-                    padding-right: 14px;
-                    spacing: 6px;
-                    alignment: center;
+                    width: parent.width;
+                    spacing: 4px;
 
-                    AgentChip {
+                    EngineTab {
                         label: "opencode";
-                        width: 76px;
                         on: root.agent-on == "opencode";
                     }
 
-                    AgentChip {
+                    EngineTab {
                         label: "claude code";
-                        width: 84px;
                         on: root.agent-on == "claude";
                     }
 
-                    AgentChip {
+                    EngineTab {
                         label: "gemini";
-                        width: 66px;
                         on: root.agent-on == "gemini";
                     }
 
-                    AgentChip {
+                    EngineTab {
                         label: Tr.en ? "local qwen" : "本地 qwen";
-                        width: 78px;
                         on: root.agent-on == "qwen";
                     }
                 }
             }
 
             Rectangle {
-                height: Theme.hairline;
-                background: Theme.faint;
+                height: 1px;
+                background: Theme.border;
             }
 
-            // 主体：三段卡片
-            // 高度显式扣除标题(46) + 两条分隔线 + chips(38) + 输入(54)
+            // ── 主体（滚动区） ────────────────
             Rectangle {
-                height: root.height - 141px;
+                height: Math.max(120, root.height / 1px - 150) * 1px;
                 background: transparent;
                 clip: true;
 
                 VerticalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
+                    width: parent.width;
                     padding-top: 10px;
-                    padding-bottom: 10px;
                     spacing: 10px;
 
-                    // 任务卡
-                    Rectangle {
-                        height: 132px;
-                        border-width: 1px;
-                        border-color: Theme.border;
-                        border-radius: Theme.radius;
-                        background: rgba(15, 18, 24, 0.6);
-                        clip: true;
+                    // 任务 / TASK
+                    BlockHead {
+                        title: Tr.en ? "TASK" : "任务 / TASK";
+                        note: Math.round(root.task-progress * 100) + "%";
+                        note-color: Theme.signal;
+                    }
 
-                        Rectangle {
-                            x: 0;
-                            y: 0;
-                            width: 2px;
-                            height: parent.height;
-                            background: Theme.signal;
+                    LogRow {
+                        tag: root.copilot-mode == "idle" ? "STANDBY" : root.copilot-label;
+                        text: root.copilot-task == "" ? (Tr.en ? "No task · waiting" : "暂无任务 · 等待指令") : root.copilot-task;
+                        meta: root.runtime;
+                        tag-color: root.copilot-mode == "idle" ? Theme.ghost : Theme.signal;
+                        active: true;
+                    }
+
+                    LogRow {
+                        tag: root.perm-id != "" ? "WARN" : "STATE";
+                        text: root.copilot-task == ""
+                            ? (root.task-step == "" ? (Tr.en ? "engine ready" : "引擎就绪") : root.task-step)
+                            : root.copilot-detail;
+                        meta: root.status-label;
+                        tag-color: root.perm-id != "" ? Theme.warning : Theme.ghost;
+                    }
+
+                    LogRow {
+                        tag: "ENGINE";
+                        text: root.agent-on + " · " + (root.model-label == "" ? "—" : root.model-label);
+                        meta: root.model-state;
+                        tag-color: Theme.data-cyan;
+                    }
+
+                    LogRow {
+                        visible: root.queue-task != "";
+                        tag: Tr.en ? "QUEUE" : "排队";
+                        text: root.queue-task;
+                        meta: root.queue-note;
+                    }
+
+                    // 三键
+                    HorizontalLayout {
+                        height: 28px;
+                        spacing: 5px;
+
+                        Act {
+                            label: Tr.en ? "Pause" : "暂停";
+                            clicked => {
+                                root.pause-task();
+                            }
                         }
 
-                        VerticalLayout {
-                            padding-left: 12px;
-                            padding-right: 12px;
-                            padding-top: 10px;
-                            padding-bottom: 10px;
-                            spacing: 4px;
-
-                            HorizontalLayout {
-                                height: 20px;
-
-                                Text {
-                                    horizontal-stretch: 1;
-                                    text: root.copilot-task == ""
-                                        ? (Tr.en ? "No active task" : "暂无任务")
-                                        : root.copilot-task;
-                                    color: Theme.fg;
-                                    font-family: Theme.ui;
-                                    font-size: 13px;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                }
-
-                                Text {
-                                    text: Math.round(root.task-progress * 100) + "%";
-                                    color: Theme.signal;
-                                    font-family: Theme.mono;
-                                    font-size: 10px;
-                                    vertical-alignment: center;
-                                }
+                        Act {
+                            label: Tr.en ? "Take over" : "我来";
+                            clicked => {
+                                root.takeover-task();
                             }
+                        }
 
-                            Text {
-                                height: 16px;
-                                text: root.copilot-task == "" ? root.task-step : root.copilot-detail;
-                                color: Theme.muted;
-                                font-family: Theme.mono;
-                                font-size: 10px;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-
-                            Rectangle {
-                                height: 3px;
-                                border-radius: 2px;
-                                background: Theme.faint;
-                                clip: true;
-
-                                Rectangle {
-                                    width: parent.width * Math.max(0.0, Math.min(1.0, root.task-progress));
-                                    height: parent.height;
-                                    border-radius: 2px;
-                                    background: Theme.signal;
-                                }
-                            }
-
-                            HorizontalLayout {
-                                height: 30px;
-                                spacing: 6px;
-
-                                Act {
-                                    label: Tr.en ? "Pause" : "暂停";
-                                    clicked => {
-                                        root.pause-task();
-                                    }
-                                }
-
-                                Act {
-                                    label: Tr.en ? "Take over" : "我来";
-                                    clicked => {
-                                        root.takeover-task();
-                                    }
-                                }
-
-                                Act {
-                                    label: Tr.en ? "Logs" : "查看日志";
-                                    primary: true;
-                                    clicked => {
-                                        root.view-log();
-                                    }
-                                }
+                        Act {
+                            label: Tr.en ? "Logs" : "查看日志";
+                            primary: true;
+                            clicked => {
+                                root.view-log();
                             }
                         }
                     }
 
-                    // 等待授权卡：只有引擎发来 permission.asked 时显示
+                    // 等待授权
                     Rectangle {
                         visible: root.perm-id != "";
-                        height: 106px;
+                        height: 62px;
                         border-width: 1px;
                         border-color: Theme.warning.with-alpha(0.45);
-                        border-radius: Theme.radius;
-                        background: Theme.warning.with-alpha(0.07);
+                        background: Theme.warning.with-alpha(0.06);
 
                         VerticalLayout {
-                            padding-left: 12px;
-                            padding-right: 12px;
-                            padding-top: 9px;
-                            padding-bottom: 9px;
+                            padding-left: 9px;
+                            padding-right: 9px;
+                            padding-top: 6px;
                             spacing: 4px;
 
                             Text {
-                                height: 16px;
+                                height: 14px;
                                 text: root.perm-title == ""
                                     ? (Tr.en ? "Approval required" : "等待授权")
                                     : ((Tr.en ? "Approval · " : "等待授权 · ") + root.perm-title);
                                 color: Theme.warning;
-                                font-family: Theme.ui;
-                                font-size: 11px;
+                                font-family: Theme.data;
+                                font-size: 8px;
                                 vertical-alignment: center;
+                                overflow: elide;
                             }
 
                             Text {
-                                height: 18px;
+                                height: 14px;
                                 text: root.perm-path;
                                 color: Theme.fg;
-                                font-family: Theme.mono;
-                                font-size: 10px;
+                                font-family: Theme.data;
+                                font-size: 8px;
                                 vertical-alignment: center;
                                 overflow: elide;
                             }
 
                             HorizontalLayout {
-                                height: 30px;
-                                spacing: 6px;
+                                height: 24px;
+                                spacing: 5px;
 
                                 Act {
                                     label: Tr.en ? "Deny" : "拒绝";
@@ -380,7 +699,7 @@ export component Panel inherits Window {
                                 }
 
                                 Act {
-                                    label: Tr.en ? "Allow once" : "允许本次";
+                                    label: Tr.en ? "Allow" : "允许本次";
                                     primary: true;
                                     clicked => {
                                         root.allow-once();
@@ -390,57 +709,300 @@ export component Panel inherits Window {
                         }
                     }
 
-                    // 排队卡：只有真正排队时显示
+                    // 链路 / PIPELINE
+                    BlockHead {
+                        title: Tr.en ? "PIPELINE" : "链路 / PIPELINE";
+                        note: root.task-progress >= 1.0
+                            ? (Tr.en ? "DONE" : "完成")
+                            : (root.task-progress > 0.0 ? (Tr.en ? "RUNNING" : "执行中") : (Tr.en ? "IDLE · 0 STEPS" : "IDLE · 0 步"));
+                        note-color: root.task-progress > 0.0 ? Theme.signal : Theme.ghost;
+                    }
+
+                    HorizontalLayout {
+                        height: 22px;
+                        spacing: 0;
+
+                        PipeNode {
+                            label: Tr.en ? "Parse" : "解析";
+                            state: root.task-progress > 0.0 ? "done" : "idle";
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 1px;
+                            background: @linear-gradient(90deg, rgba(96, 132, 150, 0.35) 0%, rgba(63, 210, 199, 0.55) 100%);
+                        }
+
+                        PipeNode {
+                            label: Tr.en ? "Plan" : "规划";
+                            state: root.task-progress >= 0.34 ? "done" : (root.task-progress > 0.0 ? "live" : "idle");
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 1px;
+                            background: @linear-gradient(90deg, rgba(96, 132, 150, 0.35) 0%, rgba(63, 210, 199, 0.55) 100%);
+                        }
+
+                        PipeNode {
+                            label: Tr.en ? "Run" : "执行";
+                            state: root.task-progress >= 0.34 && root.task-progress < 1.0 ? "live" : (root.task-progress >= 1.0 ? "done" : "idle");
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 1px;
+                            background: @linear-gradient(90deg, rgba(96, 132, 150, 0.35) 0%, rgba(63, 210, 199, 0.55) 100%);
+                        }
+
+                        PipeNode {
+                            label: Tr.en ? "Return" : "回传";
+                            state: root.task-progress >= 1.0 ? "done" : "idle";
+                        }
+                    }
+
+                    // 遥测 2×2（取自 usage 真实行）
+                    HorizontalLayout {
+                        height: 30px;
+                        spacing: 5px;
+
+                        MetricCell {
+                            horizontal-stretch: 1;
+                            key: root.usage.length > 0 ? root.usage[0].label : "AGENT";
+                            value: root.usage.length > 0 ? root.usage[0].value : "—";
+                        }
+
+                        MetricCell {
+                            horizontal-stretch: 1;
+                            key: root.usage.length > 2 ? root.usage[2].label : "TOKENS";
+                            value: root.usage.length > 2 ? root.usage[2].value : "—";
+                        }
+                    }
+
+                    HorizontalLayout {
+                        height: 30px;
+                        spacing: 5px;
+
+                        MetricCell {
+                            horizontal-stretch: 1;
+                            key: root.usage.length > 3 ? root.usage[3].label : "QUOTA";
+                            value: root.usage.length > 3 ? root.usage[3].value : "—";
+                        }
+
+                        MetricCell {
+                            horizontal-stretch: 1;
+                            key: root.usage.length > 5 ? root.usage[5].label : "LAST";
+                            value: root.usage.length > 5 ? root.usage[5].value : "—";
+                        }
+                    }
+
+                    // 设置行
                     Rectangle {
-                        visible: root.queue-task != "";
-                        height: 70px;
+                        height: 1px;
+                        background: Theme.border.with-alpha(0.6);
+                    }
+
+                    // 模型
+                    Rectangle {
+                        height: 24px;
+                        background: transparent;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+
+                            Text {
+                                width: 34px;
+                                text: Tr.en ? "MODEL" : "模型";
+                                color: Theme.ghost;
+                                font-family: Theme.data;
+                                font-size: 7px;
+                                letter-spacing: 2px;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.model-label == "" ? "—" : root.model-label;
+                                color: root.model-state == "error" ? Theme.warning : Theme.fg;
+                                font-family: Theme.data;
+                                font-size: 9px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            Text {
+                                text: root.model-state == "saving" ? "…" : "›";
+                                color: Theme.ghost;
+                                font-family: Theme.data;
+                                font-size: 9px;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.open-model();
+                            }
+                        }
+                    }
+
+                    // 观察 + 预算
+                    HorizontalLayout {
+                        height: 24px;
+                        spacing: 6px;
+
+                        Text {
+                            width: 34px;
+                            text: Tr.en ? "WATCH" : "观察";
+                            color: Theme.ghost;
+                            font-family: Theme.data;
+                            font-size: 7px;
+                            letter-spacing: 2px;
+                            vertical-alignment: center;
+                        }
+
+                        ToggleChip {
+                            width: 44px;
+                            label: root.observe ? (Tr.en ? "on" : "开") : (Tr.en ? "off" : "关");
+                            on: root.observe;
+                            clicked => {
+                                root.set-observe(!root.observe);
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 1px;
+                            background: transparent;
+                        }
+
+                        Text {
+                            text: Tr.en ? "BUDGET" : "预算";
+                            color: Theme.ghost;
+                            font-family: Theme.data;
+                            font-size: 7px;
+                            letter-spacing: 2px;
+                            vertical-alignment: center;
+                        }
+
+                        MiniAct {
+                            label: "−";
+                            clicked => {
+                                root.bump-budget(-0.5);
+                            }
+                        }
+
+                        Text {
+                            width: 64px;
+                            text: root.budget-text;
+                            color: Theme.fg;
+                            font-family: Theme.data;
+                            font-size: 8px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        MiniAct {
+                            label: "+";
+                            clicked => {
+                                root.bump-budget(0.5);
+                            }
+                        }
+                    }
+
+                    // 权限
+                    HorizontalLayout {
+                        height: 24px;
+                        spacing: 5px;
+
+                        Text {
+                            width: 34px;
+                            text: Tr.en ? "PERM" : "权限";
+                            color: Theme.ghost;
+                            font-family: Theme.data;
+                            font-size: 7px;
+                            letter-spacing: 2px;
+                            vertical-alignment: center;
+                        }
+
+                        ToggleChip {
+                            horizontal-stretch: 1;
+                            label: Tr.en ? "ask" : "每次询问";
+                            on: root.permissions == "ask";
+                            clicked => {
+                                root.set-permissions("ask");
+                            }
+                        }
+
+                        ToggleChip {
+                            horizontal-stretch: 1;
+                            label: Tr.en ? "read-only" : "只读自动";
+                            on: root.permissions == "read-only";
+                            clicked => {
+                                root.set-permissions("read-only");
+                            }
+                        }
+
+                        ToggleChip {
+                            horizontal-stretch: 1;
+                            label: Tr.en ? "deny" : "全部拒绝";
+                            on: root.permissions == "deny";
+                            clicked => {
+                                root.set-permissions("deny");
+                            }
+                        }
+                    }
+
+                    // 引擎输出
+                    Rectangle {
+                        height: 46px;
                         border-width: 1px;
-                        border-color: Theme.faint;
-                        border-radius: Theme.radius;
-                        background: rgba(15, 18, 24, 0.5);
-                        clip: true;
+                        border-color: Theme.border.with-alpha(0.7);
+                        background: rgba(4, 7, 9, 0.5);
 
                         Rectangle {
                             x: 0;
                             y: 0;
                             width: 2px;
                             height: parent.height;
-                            background: Theme.faint;
+                            background: Theme.data-cyan.with-alpha(0.35);
                         }
 
                         VerticalLayout {
-                            padding-left: 12px;
-                            padding-right: 12px;
-                            padding-top: 9px;
-                            spacing: 2px;
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            padding-top: 3px;
+                            spacing: 0;
 
-                            HorizontalLayout {
-                                height: 18px;
-
-                                Text {
-                                    horizontal-stretch: 1;
-                                    text: root.queue-task;
-                                    color: Theme.muted;
-                                    font-family: Theme.ui;
-                                    font-size: 13px;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                }
-
-                                Text {
-                                    text: Tr.en ? "queued" : "排队";
-                                    color: Theme.muted;
-                                    font-family: Theme.mono;
-                                    font-size: 10px;
-                                    vertical-alignment: center;
-                                }
+                            Text {
+                                height: 13px;
+                                text: root.status-label + " · " + (Tr.en ? "engine" : "引擎") + " " + root.copilot-mode;
+                                color: Theme.ghost;
+                                font-family: Theme.data;
+                                font-size: 7px;
+                                vertical-alignment: center;
+                                overflow: elide;
                             }
 
                             Text {
-                                text: root.queue-note;
+                                height: 13px;
+                                text: Tr.en ? "engine · model ready" : "engine · 模型就绪";
                                 color: Theme.muted;
-                                font-family: Theme.mono;
-                                font-size: 10px;
+                                font-family: Theme.data;
+                                font-size: 7px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            Text {
+                                height: 13px;
+                                text: "workspace · " + (Tr.en ? "surfaces" : "窗口") + " " + root.detail;
+                                color: Theme.ghost;
+                                font-family: Theme.data;
+                                font-size: 7px;
+                                vertical-alignment: center;
+                                overflow: elide;
                             }
                         }
                     }
@@ -448,54 +1010,91 @@ export component Panel inherits Window {
             }
 
             Rectangle {
-                height: Theme.hairline;
-                background: Theme.faint;
+                height: 1px;
+                background: Theme.border;
             }
 
-            // 底部输入
+            // ── 输入行 ────────────────────────
             Rectangle {
-                height: 54px;
+                height: 42px;
                 background: transparent;
 
-                HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    spacing: 8px;
+                Rectangle {
+                    x: 0;
+                    y: 6px;
+                    width: parent.width;
+                    height: 32px;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    background: rgba(4, 7, 9, 0.85);
 
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        height: 34px;
-                        border-width: 1px;
-                        border-color: Theme.border;
-                        border-radius: Theme.radius-sm;
-                        background: rgba(21, 26, 34, 0.95);
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 6px;
+                        spacing: 8px;
 
-                        HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 10px;
-                            spacing: 6px;
+                        Text {
+                            text: "›";
+                            color: Theme.signal;
+                            font-family: Theme.data;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.query != ""
+                                ? root.query
+                                : (Tr.en ? "Give the copilot a task…" : "交给副驾一个任务…");
+                            color: root.query != "" ? Theme.fg : Theme.ghost;
+                            font-family: Theme.data;
+                            font-size: 9px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        Rectangle {
+                            width: 22px;
+                            height: 22px;
+                            border-width: 1px;
+                            border-color: Theme.line-hot;
 
                             Text {
-                                horizontal-stretch: 1;
-                                text: root.query != ""
-                                    ? root.query
-                                    : (Tr.en ? "Give the copilot a task…" : "交给副驾一个任务…");
-                                color: root.query != "" ? Theme.fg : Theme.muted;
-                                font-family: Theme.ui;
-                                font-size: 11px;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-
-                            Text {
-                                text: "◉";
+                                width: parent.width;
+                                height: parent.height;
+                                text: "▶";
                                 color: Theme.signal;
-                                font-family: Theme.mono;
-                                font-size: 12px;
+                                font-family: Theme.data;
+                                font-size: 8px;
+                                horizontal-alignment: center;
                                 vertical-alignment: center;
                             }
                         }
                     }
+                }
+            }
+
+            // ── 页脚 ──────────────────────────
+            HorizontalLayout {
+                height: 22px;
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.copilot-label + " · " + root.runtime;
+                    color: Theme.ghost;
+                    font-family: Theme.data;
+                    font-size: 7px;
+                    letter-spacing: 2px;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: root.model-state + " · " + root.agent-on;
+                    color: Theme.ghost;
+                    font-family: Theme.data;
+                    font-size: 7px;
+                    letter-spacing: 2px;
+                    vertical-alignment: center;
                 }
             }
         }

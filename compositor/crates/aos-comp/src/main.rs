@@ -72,8 +72,8 @@ fn main() -> anyhow::Result<()> {
         warn!(%error, "写入终端配色失败");
     }
     state.reload_wallpaper();
-    // 副驾默认常驻右上；Super+A 仍可切换，Child 句柄留在 state 里
-    launch::toggle_agent_panel(&mut state);
+    // 星图是主界面：启动时不拉起终端，也不常驻副驾坞；
+    // 终端走启动器/快捷键按需出现，副驾用 Super+A 或胶囊唤醒。
 
     // 空闲通知的定时器需要一个独立靠 AOS 状态分发的 calloop 循环，
     // 两个后端都在主循环里以零超时排空它。

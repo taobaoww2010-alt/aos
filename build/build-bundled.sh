@@ -26,6 +26,20 @@ sed -i -E "s|^pub const ISO_SHA: &str = \".*\";|pub const ISO_SHA: \&str = \"${s
 bash "$ROOT/build/build-writer.sh"
 
 off=$(stat -c%s "$EXE")
+total=$((off + size))
+
+# Windows 拒绝加载 ≥ 4 GiB 的 PE（CreateProcess 报 ERROR_BAD_EXE_FORMAT），
+# 超限的镜像不能追加进 EXE，改为「exe + iso 同目录」双文件分发，
+# 安装器通过 bundle::sidecar() 使用同目录镜像。
+if [ "$total" -ge $((4 * 1024 * 1024 * 1024)) ]; then
+  iso_name=$(basename "$ISO")
+  cp -f "$ISO" "$OUT/$iso_name"
+  cp -f "$EXE" "$OUT/aos-install-combo.exe"
+  ( cd "$OUT" && sha256sum aos-install-combo.exe "$iso_name" > aos-install-combo.sha256 && cat aos-install-combo.sha256 )
+  echo "镜像 $((size / 1024 / 1024 / 1024)) GiB 超过 PE 4 GiB 加载上限：已生成双文件包"
+  echo "分发 $OUT/aos-install-combo.exe + $OUT/$iso_name（放同一目录）"
+  exit 0
+fi
 
 {
   cat "$EXE"

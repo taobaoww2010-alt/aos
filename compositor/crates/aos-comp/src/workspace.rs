@@ -17,11 +17,18 @@ use crate::input::FocusTarget;
 /// 工作区数量（Super+1..9 与 Super+0，对应 Omarchy 的 10 个工作区）
 pub const WORKSPACE_COUNT: usize = 10;
 
+/// 浏览器工作区：窗口全屏，其余工作区都是右侧抽屉
+pub const BROWSER_WORKSPACE: usize = 1;
+
 /// 工作区切换动画时长（毫秒）
 pub const SWITCH_DURATION_MS: u128 = 220;
 
-/// 平铺区域四周留白
-const OUTER: i32 = 8;
+/// 平铺区域四周留白：按可用高度取 2.2%，10–28px
+///
+/// 留白让底层的知识库星图在窗口四周露出，桌面始终能看出星域层次。
+fn outer_margin(area: Rectangle<i32, Logical>) -> i32 {
+    ((area.size.h as f32 * 0.022).round() as i32).clamp(10, 28)
+}
 
 /// 窗口背后的客户端表面：原生 Wayland 或 XWayland
 #[derive(Clone)]
@@ -59,6 +66,8 @@ pub struct Window {
     pub quake: bool,
     /// 上一次下发的 configure 尺寸，用于避免重复 configure
     pub last_size: Option<Size<i32, Logical>>,
+    /// 抽屉收起：进程保留，布局与命中测试里都视为不可见
+    pub hidden: bool,
 }
 
 impl Window {
@@ -189,6 +198,7 @@ impl Workspace {
             fullscreen: false,
             quake: false,
             last_size: None,
+            hidden: false,
         });
         id
     }
@@ -235,7 +245,45 @@ impl Workspace {
     pub fn workspace_windows(&self, index: usize) -> impl Iterator<Item = &Window> {
         self.windows
             .iter()
-            .filter(move |window| window.workspace == index)
+            .filter(move |window| window.workspace == index && !window.hidden)
+    }
+
+    /// 该工作区是否有窗口（含已收起）
+    pub fn has_windows(&self, index: usize) -> bool {
+        self.windows.iter().any(|window| window.workspace == index)
+    }
+
+    /// 抽屉是否处于展开状态
+    pub fn drawer_open(&self, index: usize) -> bool {
+        self.windows
+            .iter()
+            .any(|window| window.workspace == index && !window.hidden)
+    }
+
+    /// 收起工作区里的窗口：保留进程，切回该工作区时自动展开
+    pub fn collapse(&mut self, index: usize) -> bool {
+        let mut changed = false;
+        for window in &mut self.windows {
+            if window.workspace == index && !window.hidden {
+                window.hidden = true;
+                window.last_size = None;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// 展开工作区里的窗口
+    pub fn expand(&mut self, index: usize) -> bool {
+        let mut changed = false;
+        for window in &mut self.windows {
+            if window.workspace == index && window.hidden {
+                window.hidden = false;
+                window.last_size = None;
+                changed = true;
+            }
+        }
+        changed
     }
 
     pub fn all(&self) -> impl Iterator<Item = &Window> {
@@ -401,13 +449,25 @@ impl Workspace {
             .collect();
         let mut result = Vec::new();
 
-        let inner: Rectangle<i32, Logical> = Rectangle::new(
-            Point::from((area.loc.x + OUTER, area.loc.y + OUTER)),
-            Size::from((
-                (area.size.w - OUTER * 2).max(1),
-                (area.size.h - OUTER * 2).max(1),
-            )),
-        );
+        // 浏览器工作区铺满可用区域（顶栏与底部键盘之间），真正全屏；
+        // 其余工作区是右侧抽屉：贴右滑出，左侧留给星图。
+        let inner: Rectangle<i32, Logical> = if index == BROWSER_WORKSPACE {
+            area
+        } else {
+            let outer = outer_margin(area);
+            let panel: Rectangle<i32, Logical> = Rectangle::new(
+                Point::<i32, Logical>::from((area.loc.x + outer, area.loc.y + outer)),
+                Size::<i32, Logical>::from((
+                    (area.size.w - outer * 2).max(1),
+                    (area.size.h - outer * 2).max(1),
+                )),
+            );
+            let width = (panel.size.w as f32 * 0.40).clamp(360.0, 680.0).round() as i32;
+            Rectangle::new(
+                Point::<i32, Logical>::from((panel.loc.x + panel.size.w - width, panel.loc.y)),
+                Size::<i32, Logical>::from((width, panel.size.h)),
+            )
+        };
 
         // 主桌面不切分：每个平铺窗口独占整屏，按聚焦顺序叠放（最近聚焦在最上）。
         // 需要并排查看时用浮动层（Super+T）或分到不同工作区。

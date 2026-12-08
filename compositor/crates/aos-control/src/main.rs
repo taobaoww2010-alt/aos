@@ -721,16 +721,38 @@ impl ControlApp {
             return ShellAction::Exit;
         }
 
-        // 密码输入时不抢占数字键
-        if !self.password_prompt {
-            if let Some(text) = text {
-                if let Some(ch) = text.chars().next() {
-                    if ('1'..='7').contains(&ch) {
-                        ui.set_tab(ch as i32 - '1' as i32);
+        // 密码弹层打开时键盘归它所有：Shell 只把按键交给 on_key，
+        // Slint 的 TextInput 收不到事件，必须在这里手动回写 password 属性，
+        // 否则输入框敲什么都进不去。
+        if self.password_prompt {
+            match keysym {
+                Keysym::Return | Keysym::KP_Enter => {
+                    let password = ui.get_password().to_string();
+                    if !password.is_empty() {
+                        self.password_prompt = false;
+                        ui.invoke_wifi_connect(self.pending_ssid.clone().into(), password.into());
+                    }
+                }
+                Keysym::BackSpace => {
+                    let mut password = ui.get_password().to_string();
+                    if password.pop().is_some() {
+                        ui.set_password(password.into());
+                    }
+                }
+                _ => {
+                    if let Some(text) = text {
+                        let text: String = text.chars().filter(|ch| !ch.is_control()).collect();
+                        if !text.is_empty() {
+                            let mut password = ui.get_password().to_string();
+                            password.push_str(&text);
+                            ui.set_password(password.into());
+                        }
                     }
                 }
             }
+            return ShellAction::Continue;
         }
+
         ShellAction::Continue
     }
 }

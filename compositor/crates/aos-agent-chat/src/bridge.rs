@@ -25,6 +25,8 @@ pub struct BridgeState {
     totals_cost: f64,
     /// 当前提示词，用于 CopilotState
     pub prompt: String,
+    /// 当前提示词全文，用于把「问题 → 回答」沉淀成知识
+    pub question: String,
     pub busy: bool,
     pub just_idled: bool,
     /// 用户暂停/接管：抑制 abort 之后的 idle/busy 回写，避免状态被覆盖
@@ -41,6 +43,7 @@ impl BridgeState {
     /// 开始一条新提示词
     pub fn note_prompt(&mut self, text: &str) {
         self.prompt = text.chars().take(60).collect();
+        self.question = text.chars().take(2000).collect();
         self.busy = true;
         self.just_idled = false;
         self.paused = false;
@@ -53,6 +56,11 @@ impl BridgeState {
             cost: self.totals_cost,
             sessions: self.sessions,
         }
+    }
+
+    /// 引擎累计花费（美元口径），预算账本按增量累加
+    pub fn cost(&self) -> f64 {
+        self.totals_cost
     }
 
     /// 事件是否属于当前会话

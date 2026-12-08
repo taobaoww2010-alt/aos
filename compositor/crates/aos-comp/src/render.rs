@@ -3,17 +3,19 @@
 //! 层叠顺序（自下而上）：背景 → 当前工作区窗口 → layer surface（顶栏 / overlay）→ 光标。
 //! 有 buffer age 的后端只提交变化区域；光标由 winit 后端自己绘制。
 
+use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
 use smithay::backend::renderer::element::solid::SolidColorRenderElement;
 use smithay::backend::renderer::element::surface::{
     render_elements_from_surface_tree, WaylandSurfaceRenderElement,
 };
-use smithay::backend::renderer::element::Kind;
+use smithay::backend::renderer::element::texture::TextureRenderElement;
+use smithay::backend::renderer::element::{Id, Kind};
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
 use smithay::backend::renderer::utils::draw_render_elements;
 use smithay::backend::renderer::{
-    Bind, Color32F, Frame, ImportAll, ImportMem, Offscreen, Renderer, RendererSuper,
+    Bind, Color32F, Frame, Offscreen, Renderer, RendererSuper,
 };
 use smithay::input::pointer::{CursorImageStatus, CursorImageSurfaceData};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -21,16 +23,19 @@ use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Size, Transfor
 use smithay::wayland::compositor::{
     with_states, with_surface_tree_downward, SurfaceAttributes, TraversalAction,
 };
+use smithay::wayland::shell::wlr_layer::Layer;
 
 use crate::input::usable_area;
+use crate::scale::DisplayMode;
 use crate::state::{AosState, LAYER_ORDER};
 
-// 一帧里可能出现的渲染元素：Wayland surface、纯色遮罩与壁纸
+// 一帧里可能出现的渲染元素：Wayland surface、纯色遮罩、壁纸与镜像纹理
 smithay::render_elements! {
-    pub OutputRenderElement<R> where R: ImportAll + ImportMem;
-    Surface = WaylandSurfaceRenderElement<R>,
+    pub OutputRenderElement<=GlesRenderer>;
+    Surface = WaylandSurfaceRenderElement<GlesRenderer>,
     Solid = SolidColorRenderElement,
-    Memory = MemoryRenderBufferRenderElement<R>,
+    Memory = MemoryRenderBufferRenderElement<GlesRenderer>,
+    Texture = TextureRenderElement<GlesTexture>,
 }
 
 /// 空闲调暗遮罩：半透明黑，覆盖整个输出
@@ -114,6 +119,9 @@ pub fn render<'buffer>(
 ///
 /// DRM 后端没有可直接借用的扫描缓冲，这里新建一个离屏纹理渲染同样的内容，
 /// 再交给 `screencopy::service` 写入客户端缓冲。
+///
+/// `size` 必须是**物理像素**：元素按输出缩放绘制，纹理若只按逻辑尺寸创建，
+/// 右半边与下半屏会直接落在纹理之外（表现为截图只有左上角一块）。
 pub(crate) fn render_offscreen(
     state: &mut AosState,
     renderer: &mut GlesRenderer,
@@ -145,6 +153,14 @@ pub(crate) fn render_offscreen(
     Ok(())
 }
 
+/// 会镜像到第二屏的层：星图背景与顶栏 / 侧轨 / 底栏
+///
+/// overlay 层（启动器、通知、面板、文件抽屉）只属于主屏，避免同一份弹层
+/// 在多块屏上重复出现、抢占输入。
+pub(crate) fn mirrored_layer(layer: Layer) -> bool {
+    matches!(layer, Layer::Background | Layer::Bottom | Layer::Top)
+}
+
 /// 收集某个输出的渲染元素
 ///
 /// 窗口与 layer 用虚拟桌面坐标摆放，这里统一减去输出原点，得到输出内的局部坐标。
@@ -153,9 +169,23 @@ pub(crate) fn collect_elements(
     renderer: &mut GlesRenderer,
     output: &str,
     viewport: Point<i32, Logical>,
-) -> Vec<OutputRenderElement<GlesRenderer>> {
+) -> Vec<OutputRenderElement> {
     let mut elements = Vec::new();
     let scale = output_scale(state, output);
+    // 第二屏镜像主屏的顶栏与星图；overlay（启动器 / 通知 / 抽屉）只在主屏出现
+    let primary = state.primary_name();
+    let primary_viewport = primary
+        .as_deref()
+        .and_then(|name| state.output_rect(name))
+        .map(|rect| rect.loc);
+    let mirror = primary.as_deref() != Some(output);
+
+    // 镜像模式下整屏只有一张主屏画面；锁定时仍走各自的锁屏 surface
+    if mirror && !state.locked {
+        if let Some(element) = mirror_element(state, renderer, output) {
+            return vec![element];
+        }
+    }
 
     // 锁定时只渲染锁屏 surface，锁屏以下内容既不绘制也不收 frame callback
     if state.locked {
@@ -202,6 +232,47 @@ pub(crate) fn collect_elements(
         }
     }
 
+    // Background 层（知识库星图）铺在壁纸之上、窗口之下
+    //
+    // 第二屏没有自己的星图实例，直接把主屏那张投过去：位置按主屏左上角换算，
+    // 这样两块屏的星域对齐，视觉上像同一套桌面延伸到第二块屏。
+    for entry in state
+        .layer_surfaces
+        .iter()
+        .filter(|entry| entry.layer == Layer::Background)
+    {
+        let surface = &entry.surface;
+        let origin = state.layer_origin(surface);
+        let bound = state.layer_output(surface);
+        let local = if bound.as_deref() == Some(output) {
+            Some((origin.x - viewport.x, origin.y - viewport.y))
+        } else if let (true, Some(primary_viewport)) =
+            (mirror && bound.as_deref() == primary.as_deref(), primary_viewport)
+        {
+            Some((
+                origin.x - primary_viewport.x,
+                origin.y - primary_viewport.y,
+            ))
+        } else {
+            None
+        };
+        let Some((x, y)) = local else {
+            continue;
+        };
+        elements.extend(
+            render_elements_from_surface_tree(
+                renderer,
+                surface.wl_surface(),
+                physical((x, y), scale),
+                scale,
+                1.0,
+                Kind::Unspecified,
+            )
+            .into_iter()
+            .map(OutputRenderElement::Surface),
+        );
+    }
+
     for (window, rect) in arranged_windows(state, output) {
         push_window(&mut elements, renderer, &window, rect, viewport, scale);
     }
@@ -232,21 +303,46 @@ pub(crate) fn collect_elements(
         );
     }
 
-    // layer surface 覆盖在窗口之上；按层序与 anchor 位置合成
+    // layer surface 覆盖在窗口之上；Background 已在窗口之前单独绘制
     for layer in LAYER_ORDER {
+        if layer == Layer::Background {
+            continue;
+        }
         for entry in state
             .layer_surfaces
             .iter()
             .filter(|entry| entry.layer == layer)
-            .filter(|entry| state.layer_output(&entry.surface).as_deref() == Some(output))
         {
             let surface = &entry.surface;
             let origin = state.layer_origin(surface);
+            let bound = state.layer_output(surface);
+            let local = if bound.as_deref() == Some(output) {
+                Some((origin.x - viewport.x, origin.y - viewport.y))
+            } else if let (true, Some(primary_viewport), true) = (
+                mirror,
+                primary_viewport,
+                mirrored_layer(layer),
+            ) {
+                if bound.as_deref() != primary.as_deref() {
+                    None
+                } else {
+                    // 主屏的顶栏 / 侧轨 / 底部栏按主屏左上角平移到本屏
+                    Some((
+                        origin.x - primary_viewport.x,
+                        origin.y - primary_viewport.y,
+                    ))
+                }
+            } else {
+                None
+            };
+            let Some((x, y)) = local else {
+                continue;
+            };
             elements.extend(
                 render_elements_from_surface_tree(
                     renderer,
                     surface.wl_surface(),
-                    physical((origin.x - viewport.x, origin.y - viewport.y), scale),
+                    physical((x, y), scale),
                     scale,
                     1.0,
                     Kind::Unspecified,
@@ -308,6 +404,147 @@ pub(crate) fn collect_elements(
     elements
 }
 
+/// 把主屏整帧渲染进镜像纹理
+///
+/// 镜像模式下第二屏不重新收集元素，而是直接复用主屏这张图：先把主屏完整渲染到
+/// 一张离屏纹理，第二输出只画缩放后的纹理。这样弹层、工作区动画、输入法候选窗
+/// 与光标都和主屏完全一致，不必为第二屏逐元素换算位置。
+pub(crate) fn update_mirror_texture(
+    state: &mut AosState,
+    renderer: &mut GlesRenderer,
+) -> anyhow::Result<()> {
+    if state.display_mode != DisplayMode::Mirror || state.locked || state.outputs.len() < 2 {
+        return Ok(());
+    }
+    let Some(primary) = state.primary_name() else {
+        return Ok(());
+    };
+    let Some(rect) = state.output_rect(&primary) else {
+        return Ok(());
+    };
+    let size = physical_size(rect.size, output_scale(state, &primary));
+    if size.w <= 0 || size.h <= 0 {
+        return Ok(());
+    }
+
+    // 主屏分辨率或缩放变化后旧纹理尺寸不再匹配，重建一次
+    let stale = state
+        .mirror_texture
+        .as_ref()
+        .map(|(_, current)| *current != size)
+        .unwrap_or(true);
+    if stale {
+        let texture = renderer
+            .create_buffer(Fourcc::Argb8888, Size::from((size.w, size.h)))
+            .map_err(|error| anyhow::anyhow!("创建镜像缓冲失败：{error}"))?;
+        state.mirror_texture = Some((texture, size));
+    }
+
+    // 渲染期间把纹理取出来单独借用，结束后无论成败都放回复用
+    let Some((mut texture, _)) = state.mirror_texture.take() else {
+        return Ok(());
+    };
+    let result = render_into_mirror(state, renderer, &primary, rect.loc, &mut texture, size);
+    state.mirror_texture = Some((texture, size));
+    result
+}
+
+/// 用主屏的元素集合填充镜像纹理
+fn render_into_mirror(
+    state: &mut AosState,
+    renderer: &mut GlesRenderer,
+    output: &str,
+    viewport: Point<i32, Logical>,
+    texture: &mut GlesTexture,
+    size: Size<i32, Physical>,
+) -> anyhow::Result<()> {
+    let elements = collect_elements(state, renderer, output, viewport);
+    let scale = output_scale(state, output);
+    let background = background(state);
+    let full = Rectangle::from_size(size);
+    let mut framebuffer = renderer
+        .bind(texture)
+        .map_err(|error| anyhow::anyhow!("绑定镜像缓冲失败：{error}"))?;
+    {
+        let mut frame = renderer.render(&mut framebuffer, size, Transform::Normal)?;
+        frame.clear(background, &[full])?;
+        draw_render_elements(&mut frame, scale, &elements, &[full])?;
+        let _ = frame.finish()?;
+    }
+    Ok(())
+}
+
+/// 第二屏的镜像元素：把主屏纹理等比缩放并居中
+///
+/// 两块屏分辨率通常不同，直接拉伸会变形，因此取较小的缩放比、两侧留边。
+/// 元素位置是物理像素，尺寸按第二屏自己的缩放倍数换算。
+fn mirror_element(
+    state: &AosState,
+    renderer: &GlesRenderer,
+    output: &str,
+) -> Option<OutputRenderElement> {
+    if state.display_mode != DisplayMode::Mirror {
+        return None;
+    }
+    let (texture, src_size) = state.mirror_texture.as_ref()?;
+    let entry = state.outputs.iter().find(|entry| entry.name == output)?;
+    let target = entry.output.current_mode()?.size;
+    let (draw_size, offset) = fit_to(*src_size, target);
+
+    let scale = entry.scale.max(1.0);
+    let logical_size = Size::<i32, Logical>::from((
+        (draw_size.w as f64 / scale).round() as i32,
+        (draw_size.h as f64 / scale).round() as i32,
+    ));
+    let src = Rectangle::from_size(Size::from((src_size.w as f64, src_size.h as f64)));
+    Some(OutputRenderElement::Texture(
+        TextureRenderElement::from_static_texture(
+            Id::new(),
+            renderer.context_id(),
+            Point::from((offset.x as f64, offset.y as f64)),
+            texture.clone(),
+            1,
+            Transform::Normal,
+            None,
+            Some(src),
+            Some(logical_size),
+            None,
+            Kind::Unspecified,
+        ),
+    ))
+}
+
+/// 源画面等比缩放到目标尺寸并居中
+///
+/// 返回绘制尺寸与左上角偏移；缩放比取宽高两个方向中较小的一个，保证画面完整。
+pub(crate) fn fit_to(
+    src: Size<i32, Physical>,
+    dst: Size<i32, Physical>,
+) -> (Size<i32, Physical>, Point<i32, Physical>) {
+    let scale = (dst.w as f64 / src.w.max(1) as f64).min(dst.h as f64 / src.h.max(1) as f64);
+    let scaled = Size::<i32, Physical>::from((
+        (src.w as f64 * scale).round().max(1.0) as i32,
+        (src.h as f64 * scale).round().max(1.0) as i32,
+    ));
+    let offset = Point::<i32, Physical>::from((
+        (dst.w - scaled.w) / 2,
+        (dst.h - scaled.h) / 2,
+    ));
+    (scaled, offset)
+}
+
+/// 逻辑尺寸换算成物理像素
+///
+/// `OutputEntry::size()` / `output_rect()` 给的都是逻辑坐标，离屏缓冲与回读接口
+/// 要物理像素，换算只在这里做一次，避免调用方各自四舍五入。
+pub(crate) fn physical_size(size: Size<i32, Logical>, scale: f64) -> Size<i32, Physical> {
+    let scale = scale.max(1.0);
+    Size::from((
+        (size.w as f64 * scale).round() as i32,
+        (size.h as f64 * scale).round() as i32,
+    ))
+}
+
 /// 输出的缩放倍数
 pub(crate) fn output_scale(state: &AosState, output: &str) -> f64 {
     state
@@ -328,7 +565,7 @@ fn cursor_element(
     output: &str,
     viewport: Point<i32, Logical>,
     scale: f64,
-) -> Option<OutputRenderElement<GlesRenderer>> {
+) -> Option<OutputRenderElement> {
     if state.locked {
         return None;
     }
@@ -380,7 +617,7 @@ fn builtin_cursor(
     renderer: &mut GlesRenderer,
     local: Point<f64, Logical>,
     scale: f64,
-) -> Option<OutputRenderElement<GlesRenderer>> {
+) -> Option<OutputRenderElement> {
     let buffer = state.cursor_buffer.as_ref()?;
     MemoryRenderBufferRenderElement::from_buffer(
         renderer,
@@ -445,8 +682,14 @@ fn physical(local: (i32, i32), scale: f64) -> (i32, i32) {
 }
 
 /// 把一个窗口的 surface 树加入渲染元素
+/// 窗口合成不透明度
+///
+/// 知识库星图铺在窗口之下，窗口用略低于 1 的 alpha 合成，星域会以
+/// 极淡的层次透出来，同时保证文字对比度不受影响。
+const WINDOW_ALPHA: f32 = 0.88;
+
 fn push_window(
-    elements: &mut Vec<OutputRenderElement<GlesRenderer>>,
+    elements: &mut Vec<OutputRenderElement>,
     renderer: &mut GlesRenderer,
     window: &crate::workspace::Window,
     rect: Rectangle<i32, Logical>,
@@ -459,7 +702,11 @@ fn push_window(
             window.wl_surface(),
             physical((rect.loc.x - viewport.x, rect.loc.y - viewport.y), scale),
             scale,
-            1.0,
+            if window.workspace == crate::workspace::BROWSER_WORKSPACE {
+                1.0
+            } else {
+                WINDOW_ALPHA
+            },
             Kind::Unspecified,
         )
         .into_iter()
@@ -513,4 +760,68 @@ fn send_frames_surface_tree(surface: &WlSurface, time: u32) {
         },
         |_, _, &()| true,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 离屏缓冲必须是物理像素：2560×1600 面板在 2 倍下逻辑尺寸只有 1280×800
+    #[test]
+    fn offscreen_size_uses_physical_pixels() {
+        assert_eq!(
+            physical_size(Size::from((1280, 800)), 2.0),
+            Size::from((2560, 1600))
+        );
+        assert_eq!(
+            physical_size(Size::from((1280, 800)), 1.0),
+            Size::from((1280, 800))
+        );
+        // 缩放缺省时按 1 倍处理，避免出现 0 尺寸缓冲
+        assert_eq!(
+            physical_size(Size::from((2560, 1600)), 0.0),
+            Size::from((2560, 1600))
+        );
+    }
+
+    /// 等比缩放：内屏 1920×1200 投到 1280×1024，宽度受限、上下留边
+    #[test]
+    fn mirror_fit_letterboxes_wide_source() {
+        assert_eq!(
+            fit_to(Size::from((1920, 1200)), Size::from((1280, 1024))),
+            (
+                Size::from((1280, 800)),
+                Point::from((0, (1024 - 800) / 2))
+            )
+        );
+    }
+
+    /// 目标更宽时按高度受限，左右留边
+    #[test]
+    fn mirror_fit_pillarboxes_tall_source() {
+        assert_eq!(
+            fit_to(Size::from((1000, 2000)), Size::from((1920, 1080))),
+            (
+                Size::from((540, 1080)),
+                Point::from(((1920 - 540) / 2, 0))
+            )
+        );
+    }
+
+    /// 分辨率一致时不缩放、不偏移
+    #[test]
+    fn mirror_fit_keeps_same_size() {
+        assert_eq!(
+            fit_to(Size::from((2560, 1600)), Size::from((2560, 1600))),
+            (Size::from((2560, 1600)), Point::from((0, 0)))
+        );
+    }
+
+    /// 源尺寸为 0 时不除零，至少给 1px
+    #[test]
+    fn mirror_fit_survives_empty_source() {
+        let (size, offset) = fit_to(Size::from((0, 0)), Size::from((800, 600)));
+        assert_eq!(size, Size::from((1, 1)));
+        assert_eq!(offset, Point::from(((800 - 1) / 2, (600 - 1) / 2)));
+    }
 }

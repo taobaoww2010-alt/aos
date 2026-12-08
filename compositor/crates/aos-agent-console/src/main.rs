@@ -54,6 +54,7 @@ struct ConsoleApp {
 
     preset: String,
     model_provider: String,
+    model_base: String,
     model_id: String,
     model_state: String,
     model_detail: String,
@@ -72,7 +73,12 @@ impl ConsoleApp {
             wired: false,
             lang: i18n::current(),
             dirty: true,
-            tab: 0,
+            // 面板「模型」行可带初始页参数（AOS_CONSOLE_TAB=2 直接进模型连接页）
+            tab: std::env::var("AOS_CONSOLE_TAB")
+                .ok()
+                .and_then(|value| value.parse::<i32>().ok())
+                .filter(|tab| (0..3).contains(tab))
+                .unwrap_or(0),
             messages: Vec::new(),
             selected: 0,
             stream_id: None,
@@ -82,8 +88,9 @@ impl ConsoleApp {
             detail: String::new(),
             usage: (0, 0, 0.0, 0),
             closing: false,
-            preset: "opencode-free".to_string(),
+            preset: "openai-compatible".to_string(),
             model_provider: String::new(),
+            model_base: String::new(),
             model_id: String::new(),
             model_state: "missing".to_string(),
             model_detail: String::new(),
@@ -165,6 +172,7 @@ impl ConsoleApp {
         if self.fill_form {
             self.fill_form = false;
             ui.set_model_provider(self.model_provider.clone().into());
+            ui.set_model_base(self.model_base.clone().into());
             ui.set_model_id(self.model_id.clone().into());
             ui.set_preset(self.preset.clone().into());
         }
@@ -321,7 +329,7 @@ impl ConsoleApp {
             }
             "openai-compatible" => {
                 if self.model_provider.is_empty() || self.model_provider == "opencode" {
-                    self.model_provider = "aos".to_string();
+                    self.model_provider = "aos-local".to_string();
                 }
             }
             "anthropic" => {
@@ -438,14 +446,17 @@ impl ConsoleApp {
                 Event::AgentModel {
                     provider,
                     model,
+                    base_url,
                     state,
                     detail,
                 } => {
                     self.model_state = state.clone();
                     self.model_detail = detail;
-                    if !provider.is_empty() && !model.is_empty() {
+                    // saving 阶段回报的是旧设置，不能覆盖用户正在编辑的表单
+                    if state != "saving" && !provider.is_empty() && !model.is_empty() {
                         self.model_provider = provider;
                         self.model_id = model;
+                        self.model_base = base_url;
                         self.fill_form = true;
                     }
                     dirty = true;
@@ -462,6 +473,11 @@ impl ConsoleApp {
     fn on_key(&mut self, ui: &Console, keysym: Keysym, modifiers: Modifiers) -> ShellAction {
         match keysym {
             Keysym::Escape => ShellAction::Exit,
+            // 模型页键盘保存：Ctrl+S（AOS 以键盘操作为主，按钮不一定能点到）
+            Keysym::S | Keysym::s if modifiers.ctrl && self.tab == 2 => {
+                self.model_request(ui, true);
+                ShellAction::Continue
+            }
             Keysym::Return | Keysym::KP_Enter => {
                 if self.tab == 0 {
                     self.submit(ui);

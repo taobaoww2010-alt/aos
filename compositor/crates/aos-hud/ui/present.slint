@@ -1,0 +1,450 @@
+// AI 呈现位：右半屏（文件 / 媒体）
+//
+// 由 Agent 通过 aos-show 打开，只负责“展示”不做资源管理：
+// 顶部是 AI 的交付结论，中间是同目录候选，主体是内容本身，底部是接管动作。
+// 宽度由合成器按屏宽一半下发（layer 独占区），这里只填满父容器。
+
+import { Theme, Tr } from "../../aos-shell-kit/ui/theme.slint";
+
+export { Theme, Tr }
+
+export component HudPresent inherits Window {
+    // 文件 / 媒体
+    in property <string> kind-label: "文件";
+    // AI 的原始请求，例如「上周那份合同」
+    in property <string> task: "";
+    // 当前路径（半屏底部常驻显示）
+    in property <string> path-text: "";
+    // 「同目录 12 项 · 第 3 项」
+    in property <string> count-text: "";
+    // 同目录候选（文件名）
+    in property <[string]> chips: [];
+    in property <int> selected: 0;
+    // 内容标题与元信息
+    in property <string> doc-title: "";
+    in property <string> meta: "";
+    // empty | text | image | media | unsupported
+    in property <string> preview-mode: "empty";
+    in property <string> body: "";
+    in property <image> picture;
+    in property <string> hint: "";
+    // 坞内播放：video=已有解码帧，playing=正在播放
+    in property <image> frame;
+    in-out property <bool> video: false;
+    in-out property <bool> playing: false;
+
+    callback pick(int);
+    callback dismiss();
+    callback open-external();
+    callback play();
+    callback fullscreen();
+
+    background: transparent;
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: Theme.bg;
+        border-color: Theme.border;
+        border-width: 1px;
+
+        // ── 标题条：类型 + AI 已交付 + 关闭 ──
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: 40px;
+            background: Theme.panel;
+
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: 2px;
+                height: parent.height;
+                background: Theme.accent;
+            }
+
+            Text {
+                x: 14px;
+                y: 0;
+                width: 120px;
+                height: parent.height;
+                text: root.kind-label;
+                color: Theme.fg;
+                font-family: Theme.display;
+                font-size: 13px;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                x: 56px;
+                y: (parent.height - 18px) / 2;
+                width: 66px;
+                height: 18px;
+                background: Theme.success.with-alpha(0.10);
+                border-color: Theme.success.with-alpha(0.35);
+                border-width: 1px;
+
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: Tr.en ? "AI DELIVERED" : "AI 已交付";
+                    color: Theme.success;
+                    font-family: Theme.mono;
+                    font-size: 9px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            Text {
+                x: 14px + 42px + 72px;
+                y: 0;
+                width: parent.width - 220px;
+                height: parent.height;
+                text: root.task;
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 10px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Rectangle {
+                x: parent.width - 34px;
+                y: 8px;
+                width: 24px;
+                height: 24px;
+                background: close-icon.pressed ? Theme.panel-raised : transparent;
+
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: "✕";
+                    color: close-icon.has-hover ? Theme.fg : Theme.muted;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                close-icon := TouchArea {
+                    clicked => { root.dismiss(); }
+                }
+            }
+        }
+
+        // ── 路径条：常驻显示当前目录 ──
+        Rectangle {
+            x: 0;
+            y: 40px;
+            width: parent.width;
+            height: 30px;
+            background: Theme.panel.with-alpha(0.6);
+            border-color: Theme.border;
+            border-width: 1px;
+
+            Text {
+                x: 14px;
+                y: 0;
+                width: 28px;
+                height: parent.height;
+                text: Tr.en ? "PATH" : "路径";
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 9px;
+                vertical-alignment: center;
+            }
+
+            Text {
+                x: 48px;
+                y: 0;
+                width: parent.width - 200px;
+                height: parent.height;
+                text: root.path-text;
+                color: Theme.fg;
+                font-family: Theme.mono;
+                font-size: 10px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Text {
+                x: parent.width - 150px;
+                y: 0;
+                width: 136px;
+                height: parent.height;
+                text: root.count-text;
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 9px;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+
+        // ── 同目录候选 ──
+        Rectangle {
+            x: 0;
+            y: 70px;
+            width: parent.width;
+            height: 36px;
+            background: Theme.bg;
+            border-color: Theme.border;
+            border-width: 1px;
+
+            Rectangle {
+                x: 12px;
+                y: 6px;
+                width: parent.width - 24px;
+                height: parent.height - 12px;
+                background: transparent;
+
+                HorizontalLayout {
+                    spacing: 6px;
+
+                    for chip[idx] in root.chips : Rectangle {
+                        width: 96px;
+                        height: 22px;
+                        background: idx == root.selected ? Theme.accent.with-alpha(0.12) : Theme.panel-raised;
+                        border-color: idx == root.selected ? Theme.accent.with-alpha(0.55) : Theme.border;
+                        border-width: 1px;
+
+                        Text {
+                            width: parent.width - 12px;
+                            height: parent.height;
+                            text: chip;
+                            color: idx == root.selected ? Theme.fg : Theme.muted;
+                            font-family: Theme.mono;
+                            font-size: 9px;
+                            vertical-alignment: center;
+                            horizontal-alignment: center;
+                            overflow: elide;
+                        }
+
+                        TouchArea {
+                            clicked => { root.pick(idx); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── 内容本体 ──
+        Rectangle {
+            x: 0;
+            y: 106px;
+            width: parent.width;
+            height: parent.height - 106px - 40px;
+            background: Theme.bg;
+            clip: true;
+
+            // 图片
+            if root.preview-mode == "image" : Image {
+                x: 12px;
+                y: 12px;
+                width: parent.width - 24px;
+                height: parent.height - 24px;
+                source: root.picture;
+                image-fit: contain;
+            }
+
+            // 文本
+            if root.preview-mode == "text" : Flickable {
+                x: 16px;
+                y: 10px;
+                width: parent.width - 32px;
+                height: parent.height - 20px;
+                content-width: self.width;
+                content-height: body-text.preferred-height;
+                interactive: true;
+
+                body-text := Text {
+                    width: parent.width;
+                    text: root.body;
+                    color: Theme.fg;
+                    font-family: Theme.mono;
+                    font-size: 10px;
+                    wrap: word-wrap;
+                }
+            }
+
+            // 媒体：坞内直接播放（按坞宽缩放，黑边补齐）
+            if root.preview-mode == "media" : Rectangle {
+                width: parent.width;
+                height: parent.height;
+                background: black;
+
+                // 解码帧
+                Image {
+                    visible: root.video;
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.frame;
+                    image-fit: contain;
+                }
+
+                // 未播放 / 已暂停时盖一层播放键
+                if !root.video || !root.playing : Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    background: transparent;
+
+                    Rectangle {
+                        x: (parent.width - 56px) / 2;
+                        y: (parent.height - 56px) / 2 - 16px;
+                        width: 56px;
+                        height: 56px;
+                        border-radius: 28px;
+                        background: Theme.accent.with-alpha(0.14);
+                        border-color: Theme.accent.with-alpha(0.5);
+                        border-width: 1px;
+
+                        Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: root.video ? "⏸" : "▶";
+                            color: Theme.accent;
+                            font-size: 18px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Text {
+                        x: 0;
+                        y: (parent.height + 56px) / 2 + 2px;
+                        width: parent.width;
+                        height: 20px;
+                        text: root.playing ? (Tr.en ? "PAUSED" : "已暂停") : (Tr.en ? "PLAY HERE" : "在坞内播放");
+                        color: Theme.muted;
+                        font-family: Theme.mono;
+                        font-size: 10px;
+                        horizontal-alignment: center;
+                    }
+                }
+
+                // 整个画面可点：播放 / 暂停
+                TouchArea {
+                    clicked => { root.play(); }
+                }
+            }
+
+            // 空 / 不支持
+            if root.preview-mode == "empty" || root.preview-mode == "unsupported" : Text {
+                x: 24px;
+                y: 0;
+                width: parent.width - 48px;
+                height: parent.height;
+                text: root.hint;
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 11px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        // ── 底部：元信息 + 接管动作 ──
+        Rectangle {
+            x: 0;
+            y: parent.height - 40px;
+            width: parent.width;
+            height: 40px;
+            background: Theme.panel;
+            border-color: Theme.border;
+            border-width: 1px;
+
+            Text {
+                x: 14px;
+                y: 0;
+                width: parent.width - (root.preview-mode == "media" ? 316px : 220px);
+                height: parent.height;
+                text: root.doc-title + "   " + root.meta;
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 9px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            // 全屏观看（仅媒体）
+            if root.preview-mode == "media" : Rectangle {
+                x: parent.width - 294px;
+                y: 9px;
+                width: 92px;
+                height: 22px;
+                background: full-hit.has-hover ? Theme.panel-raised : transparent;
+                border-color: Theme.border;
+                border-width: 1px;
+
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: Tr.en ? "FULLSCREEN" : "全屏";
+                    color: Theme.fg;
+                    font-family: Theme.mono;
+                    font-size: 9px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                full-hit := TouchArea {
+                    clicked => { root.fullscreen(); }
+                }
+            }
+
+            Rectangle {
+                x: parent.width - 196px;
+                y: 9px;
+                width: 92px;
+                height: 22px;
+                background: open-hit.has-hover ? Theme.panel-raised : transparent;
+                border-color: Theme.border;
+                border-width: 1px;
+
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: Tr.en ? "OPEN" : "打开";
+                    color: Theme.fg;
+                    font-family: Theme.mono;
+                    font-size: 9px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                open-hit := TouchArea {
+                    clicked => { root.open-external(); }
+                }
+            }
+
+            Rectangle {
+                x: parent.width - 98px;
+                y: 9px;
+                width: 84px;
+                height: 22px;
+                background: close-hit.has-hover ? Theme.panel-raised : transparent;
+                border-color: Theme.border;
+                border-width: 1px;
+
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: Tr.en ? "CLOSE" : "收起";
+                    color: Theme.muted;
+                    font-family: Theme.mono;
+                    font-size: 9px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                close-hit := TouchArea {
+                    clicked => { root.dismiss(); }
+                }
+            }
+        }
+    }
+}

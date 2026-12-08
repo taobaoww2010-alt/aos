@@ -5,6 +5,8 @@ members = [
     "crates/aos-shell-kit",
     "crates/aos-comp",
     "crates/aos-shell-bar",
+    "crates/aos-starmap",
+    "crates/aos-voiced",
     "crates/aos-launcher",
     "crates/aos-notifyd",
     "crates/aos-lock",
@@ -26,6 +28,7 @@ members = [
     "crates/aos-theme",
     "crates/aos-welcome",
     "crates/aos-glance",
+    "crates/aos-show",
 ]
 
 [workspace.package]

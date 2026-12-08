@@ -1,6 +1,7 @@
-// AOS 通知卡片
+// AOS 通知卡片（DECK-02 v3）
 //
 // 右上角纵向排列，支持图标、动作按钮、同应用折叠与关闭。
+// 视觉按 v3 卡片结构重绘：左侧强调条 → 首行应用名/折叠数/关闭 → 标题 → 正文 → 动作。
 // 窗口只覆盖右上角区域并接收指针，卡片以外没有可点击内容。
 
 import { Theme, Tr } from "../../aos-shell-kit/ui/theme.slint";
@@ -23,21 +24,23 @@ export struct Notice {
     actions: [NoticeAction],
 }
 
+// v3 按钮：透明底 + 发丝描边，首个动作是主操作
 component ActionButton inherits Rectangle {
     in property <string> caption: "";
+    in property <bool> primary: false;
     callback activated();
 
     height: 24px;
-    width: caption-text.preferred-width + 22px;
-    background: Theme.bg.with-alpha(0.7);
+    width: caption-text.preferred-width + 24px;
+    background: root.primary ? Theme.accent.with-alpha(0.10) : transparent;
     border-width: 1px;
-    border-color: Theme.accent-dim;
+    border-color: root.primary ? Theme.line-hot : Theme.border;
 
     caption-text := Text {
         text: root.caption;
-        color: Theme.accent;
+        color: root.primary ? Theme.accent : Theme.muted;
         font-family: Theme.mono;
-        font-size: 10px;
+        font-size: 9px;
         letter-spacing: 1px;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -55,29 +58,33 @@ component Card inherits Rectangle {
     callback hover(bool);
 
     width: Theme.notice-width;
-    height: (notice.body == "" ? 66px : 102px) + (notice.actions.length > 0 ? 34px : 0px);
-    background: Theme.panel;
-    border-width: Theme.hairline;
+    // 与 notifyd/src/main.rs::card_height 保持一致：
+    // 底 62 + 正文 34 + 动作 34
+    height: 62px
+        + (notice.body == "" ? 0px : 34px)
+        + (notice.actions.length > 0 ? 34px : 0px);
+    background: @linear-gradient(180deg, Theme.panel.with-alpha(0.985) 0%, Theme.bg.with-alpha(0.995) 100%);
+    border-width: 1px;
     border-color: Theme.border;
 
-    // 左侧强调条
+    // 左侧强调条：有动作时用琥珀，被动通知用暗青
     Rectangle {
         x: 0;
         y: 0;
-        width: 2px;
+        width: 3px;
         height: parent.height;
-        background: Theme.accent;
+        background: notice.actions.length > 0 ? Theme.accent : Theme.success;
     }
 
-    // 内缩 4px 的第二道细线
+    // 顶部一条极淡的高光，避免整卡是一片死黑
     Rectangle {
-        x: 4px;
-        y: 4px;
-        width: parent.width - 8px;
-        height: parent.height - 8px;
-        background: transparent;
-        border-width: 1px;
-        border-color: Theme.faint;
+        x: 3px;
+        y: 0;
+        width: parent.width - 3px;
+        height: 1px;
+        background: notice.actions.length > 0
+            ? Theme.accent.with-alpha(0.35)
+            : Theme.success.with-alpha(0.22);
     }
 
     // 整卡悬停探测：放在内容之下，动作按钮与关闭按钮仍优先命中
@@ -93,30 +100,31 @@ component Card inherits Rectangle {
     }
 
     VerticalLayout {
-        x: 2px;
-        padding-left: Theme.notice-pad + 4px;
-        padding-right: Theme.notice-pad + 4px;
-        padding-top: 8px;
-        padding-bottom: 8px;
-        spacing: 4px;
+        x: 3px;
+        padding-left: 13px;
+        padding-right: 13px;
+        padding-top: 11px;
+        padding-bottom: 11px;
+        spacing: 0px;
 
+        // 首行：图标 / 应用名 / 折叠数 / 关闭
         HorizontalLayout {
             height: 18px;
-            spacing: 6px;
+            spacing: 7px;
 
             Image {
-                width: 16px;
-                height: 16px;
+                width: 14px;
+                height: 14px;
                 source: notice.icon;
                 vertical-alignment: center;
             }
 
             Text {
-                text: "[" + (notice.app == "" ? (Tr.en ? "NOTIFY" : "通知") : notice.app) + "]";
+                text: (notice.app == "" ? (Tr.en ? "NOTIFY" : "通知") : notice.app);
                 color: Theme.accent;
                 font-family: Theme.mono;
-                font-size: 10px;
-                letter-spacing: 1px;
+                font-size: 9px;
+                letter-spacing: 1.5px;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
                 overflow: elide;
@@ -125,25 +133,26 @@ component Card inherits Rectangle {
             Text {
                 visible: notice.count > 1;
                 text: "×" + notice.count;
-                color: Theme.accent-strong;
+                color: Theme.success;
                 font-family: Theme.mono;
-                font-size: 10px;
+                font-size: 9px;
+                letter-spacing: 1px;
                 vertical-alignment: center;
             }
 
             Text {
                 text: "#\{notice.id}";
-                color: Theme.muted;
+                color: Theme.ghost;
                 font-family: Theme.mono;
-                font-size: 10px;
+                font-size: 8px;
                 vertical-alignment: center;
             }
 
             Text {
                 text: "×";
-                color: Theme.muted;
+                color: Theme.ghost;
                 font-family: Theme.mono;
-                font-size: 12px;
+                font-size: 11px;
                 vertical-alignment: center;
 
                 TouchArea {
@@ -152,15 +161,16 @@ component Card inherits Rectangle {
             }
         }
 
+        // 标题
         Text {
-            text: "> " + notice.summary;
-            color: Theme.accent-strong;
-            font-family: Theme.mono;
+            height: 22px;
+            text: notice.summary;
+            color: Theme.fg;
+            font-family: Theme.ui;
             font-size: 13px;
-            letter-spacing: 1px;
+            letter-spacing: 0.5px;
             vertical-alignment: center;
             overflow: elide;
-            height: 20px;
 
             TouchArea {
                 clicked => {
@@ -171,15 +181,17 @@ component Card inherits Rectangle {
             }
         }
 
+        // 正文
         Text {
             visible: notice.body != "";
+            height: 34px;
             text: notice.body;
-            color: Theme.fg;
-            font-family: Theme.mono;
+            color: Theme.muted;
+            font-family: Theme.ui;
             font-size: 11px;
             wrap: word-wrap;
             overflow: elide;
-            vertical-stretch: 1;
+            vertical-alignment: top;
 
             TouchArea {
                 clicked => {
@@ -190,13 +202,16 @@ component Card inherits Rectangle {
             }
         }
 
+        // 动作
         HorizontalLayout {
             visible: notice.actions.length > 0;
-            height: 26px;
+            height: 34px;
+            padding-top: 4px;
             spacing: 6px;
 
-            for action in notice.actions : ActionButton {
+            for action[index] in notice.actions : ActionButton {
                 caption: action.label;
+                primary: index == 0;
                 activated => { root.action-invoked(action.key); }
             }
         }
@@ -212,7 +227,7 @@ export component Notifyd inherits Window {
 
     background: transparent;
 
-    // 右上角栈；顶部让开 40px 顶栏
+    // 右上角栈；顶部让开顶栏
     Rectangle {
         x: Theme.notice-margin;
         y: Theme.bar-height + 12px;

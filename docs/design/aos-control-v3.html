@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AOS // CONTROL — DECK-02 控制中心 v3</title>
+<style>
+  :root{
+    --void:#04070a; --plate:#0a1117; --line:rgba(112,150,168,.22); --line-soft:rgba(112,150,168,.12);
+    --line-hot:rgba(255,160,40,.5); --ink:#dfeaf0; --dim:#879da8; --ghost:#465d68;
+    --amber:#ffa028; --amber2:#ffca7a; --cyan:#3fd2c7; --red:#ff4d3d; --warn:#ffb648;
+    --mono:"SF Mono","Menlo","JetBrains Mono",monospace;
+    --display:"DIN Alternate","Avenir Next Condensed","Helvetica Neue","PingFang SC",sans-serif;
+    --cn:"PingFang SC","Noto Sans CJK SC",sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:#000;overflow:hidden;font-family:var(--display);-webkit-font-smoothing:antialiased}
+  .viewport{position:fixed;inset:0;display:grid;place-items:center}
+  .deck{
+    position:relative;width:2560px;height:1600px;overflow:hidden;isolation:isolate;color:var(--ink);
+    background:
+      radial-gradient(110% 80% at 55% -12%, rgba(63,210,199,.09), transparent 60%),
+      radial-gradient(80% 60% at 20% 110%, rgba(255,160,40,.06), transparent 60%),
+      linear-gradient(180deg,#060b10,#04070a 55%,#030608);
+    transform-origin:center center;
+  }
+  .grid{position:absolute;inset:0;background-image:linear-gradient(rgba(112,150,168,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(112,150,168,.05) 1px,transparent 1px);background-size:72px 72px;mask-image:radial-gradient(85% 75% at 50% 45%,#000 25%,transparent 100%)}
+  .scan{position:absolute;inset:0;background:repeating-linear-gradient(180deg,rgba(255,255,255,.014) 0 1px,transparent 1px 3px)}
+  .vignette{position:absolute;inset:0;box-shadow:inset 0 0 360px 120px rgba(0,0,0,.86)}
+  .corner{position:absolute;width:96px;height:96px;border:1px solid rgba(255,160,40,.22)}
+  .corner.tl{top:22px;left:22px;border-right:0;border-bottom:0}
+  .corner.tr{top:22px;right:22px;border-left:0;border-bottom:0}
+  .corner.bl{bottom:22px;left:22px;border-right:0;border-top:0}
+  .corner.br{bottom:22px;right:22px;border-left:0;border-top:0}
+  .sweep{position:absolute;left:0;right:0;top:-20%;height:26%;pointer-events:none;z-index:5;
+    background:linear-gradient(180deg,transparent,rgba(255,160,40,.04) 62%,rgba(63,210,199,.08) 94%,transparent);
+    animation:sweep 14s linear infinite}
+  @keyframes sweep{0%{transform:translateY(0);opacity:0}8%{opacity:1}100%{transform:translateY(5200px);opacity:0}}
+
+  .bg-deck{position:absolute;inset:0;opacity:.30;filter:saturate(.55)}
+  .bg-top{position:absolute;left:0;right:0;top:0;height:96px;border-bottom:1px solid rgba(112,150,168,.18);background:linear-gradient(180deg,rgba(10,17,23,.9),transparent)}
+  .bg-top .b{position:absolute;top:34px;left:40px;display:flex;gap:18px;align-items:center;font-family:var(--mono);font-size:20px;letter-spacing:.2em;color:rgba(223,234,240,.32)}
+  .bg-top .b i{width:34px;height:34px;border:1px solid rgba(255,160,40,.3);display:grid;place-items:center;color:var(--amber);font-style:normal;font-size:12px;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+  .bg-rail{position:absolute;left:0;top:96px;bottom:80px;width:72px;border-right:1px solid rgba(112,150,168,.18);background:linear-gradient(90deg,rgba(9,15,20,.8),transparent)}
+  .bg-stage{position:absolute;left:72px;right:872px;top:96px;bottom:80px;padding:16px 30px}
+  .bg-stage .bar{height:52px;border-bottom:1px dashed rgba(112,150,168,.14);display:flex;align-items:flex-end;gap:34px;padding-bottom:12px;font-size:19px;letter-spacing:.2em;color:rgba(135,157,168,.4)}
+  .bg-stage .bar b{color:rgba(255,160,40,.55);font-weight:400}
+  .bg-stage .win{position:absolute;left:30px;right:30px;top:84px;bottom:96px;border:1px solid rgba(112,150,168,.16);background:rgba(6,10,13,.5)}
+  .bg-stage .win .ln{height:1px;margin:30px 26px;background:rgba(112,150,168,.10)}
+  .bg-bottom{position:absolute;left:0;right:0;bottom:0;height:80px;border-top:1px solid rgba(112,150,168,.18);background:linear-gradient(0deg,rgba(10,16,21,.9),transparent)}
+  .ghost-word{position:absolute;left:-30px;bottom:86px;font-family:var(--mono);font-size:230px;letter-spacing:-.05em;color:rgba(223,234,240,.02);z-index:1;pointer-events:none;user-select:none}
+
+  .panel{
+    position:absolute;right:40px;top:120px;bottom:120px;width:980px;z-index:10;
+    background:rgba(255,160,40,.24);padding:1px;
+    clip-path:polygon(0 26px,26px 0,calc(100% - 26px) 0,100% 26px,100% calc(100% - 26px),calc(100% - 26px) 100%,26px 100%,0 calc(100% - 26px));
+    box-shadow:0 60px 160px rgba(0,0,0,.7);
+  }
+  .panel-inner{
+    position:relative;width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden;
+    background:linear-gradient(180deg,rgba(12,20,26,.985),rgba(6,10,14,.995));
+    clip-path:polygon(0 26px,26px 0,calc(100% - 26px) 0,100% 26px,100% calc(100% - 26px),calc(100% - 26px) 100%,26px 100%,0 calc(100% - 26px));
+  }
+  .panel-inner::before{content:"";position:absolute;left:0;top:0;bottom:60%;width:2px;background:linear-gradient(180deg,var(--amber),rgba(255,160,40,.35) 60%,transparent);box-shadow:0 0 26px rgba(255,160,40,.4)}
+  .panel-inner::after{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:linear-gradient(90deg,rgba(255,160,40,.6),rgba(63,210,199,.35) 55%,transparent 85%)}
+
+  .ch{height:104px;flex:none;display:flex;align-items:flex-end;gap:16px;padding:0 36px 22px;border-bottom:1px solid var(--line);position:relative}
+  .ch .mark{width:40px;height:40px;display:grid;place-items:center;border:1px solid var(--line-hot);color:var(--amber);font-family:var(--mono);font-size:14px;clip-path:polygon(0 9px,9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%);margin-bottom:2px}
+  .ch h1{font-family:var(--cn);font-size:31px;font-weight:700;letter-spacing:.16em;line-height:1}
+  .ch .en{font-family:var(--mono);font-size:10px;letter-spacing:.42em;color:var(--ghost);margin-bottom:4px}
+  .ch .build{margin-bottom:2px;font-family:var(--mono);font-size:10px;letter-spacing:.2em;color:var(--amber);border:1px solid var(--line-hot);padding:6px 10px;background:rgba(255,160,40,.07)}
+  .ch .spacer{flex:1}
+  .ch .more{width:38px;height:34px;display:grid;place-items:center;border:1px solid var(--line-soft);color:var(--dim);font-family:var(--mono);font-size:15px;margin-bottom:2px}
+
+  .content{flex:1;min-height:0;overflow:hidden;padding:24px 36px 0}
+
+  /* 音量 + 亮度 */
+  .powerrow{display:flex;gap:26px}
+  .dial{
+    position:relative;width:250px;height:250px;flex:none;display:grid;place-items:center;
+  }
+  .dial .ring{
+    position:absolute;inset:0;border-radius:50%;
+    background:conic-gradient(from 210deg, var(--amber) 0deg 250deg, rgba(112,150,168,.14) 250deg 300deg, transparent 300deg 360deg);
+    mask:radial-gradient(circle, transparent 61%, #000 62%);
+    filter:drop-shadow(0 0 18px rgba(255,160,40,.25));
+  }
+  .dial .ring2{position:absolute;inset:18px;border-radius:50%;border:1px dashed rgba(255,160,40,.22);animation:spin 60s linear infinite}
+  .dial .ring3{position:absolute;inset:34px;border-radius:50%;border:1px solid rgba(112,150,168,.16)}
+  .dial .core{position:relative;text-align:center}
+  .dial .core .v{font-family:var(--mono);font-size:64px;line-height:1;color:#fff}
+  .dial .core .v small{font-size:16px;color:var(--ghost);margin-left:4px}
+  .dial .core .k{margin-top:8px;font-family:var(--mono);font-size:9px;letter-spacing:.36em;color:var(--ghost)}
+  .dial .mute{
+    position:absolute;bottom:-2px;left:50%;transform:translateX(-50%);
+    font-family:var(--mono);font-size:9px;letter-spacing:.2em;color:var(--dim);
+    border:1px solid var(--line);padding:7px 12px;background:rgba(4,8,11,.9);
+  }
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  .sliders{flex:1;display:flex;flex-direction:column;justify-content:center;gap:26px}
+  .slider .head{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;letter-spacing:.28em;color:var(--ghost);margin-bottom:12px}
+  .slider .head b{color:var(--ink);font-weight:400;letter-spacing:.12em}
+  .track{position:relative;height:22px;border:1px solid var(--line);background:rgba(3,6,8,.7);clip-path:polygon(0 6px,6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%)}
+  .track i{display:block;height:100%;background:linear-gradient(90deg,rgba(255,160,40,.85),rgba(255,160,40,.25));box-shadow:0 0 22px rgba(255,160,40,.35)}
+  .track u{position:absolute;right:12px;top:50%;transform:translateY(-50%);width:10px;height:10px;background:var(--amber);box-shadow:0 0 16px rgba(255,160,40,.8)}
+  .ticks{margin-top:8px;height:6px;background:repeating-linear-gradient(90deg,rgba(112,150,168,.3) 0 1px,transparent 1px 10px);mask-image:linear-gradient(90deg,#000 60%,transparent)}
+  .slider.cyan .track i{background:linear-gradient(90deg,rgba(63,210,199,.85),rgba(63,210,199,.25));box-shadow:0 0 22px rgba(63,210,199,.3)}
+  .slider.cyan .track u{background:var(--cyan);box-shadow:0 0 16px rgba(63,210,199,.8)}
+
+  /* 连接 */
+  .sec{margin-top:26px}
+  .sec-head{display:flex;align-items:center;gap:16px;font-family:var(--mono);font-size:10px;letter-spacing:.3em;color:var(--dim);margin-bottom:14px}
+  .sec-head::after{content:"";flex:1;height:1px;background:repeating-linear-gradient(90deg,rgba(112,150,168,.26) 0 1px,transparent 1px 10px);opacity:.6}
+  .sec-head .meta{color:var(--ghost);letter-spacing:.18em}
+  .tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .tile{
+    position:relative;padding:18px 20px;border:1px solid var(--line);
+    background:linear-gradient(180deg,rgba(16,26,33,.5),rgba(7,12,16,.32));
+    clip-path:polygon(0 12px,12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%);
+  }
+  .tile .top{display:flex;align-items:center;gap:12px}
+  .tile .g{width:32px;height:32px;display:grid;place-items:center;border:1px solid var(--line);color:var(--dim);font-family:var(--mono);font-size:13px}
+  .tile .nm{font-family:var(--cn);font-size:16px;letter-spacing:.08em;color:var(--ink)}
+  .tile .sw{margin-left:auto;width:52px;height:24px;border:1px solid var(--line);position:relative;cursor:pointer}
+  .tile .sw i{position:absolute;left:2px;top:2px;width:18px;height:18px;background:var(--ghost)}
+  .tile.on .sw{border-color:var(--line-hot);background:rgba(255,160,40,.08)}
+  .tile.on .sw i{left:auto;right:2px;background:var(--amber);box-shadow:0 0 14px rgba(255,160,40,.7)}
+  .tile .sub{margin-top:12px;font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--ghost);display:flex;justify-content:space-between}
+  .tile .sub b{font-weight:400;color:var(--cyan)}
+  .tile.warn{border-color:rgba(255,182,72,.4)}
+  .tile.warn .sub b{color:var(--warn)}
+
+  /* 环境 / 电源 */
+  .env{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .env .c{padding:16px 18px;border:1px solid var(--line);background:rgba(8,13,17,.45)}
+  .env .k{font-family:var(--mono);font-size:9px;letter-spacing:.26em;color:var(--ghost)}
+  .env .v{margin-top:10px;font-family:var(--mono);font-size:30px;color:var(--ink);line-height:1}
+  .env .v small{font-size:11px;color:var(--ghost);margin-left:4px;letter-spacing:.16em}
+  .env .bar{margin-top:12px;height:4px;background:rgba(112,150,168,.16)}
+  .env .bar i{display:block;height:100%;background:var(--cyan);box-shadow:0 0 12px rgba(63,210,199,.5)}
+  .env .c.mid .v{color:var(--cyan)}
+  .env .c.hot .bar i{background:var(--warn);box-shadow:0 0 12px rgba(255,182,72,.5)}
+
+  /* 构建失败条 */
+  .buildbar{
+    margin-top:16px;display:flex;align-items:center;gap:16px;padding:16px 20px;
+    border:1px solid rgba(255,77,61,.35);background:rgba(255,77,61,.06);
+    position:relative;overflow:hidden;
+    clip-path:polygon(0 10px,10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%);
+  }
+  .buildbar::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--red);box-shadow:0 0 22px rgba(255,77,61,.6)}
+  .buildbar .g{width:26px;height:26px;display:grid;place-items:center;color:var(--red);border:1px solid rgba(255,77,61,.4);font-family:var(--mono);font-size:12px}
+  .buildbar .t{font-family:var(--cn);font-size:15px;color:#fff;letter-spacing:.04em}
+  .buildbar .d{font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:rgba(223,234,240,.5);margin-left:6px}
+  .buildbar .act{margin-left:auto;font-family:var(--mono);font-size:10px;letter-spacing:.2em;color:var(--red);border:1px solid rgba(255,77,61,.4);padding:8px 12px}
+
+  /* 显示设置行 */
+  .rows{margin-top:22px;border-top:1px solid var(--line-soft)}
+  .row{display:flex;align-items:center;gap:16px;padding:13px 0;border-bottom:1px solid var(--line-soft);font-family:var(--mono);font-size:13px;color:var(--ink)}
+  .row .k{width:66px;flex:none;font-size:9px;letter-spacing:.24em;color:var(--ghost)}
+  .row .v{flex:1}
+  .row .v small{display:block;margin-top:3px;font-size:9px;letter-spacing:.16em;color:var(--ghost)}
+  .row .chip{padding:7px 14px;border:1px solid var(--line-soft);font-size:10px;letter-spacing:.14em;color:var(--dim)}
+  .row .chip.on{border-color:var(--line-hot);color:var(--amber);background:rgba(255,160,40,.08)}
+  .row .chev{color:var(--ghost)}
+
+  /* 快捷动作 */
+  .quick{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:24px}
+  .q{
+    height:86px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;cursor:pointer;
+    border:1px solid var(--line);background:rgba(8,13,17,.45);color:var(--dim);
+    font-family:var(--mono);font-size:10px;letter-spacing:.2em;
+    clip-path:polygon(0 10px,10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%);
+    transition:color .16s,border-color .16s,background .16s;
+  }
+  .q i{font-style:normal;font-size:19px;color:var(--ghost)}
+  .q:hover{color:var(--ink);border-color:var(--line-hot);background:rgba(255,160,40,.06)}
+  .q:hover i{color:var(--amber)}
+  .q.on{border-color:var(--line-hot);color:var(--amber);background:rgba(255,160,40,.08)}
+  .q.on i{color:var(--amber);text-shadow:0 0 16px rgba(255,160,40,.6)}
+
+  .foot{height:80px;flex:none;display:flex;align-items:center;gap:14px;padding:0 36px;border-top:1px solid var(--line);background:rgba(0,0,0,.28);margin-top:auto;font-family:var(--mono);font-size:10px;letter-spacing:.2em;color:var(--ghost)}
+  .foot .act{padding:10px 15px;border:1px solid var(--line-soft);color:var(--dim);cursor:pointer;display:flex;align-items:center;gap:8px}
+  .foot .act i{font-style:normal;color:var(--amber)}
+  .foot .right{margin-left:auto;display:flex;align-items:center;gap:10px}
+  .foot .right i{width:6px;height:6px;border-radius:50%;background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
+</style>
+</head>
+<body>
+<div class="viewport">
+  <div class="deck" id="deck">
+    <div class="grid"></div>
+    <div class="scan"></div>
+    <div class="vignette"></div>
+
+    <div class="bg-deck">
+      <div class="bg-top"><div class="b"><i>AOS</i>DECK//02 · NIGHT WATCH</div></div>
+      <div class="bg-rail"></div>
+      <div class="bg-stage">
+        <div class="bar"><b>01</b>终端 <span>02 浏览器</span> <span>03 媒体</span> <span>04 文件</span></div>
+        <div class="win"><div class="ln"></div><div class="ln"></div><div class="ln"></div><div class="ln"></div><div class="ln"></div></div>
+      </div>
+      <div class="bg-bottom"></div>
+    </div>
+
+    <div class="sweep"></div>
+    <span class="corner tl"></span><span class="corner tr"></span>
+    <span class="corner bl"></span><span class="corner br"></span>
+    <div class="ghost-word">CONTROL</div>
+
+    <aside class="panel">
+      <div class="panel-inner">
+        <header class="ch">
+          <span class="mark">⌾</span>
+          <h1>系统台</h1>
+          <span class="en">CONTROL</span>
+          <span class="build">M13 · 夜间构建</span>
+          <span class="spacer"></span>
+          <span class="more">⋯</span>
+        </header>
+
+        <div class="content">
+          <div class="powerrow">
+            <div class="dial">
+              <span class="ring"></span>
+              <span class="ring2"></span>
+              <span class="ring3"></span>
+              <div class="core">
+                <div class="v">85<small>%</small></div>
+                <div class="k">VOLUME</div>
+              </div>
+              <span class="mute">MUTE</span>
+            </div>
+
+            <div class="sliders">
+              <div class="slider">
+                <div class="head"><span>亮度 / BRIGHTNESS</span><b>70%</b></div>
+                <div class="track"><i style="width:70%"></i><u></u></div>
+                <div class="ticks"></div>
+              </div>
+              <div class="slider cyan">
+                <div class="head"><span>缩放 / SCALE</span><b>2× · 2560 × 1600</b></div>
+                <div class="track"><i style="width:50%"></i><u style="right:50%"></u></div>
+                <div class="ticks"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sec">
+            <div class="sec-head"><span>连接 / UPLINK</span><span class="meta">3 ONLINE · 1 OFF</span></div>
+            <div class="tiles">
+              <div class="tile on">
+                <div class="top"><span class="g">⌁</span><span class="nm">无线</span><span class="sw"><i></i></span></div>
+                <div class="sub"><span>CASA-5G · 5.8G</span><b>已连接</b></div>
+              </div>
+              <div class="tile on">
+                <div class="top"><span class="g">◈</span><span class="nm">蓝牙</span><span class="sw"><i></i></span></div>
+                <div class="sub"><span>2 设备 · 键盘 / 耳机</span><b>已开启</b></div>
+              </div>
+              <div class="tile">
+                <div class="top"><span class="g">⌘</span><span class="nm">Tailscale</span><span class="sw"><i></i></span></div>
+                <div class="sub"><span>100.84.20.7 · 私有网</span><b style="color:var(--ghost)">未启用</b></div>
+              </div>
+              <div class="tile warn">
+                <div class="top"><span class="g">⚠</span><span class="nm">构建通道</span><span class="sw"><i></i></span></div>
+                <div class="sub"><span>build-01 · 45s</span><b>需重试</b></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sec">
+            <div class="sec-head"><span>环境 / TELEMETRY</span><span class="meta">采样 1S</span></div>
+            <div class="env">
+              <div class="c mid">
+                <div class="k">BATTERY</div>
+                <div class="v">100<small>%</small></div>
+                <div class="bar"><i style="width:100%"></i></div>
+              </div>
+              <div class="c">
+                <div class="k">CPU</div>
+                <div class="v">12<small>%</small></div>
+                <div class="bar"><i style="width:12%"></i></div>
+              </div>
+              <div class="c hot">
+                <div class="k">TEMP</div>
+                <div class="v">42<small>°C</small></div>
+                <div class="bar"><i style="width:42%"></i></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="buildbar">
+            <span class="g">!</span>
+            <div>
+              <div class="t">bootc 更新单元失败</div>
+              <div class="d">bootc-fetch-apply-updates.service · 状态 1 · 09:12</div>
+            </div>
+            <span class="act">回滚 m12</span>
+          </div>
+
+          <div class="rows">
+            <div class="row">
+              <span class="k">主题</span>
+              <span class="v">NIGHT WATCH<small>深空底 · 琥珀信号 · 青色数据</small></span>
+              <span class="chev">›</span>
+            </div>
+            <div class="row">
+              <span class="k">焦点</span>
+              <span class="v">免打扰<small>通知静默 · 副驾继续</small></span>
+              <span class="chip">关</span>
+            </div>
+            <div class="row">
+              <span class="k">夜间</span>
+              <span class="v">自动暖色<small>日落后 2 小时</small></span>
+              <span class="chip on">开</span>
+            </div>
+          </div>
+
+          <div class="quick">
+            <button class="q"><i>⏻</i>锁屏</button>
+            <button class="q"><i>◐</i>免打扰</button>
+            <button class="q on"><i>☾</i>夜间</button>
+            <button class="q"><i>▣</i>截屏</button>
+          </div>
+        </div>
+
+        <footer class="foot">
+          <span class="act"><i>⏻</i>锁屏</span>
+          <span class="act"><i>⌁</i>网络设置</span>
+          <span class="right"><i></i>SYSTEM NOMINAL · M13</span>
+        </footer>
+      </div>
+    </aside>
+  </div>
+</div>
+<script>
+  const deck=document.getElementById('deck');
+  const fit=()=>{const s=Math.min(innerWidth/2560,innerHeight/1600);deck.style.transform=`scale(${s})`};
+  fit();addEventListener('resize',fit);
+</script>
+</body>
+</html>

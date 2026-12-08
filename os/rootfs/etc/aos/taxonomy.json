@@ -1,0 +1,211 @@
+{
+  "version": 1,
+  "updated": "2026-11-28",
+  "title": "人类知识总纲",
+  "en_title": "Human Knowledge Atlas",
+  "disciplines": [
+    {
+      "id": "philosophy",
+      "name": "哲学",
+      "en": "Philosophy",
+      "brief": "追问存在、知识、价值与理性的根基",
+      "children": ["形而上学", "认识论", "逻辑学", "伦理学", "美学", "科学哲学", "政治哲学"]
+    },
+    {
+      "id": "mathematics",
+      "name": "数学",
+      "en": "Mathematics",
+      "brief": "研究结构、空间、数量与证明的形式科学",
+      "children": ["代数", "几何", "分析", "数论", "概率统计", "拓扑", "计算数学"]
+    },
+    {
+      "id": "physics",
+      "name": "物理学",
+      "en": "Physics",
+      "brief": "物质、能量、时空及其相互作用",
+      "children": ["经典力学", "量子力学", "相对论", "粒子物理", "凝聚态物理", "光学", "统计物理"]
+    },
+    {
+      "id": "chemistry",
+      "name": "化学",
+      "en": "Chemistry",
+      "brief": "物质的组成、结构与转化",
+      "children": ["有机化学", "无机化学", "物理化学", "分析化学", "高分子化学", "材料化学"]
+    },
+    {
+      "id": "astronomy",
+      "name": "天文学",
+      "en": "Astronomy",
+      "brief": "天体与宇宙的观测和理论",
+      "children": ["天体测量", "恒星物理", "星系与宇宙学", "行星科学", "射电天文", "空间天文"]
+    },
+    {
+      "id": "earth-science",
+      "name": "地球科学",
+      "en": "Earth Science",
+      "brief": "地球系统及其漫长演化",
+      "children": ["地质学", "大气科学", "海洋科学", "地理学", "地球物理", "第四纪环境"]
+    },
+    {
+      "id": "biology",
+      "name": "生物学",
+      "en": "Biology",
+      "brief": "生命的结构、功能与演化",
+      "children": ["分子生物学", "细胞生物学", "遗传学", "生态学", "进化生物学", "神经生物学", "生物化学"]
+    },
+    {
+      "id": "medicine",
+      "name": "医学",
+      "en": "Medicine",
+      "brief": "疾病的预防、诊断与治疗",
+      "children": ["基础医学", "临床医学", "公共卫生", "药学", "护理学", "中医学", "医学工程"]
+    },
+    {
+      "id": "agriculture",
+      "name": "农学",
+      "en": "Agriculture",
+      "brief": "食物、作物与农业系统的经营",
+      "children": ["作物学", "园艺学", "植物保护", "动物科学", "林学", "水产", "农业资源"]
+    },
+    {
+      "id": "engineering",
+      "name": "工程学",
+      "en": "Engineering",
+      "brief": "把科学原理转化为可造之物",
+      "children": ["机械工程", "电气工程", "土木工程", "化学工程", "航空航天", "工业工程", "控制工程"]
+    },
+    {
+      "id": "computer-science",
+      "name": "计算机科学",
+      "en": "Computer Science",
+      "brief": "计算、信息与智能的形式与系统",
+      "children": ["算法与复杂性", "系统与网络", "程序语言", "数据库", "人工智能", "图形与交互", "信息安全"]
+    },
+    {
+      "id": "materials",
+      "name": "材料科学",
+      "en": "Materials Science",
+      "brief": "材料的结构、性能与制备",
+      "children": ["金属材料", "无机非金属", "高分子材料", "复合材料", "纳米材料", "材料表征"]
+    },
+    {
+      "id": "energy",
+      "name": "能源科学",
+      "en": "Energy Science",
+      "brief": "能量的获取、转换与储存",
+      "children": ["化石能源", "核能", "可再生能源", "储能技术", "电网输配", "能源系统"]
+    },
+    {
+      "id": "environment",
+      "name": "环境科学",
+      "en": "Environmental Science",
+      "brief": "人类活动与自然系统的相互作用",
+      "children": ["环境化学", "环境生态", "环境工程", "气候变化", "资源管理", "环境政策"]
+    },
+    {
+      "id": "economics",
+      "name": "经济学",
+      "en": "Economics",
+      "brief": "资源配置、生产与交换的规律",
+      "children": ["微观经济学", "宏观经济学", "计量经济学", "金融学", "产业经济学", "发展经济学", "行为经济学"]
+    },
+    {
+      "id": "management",
+      "name": "管理学",
+      "en": "Management",
+      "brief": "组织、决策与资源的协调",
+      "children": ["战略管理", "组织行为", "运营管理", "市场营销", "财务管理", "信息管理", "公共管理"]
+    },
+    {
+      "id": "law",
+      "name": "法学",
+      "en": "Law",
+      "brief": "规则、权利与正义的体系",
+      "children": ["法理学", "宪法学", "民商法", "刑法学", "国际法", "程序法", "知识产权"]
+    },
+    {
+      "id": "politics",
+      "name": "政治学",
+      "en": "Political Science",
+      "brief": "权力、制度与公共秩序",
+      "children": ["政治理论", "比较政治", "国际关系", "公共政策", "行政学", "政治经济学"]
+    },
+    {
+      "id": "sociology",
+      "name": "社会学",
+      "en": "Sociology",
+      "brief": "社会结构、关系与变迁",
+      "children": ["社会理论", "社会分层", "城市社会学", "家庭社会学", "人口学", "社会网络", "文化社会学"]
+    },
+    {
+      "id": "psychology",
+      "name": "心理学",
+      "en": "Psychology",
+      "brief": "心智、行为与情绪",
+      "children": ["认知心理学", "发展心理学", "社会心理学", "临床心理学", "神经心理学", "人格心理学", "心理测量"]
+    },
+    {
+      "id": "education",
+      "name": "教育学",
+      "en": "Education",
+      "brief": "学习、教学与人的成长",
+      "children": ["教育理论", "课程与教学", "教育心理", "教育技术", "比较教育", "教育管理"]
+    },
+    {
+      "id": "linguistics",
+      "name": "语言学",
+      "en": "Linguistics",
+      "brief": "语言的结构、使用与演化",
+      "children": ["音系学", "句法学", "语义学", "语用学", "社会语言学", "历史语言学", "计算语言学"]
+    },
+    {
+      "id": "literature",
+      "name": "文学",
+      "en": "Literature",
+      "brief": "以语言创造意义与审美经验",
+      "children": ["诗学", "小说研究", "戏剧研究", "比较文学", "文学理论", "民间文学"]
+    },
+    {
+      "id": "history",
+      "name": "历史学",
+      "en": "History",
+      "brief": "对人类过去的证据性重建",
+      "children": ["史学理论", "古代史", "近现代史", "世界史", "区域史", "社会经济史", "口述史"]
+    },
+    {
+      "id": "archaeology",
+      "name": "考古学",
+      "en": "Archaeology",
+      "brief": "从物质遗存重建过去",
+      "children": ["史前考古", "历史考古", "田野方法", "文物保护", "科技考古", "博物馆学"]
+    },
+    {
+      "id": "arts",
+      "name": "艺术学",
+      "en": "Arts",
+      "brief": "审美表达与感官形式",
+      "children": ["美术", "音乐学", "设计学", "影视学", "舞蹈学", "戏剧学", "艺术史"]
+    },
+    {
+      "id": "communication",
+      "name": "传播学",
+      "en": "Communication",
+      "brief": "信息的传递、媒介与社会影响",
+      "children": ["新闻学", "媒介研究", "传播理论", "数字媒体", "公共关系", "广告学"]
+    },
+    {
+      "id": "military",
+      "name": "军事学",
+      "en": "Military Science",
+      "brief": "冲突、防务与战略",
+      "children": ["战略学", "战役学", "军事史", "国防经济", "军事技术", "国际安全"]
+    },
+    {
+      "id": "interdisciplinary",
+      "name": "交叉学科",
+      "en": "Interdisciplinary",
+      "brief": "跨越既有边界的整合研究",
+      "children": ["认知科学", "复杂系统", "数据科学", "计算社会科学", "生物信息学", "科技与社会"]
+    }
+  ]
+}

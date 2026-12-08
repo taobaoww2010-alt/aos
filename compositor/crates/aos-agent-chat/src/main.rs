@@ -6,6 +6,7 @@
 
 mod bridge;
 mod engine;
+mod learn;
 mod settings;
 
 use std::sync::mpsc::{self, TryRecvError};
@@ -89,6 +90,7 @@ fn main() -> Result<()> {
     bridge.model = model.pair();
     let mut queue = Queue::default();
     let mut copilot = Copilot::new();
+    let mut spend = Spend::load();
     let mut needs_report = true;
     let mut engine_seen = false;
     let mut job_busy = false;
@@ -142,6 +144,26 @@ fn main() -> Result<()> {
                     if text.is_empty() {
                         continue;
                     }
+                    // 每日预算到额后不再受理新任务；已在跑的任务不受影响
+                    spend.roll();
+                    if spend.blocked(copilot.budget) {
+                        let limit = copilot.budget;
+                        warn!(spent = spend.yuan, limit, "今日预算已用完，拒绝新任务");
+                        send(
+                            &mut ipc,
+                            &Request::AgentReply {
+                                text: format!(
+                                    ":: 今日预算已用完（¥{:.2} / 上限 ¥{limit:.2}），请在面板调高预算后再试。",
+                                    spend.yuan
+                                ),
+                            },
+                        );
+                        copilot.mode = "error".into();
+                        copilot.task.clear();
+                        copilot.detail = format!("预算已用完 ¥{:.2}", spend.yuan);
+                        copilot.report(&mut ipc);
+                        continue;
+                    }
                     if bridge.busy {
                         match queue.push(text) {
                             Some(task) => {
@@ -168,17 +190,26 @@ fn main() -> Result<()> {
                         &text,
                     );
                 }
-                Event::CopilotObserve { enabled } => {
-                    copilot.observe = enabled;
-                    if !bridge.busy {
-                        copilot.mode = if enabled { "observe" } else { "idle" }.to_string();
-                        copilot.task.clear();
-                        copilot.detail = if enabled {
-                            "观察已开启，可读取焦点窗口标题".into()
-                        } else {
-                            "观察已关闭".into()
-                        };
-                        copilot.report(&mut ipc);
+                Event::CopilotSettings {
+                    observe,
+                    permissions,
+                    budget,
+                } => {
+                    info!(observe, %permissions, budget, "副驾设置已更新");
+                    copilot.permissions = permissions;
+                    copilot.budget = budget;
+                    if copilot.observe != observe {
+                        copilot.observe = observe;
+                        if !bridge.busy {
+                            copilot.mode = if observe { "observe" } else { "idle" }.to_string();
+                            copilot.task.clear();
+                            copilot.detail = if observe {
+                                "观察已开启，可读取焦点窗口标题".into()
+                            } else {
+                                "观察已关闭".into()
+                            };
+                            copilot.report(&mut ipc);
+                        }
                     }
                 }
                 Event::AgentControl { action } => {
@@ -318,6 +349,24 @@ fn main() -> Result<()> {
         while let Ok(event) = events.try_recv() {
             let requests = bridge.apply(&event, copilot.observe);
             for request in requests {
+                // 一轮问答结束：把问题与结论沉淀进知识库，下次遇到同类问题直接用
+                if let Request::AgentReply { text } = &request {
+                    if learn::remember(&bridge.question, text) {
+                        info!(chars = text.chars().count(), "已沉淀为知识");
+                    }
+                }
+                // 权限策略：拒绝全部 / 只读自动允许，其余仍弹授权卡
+                if let Request::AgentPermission { id, title, .. } = &request {
+                    if !id.is_empty() {
+                        if let Some(response) = auto_reply(&copilot.permissions, title) {
+                            info!(%id, tool = %title, response, "权限策略自动处理");
+                            if let Err(error) = engine.reply_permission(id, response) {
+                                warn!(%error, "权限自动回复失败");
+                            }
+                            continue;
+                        }
+                    }
+                }
                 send(&mut ipc, &request);
             }
             if bridge.just_idled {
@@ -341,6 +390,9 @@ fn main() -> Result<()> {
                 }
             }
         }
+
+        // 引擎累计花费变化时记账（预算按日累计）
+        spend.sync(bridge.cost());
 
         // 合成器重启会让旧连接静默失效，必须主动重连，否则收不到提示词与控制指令
         if ipc.as_ref().map(IpcClient::is_closed).unwrap_or(false) {
@@ -411,6 +463,7 @@ fn report_model(ipc: &mut Option<IpcClient>, model: &ModelSettings, state: &str,
         &Request::AgentModel {
             provider: model.provider.clone(),
             model: model.model.clone(),
+            base_url: model.base_url.clone(),
             state: state.to_string(),
             detail: detail.to_string(),
         },
@@ -598,19 +651,27 @@ fn augment_prompt(
     context: Option<&(String, String)>,
     text: &str,
 ) -> String {
-    if !observe {
-        return text.to_string();
+    let mut prompt = String::new();
+    // 先放进知识库里最相关的条目：这是「学会的东西」在下一轮生效的地方
+    if let Some(block) = learn::context_block(text) {
+        info!(lines = block.lines().count() - 2, "注入已知知识");
+        prompt.push_str(&block);
     }
-    match context {
-        Some((app_id, title)) => {
-            format!("[AOS 上下文] 应用：{app_id} 窗口：{title}\n{text}")
+    if observe {
+        if let Some((app_id, title)) = context {
+            prompt.push_str(&format!("[AOS 上下文] 应用：{app_id} 窗口：{title}\n"));
         }
-        None => text.to_string(),
     }
+    prompt.push_str(text);
+    prompt
 }
 
 struct Copilot {
     observe: bool,
+    /// 权限策略：ask / read-only / deny
+    permissions: String,
+    /// 每日预算上限（元），0 表示不限
+    budget: f64,
     mode: String,
     task: String,
     detail: String,
@@ -619,8 +680,11 @@ struct Copilot {
 
 impl Copilot {
     fn new() -> Self {
+        let (observe, permissions, budget) = load_settings();
         Self {
-            observe: false,
+            observe,
+            permissions,
+            budget,
             mode: "idle".to_string(),
             task: String::new(),
             detail: String::new(),
@@ -640,9 +704,211 @@ impl Copilot {
     }
 }
 
+/// 权限策略：返回 `Some(reply)` 表示自动回复，`None` 表示仍弹授权卡
+fn auto_reply(policy: &str, tool: &str) -> Option<&'static str> {
+    match policy {
+        "deny" => Some("reject"),
+        "read-only" if is_read_only(tool) => Some("once"),
+        _ => None,
+    }
+}
+
+/// 只读工具白名单：`read-only` 策略下自动允许，其余仍弹授权卡
+fn is_read_only(tool: &str) -> bool {
+    matches!(
+        tool.trim().to_lowercase().as_str(),
+        "read" | "list" | "glob" | "grep" | "webfetch" | "websearch" | "todoread"
+    )
+}
+
+/// 面板保存的副驾设置：`~/.config/aos/copilot.json`（面板是唯一写入方）
+///
+/// 读不到时用默认值：不观察 / 每次询问 / 每日 2 元。
+fn load_settings() -> (bool, String, f64) {
+    let path = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|dir| !dir.is_empty())
+        .map(|dir| std::path::PathBuf::from(dir).join("aos/copilot.json"))
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|home| !home.is_empty())
+                .map(|home| std::path::PathBuf::from(home).join(".config/aos/copilot.json"))
+        });
+    let root: serde_json::Value = path
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or(serde_json::Value::Null);
+    let observe = root
+        .get("observe")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    let permissions = root
+        .get("permissions")
+        .and_then(serde_json::Value::as_str)
+        .filter(|value| matches!(*value, "ask" | "read-only" | "deny"))
+        .unwrap_or("ask")
+        .to_string();
+    let budget = root
+        .get("budget")
+        .and_then(serde_json::Value::as_f64)
+        .filter(|value| value.is_finite() && *value >= 0.0)
+        .unwrap_or(2.0);
+    (observe, permissions, budget)
+}
+
+/// 引擎按美元上报花费，预算按人民币口径限制（近似汇率，只用于上限提醒）
+const USD_CNY: f64 = 7.2;
+
+/// 每日花费账本：`<state>/aos/copilot-spend.json`
+///
+/// 引擎的累计花费是进程内累加的，这里只把增量折成人民币记到当天。
+struct Spend {
+    day: String,
+    /// 当天已花费（元）
+    yuan: f64,
+    /// 上次看到的引擎累计花费（美元）
+    seen: f64,
+    /// 已落盘的值，避免每轮重复写文件
+    written: Option<(String, f64)>,
+}
+
+impl Spend {
+    fn load() -> Self {
+        let mut spend = Self {
+            day: today(),
+            yuan: 0.0,
+            seen: 0.0,
+            written: None,
+        };
+        if let Some(root) = spend_path()
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        {
+            let day = root
+                .get("day")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            if day == spend.day {
+                spend.yuan = root
+                    .get("yuan")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0);
+            }
+        }
+        spend
+    }
+
+    /// 跨天时清零（受理新任务与记账变化前调用）
+    fn roll(&mut self) {
+        let today = today();
+        if today != self.day {
+            self.day = today;
+            self.yuan = 0.0;
+            self.written = None;
+            self.save();
+        }
+    }
+
+    /// 引擎累计花费变化时把增量记到今天
+    fn sync(&mut self, cost_usd: f64) {
+        if cost_usd > self.seen {
+            self.roll();
+            self.yuan += (cost_usd - self.seen) * USD_CNY;
+            self.seen = cost_usd;
+            self.save();
+        } else if cost_usd < self.seen {
+            // 引擎重启后累计值归零
+            self.seen = cost_usd;
+        }
+    }
+
+    /// 预算为 0 表示不限
+    fn blocked(&self, budget: f64) -> bool {
+        budget > 0.0 && self.yuan >= budget
+    }
+
+    fn save(&mut self) {
+        if let Some((day, yuan)) = &self.written {
+            if *day == self.day && (*yuan - self.yuan).abs() < 0.005 {
+                return;
+            }
+        }
+        let Some(path) = spend_path() else {
+            return;
+        };
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let body = serde_json::json!({ "day": self.day, "yuan": self.yuan });
+        match serde_json::to_string(&body) {
+            Ok(text) => {
+                if let Err(error) = std::fs::write(&path, text) {
+                    warn!(%error, "写入预算账本失败");
+                    return;
+                }
+                self.written = Some((self.day.clone(), self.yuan));
+            }
+            Err(error) => warn!(%error, "序列化预算账本失败"),
+        }
+    }
+}
+
+fn spend_path() -> Option<std::path::PathBuf> {
+    let base = match std::env::var_os("XDG_STATE_HOME") {
+        Some(dir) => std::path::PathBuf::from(dir),
+        None => std::path::PathBuf::from(std::env::var_os("HOME")?).join(".local/state"),
+    };
+    Some(base.join("aos/copilot-spend.json"))
+}
+
+/// 本地日期（YYYY-MM-DD），账本按它切天
+fn today() -> String {
+    std::process::Command::new("date")
+        .arg("+%F")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| "1970-01-01".to_string())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Queue, QUEUE_CAP};
+    use super::{auto_reply, is_read_only, Queue, Spend, QUEUE_CAP};
+
+    #[test]
+    fn auto_reply_follows_policy() {
+        assert_eq!(auto_reply("ask", "bash"), None);
+        assert_eq!(auto_reply("ask", "read"), None);
+        assert_eq!(auto_reply("deny", "read"), Some("reject"));
+        assert_eq!(auto_reply("deny", "bash"), Some("reject"));
+        assert_eq!(auto_reply("read-only", "grep"), Some("once"));
+        assert_eq!(auto_reply("read-only", "bash"), None, "写类工具仍弹卡");
+    }
+
+    #[test]
+    fn read_only_whitelist_covers_lookup_tools() {
+        for tool in ["read", "list", "glob", "grep", "webfetch", "websearch", "Grep"] {
+            assert!(is_read_only(tool), "{tool} 应自动允许");
+        }
+        for tool in ["bash", "write", "edit", "patch", ""] {
+            assert!(!is_read_only(tool), "{tool} 应仍弹授权卡");
+        }
+    }
+
+    #[test]
+    fn budget_blocks_only_when_reached() {
+        let mut spend = Spend {
+            day: "2026-01-01".into(),
+            yuan: 1.99,
+            seen: 0.0,
+            written: None,
+        };
+        assert!(!spend.blocked(2.0));
+        spend.yuan = 2.0;
+        assert!(spend.blocked(2.0), "到额后拒绝新任务");
+        assert!(!spend.blocked(0.0), "0 表示不限");
+    }
 
     #[test]
     fn queue_keeps_full_text_and_truncates_card() {

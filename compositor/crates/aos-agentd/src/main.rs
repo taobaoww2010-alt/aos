@@ -158,6 +158,8 @@ struct AgentRuntime {
     store: AgentStore,
     stats: Stats,
     next_due: Instant,
+    /// 知识库目录；每轮重新载入，才能看到对话进程新沉淀的条目
+    state_dir: std::path::PathBuf,
 }
 
 #[derive(Debug, Default)]
@@ -196,6 +198,7 @@ fn run(args: Args, config_path: PathBuf) -> Result<()> {
             store,
             stats: Stats::default(),
             next_due: Instant::now(),
+            state_dir: args.state_dir.clone(),
         });
     }
 
@@ -263,6 +266,13 @@ fn poll_interval(personality: Personality, base_seconds: u64) -> Duration {
 /// 对一个智能体的所有来源跑一轮摄入
 fn ingest_agent(agent: &AgentConfig, runtime: &mut AgentRuntime) {
     runtime.stats = Stats::default();
+
+    // 重新读盘：对话进程会把问答沉淀进同一个 knowledge.jsonl，
+    // 只在启动时载入会漏掉这些新知识，快照与星图也就不会长。
+    match AgentStore::load(&runtime.state_dir, &agent.id) {
+        Ok(store) => runtime.store = store,
+        Err(err) => warn!(agent = %agent.id, error = %format!("{err:#}"), "重新载入知识库失败"),
+    }
 
     for source in &agent.sources {
         let body = match fetch(source) {
@@ -479,6 +489,7 @@ mod tests {
             store: AgentStore::load(&state, &agent.id).unwrap(),
             stats: Stats::default(),
             next_due: Instant::now(),
+            state_dir: state.clone(),
         };
 
         ingest_agent(&agent, &mut runtime);

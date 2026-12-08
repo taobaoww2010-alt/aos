@@ -1,6 +1,6 @@
-# Deep Field —— AOS 观测台的原生主题
+# Deep Field —— AOS DECK-01 主桌面主题
 #
-# 深空底色、琥珀信号色、衬线标题、等宽数据。
+# 深空底、琥珀信号色、青色数据色、发丝分隔线。
 # 全系统（桌面 Shell、终端、通知、锁屏）共用这一套语义色。
 
 name = "Deep Field"
@@ -10,22 +10,22 @@ font-size = 13
 padding = 14
 
 [dark]
-bg = "#0b0e14"
-panel = "#0f1218"
-panel-raised = "#151a22"
-fg = "#e6e8ee"
-muted = "#8a93a6"
-faint = "#1b2028"
-border = "#262d38"
-accent = "#f0b45f"
-accent-strong = "#ffd79a"
-accent-dim = "#5a4a2e"
-grid = "#141922"
-inverse = "#0b0e14"
-danger = "#f7768e"
-success = "#9ece6a"
-warning = "#e0af68"
-accent-alt = "#7dcfff"
+bg = "#05080b"
+panel = "#0a1015"
+panel-raised = "#101a21"
+fg = "#d7e3e9"
+muted = "#6b808d"
+faint = "#182229"
+border = "#202e36"
+accent = "#ffa028"
+accent-strong = "#ffc07a"
+accent-dim = "#4a3316"
+grid = "#0f171d"
+inverse = "#05080b"
+danger = "#ff4d3d"
+success = "#3fd2c7"
+warning = "#ffb648"
+accent-alt = "#3fd2c7"
 
 # 浅色变体：Paper Light
 [light]
@@ -42,24 +42,24 @@ accent-dim = "#d9c9ab"
 grid = "#e6dfd1"
 inverse = "#f5f2ea"
 danger = "#b3453f"
-success = "#5d7a3a"
+success = "#3d6b7d"
 warning = "#a3772e"
 accent-alt = "#3d6b7d"
 
 [terminal]
-regular0 = "#151a22"
-regular1 = "#f7768e"
-regular2 = "#9ece6a"
-regular3 = "#e0af68"
+regular0 = "#101a21"
+regular1 = "#ff4d3d"
+regular2 = "#3fd2c7"
+regular3 = "#ffa028"
 regular4 = "#7dcfff"
 regular5 = "#bb9af7"
-regular6 = "#7dcfff"
-regular7 = "#c0caf5"
-bright0 = "#414868"
-bright1 = "#ff9e9e"
-bright2 = "#b9f27c"
-bright3 = "#ffd79a"
+regular6 = "#3fd2c7"
+regular7 = "#d7e3e9"
+bright0 = "#3d4f5a"
+bright1 = "#ff8b7a"
+bright2 = "#7fe8df"
+bright3 = "#ffc07a"
 bright4 = "#a4daff"
 bright5 = "#d0b8ff"
 bright6 = "#9dd6ff"
-bright7 = "#e6e8ee"
+bright7 = "#eef6fa"

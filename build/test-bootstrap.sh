@@ -13,7 +13,16 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 W=${W:-/var/tmp/aos-bootstrap-test}
-ISO=${ISO:-$ROOT/build/output/installer/aos-1.1.iso}
+# ISO 必须显式指定：默认值曾经指向旧包，导致 prepare 用旧 live、install 用新包，
+# 测出来的结论对不上。宁可直接报错，也不要偷偷跑旧介质。
+ISO=${ISO:-}
+if [[ -z $ISO ]]; then
+  echo "必须指定 ISO，例如：ISO=$ROOT/build/output/installer/aos-2.0.iso sudo $0 $*" >&2
+  ls -1 "$ROOT/build/output/installer"/aos-*.iso 2>/dev/null | sed 's/^/  可用：/' >&2
+  exit 2
+fi
+[[ -f $ISO ]] || { echo "ISO 不存在：$ISO" >&2; exit 2; }
+echo "== 使用介质 $(basename "$ISO") sha256=$(sha256sum "$ISO" | cut -c1-12) =="
 IMAGES=${IMAGES:-$ROOT/build/output/installer/images}
 DISK=$W/disk.raw
 VARS=$W/OVMF_VARS.fd

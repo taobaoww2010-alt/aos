@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AOS // LAUNCHER — DECK-02 方案 v3</title>
+<style>
+  :root{
+    --void:#04070a; --plate:#0a1117; --line:rgba(112,150,168,.22); --line-soft:rgba(112,150,168,.12);
+    --line-hot:rgba(255,160,40,.5); --ink:#dfeaf0; --dim:#879da8; --ghost:#465d68;
+    --amber:#ffa028; --amber2:#ffca7a; --cyan:#3fd2c7; --red:#ff4d3d;
+    --mono:"SF Mono","Menlo","JetBrains Mono",monospace;
+    --display:"DIN Alternate","Avenir Next Condensed","Helvetica Neue","PingFang SC",sans-serif;
+    --cn:"PingFang SC","Noto Sans CJK SC",sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:#000;overflow:hidden;font-family:var(--display);-webkit-font-smoothing:antialiased}
+  .viewport{position:fixed;inset:0;display:grid;place-items:center}
+  .deck{
+    position:relative;width:2560px;height:1600px;overflow:hidden;isolation:isolate;color:var(--ink);
+    background:
+      radial-gradient(110% 80% at 50% -10%, rgba(63,210,199,.10), transparent 60%),
+      radial-gradient(80% 60% at 50% 110%, rgba(255,160,40,.06), transparent 60%),
+      linear-gradient(180deg,#060b10,#04070a 55%,#030608);
+    transform-origin:center center;
+  }
+  /* 环境 */
+  .grid{position:absolute;inset:0;background-image:linear-gradient(rgba(112,150,168,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(112,150,168,.05) 1px,transparent 1px);background-size:72px 72px;mask-image:radial-gradient(85% 75% at 50% 45%,#000 25%,transparent 100%)}
+  .scan{position:absolute;inset:0;background:repeating-linear-gradient(180deg,rgba(255,255,255,.014) 0 1px,transparent 1px 3px)}
+  .vignette{position:absolute;inset:0;box-shadow:inset 0 0 360px 120px rgba(0,0,0,.86)}
+  .corner{position:absolute;width:96px;height:96px;border:1px solid rgba(255,160,40,.22)}
+  .corner.tl{top:22px;left:22px;border-right:0;border-bottom:0}
+  .corner.tr{top:22px;right:22px;border-left:0;border-bottom:0}
+  .corner.bl{bottom:22px;left:22px;border-right:0;border-top:0}
+  .corner.br{bottom:22px;right:22px;border-left:0;border-top:0}
+
+  /* 被压暗的桌面背景 */
+  .bg-deck{position:absolute;inset:0;opacity:.34;filter:saturate(.6)}
+  .bg-top{position:absolute;left:0;right:0;top:0;height:96px;border-bottom:1px solid rgba(112,150,168,.18);background:linear-gradient(180deg,rgba(10,17,23,.9),transparent)}
+  .bg-top .b{position:absolute;top:34px;left:40px;display:flex;gap:18px;align-items:center;font-family:var(--mono);font-size:20px;letter-spacing:.2em;color:rgba(223,234,240,.35)}
+  .bg-top .b i{width:34px;height:34px;border:1px solid rgba(255,160,40,.3);display:grid;place-items:center;color:var(--amber);font-style:normal;font-size:12px;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+  .bg-rail{position:absolute;left:0;top:96px;bottom:80px;width:72px;border-right:1px solid rgba(112,150,168,.18);background:linear-gradient(90deg,rgba(9,15,20,.8),transparent)}
+  .bg-stage{position:absolute;left:72px;right:872px;top:96px;bottom:80px;padding:16px 30px}
+  .bg-stage .bar{height:52px;border-bottom:1px dashed rgba(112,150,168,.14);display:flex;align-items:flex-end;gap:34px;padding-bottom:12px;font-size:19px;letter-spacing:.2em;color:rgba(135,157,168,.4)}
+  .bg-stage .bar b{color:rgba(255,160,40,.55);font-weight:400}
+  .bg-stage .win{position:absolute;left:30px;right:30px;top:84px;bottom:96px;border:1px solid rgba(112,150,168,.16);background:rgba(6,10,13,.5)}
+  .bg-stage .win .ln{height:1px;margin:30px 26px;background:rgba(112,150,168,.10)}
+  .bg-dock{position:absolute;right:40px;top:112px;width:800px;bottom:104px;border:1px solid rgba(112,150,168,.18);background:rgba(8,13,17,.55)}
+  .bg-bottom{position:absolute;left:0;right:0;bottom:0;height:80px;border-top:1px solid rgba(112,150,168,.18);background:linear-gradient(0deg,rgba(10,16,21,.9),transparent)}
+
+  /* 全屏扫描 */
+  .sweep{position:absolute;left:0;right:0;top:-20%;height:26%;pointer-events:none;z-index:5;
+    background:linear-gradient(180deg,transparent,rgba(63,210,199,.05) 60%,rgba(63,210,199,.10) 92%,transparent);
+    animation:sweep 12s linear infinite}
+  @keyframes sweep{0%{transform:translateY(0);opacity:0}8%{opacity:1}100%{transform:translateY(5200px);opacity:0}}
+
+  /* 启动器主控制台 */
+  .console{
+    position:absolute;left:340px;top:250px;width:1880px;height:1100px;z-index:10;
+    background:rgba(255,160,40,.26);padding:1px;
+    clip-path:polygon(0 30px,30px 0,calc(100% - 30px) 0,100% 30px,100% calc(100% - 30px),calc(100% - 30px) 100%,30px 100%,0 calc(100% - 30px));
+    box-shadow:0 60px 160px rgba(0,0,0,.7);
+  }
+  .console-inner{
+    position:relative;width:100%;height:100%;display:flex;flex-direction:column;
+    background:linear-gradient(180deg,rgba(12,20,26,.985),rgba(6,10,14,.995));
+    clip-path:polygon(0 30px,30px 0,calc(100% - 30px) 0,100% 30px,100% calc(100% - 30px),calc(100% - 30px) 100%,30px 100%,0 calc(100% - 30px));
+    overflow:hidden;
+  }
+  .console-inner::before{
+    content:"";position:absolute;left:0;right:0;top:0;height:1px;
+    background:linear-gradient(90deg,rgba(255,160,40,.75),rgba(63,210,199,.35) 55%,transparent);
+  }
+  /* 控制台后方的旋转环（在控制台内部，透过半透明面板隐约可见） */
+  .rings{position:absolute;left:50%;top:54%;width:900px;height:900px;transform:translate(-50%,-50%);z-index:0;pointer-events:none;opacity:.7}
+  .rings span{position:absolute;inset:0;border-radius:50%;border:1px dashed rgba(63,210,199,.14)}
+  .rings span:nth-child(1){animation:spin 70s linear infinite}
+  .rings span:nth-child(2){inset:80px;border-color:rgba(255,160,40,.14);animation:spin 46s linear infinite reverse}
+  .rings span:nth-child(3){inset:180px;border-color:rgba(112,150,168,.12)}
+  .rings span:nth-child(4){inset:280px;border:1px solid rgba(63,210,199,.10)}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .ghost-word{
+    position:absolute;left:-40px;bottom:40px;font-family:var(--mono);font-size:250px;letter-spacing:-.06em;
+    color:rgba(223,234,240,.022);z-index:1;pointer-events:none;user-select:none;
+  }
+
+  .con-head{height:100px;flex:none;display:flex;align-items:center;gap:20px;padding:0 36px;border-bottom:1px solid var(--line);position:relative;z-index:2}
+  .con-head .mark{width:38px;height:38px;display:grid;place-items:center;border:1px solid var(--line-hot);color:var(--amber);font-family:var(--mono);font-size:12px;clip-path:polygon(0 9px,9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%)}
+  .con-head h1{font-family:var(--cn);font-size:30px;font-weight:700;letter-spacing:.14em}
+  .con-head .en{font-family:var(--mono);font-size:11px;letter-spacing:.42em;color:var(--ghost)}
+  .con-head .deckno{font-family:var(--mono);font-size:10px;letter-spacing:.28em;color:var(--dim);padding:6px 10px;border:1px solid var(--line-soft)}
+  .con-head .spacer{flex:1}
+  .con-head .sys{display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:10px;letter-spacing:.24em;color:var(--cyan)}
+  .con-head .sys i{width:7px;height:7px;border-radius:50%;background:var(--cyan);box-shadow:0 0 14px var(--cyan)}
+  .con-head .esc{font-family:var(--mono);font-size:10px;letter-spacing:.2em;color:var(--ghost);border:1px solid var(--line-soft);padding:7px 10px}
+
+  .con-body{flex:1;display:flex;min-height:0;position:relative;z-index:2}
+
+  /* 左：范围 */
+  .scopes{width:340px;flex:none;border-right:1px solid var(--line);display:flex;flex-direction:column;padding:20px 0 12px}
+  .scopes .lbl{font-family:var(--mono);font-size:9px;letter-spacing:.34em;color:var(--ghost);padding:0 26px 12px}
+  .scope{position:relative;height:74px;display:flex;align-items:center;gap:16px;padding:0 26px;cursor:pointer;color:var(--dim);font-family:var(--cn);font-size:19px;letter-spacing:.1em;border:0;background:none;text-align:left}
+  .scope i{font-family:var(--mono);font-style:normal;font-size:12px;color:var(--ghost);width:20px}
+  .scope .n{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--ghost)}
+  .scope:hover{color:var(--ink);background:rgba(112,150,168,.04)}
+  .scope.on{color:#fff;background:linear-gradient(90deg,rgba(255,160,40,.12),transparent 80%)}
+  .scope.on::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:2px;background:var(--amber);box-shadow:0 0 18px rgba(255,160,40,.8)}
+  .scope.on i,.scope.on .n{color:var(--amber)}
+  .pin{margin-top:auto;padding:18px 26px 0;border-top:1px solid var(--line-soft)}
+  .pin .lbl{padding:0 0 12px}
+  .pin .row{display:flex;align-items:center;gap:12px;height:42px;font-family:var(--mono);font-size:12px;letter-spacing:.1em;color:var(--dim)}
+  .pin .row span:first-child{color:var(--ghost)}
+  .pin .row .dot{width:5px;height:5px;background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
+  .store{padding:14px 26px 0;border-top:1px solid var(--line-soft);margin-top:14px}
+  .store .meter{margin-top:10px;height:6px;background:rgba(112,150,168,.14);position:relative;overflow:hidden}
+  .store .meter i{display:block;width:41%;height:100%;background:linear-gradient(90deg,var(--cyan),rgba(63,210,199,.35));box-shadow:0 0 16px rgba(63,210,199,.5)}
+  .store .vals{margin-top:8px;display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--ghost)}
+
+  /* 中：搜索 + 应用网格 */
+  .main{flex:1;display:flex;flex-direction:column;min-width:0;padding:26px 32px 22px}
+  .search{position:relative;height:90px;flex:none;display:flex;align-items:center;gap:18px;padding:0 24px;border:1px solid var(--line);background:rgba(3,6,8,.7);clip-path:polygon(0 12px,12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%)}
+  .search::before,.search::after{content:"";position:absolute;width:18px;height:18px;border:1px solid var(--line-hot)}
+  .search::before{left:-1px;top:-1px;border-right:0;border-bottom:0}
+  .search::after{right:-1px;bottom:-1px;border-left:0;border-top:0}
+  .search .caret{color:var(--amber);font-family:var(--mono);font-size:30px;text-shadow:0 0 18px rgba(255,160,40,.55)}
+  .search .ph{font-family:var(--cn);font-size:22px;letter-spacing:.06em;color:var(--ink);flex:1}
+  .search .ph small{font-family:var(--mono);font-size:12px;letter-spacing:.2em;color:var(--ghost);margin-left:14px}
+  .search .key{display:flex;gap:8px}
+  .search .key span{font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--ghost);border:1px solid var(--line-soft);padding:6px 8px;background:rgba(255,255,255,.02)}
+
+  .apps-head{display:flex;align-items:center;justify-content:space-between;margin:26px 0 14px;font-family:var(--mono);font-size:10px;letter-spacing:.3em;color:var(--dim)}
+  .apps-head .tick{flex:1;height:1px;margin:0 20px;background:repeating-linear-gradient(90deg,rgba(112,150,168,.28) 0 1px,transparent 1px 9px);opacity:.5}
+  .apps{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:14px}
+  .app{
+    position:relative;display:flex;flex-direction:column;justify-content:space-between;padding:22px 22px 18px;cursor:pointer;
+    border:1px solid var(--line);background:linear-gradient(180deg,rgba(16,26,33,.5),rgba(7,12,16,.35));
+    clip-path:polygon(0 14px,14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%);
+    transition:border-color .16s ease,background .16s ease,transform .16s ease;
+  }
+  .app:hover{border-color:var(--line-hot);background:linear-gradient(180deg,rgba(255,160,40,.09),rgba(7,12,16,.4));transform:translateY(-2px)}
+  .app .top{display:flex;align-items:flex-start;justify-content:space-between}
+  .app .ico{width:56px;height:56px;display:grid;place-items:center;position:relative;color:var(--amber);font-family:var(--mono);font-size:20px;
+    background:rgba(255,160,40,.07);clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+  .app .ico::after{content:"";position:absolute;inset:-6px;border:1px dashed rgba(255,160,40,.18);border-radius:50%}
+  .app .st{font-family:var(--mono);font-size:9px;letter-spacing:.2em;color:var(--ghost)}
+  .app .nm{font-family:var(--cn);font-size:21px;letter-spacing:.08em;color:var(--ink)}
+  .app .meta{margin-top:8px;font-family:var(--mono);font-size:11px;letter-spacing:.06em;color:var(--ghost)}
+  .app.focus{border-color:var(--amber);background:linear-gradient(180deg,rgba(255,160,40,.13),rgba(7,12,16,.45));box-shadow:inset 0 0 40px rgba(255,160,40,.10),0 0 40px rgba(255,160,40,.10)}
+  .app.focus::before,.app.focus::after{content:"";position:absolute;width:20px;height:20px;border:1px solid var(--amber)}
+  .app.focus::before{left:-1px;top:-1px;border-right:0;border-bottom:0}
+  .app.focus::after{right:-1px;bottom:-1px;border-left:0;border-top:0}
+  .app .enter{position:absolute;right:18px;bottom:16px;font-family:var(--mono);font-size:10px;letter-spacing:.16em;color:var(--amber);opacity:0;transition:opacity .16s}
+  .app.focus .enter{opacity:1}
+
+  /* 右：最近 */
+  .recent{width:400px;flex:none;border-left:1px solid var(--line);display:flex;flex-direction:column;padding:26px 26px 20px}
+  .recent .head{display:flex;align-items:center;justify-content:space-between;font-family:var(--mono);font-size:10px;letter-spacing:.3em;color:var(--dim);padding-bottom:14px;border-bottom:1px solid var(--line-soft)}
+  .recent .head .live{color:var(--cyan)}
+  .rlist{margin-top:6px}
+  .rrow{display:grid;grid-template-columns:64px 1fr auto;align-items:center;gap:12px;padding:15px 0;border-bottom:1px dashed rgba(112,150,168,.14);cursor:pointer}
+  .rrow time{font-family:var(--mono);font-size:10px;color:var(--ghost);letter-spacing:.06em}
+  .rrow .nm{font-family:var(--cn);font-size:15px;color:var(--dim);letter-spacing:.04em}
+  .rrow .nm small{display:block;font-family:var(--mono);font-size:9px;letter-spacing:.16em;color:var(--ghost);margin-top:4px}
+  .rrow .ty{font-family:var(--mono);font-size:9px;letter-spacing:.18em;color:var(--ghost)}
+  .rrow:hover .nm{color:var(--ink)}
+  .rrow:hover time{color:var(--amber)}
+  .map{margin-top:auto;border-top:1px solid var(--line-soft);padding-top:16px}
+  .map .lbl{display:flex;justify-content:space-between;font-family:var(--mono);font-size:9px;letter-spacing:.26em;color:var(--ghost)}
+  .map .cells{display:flex;gap:6px;margin-top:10px}
+  .map .cells span{flex:1;height:40px;display:grid;place-items:center;border:1px solid var(--line);font-family:var(--mono);font-size:10px;color:var(--ghost)}
+  .map .cells span.on{border-color:var(--line-hot);color:var(--amber);background:rgba(255,160,40,.09);box-shadow:inset 0 0 22px rgba(255,160,40,.16)}
+
+  .con-foot{height:64px;flex:none;display:flex;align-items:center;gap:30px;padding:0 36px;border-top:1px solid var(--line);background:rgba(0,0,0,.28);position:relative;z-index:2;font-family:var(--mono);font-size:10px;letter-spacing:.2em;color:var(--ghost)}
+  .con-foot .k{display:inline-flex;align-items:center;gap:8px}
+  .con-foot .k b{font-weight:400;border:1px solid var(--line-soft);padding:4px 7px;color:var(--dim)}
+  .con-foot .right{margin-left:auto;color:rgba(112,150,168,.4)}
+</style>
+</head>
+<body>
+<div class="viewport">
+  <div class="deck" id="deck">
+    <div class="grid"></div>
+    <div class="scan"></div>
+    <div class="vignette"></div>
+
+    <!-- 压暗的桌面 -->
+    <div class="bg-deck">
+      <div class="bg-top"><div class="b"><i>AOS</i>DECK//02 · NIGHT WATCH</div></div>
+      <div class="bg-rail"></div>
+      <div class="bg-stage">
+        <div class="bar"><b>01</b>终端 <span>02 浏览器</span> <span>03 媒体</span> <span>04 文件</span></div>
+        <div class="win">
+          <div class="ln"></div><div class="ln"></div><div class="ln"></div><div class="ln"></div><div class="ln"></div>
+        </div>
+      </div>
+      <div class="bg-dock"></div>
+      <div class="bg-bottom"></div>
+    </div>
+
+    <div class="sweep"></div>
+    <span class="corner tl"></span><span class="corner tr"></span>
+    <span class="corner bl"></span><span class="corner br"></span>
+
+    <div class="ghost-word">LAUNCH</div>
+
+    <!-- 启动器 -->
+    <div class="console">
+      <div class="console-inner">
+        <div class="rings"><span></span><span></span><span></span><span></span></div>
+        <div class="con-head">
+          <span class="mark">▣</span>
+          <h1>启动器</h1>
+          <span class="en">LAUNCH BAY</span>
+          <span class="deckno">DECK-02</span>
+          <span class="spacer"></span>
+          <span class="sys"><i></i>SYS ONLINE</span>
+          <span class="esc">ESC 关闭</span>
+        </div>
+
+        <div class="con-body">
+          <nav class="scopes">
+            <div class="lbl">范围 / SCOPE</div>
+            <button class="scope on"><i>01</i>全部<span class="n">28</span></button>
+            <button class="scope"><i>02</i>工作<span class="n">12</span></button>
+            <button class="scope"><i>03</i>创作<span class="n">06</span></button>
+            <button class="scope"><i>04</i>系统<span class="n">10</span></button>
+            <button class="scope"><i>05</i>最近<span class="n">06</span></button>
+            <div class="pin">
+              <div class="lbl">固定 / PINNED</div>
+              <div class="row"><span>◇</span><span class="dot"></span><span>智能体场</span></div>
+              <div class="row"><span>⑂</span><span class="dot"></span><span>终端 · TTY-01</span></div>
+              <div class="row"><span>✦</span><span class="dot"></span><span>副驾</span></div>
+            </div>
+            <div class="store">
+              <div class="lbl">本地存储 / STORAGE</div>
+              <div class="meter"><i></i></div>
+              <div class="vals"><span>212 GB 已用</span><span>512 GB</span></div>
+            </div>
+          </nav>
+
+          <section class="main">
+            <div class="search">
+              <span class="caret">›</span>
+              <span class="ph">输入应用、文件或命令…<small>支持 &gt; 命令与 @ 文件</small></span>
+              <div class="key"><span>⌘K</span><span>↵ 执行</span></div>
+            </div>
+
+            <div class="apps-head"><span>全部模块 / ALL MODULES</span><span class="tick"></span><span>12 / 28</span></div>
+
+            <div class="apps">
+              <div class="app focus">
+                <div class="top"><span class="ico">◇</span><span class="st">READY</span></div>
+                <div><div class="nm">智能体场</div><div class="meta">4 AGENTS · 2 ACTIVE</div></div>
+                <span class="enter">↵ 进入</span>
+              </div>
+              <div class="app">
+                <div class="top"><span class="ico">⑂</span><span class="st">3 TABS</span></div>
+                <div><div class="nm">终端</div><div class="meta">bash · ~/AOS</div></div>
+              </div>
+              <div class="app">
+                <div class="top"><span class="ico">▤</span><span class="st">LOCAL</span></div>
+                <div><div class="nm">文件</div><div class="meta">~/AOS · 128 项</div></div>
+              </div>
+              <div class="app">
+                <div class="top"><span class="ico">◍</span><span class="st">SECURE</span></div>
+                <div><div class="nm">浏览器</div><div class="meta">3 窗口 · 12 标签</div></div>
+              </div>
+              <div class="app">
+                <div class="top"><span class="ico">◈</span><span class="st">PLAYING</span></div>
+                <div><div class="nm">媒体</div><div class="meta">NIGHT SIGNAL · 03:41</div></div>
+              </div>
+              <div class="app">
+                <div class="top"><span class="ico">⌾</span><span class="st">SYSTEM</span></div>
+                <div><div class="nm">控制中心</div><div class="meta">M13 · 夜间构建</div></div>
+              </div>
+              <div class="app">
+                <div class="top"><span class="ico">✦</span><span class="st">4 TASKS</span></div>
+                <div><div class="nm">任务</div><div class="meta">副驾队列 · 1 进行中</div></div>
+              </div>
+              <div class="app">
+                <div class="top"><span class="ico">✎</span><span class="st">LOCAL</span></div>
+                <div><div class="nm">笔记</div><div class="meta">NIGHT LOG · 28 条</div></div>
+              </div>
+              <div class="app">
+                <div class="top"><span class="ico">▦</span><span class="st">SYNCED</span></div>
+                <div><div class="nm">相册</div><div class="meta">1,204 张 · 昨夜</div></div>
+              </div>
+            </div>
+          </section>
+
+          <aside class="recent">
+            <div class="head"><span>最近 / RECENT</span><span class="live">● 实时</span></div>
+            <div class="rlist">
+              <div class="rrow"><time>09:12</time><span class="nm">aos-comp 源码<small>~/aos/compositor/crates/aos-comp</small></span><span class="ty">DIR</span></div>
+              <div class="rrow"><time>09:04</time><span class="nm">M13 夜间构建<small>build/shell · 45s</small></span><span class="ty">LOG</span></div>
+              <div class="rrow"><time>08:51</time><span class="nm">podman 容器<small>aos/postgres · 运行中</small></span><span class="ty">SVC</span></div>
+              <div class="rrow"><time>08:33</time><span class="nm">aos-deck-v3<small>docs/design</small></span><span class="ty">HTML</span></div>
+              <div class="rrow"><time>08:12</time><span class="nm">夜间值班任务<small>副驾 · 已完成 4 步</small></span><span class="ty">TASK</span></div>
+            </div>
+            <div class="map">
+              <div class="lbl"><span>工作区 / WORKSPACE</span><span>03 / 05</span></div>
+              <div class="cells"><span>01</span><span>02</span><span class="on">03</span><span>04</span><span>05</span></div>
+            </div>
+          </aside>
+        </div>
+
+        <div class="con-foot">
+          <span class="k"><b>↑↓</b>选择</span>
+          <span class="k"><b>↵</b>打开</span>
+          <span class="k"><b>⌘K</b>搜索</span>
+          <span class="k"><b>⇥</b>切换范围</span>
+          <span class="right">28 MODULES · 6 RECENT · SECURE SESSION</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+  const deck=document.getElementById('deck');
+  const fit=()=>{const s=Math.min(innerWidth/2560,innerHeight/1600);deck.style.transform=`scale(${s})`};
+  fit();addEventListener('resize',fit);
+</script>
+</body>
+</html>

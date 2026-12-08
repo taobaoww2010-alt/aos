@@ -165,6 +165,19 @@ pub fn preview(path: &Path, lang: Lang) -> Preview {
         };
     }
 
+    // P1 不内嵌 PDF 渲染：交给系统阅读器打开
+    if extension == "pdf" {
+        return Preview::Unsupported {
+            message: if en {
+                "PDF DOCUMENT\nPress OPEN to read"
+            } else {
+                "PDF 文档\n点「打开」用阅读器查看"
+            }
+            .into(),
+            detail: format!("PDF  {}", format_size(size)),
+        };
+    }
+
     read_text(path, size, lang)
 }
 
@@ -283,7 +296,14 @@ fn in_path(name: &str) -> bool {
 pub fn media_command(path: &Path, player: &str) -> Vec<String> {
     let file = path.to_string_lossy().into_owned();
     match player {
-        "mpv" => vec!["mpv".into(), "--fs".into(), "--no-terminal".into(), file],
+        "mpv" => vec![
+            "mpv".into(),
+            "--fs".into(),
+            "--no-terminal".into(),
+            // 强制 Wayland SHM：虚拟机/无 EGL 环境不会回落到 X11 而崩溃
+            "--vo=wlshm".into(),
+            file,
+        ],
         "gst-play-1.0" => vec!["gst-play-1.0".into(), file],
         _ => vec![
             "gst-launch-1.0".into(),

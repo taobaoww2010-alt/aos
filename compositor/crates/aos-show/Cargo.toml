@@ -1,0 +1,15 @@
+[package]
+name = "aos-show"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "AOS 呈现位命令行：AI 交付文件 / 媒体 / 网页"
+
+[[bin]]
+name = "aos-show"
+path = "src/main.rs"
+
+[dependencies]
+aos-ipc.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

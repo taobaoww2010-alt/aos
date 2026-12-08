@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>AOS 2.0 · AI 呈现层设计 v2</title>
+<style>
+  :root{
+    --bg:#1a1b26; --panel:#16161e; --panel2:#1f2335; --line:#2f3549;
+    --fg:#c0caf5; --dim:#565f89; --dim2:#3b4261;
+    --blue:#7aa2f7; --cyan:#7dcfff; --green:#9ece6a; --yellow:#e0af68; --red:#f7768e; --purple:#bb9af7;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#0f1017;color:var(--fg);font:13px/1.55 "Inter","PingFang SC","Noto Sans CJK SC",sans-serif;padding:32px 36px 72px}
+  h1{font-size:18px;font-weight:600;letter-spacing:.02em;margin-bottom:6px}
+  .sub{font-size:12px;color:var(--dim);margin-bottom:26px;letter-spacing:.04em}
+  h2{font-size:13px;letter-spacing:.14em;color:var(--cyan);font-weight:600;margin:34px 0 12px}
+  h2 span{color:var(--dim2);margin-right:8px}
+  p{font-size:13px;color:#a9b1d6;margin-bottom:10px;max-width:980px}
+  .frame{width:1024px;height:640px;background:var(--bg);border:1px solid var(--line);border-radius:10px;overflow:hidden;position:relative;margin-bottom:10px}
+  .cap{font-size:12px;color:var(--dim);margin:0 0 26px;letter-spacing:.04em}
+  .top{height:44px;display:flex;align-items:center;padding:0 14px;gap:18px;background:var(--panel);border-bottom:1px solid var(--line)}
+  .brand{font-weight:700;letter-spacing:.14em;font-size:11px}
+  .tabs{display:flex;gap:16px}
+  .tab{font-size:12px;color:var(--dim)}
+  .tab i{font-style:normal;color:var(--dim2);margin-right:5px;font-size:10px}
+  .tab.on{color:var(--cyan)}
+  .spacer{flex:1}.net{font-size:11px;color:var(--dim)}
+  .main{display:flex;height:562px}
+  .stage{flex:1;position:relative;overflow:hidden;
+    background:
+      radial-gradient(1px 1px at 16% 28%,#7aa2f7 40%,transparent 41%),
+      radial-gradient(1px 1px at 42% 62%,#bb9af7 40%,transparent 41%),
+      radial-gradient(1px 1px at 68% 24%,#7dcfff 40%,transparent 41%),
+      radial-gradient(1px 1px at 58% 80%,#9ece6a 40%,transparent 41%),
+      radial-gradient(1px 1px at 26% 76%,#e0af68 40%,transparent 41%),
+      radial-gradient(640px 400px at 40% 46%,rgba(122,162,247,.09),transparent 70%),
+      #14151d}
+  .stage .ghost{position:absolute;left:24px;top:22px;font-size:11px;color:var(--dim);letter-spacing:.1em;opacity:.8}
+  .stage .cursor{position:absolute;left:46%;top:58%;font-size:11px;color:var(--dim)}
+  .dock{width:512px;flex:none;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column}
+  .dhead{padding:11px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+  .dhead b{font-size:12px;letter-spacing:.1em}
+  .badge{font-size:10px;color:var(--green);border:1px solid rgba(158,206,106,.4);background:rgba(158,206,106,.08);padding:1px 6px;border-radius:3px;letter-spacing:.06em}
+  .dhead .q{font-size:11px;color:var(--dim);margin-left:auto}
+  .results{display:flex;gap:8px;padding:10px 16px;border-bottom:1px solid var(--line);overflow:hidden}
+  .pathbar{display:flex;align-items:center;gap:8px;padding:7px 16px;border-bottom:1px solid var(--line);font-size:11px;color:var(--dim);background:rgba(31,35,53,.45)}
+  .pathbar b{color:var(--fg);font-weight:500}
+  .pathbar .n{margin-left:auto;font-size:10px;color:var(--dim2);letter-spacing:.04em}
+  .chip{font-size:11px;color:var(--dim);background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:5px 9px;white-space:nowrap}
+  .chip.on{color:var(--fg);border-color:rgba(122,162,247,.55);background:rgba(122,162,247,.12)}
+  .doc{flex:1;padding:22px 30px;overflow:hidden;background:#1b1d29}
+  .doc h3{font-size:15px;margin-bottom:4px}
+  .doc .meta{font-size:11px;color:var(--dim);margin-bottom:16px}
+  .doc .ln{height:7px;border-radius:3px;background:#252a3b;margin-bottom:9px}
+  .doc .ln.s{width:62%}.doc .ln.m{width:84%}.doc .ln.x{width:44%}
+  .doc .hl{background:rgba(224,175,104,.18);box-shadow:inset 2px 0 0 var(--yellow)}
+  .playerbar{height:52px;border-top:1px solid var(--line);display:flex;align-items:center;gap:12px;padding:0 16px;font-size:11px;color:var(--dim)}
+  .play{width:22px;height:22px;border-radius:50%;background:rgba(122,162,247,.18);border:1px solid rgba(122,162,247,.5);color:var(--blue);display:flex;align-items:center;justify-content:center;font-size:10px}
+  .bar{flex:1;height:3px;border-radius:2px;background:var(--panel2);position:relative}
+  .bar:after{content:"";position:absolute;left:0;top:0;bottom:0;width:31%;border-radius:2px;background:var(--blue)}
+  .video{flex:1;margin:14px 16px;border-radius:6px;border:1px solid var(--line);background:linear-gradient(140deg,#26304a,#1a1e2b 65%,#20263a);position:relative}
+  .video:after{content:"▶";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:30px;color:rgba(192,202,245,.7)}
+  .film{display:flex;gap:8px;padding:0 16px 14px}
+  .cell{width:96px;height:56px;border-radius:5px;background:linear-gradient(140deg,#232838,#2f3549);border:1px solid var(--line);position:relative;flex:none}
+  .cell.on{border-color:var(--blue);box-shadow:0 0 0 2px rgba(122,162,247,.2)}
+  .cell .d{position:absolute;right:4px;bottom:3px;font-size:9px;color:#dfe6ff;background:rgba(15,16,23,.7);padding:0 3px;border-radius:2px}
+  .web{height:562px;background:#fff;position:relative}
+  .web .wtop{height:28px;background:#1f2335;display:flex;align-items:center;padding:0 12px;gap:10px;font-size:10px;color:var(--dim)}
+  .web .page{padding:54px 96px;color:#20232b;font-family:"Georgia",serif}
+  .web .page h3{font-size:26px;margin-bottom:10px;color:#111}
+  .web .page .p{height:9px;background:#e7e9ee;border-radius:3px;margin-bottom:12px}
+  .web .page .p.s{width:56%}
+  .web .page .kpi{display:flex;gap:14px;margin:26px 0}
+  .web .page .kp{flex:1;border:1px solid #e2e5ec;border-radius:8px;padding:14px}
+  .web .page .kp b{display:block;font-size:22px;color:#2f5fd0;font-family:Inter,sans-serif}
+  .web .page .kp span{font-size:11px;color:#6b7280}
+  .esc{position:absolute;right:12px;bottom:10px;font-size:10px;color:var(--dim);border:1px solid var(--line);border-radius:4px;padding:2px 7px;background:rgba(22,22,30,.85)}
+  .bottom{height:34px;border-top:1px solid var(--line);display:flex;align-items:center;padding:0 14px;gap:16px;font-size:10px;color:var(--dim);background:var(--panel)}
+  .bottom b{color:var(--cyan);letter-spacing:.08em}
+  table{width:100%;max-width:1024px;border-collapse:collapse;font-size:12px;margin:6px 0 18px}
+  th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--dim);font-weight:500;font-size:11px;letter-spacing:.08em}
+  td b{color:var(--fg)}
+  code{font:11.5px/1.6 "SF Mono",Menlo,monospace;background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:1px 5px;color:var(--cyan)}
+  pre{font:11.5px/1.7 "SF Mono",Menlo,monospace;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px;max-width:640px;color:#a9b1d6;margin-bottom:16px;overflow:auto}
+  pre b{color:var(--cyan);font-weight:500}
+  ul{margin:0 0 14px 18px;font-size:13px;color:#a9b1d6}
+  li{margin-bottom:6px}
+  .k{display:inline-block;border:1px solid var(--line);background:var(--panel2);border-radius:4px;padding:0 5px;font-size:11px;color:var(--fg)}
+  .two{display:flex;gap:18px;max-width:1024px}
+  .two>div{flex:1}
+</style>
+</head>
+<body>
+
+<h1>AOS 2.0 · AI 呈现层设计 v2</h1>
+<div class="sub">文件 · 媒体 · 浏览器 —— 呈现位按屏幕一半划分，随开随合</div>
+
+<h2><span>01</span>设计前提</h2>
+<p>这是给人工智能用的操作系统。用户不说“打开文件管理器”，而是说“把上周那份合同找出来”“放一下昨天拍的视频”“查一下这个网页”。<b>AI 负责找、负责决定用哪种形态呈现</b>；界面只提供三个固定的呈现位，不提供让用户自己逛磁盘的路径。</p>
+<ul>
+  <li>文件、媒体：<b>右侧半屏呈现位</b>，宽度 = 屏幕宽度 × 50%（随输出分辨率，不是固定像素）；滑出，非模态，主舞台保持可见；</li>
+  <li>浏览器：默认<b>全屏</b>；一旦坞打开，浏览器自动缩到另外半屏，坞关闭后浏览器恢复全屏；</li>
+  <li>三者都由 Agent 通过工具调用打开，用户可随时接管（播放、翻页、放大、另存、关闭），并可在同一目录内切换其他文件。</li>
+</ul>
+
+<h2><span>02</span>文件呈现（半屏，随屏幕宽度）</h2>
+<div class="frame">
+  <div class="top">
+    <span class="brand">DECK // 01</span>
+    <span class="tabs"><span class="tab"><i>01</i>终端</span><span class="tab"><i>02</i>浏览器</span><span class="tab on"><i>03</i>文件 · 媒体</span></span>
+    <span class="spacer"></span><span class="net">有线 · 21:42</span>
+  </div>
+  <div class="main">
+    <div class="stage">
+      <div class="ghost">主舞台 · 终端窗口保持不动</div>
+      <div class="cursor">▍</div>
+    </div>
+    <div class="dock">
+      <div class="dhead"><b>文件</b><span class="badge">AI 已交付</span><span class="q">「上周那份合同」</span></div>
+      <div class="pathbar"><span>路径</span><b>~/Documents/合同/2026</b><span class="n">同目录 12 项 · 第 3 项</span></div>
+      <div class="results">
+        <span class="chip on">合同-2026-11-20.pdf</span>
+        <span class="chip">合同-修订稿.pdf</span>
+        <span class="chip">补充条款.docx</span>
+        <span class="chip">扫描件_01.jpg</span>
+        <span class="chip">…</span>
+      </div>
+      <div class="doc">
+        <h3>服务合同（2026-11-20）</h3>
+        <div class="meta">PDF · 12 页 · 2.4 MB · 已定位到第 3 页</div>
+        <div class="ln m"></div><div class="ln"></div><div class="ln s"></div>
+        <div class="ln hl"></div><div class="ln hl s"></div>
+        <div class="ln"></div><div class="ln m"></div><div class="ln x"></div>
+        <div class="ln"></div><div class="ln s"></div>
+      </div>
+      <div class="playerbar"><span>第 3 / 12 页</span><span style="margin-left:auto">‹ ›</span><span>另存</span><span>在系统中打开</span></div>
+    </div>
+  </div>
+  <div class="bottom"><b>AOS 2.0</b><span>内核 7.3.4</span><span>DEEP FIELD</span><span style="flex:1"></span><span>21:42:07</span></div>
+</div>
+<div class="cap">顶部是 AI 的检索结论，<b>路径条常驻显示当前目录与“同目录 N 项”</b>，中间一排是同目录文件，点一下即切换内容，不必回到对话；底部是接管动作。</div>
+
+<h2><span>03</span>媒体呈现（半屏，随屏幕宽度）</h2>
+<div class="frame">
+  <div class="top">
+    <span class="brand">DECK // 01</span>
+    <span class="tabs"><span class="tab"><i>01</i>终端</span><span class="tab"><i>02</i>浏览器</span><span class="tab on"><i>03</i>文件 · 媒体</span></span>
+    <span class="spacer"></span><span class="net">有线 · 21:42</span>
+  </div>
+  <div class="main">
+    <div class="stage"><div class="ghost">主舞台 · 继续可见</div></div>
+    <div class="dock">
+      <div class="dhead"><b>媒体</b><span class="badge">正在播放</span><span class="q">「昨天拍的视频」</span></div>
+      <div class="video"></div>
+      <div class="playerbar"><span class="play">❚❚</span><span>00:16</span><span class="bar"></span><span>00:42</span><span>🔊</span></div>
+      <div class="film">
+        <div class="cell on"><span class="d">00:42</span></div>
+        <div class="cell"><span class="d">00:31</span></div>
+        <div class="cell"><span class="d">01:03</span></div>
+        <div class="cell"><span class="d">00:12</span></div>
+        <div class="cell"><span class="d">02:20</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="bottom"><b>AOS 2.0</b><span>内核 7.3.4</span><span>DEEP FIELD</span><span style="flex:1"></span><span>21:42:07</span></div>
+</div>
+<div class="cap">视频在坞内直接解码播放，不另起窗口；底部同一批素材横向排列，供连续浏览。</div>
+
+<h2><span>04</span>浏览器（全屏 ↔ 半屏并存）</h2>
+<div class="frame">
+  <div class="web">
+    <div class="wtop"><span>◀</span><span>▶</span><span style="color:#c0caf5">report.aos.local/2026-Q4</span><span style="margin-left:auto">AI 打开 · 全屏呈现</span></div>
+    <div class="page">
+      <h3>2026 Q4 经营简报</h3>
+      <div class="p" style="width:70%"></div><div class="p s"></div>
+      <div class="kpi">
+        <div class="kp"><b>+18.4%</b><span>季度营收</span></div>
+        <div class="kp"><b>2,431</b><span>新增客户</span></div>
+        <div class="kp"><b>96.2%</b><span>续费率</span></div>
+      </div>
+      <div class="p"></div><div class="p"></div><div class="p s"></div>
+    </div>
+    <div class="esc">ESC 返回上一呈现</div>
+  </div>
+</div>
+<div class="cap">浏览器不是窗口，是整块呈现位：无地址栏干扰、无标签页，AI 打开什么就显示什么，Esc 退出。</div>
+
+<div class="frame">
+  <div class="top">
+    <span class="brand">DECK // 01</span>
+    <span class="tabs"><span class="tab"><i>01</i>终端</span><span class="tab on"><i>02</i>浏览器</span><span class="tab on"><i>03</i>文件 · 媒体</span></span>
+    <span class="spacer"></span><span class="net">有线 · 21:43</span>
+  </div>
+  <div class="main">
+    <div class="web" style="flex:1;height:auto">
+      <div class="wtop"><span>◀</span><span>▶</span><span style="color:#c0caf5">report.aos.local/2026-Q4</span><span style="margin-left:auto">已缩至左半屏</span></div>
+      <div class="page" style="padding:36px 34px">
+        <h3 style="font-size:20px">2026 Q4 经营简报</h3>
+        <div class="p" style="width:72%"></div><div class="p s"></div>
+        <div class="kpi" style="margin:18px 0">
+          <div class="kp"><b>+18.4%</b><span>季度营收</span></div>
+          <div class="kp"><b>2,431</b><span>新增客户</span></div>
+        </div>
+        <div class="p"></div><div class="p s"></div>
+      </div>
+      <div class="esc">ESC 收起右侧 · 浏览器自动恢复全屏</div>
+    </div>
+    <div class="dock">
+      <div class="dhead"><b>文件</b><span class="badge">AI 已交付</span><span class="q">「同目录的其他文件」</span></div>
+      <div class="pathbar"><span>路径</span><b>~/Documents/合同/2026</b><span class="n">同目录 12 项 · 第 1 项</span></div>
+      <div class="results">
+        <span class="chip on">合同-2026-11-20.pdf</span>
+        <span class="chip">合同-修订稿.pdf</span>
+        <span class="chip">补充条款.docx</span>
+        <span class="chip">…</span>
+      </div>
+      <div class="doc">
+        <h3>服务合同（2026-11-20）</h3>
+        <div class="meta">PDF · 12 页 · 2.4 MB</div>
+        <div class="ln m"></div><div class="ln"></div><div class="ln s"></div>
+        <div class="ln hl"></div><div class="ln hl s"></div>
+        <div class="ln"></div><div class="ln m"></div>
+      </div>
+      <div class="playerbar"><span>第 1 / 12 页</span><span style="margin-left:auto">‹ ›</span><span>另存</span></div>
+    </div>
+  </div>
+  <div class="bottom"><b>AOS 2.0</b><span>内核 7.3.4</span><span>DEEP FIELD</span><span style="flex:1"></span><span>21:43:02</span></div>
+</div>
+<div class="cap">浏览器处于全屏时新开文件/视频 → 浏览器缩到左半屏，呈现位占右半屏；<b>坞收起后浏览器自动回到全屏</b>，不需要用户手动调布局。</div>
+
+<h2><span>05</span>浏览器 × 文件坞：交互规则</h2>
+<p>两者共用同一块屏幕，必须明确“谁让位、谁恢复、谁保持焦点”。规则只有四条，其余都是推论：</p>
+<ul>
+  <li><b>R1 半屏是呈现位的属性</b>：文件/媒体坞一旦出现，就固定占屏幕右半（宽 = 输出宽 × 50%）；不因内容类型变化。</li>
+  <li><b>R2 浏览器优先占满</b>：没有坞时，浏览器必须全屏；坞出现时，浏览器让出右半、在左半重新最大化；坞消失时，浏览器自动恢复全屏。</li>
+  <li><b>R3 同屏只有一个坞</b>：文件与媒体互斥，副驾与坞也互斥；连续开第二个，只在坞内换内容，不重新布局。</li>
+  <li><b>R4 布局由合成器统一执行</b>：坞只负责“我要开/关、开哪页”，重排窗口、保持焦点、恢复全屏都由合成器做，坞不自己改窗口尺寸。</li>
+</ul>
+
+<table>
+  <tr><th style="width:180px">当前状态</th><th style="width:230px">触发</th><th>结果</th><th style="width:110px">动画</th></tr>
+  <tr><td>无坞 · 无浏览器</td><td>AI 打开网页</td><td>浏览器全屏呈现</td><td>淡入 120ms</td></tr>
+  <tr><td>无坞 · 无浏览器</td><td>AI 打开文件 / 媒体</td><td>坞从右滑出占半屏；主舞台（终端等）保持原样</td><td>滑入 200ms</td></tr>
+  <tr><td>无坞 · 浏览器全屏</td><td>AI 打开文件 / 媒体</td><td>先让浏览器缩到左半屏（200ms），再滑入坞；两者无遮挡</td><td>重排→滑入</td></tr>
+  <tr><td>坞已开 · 无浏览器</td><td>AI 打开网页</td><td>浏览器在左半屏呈现，坞保持不动（不关闭、不重开）</td><td>淡入 120ms</td></tr>
+  <tr><td>坞已开 · 浏览器半屏</td><td>AI 再次打开网页</td><td>浏览器原地换 URL，布局不变</td><td>无</td></tr>
+  <tr><td>坞已开（文件页）</td><td>AI 打开另一个文件</td><td>坞内直接换内容；路径条与同目录条目随之更新</td><td>内容淡入 90ms</td></tr>
+  <tr><td>坞已开（文件页）</td><td>AI 打开媒体</td><td>坞内切到媒体页（同一坞，不重新布局）</td><td>内容交叉淡入 120ms</td></tr>
+  <tr><td>坞半屏 · 浏览器半屏</td><td>用户 Esc / AI <code>aos-show close</code></td><td>收坞；浏览器恢复全屏</td><td>滑出→重排</td></tr>
+  <tr><td>坞半屏 · 无浏览器</td><td>用户 Esc / AI 关闭</td><td>收坞；主舞台恢复全宽</td><td>滑出 200ms</td></tr>
+  <tr><td>浏览器半屏 · 坞半屏</td><td>浏览器自身关闭（焦点在浏览器时 Esc / AI <code>close web</code>）</td><td>坞保持半屏，左半还给主舞台；不触发坞的开关</td><td>淡出 120ms</td></tr>
+  <tr><td>任一状态</td><td>副驾被打开</td><td>坞收起（同一侧带互斥）；浏览器按 R2 恢复全屏</td><td>滑出→重排</td></tr>
+  <tr><td>任一状态</td><td>输出分辨率 / 缩放变化</td><td>坞宽按新宽度 × 50% 重算，浏览器按剩余区域重排</td><td>立即</td></tr>
+</table>
+
+<div class="two">
+  <div>
+    <h2 style="margin-top:18px"><span>焦点</span></h2>
+    <ul>
+      <li>坞滑出<b>不抢焦点</b>；浏览器被挤到半屏也<b>保持焦点</b>，用户继续打字不中断；</li>
+      <li>只有当用户鼠标点进坞，或 AI 显式 <code>--focus</code>，焦点才转移；</li>
+      <li>焦点在坞内时，方向键/Enter 作用于坞；焦点在浏览器时，全部按键交给浏览器。</li>
+    </ul>
+  </div>
+  <div>
+    <h2 style="margin-top:18px"><span>Esc 优先级</span></h2>
+    <ul>
+      <li>焦点在坞 → 第一次 Esc 收坞，浏览器恢复全屏；</li>
+      <li>焦点在浏览器 → 第一次 Esc 退出浏览器呈现（坞不动）；</li>
+      <li>坞内正在播放媒体 → Esc 先暂停再收坞（两段式，防误触）。</li>
+    </ul>
+  </div>
+</div>
+
+<h2><span>05.1</span>状态回写</h2>
+<pre><b>aos-show status</b>
+{
+  "layout": "both",              // none | dock | copilot | full | both
+  "dock":   {"kind":"file","path":"~/Documents/合同/2026/合同-2026-11-20.pdf","siblings":12,"index":3},
+  "web":    {"url":"report.aos.local/2026-Q4","fullscreen":false,"focused":true}
+}</pre>
+<p>Agent 依据 <code>layout</code> 决定是“直接在坞里换文件”还是“先开浏览器”；用户接管（Esc、拖动、关闭）后 <code>layout</code> 会实时变化，Agent 不需要轮询屏幕。</p>
+
+<h2><span>05.2</span>副驾 × 坞：互斥逻辑</h2>
+<p>副驾（30%）和呈现位（50%）共用右侧同一条侧带，<b>物理上只允许一个存在</b>。不是叠放、不是并排，谁后出现谁占位；被让位的一方<b>收起但保活</b>，不销毁、不丢状态。</p>
+
+<table>
+  <tr><th style="width:200px">当前</th><th style="width:220px">触发</th><th>结果</th></tr>
+  <tr><td>副驾开着</td><td>AI <code>aos-show file/media</code></td><td>副驾滑出（保留对话与输入草稿），坞从右滑入占半屏；焦点留在原处，不跳到坞</td></tr>
+  <tr><td>坞开着</td><td>用户 <span class="k">Super</span>+<span class="k">A</span> 或点顶栏副驾</td><td>坞滑出（保活），副驾滑入占 30%；焦点给副驾输入框</td></tr>
+  <tr><td>坞开着</td><td>AI 继续在坞里开文件</td><td>不触发互斥——只有“换面板种类”才互斥，同坞换内容只换内容</td></tr>
+  <tr><td>副驾开着</td><td>AI 打开网页</td><td>不与副驾冲突：浏览器在左侧可用区域呈现（30% 给副驾时按剩余 70% 铺满）</td></tr>
+  <tr><td>两者都关</td><td>同上任一触发</td><td>直接滑入对应面板，无过渡切换</td></tr>
+  <tr><td>任一</td><td>加载同一面板内的新内容</td><td>不做互斥判断（避免一次任务里界面来回跳）</td></tr>
+</table>
+
+<div class="two">
+  <div>
+    <h2 style="margin-top:18px"><span>保活与恢复</span></h2>
+    <ul>
+      <li>被让位的一方只做“滑出 + 冻结”，进程和内容都保留：副驾的对话草稿、坞的路径与滚动位置、媒体的播放进度；</li>
+      <li><b>不自动回弹</b>：副驾关掉后，坞不会自己弹回来（避免界面自己抢屏）；用户按 <span class="k">Super</span>+<span class="k">Shift</span>+<span class="k">F</span> 或 AI 再次 <code>aos-show</code> 才回来，回来即恢复原状态；</li>
+      <li>媒体坞被让位时<b>暂停播放并记录时间点</b>，回来后可继续播放。</li>
+    </ul>
+  </div>
+  <div>
+    <h2 style="margin-top:18px"><span>动画与合并</span></h2>
+    <ul>
+      <li>切换顺序固定为「旧的滑出 180ms → 新的滑入 200ms」，串行执行，不叠加、不交叉，避免两面板同屏出现；</li>
+      <li>150ms 内的连续 <code>aos-show</code> 请求合并成最后一次，防 Agent 一次任务里连发导致界面抖动；</li>
+      <li>浏览器在两种宽度间重排（70% ↔ 50%）与侧带切换同时进行，由合成器统一调度。</li>
+    </ul>
+  </div>
+</div>
+
+<h2><span>06</span>Agent 接口</h2>
+<pre><b>aos-show file</b>  &lt;path&gt;  [--page 3] [--highlight "条款"] [--dock 50]
+<b>aos-show media</b> &lt;path&gt;  [--play] [--dock 50]
+<b>aos-show web</b>   &lt;url&gt;   [--fullscreen]
+<b>aos-show close</b> [file|media|web]
+
+<b>aos-show status</b>   → {"file":{"path":…,"ready":true},"media":{"t":16.2,"dur":42},"web":{"url":…}}</pre>
+<p>Agent 通过工具调用触发；状态回写让 Agent 知道“内容是否就绪、用户是否接管”，从而决定下一步（翻页、暂停、换一个候选文件）。</p>
+
+<h2><span>07</span>键位与接管</h2>
+<table>
+  <tr><th>操作</th><th>键位</th><th>说明</th></tr>
+  <tr><td>展开/收起文件呈现</td><td><span class="k">Super</span>+<span class="k">Shift</span>+<span class="k">F</span></td><td>显示 AI 最近一次交付的文件</td></tr>
+  <tr><td>展开/收起媒体呈现</td><td><span class="k">Super</span>+<span class="k">Shift</span>+<span class="k">M</span></td><td>继续播放或显示最近一次媒体</td></tr>
+  <tr><td>全屏浏览器</td><td><span class="k">Super</span>+<span class="k">B</span></td><td>打开 AI 最近一次呈现的网页</td></tr>
+  <tr><td>退出当前呈现</td><td><span class="k">Esc</span></td><td>坞收回 / 浏览器回到上一呈现</td></tr>
+  <tr><td>坞内翻页/切换候选</td><td><span class="k">↑</span><span class="k">↓</span> / <span class="k">←</span><span class="k">→</span></td><td>焦点在坞内时生效</td></tr>
+  <tr><td>交给 AI 继续</td><td><span class="k">Super</span>+<span class="k">Enter</span></td><td>把当前呈现与上下文回传给 Agent</td></tr>
+</table>
+
+<h2><span>08</span>实现映射</h2>
+<table>
+  <tr><th>能力</th><th>做法</th><th>依赖</th></tr>
+  <tr><td>右坞外壳</td><td>新建 <code>aos-present</code>（layer-shell，anchor right，宽 = 输出宽 × 50%，200ms 缓动），与副驾共用侧带管理器</td><td>现有 slint 栈</td></tr>
+  <tr><td>布局协作</td><td>合成器新增规则：坞打开时，处于全屏的窗口按“剩余半屏”重排（最大化但不满屏）；坞关闭时恢复原全屏状态</td><td><code>aos-comp</code> layout</td></tr>
+  <tr><td>同目录切换</td><td>路径条 + 同目录条目（读目录、按扩展名分组），点选即换内容，保持路径不变</td><td><code>aos-files</code></td></tr>
+  <tr><td>PDF / Office 渲染</td><td>poppler 渲染页 → 位图缓存；Office 先转 PDF 再渲染</td><td><code>poppler-utils</code>、已装 LibreOffice</td></tr>
+  <tr><td>图片</td><td>直接按缩放解码，支持 100%~400%</td><td>image crate</td></tr>
+  <tr><td>视频</td><td>坞内用 mpv 渲染到 wl_subsurface（或 gst 管线），不做窗口</td><td><code>mpv</code>、<code>libmpv</code></td></tr>
+  <tr><td>浏览器全屏</td><td>chromium `--app=` 全屏 + 合成器单窗口规则；无边框、无标签</td><td><code>chromium</code></td></tr>
+  <tr><td>检索</td><td>Agent 侧工具：文件名 + 内容索引（可选 sqlite FTS5）</td><td>仓库内已有索引工具</td></tr>
+</table>
+
+<h2><span>09</span>分期</h2>
+<ul>
+  <li><b>P1（可验收）</b>：坞外壳 + 文件呈现（PDF/图片/文本）+ Agent 三条命令 + 键位；</li>
+  <li><b>P2</b>：媒体呈现（坞内播放 + 素材条）；</li>
+  <li><b>P3</b>：浏览器全屏呈现位 + 与副驾的互斥/共存策略；</li>
+  <li><b>P4</b>：内容索引（按内容检索），以及“候选列表”交互打磨。</li>
+</ul>
+
+<h2><span>10</span>待你确认</h2>
+<ul>
+  <li>坞打开、浏览器缩到半屏时，<b>终端窗口</b>怎么处理：也挤到左半屏，还是保持原位被坞盖住？</li>
+  <li>视频：坞内直接播放（合成器内嵌 libmpv，工期长）还是先“静帧 + 点播放起 mpv 窗口”？</li>
+  <li>左右是否允许对调（文件在左、浏览器在右），还是固定“浏览器左、呈现位右”？</li>
+</ul>
+
+</body>
+</html>

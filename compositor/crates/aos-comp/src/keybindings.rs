@@ -17,7 +17,10 @@ use smithay::input::keyboard::{Keysym, ModifiersState};
 /// 一个快捷键动作
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
+    /// 单桌面阶段不绑定快捷键，保留能力供后续多桌面恢复
+    #[allow(dead_code)]
     SwitchWorkspace(usize),
+    #[allow(dead_code)]
     MoveWindowToWorkspace(usize),
     NextWorkspace,
     PrevWorkspace,
@@ -35,8 +38,10 @@ pub enum Action {
     ToggleAgentPanel,
     /// Agent 工作台（输出 / 执行过程 / 模型连接）
     AgentConsole,
-    /// 文件抽屉（观测台布局按需唤起的浮层）
-    FilesDrawer,
+    /// AI 呈现位：文件（半屏右坞）
+    PresentFile,
+    /// AI 呈现位：媒体（半屏右坞）
+    PresentMedia,
     /// 命令菜单（Install / Setup / Update / Trigger）
     Menu,
     SpawnTerminal,
@@ -62,6 +67,8 @@ pub enum Action {
     QuakeConsole,
     /// 触发最新通知的默认动作
     LatestNotification,
+    /// 一次语音输入（录音 → 识别 → 交给智能体）
+    VoiceInput,
 }
 
 // X11 keysym 原始值，避免额外依赖
@@ -71,9 +78,10 @@ const KEY_TAB: u32 = 0xff09;
 const KEY_DELETE: u32 = 0xffff;
 const KEY_LEFT: u32 = 0xff51;
 const KEY_RIGHT: u32 = 0xff53;
+#[cfg(test)]
 const KEY_0: u32 = 0x30;
+#[cfg(test)]
 const KEY_1: u32 = 0x31;
-const KEY_9: u32 = 0x39;
 const KEY_C: u32 = 0x63;
 const KEY_V: u32 = 0x76;
 const KEY_COMMA: u32 = 0x2c;
@@ -88,31 +96,6 @@ fn lowercase(raw: u32) -> u32 {
     } else {
         raw
     }
-}
-
-/// 数字键：1..9 → 0..8，0 → 9
-fn digit(raw: u32) -> Option<usize> {
-    if (KEY_1..=KEY_9).contains(&raw) {
-        return Some((raw - KEY_1) as usize);
-    }
-    if raw == KEY_0 {
-        return Some(9);
-    }
-    // 按住 Shift 时 keysym 变成 !@#$%^&*()
-    let shifted = match raw {
-        0x21 => KEY_1,
-        0x40 => 0x32,
-        0x23 => 0x33,
-        0x24 => 0x34,
-        0x25 => 0x35,
-        0x5e => 0x36,
-        0x26 => 0x37,
-        0x2a => 0x38,
-        0x28 => 0x39,
-        0x29 => KEY_0,
-        _ => return None,
-    };
-    digit(shifted)
 }
 
 /// 解析快捷键
@@ -151,11 +134,13 @@ fn resolve_raw(modifiers: &ModifiersState, raw: u32) -> Option<Action> {
             return Some(Action::Lock);
         }
 
-        // Super+Shift+数字：移窗到工作区
+        // Super+Ctrl+Space：说一句话给智能体
+        if modifiers.ctrl && raw == KEY_SPACE && !modifiers.shift && !modifiers.alt {
+            return Some(Action::VoiceInput);
+        }
+
+        // 单桌面：Super+Shift+数字不再移窗
         if modifiers.shift {
-            if let Some(index) = digit(raw) {
-                return Some(Action::MoveWindowToWorkspace(index));
-            }
             return match raw {
                 KEY_TAB => Some(Action::PrevWorkspace),
                 KEY_SPACE => Some(Action::ToggleLauncher),
@@ -165,7 +150,8 @@ fn resolve_raw(modifiers: &ModifiersState, raw: u32) -> Option<Action> {
                 _ => match lowercase(raw) {
                     0x61 => Some(Action::AgentConsole), // 工作台
                     0x64 => Some(Action::ToggleTheme),  // d
-                    0x66 => Some(Action::FilesDrawer),  // f
+                    0x66 => Some(Action::PresentFile),  // f
+                    0x6d => Some(Action::PresentMedia), // m
                     0x6e => Some(Action::ToggleDnd),    // n
                     0x74 => Some(Action::ThemePicker),  // t
                     _ => None,
@@ -173,11 +159,7 @@ fn resolve_raw(modifiers: &ModifiersState, raw: u32) -> Option<Action> {
             };
         }
 
-        // Super+数字：切工作区
-        if let Some(index) = digit(raw) {
-            return Some(Action::SwitchWorkspace(index));
-        }
-
+        // 单桌面：数字键不再切工作区
         return match raw {
             KEY_TAB => Some(Action::NextWorkspace),
             KEY_RETURN => Some(Action::SpawnTerminal),
@@ -244,28 +226,16 @@ mod tests {
     }
 
     #[test]
-    fn super_digit_maps_to_workspace() {
-        assert_eq!(
-            resolve_raw(&super_mods(), KEY_1 + 2),
-            Some(Action::SwitchWorkspace(2))
-        );
-        assert_eq!(
-            resolve_raw(&super_mods(), KEY_0),
-            Some(Action::SwitchWorkspace(9))
-        );
+    fn single_desktop_ignores_digit_workspace_switch() {
+        // 前期只有一个桌面：Super+数字不再切工作区
+        assert_eq!(resolve_raw(&super_mods(), KEY_1 + 2), None);
+        assert_eq!(resolve_raw(&super_mods(), KEY_0), None);
     }
 
     #[test]
-    fn super_shift_digit_moves_window() {
-        assert_eq!(
-            resolve_raw(&super_shift(), KEY_1),
-            Some(Action::MoveWindowToWorkspace(0))
-        );
-        // Shift+1 的 keysym 是 '!'
-        assert_eq!(
-            resolve_raw(&super_shift(), 0x21),
-            Some(Action::MoveWindowToWorkspace(0))
-        );
+    fn super_shift_digit_no_longer_moves_window() {
+        assert_eq!(resolve_raw(&super_shift(), KEY_1), None);
+        assert_eq!(resolve_raw(&super_shift(), 0x21), None);
     }
 
     #[test]
@@ -297,8 +267,9 @@ mod tests {
     }
 
     #[test]
-    fn super_shift_f_toggles_files_drawer() {
-        assert_eq!(resolve_raw(&super_shift(), 0x66), Some(Action::FilesDrawer));
+    fn super_shift_f_toggles_present_dock() {
+        assert_eq!(resolve_raw(&super_shift(), 0x66), Some(Action::PresentFile));
+        assert_eq!(resolve_raw(&super_shift(), 0x6d), Some(Action::PresentMedia));
         // 不带 Shift 的 Super+F 仍是全屏
         assert_eq!(
             resolve_raw(&super_mods(), 0x66),

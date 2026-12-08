@@ -22,6 +22,8 @@ OUT=${OUT:-$ROOT/build/shell}
 BINARIES=(
   aos-comp
   aos-shell-bar
+  aos-starmap
+  aos-voiced
   aos-hud
   aos-launcher
   aos-notifyd
@@ -43,6 +45,7 @@ BINARIES=(
   aos-skills
   aos-update
   aos-security
+  aos-show
 )
 
 if [[ $PROFILE == release ]]; then

@@ -195,6 +195,7 @@ dependencies = [
  "anyhow",
  "aos-ipc",
  "image",
+ "input",
  "rustix 1.1.6",
  "sd-notify",
  "serde",
@@ -297,6 +298,8 @@ dependencies = [
  "anyhow",
  "aos-ipc",
  "aos-shell-kit",
+ "chrono",
+ "libc",
  "slint",
  "slint-build",
  "smithay-client-toolkit",
@@ -401,10 +404,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "aos-show"
+version = "0.1.0"
+dependencies = [
+ "aos-ipc",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "aos-skills"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+]
+
+[[package]]
+name = "aos-starmap"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "aos-shell-kit",
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "smithay-client-toolkit",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -429,6 +456,16 @@ dependencies = [
  "chrono",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "aos-voiced"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "aos-ipc",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -2411,6 +2448,7 @@ dependencies = [
  "bitflags 2.13.2",
  "input-sys",
  "libc",
+ "log",
  "udev",
 ]
 
