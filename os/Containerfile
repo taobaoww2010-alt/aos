@@ -35,17 +35,44 @@ RUN set -euo pipefail; \
     dnf clean all; \
     rm -rf /tmp/aos /var/cache/dnf
 
-# 1.1 内核锁定
-# 事故记录：11-28 重建镜像时 dnf 把内核从 7.3.4 自动升到 7.3.5，真机 i915 在这块
-# 面板上时序失配 → 开机黑屏。内核版本属于硬件兼容性，必须显式升级并单独真机验证。
-# 这里写死 NEVRA：仓库里取不到就直接失败，而不是悄悄换个内核继续出包。
-ARG KERNEL_PIN=kernel-7.3.4-200.fc44.x86_64
+# 1.1 内核锁定 = 7.2.15（Huawei MateBook E / DRR-WXX 内屏修复）
+# 事故链：7.3.4/7.3.5 上，下游 i915 补丁只保证"继承固件态的首次 modeset"，
+# 但自研 aos-comp(Smithay) 会做 full userspace modeset → 补丁强写固件时序
+# (HTOTAL=2880/1280/1-stream) 与 7.3 内核标准校验(4060/2560/2-stream)冲突 →
+# "pipe state doesn't match!" + 花屏。补丁作者仅在 Linux v7.2 + KDE 验证过。
+# 因此整套内核降到 7.2.15（Fedora 44 koji 历史构建），打原始 v7.2 补丁重编 i915。
+# 该版本已从 dnf 仓库移除，只能用 koji 归档的 RPM 本地安装（见 build/kernel72/）。
+# 基础镜像自带 7.3.5，必须先移除，避免新旧内核共存导致 bootloader 指向错误。
+ARG KERNEL_PIN=kernel-7.2.15-200.fc44.x86_64
+COPY build/kernel72/ /tmp/aos/kernel72/
 RUN set -euo pipefail; \
-    dnf -y install --allowerasing "${KERNEL_PIN}"; \
-    test "$(rpm -q kernel --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' | head -1)" = \
-         "${KERNEL_PIN#kernel-}"; \
+    KVER_OK="${KERNEL_PIN#kernel-}"; \
+    rpm -e --nodeps $(rpm -q kernel 2>/dev/null | grep -v "^kernel-${KVER_OK}$") 2>/dev/null || true; \
+    dnf -y install --allowerasing /tmp/aos/kernel72/kernel-*.rpm; \
+    test "$(rpm -q kernel --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' | head -1)" = "${KVER_OK}"; \
+    test -d "/usr/lib/modules/${KVER_OK}"; \
     dnf clean all; \
     rm -rf /var/cache/dnf
+
+# 1.2 i915 DSI 面板修复（Huawei MateBook E / DRR-WXX，GPU 8086:46aa）
+# 用下游 muyuawa/matebook-e-2023-linux 的 v7.2 显示补丁，在 Fedora 7.2.15 源码树上
+# 编译（patch --dry-run 5/5 文件零报错），vermagic=7.2.15-200.fc44.x86_64 已校验。
+# 只覆盖 i915.ko.xz 一个文件；i915 是后期 udev 加载，不在 initramfs，无需重建 initrd。
+# 若内核版本升级（KERNEL_PIN 变更），必须同步重编本模块，否则 vermagic 不匹配无法加载。
+# 路径用字面值（内核已由 KERNEL_PIN 锁定）；podman 3.4 对 COPY 目标里的 ARG 展开支持不一，避免踩坑。
+#
+# 【压缩格式铁律】模块必须用发行版参数压缩：xz --check=crc32 --block-size=3MiB -9。
+# 之前用 `xz -9` 默认 CRC64 + 单块，用户态能解但内核解压器不支持 →
+# modprobe i915 报 "Invalid argument"、dmesg "decompression failed with status 6"。
+# 改成 CRC32+3MiB 后 modprobe EC=0。构建脚本务必保持这个压缩参数。
+COPY build/i915/i915-patched.ko.xz /usr/lib/modules/7.2.15-200.fc44.x86_64/kernel/drivers/gpu/drm/i915/i915.ko.xz
+# 禁用 xe：xe 会抢先探测 GPU 8086:46aa，与 i915 争用导致两边都没绑定。
+# blacklist xe 保证 udev 加载补丁 i915 接管内屏。
+COPY build/i915/blacklist-xe.conf /usr/lib/modprobe.d/blacklist-xe.conf
+RUN set -euo pipefail; \
+    test -s /usr/lib/modules/7.2.15-200.fc44.x86_64/kernel/drivers/gpu/drm/i915/i915.ko.xz; \
+    xz --robot --list /usr/lib/modules/7.2.15-200.fc44.x86_64/kernel/drivers/gpu/drm/i915/i915.ko.xz | grep -q 'CRC32'; \
+    depmod -a 7.2.15-200.fc44.x86_64
 
 # 1.5 `aos-hud` 坞内播放：补 H.264/AAC（libav）与 MP3（ugly-free）
 RUN set -euo pipefail; \
@@ -115,6 +142,7 @@ RUN set -euo pipefail; \
     systemctl enable sshd.service; \
     systemctl enable aos-ssh-relabel.service; \
     systemctl enable aos-firstboot.service; \
+    systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target; \
     systemctl set-default graphical.target; \
     chmod 0644 /etc/passwd /etc/group; \
     chmod 0000 /etc/shadow /etc/gshadow
