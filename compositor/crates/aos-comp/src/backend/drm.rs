@@ -57,6 +57,8 @@ struct DrmOutput {
     compositor: AosCompositor,
     /// 是否已排入一个尚未完成 page-flip 的帧
     pending: bool,
+    /// 排队时刻：page-flip 完成事件丢失时用它兜底解卡
+    pending_since: Option<std::time::Instant>,
 }
 
 /// 一块 GPU 及其输出
@@ -78,7 +80,7 @@ fn is_software_drm(path: &Path) -> bool {
     let link = Path::new("/sys/class/drm").join(name).join("device/driver");
     std::fs::read_link(link)
         .ok()
-        .and_then(|target| target.file_name().map(|driver| driver == "simpledrm"))
+        .and_then(|target| target.file_name().map(|driver| driver == "simpledrm" || driver == "simple-framebuffer"))
         .unwrap_or(false)
 }
 
@@ -125,7 +127,9 @@ impl DrmBackend {
         path: &Path,
     ) -> anyhow::Result<()> {
         if self.gpu.is_some() {
-            debug!(?path, "已有 GPU，跳过额外设备");
+            // 多显卡机器上外接口常挂在第二块卡，这里明确记录被跳过的设备，
+            // 便于从日志判断「外屏无信号」是不是因为输出不在第一块 GPU 上。
+            info!(?path, "已有 GPU，跳过额外设备");
             return Ok(());
         }
 
@@ -144,7 +148,18 @@ impl DrmBackend {
             .map_err(|error| anyhow::anyhow!("打开 {} 失败：{error}", path.display()))?;
         let fd = DrmDeviceFd::new(DeviceFd::from(fd));
 
-        let (device, notifier) = DrmDevice::new(fd.clone(), true)
+        // disable_connectors 必须是 false。
+        //
+        // 传 true 会让 smithay 调 reset_state()，把所有 connector 置为 disabled 并提交，
+        // 这会把 i915 的 inherited 标志一并清掉。华为 DRR-WXX 的 DSI 补丁
+        // （huawei_drr_wxx_firmware_phy_quirk）只在 inherited 为真时接受固件的 pipe 时序
+        // （硬件 htotal=2880 vs DTD 算出的 4060、DSC 单链路 1280），一旦走 full modeset
+        // 就会把 DSC 重配成单 stream 半宽，另一半屏幕没有编码数据 → 全屏花屏。
+        //
+        // 传 false 保留内核当前 CRTC 状态，首次 commit 因 mode_changed=false 走 fastset，
+        // 继承固件已建立的正确 DSI/DSC 状态。代价是退出时要自己清屏（见 clear_state），
+        // 且未使用的 connector 需要显式关闭——本机 DP-1/DP-2 均为 disconnected，无输出。
+        let (device, notifier) = DrmDevice::new(fd.clone(), false)
             .map_err(|error| anyhow::anyhow!("初始化 DRM 设备失败：{error}"))?;
 
         // DRM 的 vblank / page-flip 完成事件必须被消费，否则缓冲交换会卡住；
@@ -218,6 +233,57 @@ impl DrmBackend {
         after_output_change(state);
     }
 
+    /// 输出热插拔：重新枚举本 GPU 的 connector
+    ///
+    /// 内核在插拔显示器时只会给 DRM 设备发 udev `change`，不会新增/移除设备节点，
+    /// 所以必须在这里重新读 connector 状态：断开的输出摘掉，新连上的补建。
+    fn rescan_outputs(&mut self, state: &mut AosState, dh: &DisplayHandle, device_id: u64) {
+        let Some(gpu) = self.gpu.as_mut() else {
+            return;
+        };
+        if gpu.node.dev_id() != device_id {
+            return;
+        }
+        let Some(renderer) = self.renderer.as_mut() else {
+            return;
+        };
+
+        let connected: Vec<connector::Handle> = match gpu.device.resource_handles() {
+            Ok(resources) => resources
+                .connectors()
+                .iter()
+                .copied()
+                .filter(|handle| {
+                    gpu.device
+                        .get_connector(*handle, false)
+                        .map(|info| info.state() == connector::State::Connected)
+                        .unwrap_or(false)
+                })
+                .collect(),
+            Err(error) => {
+                warn!(%error, "读取 DRM 资源失败");
+                return;
+            }
+        };
+
+        let stale: Vec<crtc::Handle> = gpu
+            .outputs
+            .iter()
+            .filter(|(_, entry)| !connected.contains(&entry.connector))
+            .map(|(crtc, _)| *crtc)
+            .collect();
+        info!(connected = connected.len(), stale = stale.len(), "重扫 connector");
+        for crtc in stale {
+            if let Some(entry) = gpu.outputs.remove(&crtc) {
+                info!(name = %entry.output.name(), "显示器断开，移除输出");
+                state.remove_output(&entry.output);
+            }
+        }
+
+        build_outputs(gpu, renderer, state, dh);
+        after_output_change(state);
+    }
+
     /// 会话暂停：释放 DRM 资源，合成器不再出图
     fn session_paused(&mut self, state: &mut AosState) {
         info!("会话暂停，释放 DRM 输出");
@@ -271,8 +337,9 @@ impl DrmBackend {
         if state.screencopy.has_pending() {
             if let Some(name) = state.primary_name() {
                 if let Some(rect) = state.output_rect(&name) {
-                    let size =
-                        Size::<i32, smithay::utils::Physical>::from((rect.size.w, rect.size.h));
+                    // `output_rect` 给的是逻辑尺寸；离屏纹理与回读都按物理像素，
+                    // 漏掉这一步会把 2 倍桌面只画进左上四分之一（其余全黑）。
+                    let size = render::physical_size(rect.size, render::output_scale(state, &name));
                     if let Err(error) =
                         render::render_offscreen(state, renderer, &name, rect.loc, size)
                     {
@@ -282,17 +349,24 @@ impl DrmBackend {
             }
         }
 
+        // 镜像模式：先把主屏整帧渲进离屏缓冲，第二屏直接投这张图
+        if let Err(error) = render::update_mirror_texture(state, renderer) {
+            debug!(%error, "更新镜像缓冲失败");
+        }
+
         for crtc in completed {
             if let Some(entry) = gpu.outputs.get_mut(&crtc) {
                 match entry.compositor.frame_submitted() {
                     // 拿到 Some 说明确实完成了一次 flip，可以排下一帧
                     Ok(Some(())) => {
                         entry.pending = false;
+                        entry.pending_since = None;
                     }
                     Ok(None) => {}
                     Err(error) => {
                         debug!(%error, "回填已提交帧失败");
                         entry.pending = false;
+                        entry.pending_since = None;
                     }
                 }
             }
@@ -305,8 +379,22 @@ impl DrmBackend {
         for entry in gpu.outputs.values_mut() {
             // 上一帧还没 flip 完成时不能准备新帧：queue_frame 会覆盖尚未提交的帧，
             // 这一帧的 damage 就被永久丢掉（HUD 只剩顶部一条正是这个原因）。
+            //
+            // simpledrm / 虚拟输出上，page-flip 完成事件偶尔会丢；此时 pending 会永远为真，
+            // 输出就再也不出帧——表现为「画面冻结、状态都变了但屏幕不动」。
+            // 超过 500ms 仍未完成就认为事件丢了，清掉 pending 重排一帧。
             if entry.pending {
-                continue;
+                let stuck = entry
+                    .pending_since
+                    .map(|at| at.elapsed() > Duration::from_millis(500))
+                    .unwrap_or(true);
+                if !stuck {
+                    continue;
+                }
+                warn!(name = %entry.output.name(), "page-flip 完成事件超时，重置输出");
+                entry.pending = false;
+                entry.pending_since = None;
+                entry.compositor.reset_buffer_ages();
             }
             let name = entry.output.name();
             let (viewport, _size) = match state.output_rect(&name) {
@@ -350,6 +438,7 @@ impl DrmBackend {
                 continue;
             }
             entry.pending = true;
+            entry.pending_since = Some(std::time::Instant::now());
             submitted = true;
         }
 
@@ -379,9 +468,11 @@ impl LoopData {
         }
 
         let time = self.state.elapsed_ms();
-        render::send_frame_callbacks(&self.state, time);
-
+        // 先出帧再回 frame 回调：回调语义是「上一帧已上屏」。
+        // 反过来的话客户端会在本帧渲染前就收到通知，立刻又提交一帧，
+        // 空转成常驻 CPU 占用，还可能撞上尚未完成 flip 的 pending 窗口。
         self.backend.render(&mut self.state)?;
+        render::send_frame_callbacks(&self.state, time);
         Ok(())
     }
 }
@@ -464,7 +555,13 @@ pub fn run(
                     data.backend.device_removed(&mut data.state, device_id);
                     refresh_layer_surfaces(&mut data.state);
                 }
-                UdevEvent::Changed { .. } => {}
+                UdevEvent::Changed { device_id, .. } => {
+                    // connector 插拔/状态变化只会走 change 事件
+                    let dh = data.display.handle();
+                    data.backend
+                        .rescan_outputs(&mut data.state, &dh, device_id);
+                    refresh_layer_surfaces(&mut data.state);
+                }
             },
         )
         .map_err(|_| anyhow::anyhow!("注册 udev 事件源失败"))?;
@@ -500,13 +597,17 @@ pub fn run(
     }
     refresh_layer_surfaces(&mut data.state);
 
-    // 输入设备
     let libinput_backend = LibinputInputBackend::new(libinput);
     handle
         .insert_source(
             libinput_backend,
-            |event, _: &mut (), data: &mut LoopData| {
-                crate::input::handle_input_event(&mut data.state, event);
+            |event, _: &mut (), data: &mut LoopData| match event {
+                // 新设备接入时先按桌面习惯配置（触摸板轻点 / 自然滚动），
+                // 再交给通用输入处理；libinput 后端的事件携带具体 Device 类型
+                smithay::backend::input::InputEvent::DeviceAdded { mut device } => {
+                    crate::input::configure_device(&mut device);
+                }
+                other => crate::input::handle_input_event(&mut data.state, other),
             },
         )
         .map_err(|_| anyhow::anyhow!("注册 libinput 事件源失败"))?;
@@ -517,6 +618,7 @@ pub fn run(
         .insert_source(
             timer,
             |_: std::time::Instant, _: &mut (), data: &mut LoopData| {
+                crate::input::tick_idle_drawers(&mut data.state);
                 if let Err(error) = data.frame() {
                     warn!(%error, "DRM 渲染循环出错");
                 }
@@ -547,6 +649,14 @@ fn build_outputs(
     };
 
     let candidates: Vec<crtc::Handle> = resources.crtcs().to_vec();
+    let connected_names: Vec<String> = resources
+        .connectors()
+        .iter()
+        .filter_map(|handle| gpu.device.get_connector(*handle, false).ok())
+        .filter(|info| info.state() == connector::State::Connected)
+        .map(|info| info.interface().as_str().to_string())
+        .collect();
+    info!(?connected_names, "扫描 connector");
     let gbm = gpu.gbm.clone();
     let cursor_size = gpu.device.cursor_size();
     let renderer_formats = renderer.dmabuf_formats();
@@ -593,7 +703,7 @@ fn build_outputs(
         let (mm_width, mm_height) = conn.size().unwrap_or((0, 0));
         let scale = crate::scale::detect(
             (mode.size().0 as u32, mode.size().1 as u32),
-            (mm_width as u32, mm_height as u32),
+            (mm_width, mm_height),
         );
 
         let entry = match make_output(
@@ -697,6 +807,7 @@ fn make_output(
         output,
         compositor,
         pending: false,
+        pending_since: None,
     })
 }
 

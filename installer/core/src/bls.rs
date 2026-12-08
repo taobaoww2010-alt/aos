@@ -24,6 +24,16 @@ pub fn sanitize_options(line: &str, p: &BlsPatch) -> String {
         if tok.starts_with("root=") || tok.starts_with("rd.luks.uuid=") {
             continue;
         }
+        // 必须剥离 init=：7.2 bootc 生成的 BLS 会带
+        // init=/ostree/.../ostree-prepare-root。目标机 initramfs 内是 dracut+systemd，
+        // systemd 的 switch-root 会读 cmdline 的 init= 把它当 PID1 执行；但该路径上的
+        // 二进制是 **非 static 版** ostree-prepare-root（main 结尾只有 exit(EXIT_SUCCESS)，
+        // 不 exec /sbin/init），PID1 正常退出 0 → "Attempted to kill init! exitcode=0x00000000"
+        // kernel panic。7.3.4 的 BLS 无 init= 故正常。ostree= 参数必须保留（initramfs
+        // 的 ostree-prepare-root.service 靠它选 deployment），只删 init=。
+        if tok.starts_with("init=") {
+            continue;
+        }
         kept.push(tok.to_string());
     }
     kept.push(format!("root=UUID={}", p.root_uuid));
@@ -100,6 +110,19 @@ mod tests {
         let out = patch_conf(src, &patch("z", None));
         assert!(!out.contains("rd.luks.uuid") && !out.contains("rhgb"));
         assert!(out.contains("root=UUID=z"));
+    }
+
+    #[test]
+    fn strips_init_from_72_bootc_entry() {
+        // 7.2 bootc 真实 BLS：带 init=/ostree/.../ostree-prepare-root（非 static）。
+        // 若不剥离，systemd switch-root 会把它当 PID1，exit(0) → panic exitcode=0。
+        let src = "options root=UUID=old rw init=/ostree/boot.1/default/abc/0/usr/lib/ostree/ostree-prepare-root ostree=/ostree/boot.1/default/abc/0 quiet\n";
+        let out = patch_conf(src, &patch("newroot", None));
+        assert!(!out.contains("init="), "必须剥离 init=，否则 7.2 PID1 exit(0) panic: {out}");
+        assert!(out.contains("ostree=/ostree/boot.1/default/abc/0"), "ostree= 必须保留供 initramfs 选 deployment");
+        assert!(out.contains("root=UUID=newroot"));
+        // rescue 菜单从改写后的 BLS options 生成，同样不能带 init=
+        assert!(!out.contains("prepare-root"));
     }
 
     #[test]
