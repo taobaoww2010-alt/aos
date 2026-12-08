@@ -40,6 +40,12 @@ specs/          阶段性需求与任务拆解
 ./build/build-shell.sh           # cargo build --workspace --release
 ```
 
+## 上手
+
+- [**AOS 使用手册**](docs/guide.md) —— 桌面构成、快捷键总表、每个功能配实际界面截图
+- [**功能演示视频**](docs/guide/aos-features-demo.mp4) —— 18 个功能、1080p / 64 秒的真实界面演示
+- [安装指南](docs/install.md) —— Windows 免 U 盘安装 / U 盘 ISO
+
 ## 已适配硬件
 
 **华为 MateBook E 2023（DRR-WXX）** —— Intel Alder Lake-P + 2560×1600 DSI OLED（dual-link DSC + command mode）。
