@@ -19,4 +19,11 @@ reference/
 # 第三方 HTML 分享工具产物（14M，本地保留）
 .trae-html-share-packages/
 
+# Python 字节码缓存
+__pycache__/
+*.py[cod]
+
+# 工具自动截图（未在文档中引用）
+.screenshots/
+
 .DS_Store
