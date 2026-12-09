@@ -256,8 +256,8 @@ export component HudPresent inherits Window {
                 y: 10px;
                 width: parent.width - 32px;
                 height: parent.height - 20px;
-                content-width: self.width;
-                content-height: body-text.preferred-height;
+                viewport-width: self.width;
+                viewport-height: body-text.preferred-height;
                 interactive: true;
 
                 body-text := Text {

@@ -473,12 +473,12 @@ export component Control inherits Window {
             // ---------- 滚动内容 ----------
             Flickable {
                 vertical-stretch: 1;
-                content-width: self.width;
-                content-height: content.preferred-height;
+                viewport-width: self.width;
+                viewport-height: content.preferred-height;
                 interactive: true;
 
                 content := VerticalLayout {
-                    width: parent.content-width;
+                    width: parent.viewport-width;
                     padding-left: 22px;
                     padding-right: 22px;
                     padding-top: 18px;
