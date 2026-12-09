@@ -157,6 +157,7 @@ name = "aos-agentd"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "aos-ipc",
  "chrono",
  "serde",
  "serde_json",

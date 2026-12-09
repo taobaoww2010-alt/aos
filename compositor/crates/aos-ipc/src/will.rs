@@ -40,9 +40,10 @@ const SCHEMA_VERSION: u32 = 1;
 ///
 /// 强类型而非裸字符串：任何 `/usr`、内核参数、systemd 服务字段都无法构造，
 /// 从编译期满足基线原型的「agent 永不写 /usr」约束（原型 `aos_baseline.c:257-264`）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WillPath {
     /// 主题包名，对应 `state.toml` 的 `theme.package`
+    #[serde(rename = "theme.package")]
     ThemePackage,
 }
 
@@ -405,6 +406,28 @@ fn append_ledger(path: &Path, mutation: &WillMutation) -> io::Result<()> {
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
     writeln!(file, "{line}")?;
     file.sync_all()
+}
+
+/// 读取整本账本；文件不存在返回空 Vec，损坏行跳过。
+///
+/// 供经验归纳器（`aos-agentd::distill`）与审计工具复用，避免各自重复解析 JSONL。
+pub fn read_ledger(path: &Path) -> io::Result<Vec<WillMutation>> {
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let mut mutations = Vec::new();
+    for line in BufReader::new(file).lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        if let Ok(mutation) = serde_json::from_str::<WillMutation>(&line) {
+            mutations.push(mutation);
+        }
+    }
+    Ok(mutations)
 }
 
 /// 取 <= generation 的最后一次 theme.package 值（回滚用）

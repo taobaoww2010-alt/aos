@@ -15,6 +15,7 @@
 //! ```
 
 mod config;
+mod distill;
 mod feed;
 mod score;
 mod store;
@@ -212,6 +213,7 @@ fn run(args: Args, config_path: PathBuf) -> Result<()> {
         }
         write_snapshot(&args.state_dir, &config.agents, &runtimes)?;
         refresh_usage(&args.state_dir);
+        refresh_distill(&args.state_dir);
         return Ok(());
     }
 
@@ -229,6 +231,7 @@ fn run(args: Args, config_path: PathBuf) -> Result<()> {
         }
         if dirty {
             write_snapshot(&args.state_dir, &config.agents, &runtimes)?;
+            refresh_distill(&args.state_dir);
         }
         if now >= next_usage {
             refresh_usage(&args.state_dir);
@@ -253,6 +256,39 @@ fn refresh_usage(state_dir: &Path) {
             }
         }
         Err(error) => warn!(%error, "更新用量快照失败"),
+    }
+}
+
+/// 意志账本目录；生产为 `/var/lib/aos`，`AOS_WILL_DIR` 可覆盖（容器/测试）
+fn will_dir() -> PathBuf {
+    std::env::var_os("AOS_WILL_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(aos_ipc::will::DEFAULT_STATE_DIR))
+}
+
+/// 增量归纳：读 `will.jsonl` → 经验与 skill 草稿。
+///
+/// 失败只记日志，绝不影响资讯摄入（与 `refresh_usage` 同策略）。
+fn refresh_distill(state_dir: &Path) {
+    let ledger = will_dir().join(aos_ipc::will::LEDGER_FILE);
+    let mutations = match aos_ipc::will::read_ledger(&ledger) {
+        Ok(mutations) => mutations,
+        Err(error) => {
+            warn!(%error, path = %ledger.display(), "读取意志账本失败");
+            return;
+        }
+    };
+    if mutations.is_empty() {
+        return;
+    }
+    let report = distill::distill(&mutations);
+    match distill::write_report(state_dir, &report) {
+        Ok(()) => info!(
+            experiences = report.experiences.len(),
+            drafts = report.drafts.len(),
+            "知识归纳完成"
+        ),
+        Err(error) => warn!(%error, "写入归纳结果失败"),
     }
 }
 

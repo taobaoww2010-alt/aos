@@ -1,0 +1,949 @@
+//! 机器心智模型与知识类型。
+//!
+//! 对应可塑层设计文档 §6.2（`aos-malleable-layer-deep-dive-2026-12-09.md:696-834`）：
+//! 把「agent 的知识」从散文件升级为强类型、可查询、可治理的结构。本模块只定义
+//! 类型与纯逻辑，不依赖 Smithay/Slint，agent 侧与守护进程都能复用（同 `will.rs`）。
+//!
+//! 三类知识：
+//! - 陈述性 `MachineMind`：这台机器现在是什么样（theme/locale/skills/generation）；
+//! - 程序性 `DistilledSkill`：怎么做（触发词 + 步骤 + 风险等级）；
+//! - 情节性 `Experience`：我记得上次这样做成/败了，带证据 generation。
+//!
+//! `gate()` 实现 §6.3.3.1 的四道防学错门：反馈可信、归因正确、抽象合适、后续受益。
+//! 任一不过即 `Hold`，知识停在草稿层，不得进入可执行/源码层。
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::will::WillPath;
+
+/// schema 版本；扩展字段时递增
+pub const MIND_VERSION: u32 = 1;
+/// 触发词/描述相关性命中阈值（与 learn.rs 的二元组口径一致）
+const MATCH_THRESHOLD: f32 = 0.25;
+/// 门③要求的最少样例数
+const MIN_SAMPLES: usize = 3;
+/// 门④要求的跨任务受益数
+const MIN_NEW_TASKS: u32 = 2;
+
+/// agent 的系统级身份（与 `AgentSelf` 对齐，MVP 只保留名称与角色）
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentIdentity {
+    /// 身份名，如 `atlas`
+    pub name: String,
+    /// 角色描述，如「AOS 系统 agent」
+    pub role: String,
+}
+
+impl Default for AgentIdentity {
+    fn default() -> Self {
+        Self {
+            name: "atlas".to_string(),
+            role: "AOS 系统 agent".to_string(),
+        }
+    }
+}
+
+/// 机器配置视图：从 `WillState` + 合成器状态投影，不现读散文件
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfigView {
+    /// 当前主题包名
+    #[serde(default)]
+    pub theme: String,
+    /// 是否深色
+    #[serde(default)]
+    pub dark: bool,
+    /// 界面语言 zh/en
+    #[serde(default)]
+    pub locale: String,
+    /// 显示模式描述
+    #[serde(default)]
+    pub display: String,
+    /// 顶栏布局描述
+    #[serde(default)]
+    pub bar: String,
+    /// 已安装 skills
+    #[serde(default)]
+    pub installed_skills: Vec<String>,
+    /// 已启用插件
+    #[serde(default)]
+    pub enabled_plugins: Vec<String>,
+    /// 不可变底座标识（bootc 部署 ID / 镜像版本）
+    #[serde(default)]
+    pub immutable_base: String,
+}
+
+/// 能力风险等级：对应 `auto_reply()` 的授权分级
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RiskLevel {
+    /// 低风险，可由 agent 直接提交并记账
+    Low,
+    /// 高风险，需人确认
+    High,
+    /// 禁止（`/usr`、内核、服务字段）
+    Forbidden,
+}
+
+/// agent 的「动词表」：一项可执行能力
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Capability {
+    /// 能力名，如 `theme.set`
+    pub name: String,
+    /// 强类型可写路径；只读能力为 None
+    #[serde(default)]
+    pub will_path: Option<WillPath>,
+    /// 风险等级
+    pub risk: RiskLevel,
+    /// 来源：`skill` | `ipc` | `baseline`
+    #[serde(default)]
+    pub origin: String,
+}
+
+/// 这台机器「是什么样」的可查询快照
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MachineMind {
+    /// schema 版本
+    pub version: u32,
+    /// agent 身份
+    pub identity: AgentIdentity,
+    /// 配置视图
+    pub config: ConfigView,
+    /// 能力表
+    #[serde(default)]
+    pub capabilities: Vec<Capability>,
+    /// 观测时间 RFC3339 UTC
+    pub observed_at: String,
+    /// 对应意志账本 generation，防止读旧快照
+    pub generation: u64,
+}
+
+impl Default for MachineMind {
+    fn default() -> Self {
+        Self {
+            version: MIND_VERSION,
+            identity: AgentIdentity::default(),
+            config: ConfigView::default(),
+            capabilities: Vec::new(),
+            observed_at: String::new(),
+            generation: 0,
+        }
+    }
+}
+
+/// 心智模型查询式：只取相关切片，不把全量塞进 context
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MindQuery {
+    /// 查询某个配置字段，如 `theme` / `locale`
+    Field(String),
+    /// 查询某能力是否存在
+    Capability(String),
+    /// 查询自某 generation 之后是否有变化
+    ChangedSince { generation: u64 },
+}
+
+/// 查询结果切片
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MindSlice {
+    /// 若干条「键=值」事实
+    pub facts: Vec<String>,
+    /// 切片对应 generation
+    pub generation: u64,
+}
+
+impl MachineMind {
+    /// 从意志账本构造最小心智快照。
+    ///
+    /// `mind/current.json` 由合成器投影器写出（尚未实现）时，agent 仍要能回答
+    /// 「当前什么主题」这类纯查询——因此直接以 `WillStore` 的权威字段兜底，
+    /// 保证「停掉 LLM 引擎后已知任务仍能完成」（设计文档 §6.4.4:1093）。
+    pub fn from_will(store: &crate::will::WillStore) -> Self {
+        Self {
+            version: MIND_VERSION,
+            identity: AgentIdentity::default(),
+            config: ConfigView {
+                theme: store.state().theme_package.clone(),
+                ..ConfigView::default()
+            },
+            capabilities: vec![Capability {
+                name: "theme.set".to_string(),
+                will_path: Some(WillPath::ThemePackage),
+                risk: RiskLevel::Low,
+                origin: "ipc".to_string(),
+            }],
+            observed_at: String::new(),
+            generation: store.generation(),
+        }
+    }
+
+    /// 按查询式返回切片；未知字段返回空 facts
+    pub fn query(&self, query: &MindQuery) -> MindSlice {
+        let mut facts = Vec::new();
+        match query {
+            MindQuery::Field(name) => {
+                if let Some(value) = self.field(name) {
+                    facts.push(format!("{name}={value}"));
+                }
+            }
+            MindQuery::Capability(name) => {
+                if let Some(capability) = self.capabilities.iter().find(|cap| cap.name == *name) {
+                    facts.push(format!(
+                        "{}=available(risk={:?},origin={})",
+                        capability.name, capability.risk, capability.origin
+                    ));
+                }
+            }
+            MindQuery::ChangedSince { generation } => {
+                if self.generation > *generation {
+                    facts.push(format!(
+                        "generation={} (changed since {})",
+                        self.generation, generation
+                    ));
+                }
+            }
+        }
+        MindSlice {
+            facts,
+            generation: self.generation,
+        }
+    }
+
+    /// 读单个字段的展示值
+    pub fn field(&self, name: &str) -> Option<String> {
+        match name {
+            "theme" | "theme.package" => Some(self.config.theme.clone()),
+            "dark" => Some(self.config.dark.to_string()),
+            "locale" => Some(self.config.locale.clone()),
+            "display" => Some(self.config.display.clone()),
+            "bar" => Some(self.config.bar.clone()),
+            "skills" | "installed_skills" => Some(self.config.installed_skills.join(",")),
+            "plugins" | "enabled_plugins" => Some(self.config.enabled_plugins.join(",")),
+            "immutable_base" => Some(self.config.immutable_base.clone()),
+            "generation" => Some(self.generation.to_string()),
+            "identity" => Some(self.identity.name.clone()),
+            _ => None,
+        }
+    }
+}
+
+/// 经验层级
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExpLayer {
+    /// 单次解释
+    Reflection,
+    /// 多轨迹规律
+    Insight,
+    /// 带边界的一般规律
+    Principle,
+}
+
+/// 经验生命周期
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExpLifecycle {
+    /// 候选，不进 context
+    Candidate,
+    /// 生效
+    Active,
+    /// 降权
+    Downweighted,
+    /// 退役（保留审计，不物理删除）
+    Retired,
+}
+
+/// 经验种类
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExperienceKind {
+    /// 成功
+    Success,
+    /// 失败
+    Failure,
+    /// 已知坑
+    Pitfall,
+    /// 归纳洞见
+    Insight,
+}
+
+/// 账本裁决（distill 口径，独立于 agentd 的资讯评分 `Verdict`）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Verdict {
+    /// 提交成功
+    Ok,
+    /// 被回滚
+    Rollback,
+    /// 被网关拒绝
+    Rejected,
+}
+
+/// 指向账本某条 generation 的证据
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EventRef {
+    /// 账本 generation
+    pub generation: u64,
+    /// 该代的裁决
+    pub verdict: Verdict,
+    /// 时间 RFC3339 UTC
+    #[serde(default)]
+    pub ts: String,
+}
+
+/// 一条「我学到了什么」——有账本、可治理
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Experience {
+    /// FNV-1a id
+    pub id: String,
+    /// 层级
+    pub layer: ExpLayer,
+    /// 种类
+    pub kind: ExperienceKind,
+    /// 点分路径/域
+    pub subject: String,
+    /// 当时什么情况
+    #[serde(default)]
+    pub situation: String,
+    /// 做了什么
+    #[serde(default)]
+    pub action: String,
+    /// 结果如何
+    #[serde(default)]
+    pub outcome: String,
+    /// 适用边界/失效条件（门③必填）
+    #[serde(default)]
+    pub boundary: String,
+    /// 可回溯证据
+    #[serde(default)]
+    pub evidence: Vec<EventRef>,
+    /// 历史效果分：受益 +1 / 受害 -1
+    #[serde(default)]
+    pub effect_score: f32,
+    /// 受益票
+    #[serde(default)]
+    pub upvotes: u32,
+    /// 受害票
+    #[serde(default)]
+    pub downvotes: u32,
+    /// 生命周期
+    pub lifecycle: ExpLifecycle,
+    /// 环境版本：此后若环境变更需重验
+    #[serde(default)]
+    pub valid_from_generation: u64,
+    /// 最近一次被检索且受益的代
+    #[serde(default)]
+    pub last_hit_generation: u64,
+    /// 成功/(成功+失败)
+    #[serde(default)]
+    pub confidence: f32,
+    /// 时间 RFC3339 UTC
+    #[serde(default)]
+    pub ts: String,
+}
+
+/// skill 状态：只有 `Active` 才允许被直达器执行。
+///
+/// 草稿（`Draft`）即便 risk=Low 也不得自动执行——这是 §6.3.3.1 四道门的执行侧体现：
+/// 未过门/未人审的知识只能作为上下文影响判断，不能替用户动作。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SkillStatus {
+    /// 草稿，停在 skills-drafts，不可执行
+    #[default]
+    Draft,
+    /// 已过人审/已随基线发布，可执行
+    Active,
+}
+
+/// 自沉淀 skill（程序性知识，L5，可被直达器执行）
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DistilledSkill {
+    /// skill 名
+    pub name: String,
+    /// 一行描述，含触发词
+    pub description: String,
+    /// 触发词
+    #[serde(default)]
+    pub trigger: Vec<String>,
+    /// 风险等级
+    pub risk: RiskLevel,
+    /// human | distilled
+    #[serde(default)]
+    pub origin: String,
+    /// 执行状态：只有 active 可被直达执行
+    #[serde(default)]
+    pub status: SkillStatus,
+    /// 成功证据计数
+    #[serde(default)]
+    pub success: u32,
+    /// 失败证据计数
+    #[serde(default)]
+    pub failure: u32,
+    /// 可回溯的账本 generation
+    #[serde(default)]
+    pub source_generations: Vec<u64>,
+    /// 失败沉淀的坑
+    #[serde(default)]
+    pub pitfalls: Vec<String>,
+    /// 固定动作序列
+    #[serde(default)]
+    pub steps: Vec<String>,
+}
+
+impl DistilledSkill {
+    /// 是否可被直达器执行：低风险且已激活
+    pub fn executable(&self) -> bool {
+        self.risk == RiskLevel::Low && self.status == SkillStatus::Active
+    }
+
+    /// 与用户输入的匹配度 0..=1
+    pub fn score(&self, prompt: &str) -> f32 {
+        let haystack = normalise(prompt);
+        if haystack.is_empty() {
+            return 0.0;
+        }
+        let mut best: f32 = overlap(prompt, &self.description);
+        for trigger in &self.trigger {
+            if haystack.contains(&normalise(trigger)) {
+                best = best.max(0.9);
+            } else {
+                best = best.max(overlap(prompt, trigger));
+            }
+        }
+        best
+    }
+}
+
+/// 四道门的失败原因
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gate {
+    /// 门①：反馈不可信（无成功证据 / 回滚 / 验收未过）
+    FeedbackTrust,
+    /// 门②：归因不成立（证据缺失或反事实未确认）
+    Attribution,
+    /// 门③：抽象不合适（无边界或样例不足）
+    Abstraction,
+    /// 门④：后续无稳定受益
+    SubsequentBenefit,
+}
+
+/// 四道门的输入
+#[derive(Debug, Clone, Copy)]
+pub struct GateContext {
+    /// 5 分钟观察窗内是否出现回滚
+    pub rolled_back: bool,
+    /// 该 skill 的验收段是否通过
+    pub acceptance_passed: bool,
+    /// 失败归因是否经反事实检查确认
+    pub counterfactual_confirmed: bool,
+    /// 同一规律的样例次数
+    pub samples: usize,
+    /// 跨新任务的受益次数
+    pub new_tasks_benefited: u32,
+}
+
+/// 门判定结果
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GateResult {
+    /// 通过，可进入人审
+    Pass,
+    /// 停在草稿层
+    Hold(Gate),
+}
+
+/// 四道防学错门（§6.3.3.1）：任一不过即 Hold
+pub fn gate(experience: &Experience, context: &GateContext) -> GateResult {
+    // 门① 反馈可信：必须有 ok 证据，且未回滚、验收通过
+    let has_ok = experience
+        .evidence
+        .iter()
+        .any(|event| event.verdict == Verdict::Ok);
+    if !has_ok || context.rolled_back || !context.acceptance_passed {
+        return GateResult::Hold(Gate::FeedbackTrust);
+    }
+    // 门② 归因正确：证据必须指向具体 generation，且反事实检查通过
+    if experience.evidence.iter().any(|event| event.generation == 0)
+        || !context.counterfactual_confirmed
+    {
+        return GateResult::Hold(Gate::Attribution);
+    }
+    // 门③ 抽象合适：必须写出边界，且样例 >= 3
+    if experience.boundary.trim().is_empty() || context.samples < MIN_SAMPLES {
+        return GateResult::Hold(Gate::Abstraction);
+    }
+    // 门④ 后续受益：effect_score > 0 且跨 >= 2 个新任务受益
+    if experience.effect_score <= 0.0 || context.new_tasks_benefited < MIN_NEW_TASKS {
+        return GateResult::Hold(Gate::SubsequentBenefit);
+    }
+    GateResult::Pass
+}
+
+/// subject 的自然语言别名：把中文提问映射到点分路径（供 skill/pitfall 匹配共用）
+pub fn subject_keywords(subject: &str) -> &'static [&'static str] {
+    match subject {
+        "theme.package" => &["换主题", "切换主题", "改主题", "主题", "theme"],
+        _ => &[],
+    }
+}
+
+/// 知识库：心智模型 + 经验 + 自沉淀 skill
+#[derive(Debug, Clone, Default)]
+pub struct KnowledgeStore {
+    /// 心智模型快照
+    pub mind: Option<MachineMind>,
+    /// 经验条目
+    pub experiences: Vec<Experience>,
+    /// 自沉淀 skill
+    pub skills: Vec<DistilledSkill>,
+}
+
+impl KnowledgeStore {
+    /// 空知识库
+    pub fn empty() -> Self {
+        Self::default()
+    }
+
+    /// 直接由内存部件构造（测试与运行时注入用）
+    pub fn from_parts(
+        mind: Option<MachineMind>,
+        experiences: Vec<Experience>,
+        skills: Vec<DistilledSkill>,
+    ) -> Self {
+        Self {
+            mind,
+            experiences,
+            skills,
+        }
+    }
+
+    /// 从状态目录加载；缺文件按空处理，损坏行跳过（与 learn.rs 同策略）
+    pub fn load(state_dir: impl AsRef<Path>) -> Self {
+        let root = state_dir.as_ref();
+        let mind = read_json::<MachineMind>(&root.join("mind/current.json"));
+        let experiences = read_jsonl::<Experience>(&root.join("mind/experiences.jsonl"));
+        let skills = load_skill_drafts(&root.join("skills-drafts"));
+        Self {
+            mind,
+            experiences,
+            skills,
+        }
+    }
+
+    /// 当前 generation（无心智模型时为 0）
+    pub fn generation(&self) -> u64 {
+        self.mind.as_ref().map(|mind| mind.generation).unwrap_or(0)
+    }
+
+    /// 缺 `current.json` 时用意志账本兜底构造心智快照
+    pub fn with_will_fallback(mut self, store: &crate::will::WillStore) -> Self {
+        if self.mind.is_none() {
+            self.mind = Some(MachineMind::from_will(store));
+        }
+        self
+    }
+
+    /// 按查询式取心智切片
+    pub fn query(&self, query: &MindQuery) -> MindSlice {
+        match &self.mind {
+            Some(mind) => mind.query(query),
+            None => MindSlice {
+                facts: Vec::new(),
+                generation: 0,
+            },
+        }
+    }
+
+    /// 命中可直达的低风险 skill（仅 `Active` 可执行）
+    pub fn match_skill(&self, prompt: &str) -> Option<&DistilledSkill> {
+        let mut best: Option<(&DistilledSkill, f32)> = None;
+        for skill in &self.skills {
+            if !skill.executable() {
+                continue;
+            }
+            let score = skill.score(prompt);
+            if score < MATCH_THRESHOLD {
+                continue;
+            }
+            if best.map(|(_, top)| score > top).unwrap_or(true) {
+                best = Some((skill, score));
+            }
+        }
+        best.map(|(skill, _)| skill)
+    }
+
+    /// 命中已知坑（未退役）
+    pub fn match_pitfall(&self, prompt: &str) -> Option<&Experience> {
+        let mut best: Option<(&Experience, f32)> = None;
+        for experience in &self.experiences {
+            if experience.kind != ExperienceKind::Pitfall
+                || experience.lifecycle == ExpLifecycle::Retired
+            {
+                continue;
+            }
+            let haystack = format!(
+                "{} {} {} {}",
+                experience.subject,
+                subject_keywords(&experience.subject).join(" "),
+                experience.situation,
+                experience.action
+            );
+            let score = overlap(prompt, &haystack);
+            if score < MATCH_THRESHOLD {
+                continue;
+            }
+            if best.map(|(_, top)| score > top).unwrap_or(true) {
+                best = Some((experience, score));
+            }
+        }
+        best.map(|(experience, _)| experience)
+    }
+}
+
+/// 归一化：只保留字母数字并转小写（与 learn.rs:70-75 同口径）
+fn normalise(text: &str) -> String {
+    text.chars()
+        .filter(|ch| ch.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// 字符二元组重合度（中文友好，与 learn.rs:78-94 同口径）
+fn overlap(question: &str, entry: &str) -> f32 {
+    let q = normalise(question);
+    let e = normalise(entry);
+    if q.is_empty() || e.is_empty() {
+        return 0.0;
+    }
+    let chars: Vec<char> = q.chars().collect();
+    if chars.len() < 2 {
+        return if e.contains(&q) { 1.0 } else { 0.0 };
+    }
+    let mut hit = 0usize;
+    for window in chars.windows(2) {
+        let pair: String = window.iter().collect();
+        if e.contains(&pair) {
+            hit += 1;
+        }
+    }
+    (hit as f32 / (chars.len() - 1) as f32).min(1.0)
+}
+
+fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Option<T> {
+    let text = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn read_jsonl<T: for<'de> Deserialize<'de>>(path: &Path) -> Vec<T> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    text.lines()
+        .filter(|line| !line.trim().is_empty())
+        .filter_map(|line| serde_json::from_str::<T>(line).ok())
+        .collect()
+}
+
+/// 加载 `skills-drafts/<name>/SKILL.md` 的 frontmatter
+fn load_skill_drafts(dir: &Path) -> Vec<DistilledSkill> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut skills = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path().join("SKILL.md");
+        if let Some(skill) = parse_skill_md(&path) {
+            skills.push(skill);
+        }
+    }
+    skills.sort_by(|a, b| a.name.cmp(&b.name));
+    skills
+}
+
+/// 解析 SKILL.md 的 YAML frontmatter（只支持 `key: value` 与 `[a, b]` 列表）
+pub fn parse_skill_md(path: &Path) -> Option<DistilledSkill> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let mut lines = text.lines();
+    if lines.next()?.trim() != "---" {
+        return None;
+    }
+    let mut fields: BTreeMap<String, String> = BTreeMap::new();
+    for line in lines {
+        let line = line.trim();
+        if line == "---" {
+            break;
+        }
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        fields.insert(key.trim().to_string(), value.trim().to_string());
+    }
+
+    let name = fields.get("name")?.clone();
+    let description = fields.get("description").cloned().unwrap_or_default();
+    let risk = match fields.get("risk").map(String::as_str).unwrap_or("high") {
+        "low" => RiskLevel::Low,
+        "forbidden" => RiskLevel::Forbidden,
+        _ => RiskLevel::High,
+    };
+    let status = match fields.get("status").map(String::as_str).unwrap_or("draft") {
+        "active" => SkillStatus::Active,
+        _ => SkillStatus::Draft,
+    };
+    Some(DistilledSkill {
+        name,
+        description,
+        trigger: parse_list(fields.get("trigger")),
+        risk,
+        origin: fields
+            .get("origin")
+            .cloned()
+            .unwrap_or_else(|| "human".to_string()),
+        status,
+        success: parse_u32(fields.get("success")),
+        failure: parse_u32(fields.get("failure")),
+        source_generations: parse_list(fields.get("source_generations"))
+            .iter()
+            .filter_map(|value| value.parse::<u64>().ok())
+            .collect(),
+        pitfalls: parse_list(fields.get("pitfalls")),
+        steps: parse_list(fields.get("steps")),
+    })
+}
+
+/// 解析 `[a, b, c]` 或逗号分隔列表
+fn parse_list(raw: Option<&String>) -> Vec<String> {
+    let Some(raw) = raw else {
+        return Vec::new();
+    };
+    raw.trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .split(',')
+        .map(|item| item.trim().trim_matches('"').trim_matches('\'').to_string())
+        .filter(|item| !item.is_empty())
+        .collect()
+}
+
+fn parse_u32(raw: Option<&String>) -> u32 {
+    raw.and_then(|value| value.parse::<u32>().ok()).unwrap_or(0)
+}
+
+/// 状态目录下的 skill 草稿目录（运行时 home，不写 /usr）
+pub fn skills_draft_dir(state_dir: impl AsRef<Path>) -> PathBuf {
+    state_dir.as_ref().join("skills-drafts")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_mind() -> MachineMind {
+        MachineMind {
+            version: MIND_VERSION,
+            identity: AgentIdentity::default(),
+            config: ConfigView {
+                theme: "Nord".into(),
+                dark: true,
+                locale: "zh".into(),
+                display: "mirror".into(),
+                bar: "top".into(),
+                installed_skills: vec!["aos-theme".into()],
+                enabled_plugins: vec![],
+                immutable_base: "aos-0.1".into(),
+            },
+            capabilities: vec![Capability {
+                name: "theme.set".into(),
+                will_path: Some(WillPath::ThemePackage),
+                risk: RiskLevel::Low,
+                origin: "skill".into(),
+            }],
+            observed_at: "2026-12-09T00:00:00Z".into(),
+            generation: 7,
+        }
+    }
+
+    fn sample_experience(kind: ExperienceKind, verdict: Verdict) -> Experience {
+        Experience {
+            id: "abc".into(),
+            layer: ExpLayer::Reflection,
+            kind,
+            subject: "theme.package".into(),
+            situation: "用户要求换主题".into(),
+            action: "patch theme.package".into(),
+            outcome: "成功".into(),
+            boundary: "目标主题包必须已安装".into(),
+            evidence: vec![EventRef {
+                generation: 7,
+                verdict,
+                ts: "2026-12-09T00:00:00Z".into(),
+            }],
+            effect_score: 1.0,
+            upvotes: 2,
+            downvotes: 0,
+            lifecycle: ExpLifecycle::Candidate,
+            valid_from_generation: 7,
+            last_hit_generation: 7,
+            confidence: 1.0,
+            ts: "2026-12-09T00:00:00Z".into(),
+        }
+    }
+
+    fn sample_skill() -> DistilledSkill {
+        DistilledSkill {
+            name: "aos-theme-change".into(),
+            description: "修改 AOS 主题并验证立即生效。当用户要求换主题或调明暗时使用。".into(),
+            trigger: vec!["换主题".into(), "切换主题".into(), "theme".into()],
+            risk: RiskLevel::Low,
+            origin: "distilled".into(),
+            status: SkillStatus::Active,
+            success: 7,
+            failure: 1,
+            source_generations: vec![3, 7, 9],
+            pitfalls: vec!["目标包不在 themes 目录时会静默回退".into()],
+            steps: vec!["WillPatch theme.package".into(), "校验 WillApplied".into()],
+        }
+    }
+
+    #[test]
+    fn query_returns_only_requested_field() {
+        let mind = sample_mind();
+        let slice = mind.query(&MindQuery::Field("theme".into()));
+        assert_eq!(slice.facts, vec!["theme=Nord".to_string()]);
+        assert_eq!(slice.generation, 7);
+
+        let empty = mind.query(&MindQuery::Field("nope".into()));
+        assert!(empty.facts.is_empty());
+    }
+
+    #[test]
+    fn changed_since_reports_generation_gap() {
+        let mind = sample_mind();
+        let stale = mind.query(&MindQuery::ChangedSince { generation: 3 });
+        assert_eq!(stale.facts.len(), 1);
+        let fresh = mind.query(&MindQuery::ChangedSince { generation: 7 });
+        assert!(fresh.facts.is_empty(), "没有变化时不应返回事实");
+    }
+
+    #[test]
+    fn capability_query_reports_risk() {
+        let mind = sample_mind();
+        let slice = mind.query(&MindQuery::Capability("theme.set".into()));
+        assert!(slice.facts[0].contains("available"));
+        assert!(slice.facts[0].contains("Low"));
+    }
+
+    #[test]
+    fn skill_match_requires_low_risk_and_relevance() {
+        let store = KnowledgeStore::from_parts(None, vec![], vec![sample_skill()]);
+        assert!(store.match_skill("帮我换主题成 Tokyo Night").is_some());
+        assert!(store.match_skill("今天午饭吃什么").is_none());
+
+        let mut risky = sample_skill();
+        risky.risk = RiskLevel::High;
+        let store = KnowledgeStore::from_parts(None, vec![], vec![risky]);
+        assert!(store.match_skill("帮我换主题").is_none(), "高风险不得直达");
+
+        // 草稿（未过人审）即便低风险也不得执行
+        let mut draft = sample_skill();
+        draft.status = SkillStatus::Draft;
+        let store = KnowledgeStore::from_parts(None, vec![], vec![draft]);
+        assert!(store.match_skill("帮我换主题").is_none(), "草稿不得直达");
+    }
+
+    #[test]
+    fn pitfall_match_skips_retired() {
+        let pitfall = sample_experience(ExperienceKind::Pitfall, Verdict::Rollback);
+        let store = KnowledgeStore::from_parts(None, vec![pitfall.clone()], vec![]);
+        assert!(store.match_pitfall("帮我换主题").is_some());
+
+        let mut retired = pitfall;
+        retired.lifecycle = ExpLifecycle::Retired;
+        let store = KnowledgeStore::from_parts(None, vec![retired], vec![]);
+        assert!(store.match_pitfall("帮我换主题").is_none());
+    }
+
+    #[test]
+    fn gate_rejects_untrusted_feedback() {
+        let mut experience = sample_experience(ExperienceKind::Success, Verdict::Rollback);
+        experience.evidence[0].verdict = Verdict::Rollback;
+        let context = GateContext {
+            rolled_back: true,
+            acceptance_passed: true,
+            counterfactual_confirmed: true,
+            samples: 5,
+            new_tasks_benefited: 3,
+        };
+        assert_eq!(
+            gate(&experience, &context),
+            GateResult::Hold(Gate::FeedbackTrust)
+        );
+    }
+
+    #[test]
+    fn gate_rejects_missing_boundary() {
+        let mut experience = sample_experience(ExperienceKind::Success, Verdict::Ok);
+        experience.boundary = String::new();
+        let context = GateContext {
+            rolled_back: false,
+            acceptance_passed: true,
+            counterfactual_confirmed: true,
+            samples: 5,
+            new_tasks_benefited: 3,
+        };
+        assert_eq!(
+            gate(&experience, &context),
+            GateResult::Hold(Gate::Abstraction)
+        );
+    }
+
+    #[test]
+    fn gate_rejects_no_subsequent_benefit() {
+        let experience = sample_experience(ExperienceKind::Success, Verdict::Ok);
+        let context = GateContext {
+            rolled_back: false,
+            acceptance_passed: true,
+            counterfactual_confirmed: true,
+            samples: 5,
+            new_tasks_benefited: 1,
+        };
+        assert_eq!(
+            gate(&experience, &context),
+            GateResult::Hold(Gate::SubsequentBenefit)
+        );
+    }
+
+    #[test]
+    fn gate_passes_with_all_evidence() {
+        let experience = sample_experience(ExperienceKind::Success, Verdict::Ok);
+        let context = GateContext {
+            rolled_back: false,
+            acceptance_passed: true,
+            counterfactual_confirmed: true,
+            samples: 3,
+            new_tasks_benefited: 2,
+        };
+        assert_eq!(gate(&experience, &context), GateResult::Pass);
+    }
+
+    #[test]
+    fn parse_skill_md_reads_frontmatter() {
+        let dir = std::env::temp_dir().join(format!("aos-mind-skill-{}", std::process::id()));
+        let skill_dir = skills_draft_dir(&dir).join("aos-theme-change");
+        std::fs::create_dir_all(&skill_dir).unwrap();
+        let body = "---\nname: aos-theme-change\ndescription: 换主题\nrisk: low\nstatus: active\norigin: distilled\nsuccess: 7\nfailure: 1\ntrigger: [换主题, theme]\nsource_generations: [3, 7]\npitfalls: [目标包不存在会回退]\nsteps: [WillPatch, 校验]\n---\n正文\n";
+        std::fs::write(skill_dir.join("SKILL.md"), body).unwrap();
+
+        let store = KnowledgeStore::load(&dir);
+        assert_eq!(store.skills.len(), 1);
+        let skill = &store.skills[0];
+        assert_eq!(skill.name, "aos-theme-change");
+        assert_eq!(skill.risk, RiskLevel::Low);
+        assert_eq!(skill.status, SkillStatus::Active);
+        assert_eq!(skill.success, 7);
+        assert_eq!(skill.source_generations, vec![3, 7]);
+        assert_eq!(skill.trigger, vec!["换主题".to_string(), "theme".to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
