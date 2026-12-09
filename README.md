@@ -57,4 +57,10 @@ specs/          阶段性需求与任务拆解
 
 ## 许可
 
-MIT，见 [LICENSE](LICENSE)。
+**非商业使用免费，商业使用需授权。**
+
+采用 [PolyForm Noncommercial License 1.0.0](LICENSE)（附 Required Notice）。个人学习、研究、教学、非营利组织可自由使用与修改；公司或其他商业实体的任何使用（含内部使用）需事先取得书面授权，通过 GitHub 联系所有者。
+
+中文速览见 [LICENSE.zh-CN.md](LICENSE.zh-CN.md)。2026-12-08 之前按 MIT 取得的代码副本，其授权仍然有效，见 [LICENSE-MIT](LICENSE-MIT)。
+
+> 注意：限制商用的协议不属于 OSI 开源定义，本项目现在属于源码可见（source-available）授权，不再是 OSI 认证开源项目。
