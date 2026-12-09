@@ -714,10 +714,12 @@ fn auto_reply(policy: &str, tool: &str) -> Option<&'static str> {
 }
 
 /// 只读工具白名单：`read-only` 策略下自动允许，其余仍弹授权卡
+///
+/// 联网工具（webfetch / websearch）不在白名单内，避免绕过授权卡访问外网。
 fn is_read_only(tool: &str) -> bool {
     matches!(
         tool.trim().to_lowercase().as_str(),
-        "read" | "list" | "glob" | "grep" | "webfetch" | "websearch" | "todoread"
+        "read" | "list" | "glob" | "grep" | "todoread"
     )
 }
 
@@ -767,8 +769,8 @@ struct Spend {
     yuan: f64,
     /// 上次看到的引擎累计花费（美元）
     seen: f64,
-    /// 已落盘的值，避免每轮重复写文件
-    written: Option<(String, f64)>,
+    /// 已落盘的值（day, yuan, seen），避免每轮重复写文件
+    written: Option<(String, f64, f64)>,
 }
 
 impl Spend {
@@ -783,18 +785,29 @@ impl Spend {
             .and_then(|path| std::fs::read_to_string(path).ok())
             .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
         {
-            let day = root
-                .get("day")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("");
-            if day == spend.day {
-                spend.yuan = root
-                    .get("yuan")
-                    .and_then(serde_json::Value::as_f64)
-                    .unwrap_or(0.0);
-            }
+            spend.restore(&root);
         }
         spend
+    }
+
+    /// 从账本 JSON 恢复当天数据；旧格式没有 `seen` 时按 0 处理。
+    fn restore(&mut self, root: &serde_json::Value) {
+        let day = root
+            .get("day")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        if day == self.day {
+            self.yuan = root
+                .get("yuan")
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or(0.0);
+            // 桥重启、引擎未重启时必须恢复 seen，否则会把引擎累计当增量重复计费
+            self.seen = root
+                .get("seen")
+                .and_then(serde_json::Value::as_f64)
+                .filter(|value| value.is_finite() && *value >= 0.0)
+                .unwrap_or(0.0);
+        }
     }
 
     /// 跨天时清零（受理新任务与记账变化前调用）
@@ -816,8 +829,10 @@ impl Spend {
             self.seen = cost_usd;
             self.save();
         } else if cost_usd < self.seen {
-            // 引擎重启后累计值归零
+            // 引擎重启后累计值归零：必须落盘，否则桥随后重启会读到过期的旧 seen，
+            // 低于旧 seen 的新增花费会被静默漏记
             self.seen = cost_usd;
+            self.save();
         }
     }
 
@@ -826,11 +841,21 @@ impl Spend {
         budget > 0.0 && self.yuan >= budget
     }
 
-    fn save(&mut self) {
-        if let Some((day, yuan)) = &self.written {
-            if *day == self.day && (*yuan - self.yuan).abs() < 0.005 {
-                return;
+    /// 是否需要落盘：yuan / seen 任一变化超过阈值都要写，避免 seen 变了却不持久化
+    fn dirty(&self) -> bool {
+        match &self.written {
+            Some((day, yuan, seen)) => {
+                *day != self.day
+                    || (*yuan - self.yuan).abs() >= 0.005
+                    || (*seen - self.seen).abs() >= 0.005
             }
+            None => true,
+        }
+    }
+
+    fn save(&mut self) {
+        if !self.dirty() {
+            return;
         }
         let Some(path) = spend_path() else {
             return;
@@ -838,14 +863,14 @@ impl Spend {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let body = serde_json::json!({ "day": self.day, "yuan": self.yuan });
+        let body = serde_json::json!({ "day": self.day, "yuan": self.yuan, "seen": self.seen });
         match serde_json::to_string(&body) {
             Ok(text) => {
                 if let Err(error) = std::fs::write(&path, text) {
                     warn!(%error, "写入预算账本失败");
                     return;
                 }
-                self.written = Some((self.day.clone(), self.yuan));
+                self.written = Some((self.day.clone(), self.yuan, self.seen));
             }
             Err(error) => warn!(%error, "序列化预算账本失败"),
         }
@@ -874,7 +899,64 @@ fn today() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{auto_reply, is_read_only, Queue, Spend, QUEUE_CAP};
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+    use std::sync::{Mutex, MutexGuard};
+
+    use super::{auto_reply, is_read_only, today, Queue, Spend, USD_CNY, QUEUE_CAP};
+
+    /// 账本依赖进程级环境变量，单测串行化并重定向到临时目录，避免污染真实 state
+    static SPEND_ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    struct SpendSandbox {
+        _guard: MutexGuard<'static, ()>,
+        dir: PathBuf,
+        prev: Option<OsString>,
+    }
+
+    impl SpendSandbox {
+        fn new() -> Self {
+            let guard = SPEND_ENV_LOCK
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let dir = std::env::temp_dir().join(format!("aos-spend-test-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let _ = std::fs::create_dir_all(&dir);
+            let prev = std::env::var_os("XDG_STATE_HOME");
+            std::env::set_var("XDG_STATE_HOME", &dir);
+            Self {
+                _guard: guard,
+                dir,
+                prev,
+            }
+        }
+
+        fn path(&self) -> PathBuf {
+            self.dir.join("aos/copilot-spend.json")
+        }
+
+        fn write(&self, body: &str) {
+            let path = self.path();
+            let _ = std::fs::create_dir_all(path.parent().expect("账本路径有父目录"));
+            std::fs::write(path, body).expect("写测试账本成功");
+        }
+
+        fn read_seen(&self) -> f64 {
+            let text = std::fs::read_to_string(self.path()).expect("账本已落盘");
+            let root: serde_json::Value = serde_json::from_str(&text).expect("账本是合法 JSON");
+            root["seen"].as_f64().expect("账本含 seen 字段")
+        }
+    }
+
+    impl Drop for SpendSandbox {
+        fn drop(&mut self) {
+            match &self.prev {
+                Some(value) => std::env::set_var("XDG_STATE_HOME", value),
+                None => std::env::remove_var("XDG_STATE_HOME"),
+            }
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
 
     #[test]
     fn auto_reply_follows_policy() {
@@ -884,16 +966,126 @@ mod tests {
         assert_eq!(auto_reply("deny", "bash"), Some("reject"));
         assert_eq!(auto_reply("read-only", "grep"), Some("once"));
         assert_eq!(auto_reply("read-only", "bash"), None, "写类工具仍弹卡");
+        assert_eq!(
+            auto_reply("read-only", "webfetch"),
+            None,
+            "联网工具仍弹卡"
+        );
     }
 
     #[test]
     fn read_only_whitelist_covers_lookup_tools() {
-        for tool in ["read", "list", "glob", "grep", "webfetch", "websearch", "Grep"] {
+        for tool in ["read", "list", "glob", "grep", "Grep"] {
             assert!(is_read_only(tool), "{tool} 应自动允许");
         }
-        for tool in ["bash", "write", "edit", "patch", ""] {
+        for tool in [
+            "bash",
+            "write",
+            "edit",
+            "patch",
+            "webfetch",
+            "websearch",
+            "",
+        ] {
             assert!(!is_read_only(tool), "{tool} 应仍弹授权卡");
         }
+    }
+
+    #[test]
+    fn bridge_restart_does_not_double_count_engine_cost() {
+        let sandbox = SpendSandbox::new();
+        let day = today();
+        // 上次桥退出前落盘：当天已记 ¥1.20，引擎累计 $0.50
+        sandbox.write(&format!(r#"{{"day":"{day}","yuan":1.2,"seen":0.5}}"#));
+
+        let mut spend = Spend::load();
+        assert!((spend.yuan - 1.2).abs() < 1e-9);
+        assert!((spend.seen - 0.5).abs() < 1e-9, "桥重启后必须恢复 seen");
+
+        // 桥重启、引擎未重启：累计仍是 $0.50，不应重复计费
+        spend.sync(0.5);
+        assert!((spend.yuan - 1.2).abs() < 1e-9, "同额 sync 不重复累加");
+
+        // 引擎累计涨到 $0.70：只记 $0.20 增量
+        spend.sync(0.7);
+        let expected = 1.2 + 0.2 * USD_CNY;
+        assert!((spend.yuan - expected).abs() < 1e-9, "只计增量");
+        assert!((sandbox.read_seen() - 0.7).abs() < 1e-9, "seen 必须落盘");
+
+        // 引擎重启累计归零：seen 重置但不扣费
+        spend.sync(0.0);
+        assert!((spend.seen - 0.0).abs() < 1e-9, "引擎归零后 seen 重置");
+        assert!((spend.yuan - expected).abs() < 1e-9);
+        // 归零后的新增量正常计费
+        spend.sync(0.1);
+        assert!((spend.yuan - (expected + 0.1 * USD_CNY)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn engine_reset_survives_bridge_restart() {
+        let sandbox = SpendSandbox::new();
+        let day = today();
+        sandbox.write(&format!(r#"{{"day":"{day}","yuan":3.6,"seen":0.5}}"#));
+
+        // 引擎重启累计归零：归零后的 seen 必须落盘
+        let mut spend = Spend::load();
+        spend.sync(0.0);
+        assert_eq!(spend.seen, 0.0);
+        assert!(
+            (sandbox.read_seen() - 0.0).abs() < 1e-9,
+            "归零必须落盘，否则桥重启后读到过期 seen 会漏记"
+        );
+
+        // 桥随后也重启：新进程读到归零后的 seen，新增量正常计费
+        let mut spend = Spend::load();
+        let before = spend.yuan;
+        spend.sync(0.1);
+        assert!(
+            (spend.yuan - before - 0.1 * USD_CNY).abs() < 1e-9,
+            "归零后 $0.10 增量应计 ¥0.72"
+        );
+    }
+
+    #[test]
+    fn spend_load_tolerates_legacy_and_invalid_seen() {
+        let sandbox = SpendSandbox::new();
+        let day = today();
+
+        // 旧格式没有 seen：兼容回退 0.0
+        sandbox.write(&format!(r#"{{"day":"{day}","yuan":0.8}}"#));
+        let spend = Spend::load();
+        assert!((spend.yuan - 0.8).abs() < 1e-9);
+        assert_eq!(spend.seen, 0.0, "旧账本无 seen 时回退 0");
+
+        // 异常 seen：回退 0.0
+        for bad in ["\"oops\"", "-1.0", "null"] {
+            sandbox.write(&format!(r#"{{"day":"{day}","yuan":0.8,"seen":{bad}}}"#));
+            let spend = Spend::load();
+            assert_eq!(spend.seen, 0.0, "异常 seen={bad} 回退 0");
+        }
+
+        // 非当天账本：yuan / seen 都不恢复
+        sandbox.write(r#"{"day":"1970-01-01","yuan":9.9,"seen":9.9}"#);
+        let spend = Spend::load();
+        assert_eq!(spend.yuan, 0.0);
+        assert_eq!(spend.seen, 0.0);
+    }
+
+    #[test]
+    fn spend_save_dirty_tracks_seen() {
+        let mut spend = Spend {
+            day: "2026-01-01".into(),
+            yuan: 1.0,
+            seen: 0.5,
+            written: Some(("2026-01-01".into(), 1.0, 0.5)),
+        };
+        assert!(!spend.dirty(), "未变化不落盘");
+        spend.seen = 0.6;
+        assert!(spend.dirty(), "seen 变化也要落盘");
+        spend.written = Some((spend.day.clone(), spend.yuan, spend.seen));
+        assert!(!spend.dirty());
+        spend.yuan = 1.01;
+        assert!(spend.dirty(), "yuan 变化仍要落盘");
     }
 
     #[test]

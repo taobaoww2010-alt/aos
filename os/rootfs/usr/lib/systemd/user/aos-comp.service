@@ -1,6 +1,6 @@
 [Unit]
 Description=AOS 合成器
-Before=aos-shell-bar.service aos-hud-bottom.service aos-hud-left.service aos-hud-right.service
+Before=aos-shell-bar.service aos-hud-bottom.service aos-hud-left.service
 PartOf=aos-shell.target
 
 [Service]
