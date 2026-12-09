@@ -542,6 +542,14 @@ fn handle_direct(
             copilot.detail = "知识直达（未调用模型）".into();
             copilot.report(ipc);
         }
+        controller::Route::KnownAnswer { reply } => {
+            info!("知识直达：已沉淀问答");
+            send(ipc, &Request::AgentReply { text: reply });
+            copilot.mode = "idle".into();
+            copilot.task.clear();
+            copilot.detail = "知识直达（已沉淀问答）".into();
+            copilot.report(ipc);
+        }
         controller::Route::DirectSkill {
             skill,
             will_path,
@@ -1060,7 +1068,8 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::{Mutex, MutexGuard};
 
-    use super::{auto_reply, is_read_only, today, Queue, Spend, USD_CNY, QUEUE_CAP};
+    use super::{auto_reply, is_read_only, today, Copilot, Queue, Spend, USD_CNY, QUEUE_CAP};
+    use aos_ipc::Request;
 
     /// 账本依赖进程级环境变量，单测串行化并重定向到临时目录，避免污染真实 state
     static SPEND_ENV_LOCK: Mutex<()> = Mutex::new(());
@@ -1168,6 +1177,58 @@ mod tests {
             }
             other => panic!("引擎缺席时应直达回答，实际 {other:?}"),
         }
+    }
+
+    /// 引擎完全缺席时，直达路由仍要把回复真正下发到 IPC（不经 Engine）
+    #[test]
+    fn direct_routes_deliver_reply_without_engine() {
+        let guard = SPEND_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let dir = std::env::temp_dir().join(format!("aos-direct-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("创建临时目录");
+        let prev_state = std::env::var_os("XDG_STATE_HOME");
+        std::env::set_var("XDG_STATE_HOME", &dir);
+
+        let socket = aos_ipc::socket_path_in(&dir);
+        let mut server = aos_ipc::IpcServer::bind(&socket).expect("绑定测试 socket");
+        let client = aos_ipc::IpcClient::connect(&socket).expect("连接测试 socket");
+        let mut ipc = Some(client);
+        let mut copilot = Copilot::new();
+
+        // 不构造 Engine：直达分支本就不应依赖它
+        super::handle_direct(
+            super::controller::Route::KnownAnswer {
+                reply: "根据已沉淀的知识：备份配置=复制 ~/.config/aos".into(),
+            },
+            &mut ipc,
+            &mut copilot,
+        );
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let mut requests = Vec::new();
+        while std::time::Instant::now() < deadline && requests.is_empty() {
+            requests = server.poll();
+            if requests.is_empty() {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+
+        match &prev_state {
+            Some(value) => std::env::set_var("XDG_STATE_HOME", value),
+            None => std::env::remove_var("XDG_STATE_HOME"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        drop(guard);
+
+        assert!(
+            requests.iter().any(|request| matches!(
+                request,
+                Request::AgentReply { text } if text.contains("备份配置")
+            )),
+            "直达回复未下发: {requests:?}"
+        );
     }
 
     #[test]

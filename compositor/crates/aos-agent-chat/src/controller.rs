@@ -17,6 +17,8 @@ use aos_ipc::mind::{DistilledSkill, KnowledgeStore, MindQuery};
 pub enum Route {
     /// 纯知识查询：直接回复，不调用模型
     DirectAnswer { reply: String },
+    /// 命中已沉淀的问答知识（`learn::context_block`）：直接带回，不调用模型
+    KnownAnswer { reply: String },
     /// 命中可执行 skill：由调用方发 WillPatch，本路由带目标路径与值
     DirectSkill {
         skill: DistilledSkill,
@@ -35,6 +37,14 @@ impl Route {
     pub fn is_direct(&self) -> bool {
         !matches!(self, Route::Llm { .. })
     }
+}
+
+/// 该路由是否需要 LLM 引擎。
+///
+/// 这是「LLM 从中心降为兜底」的可测判据：只有 `Llm` 依赖引擎，
+/// 其余路由在 `engine.health() == false` 时仍应给出答案。
+pub fn requires_engine(route: &Route) -> bool {
+    matches!(route, Route::Llm { .. })
 }
 
 /// 纯查询关键词 → 心智字段名
@@ -138,8 +148,37 @@ fn build_context(knowledge: &KnowledgeStore) -> String {
     block
 }
 
-/// 分类一条输入
+/// 把 `learn::context_block` 的输出转成人话答案；没有条目时返回 None
+fn known_reply(block: &str) -> Option<String> {
+    let mut items = Vec::new();
+    for line in block.lines() {
+        let line = line.trim();
+        let Some(item) = line.strip_prefix("- ") else {
+            continue;
+        };
+        let item = item.trim();
+        if !item.is_empty() {
+            items.push(item.to_string());
+        }
+    }
+    if items.is_empty() {
+        return None;
+    }
+    Some(format!("根据已沉淀的知识：\n{}", items.join("\n")))
+}
+
+/// 分类一条输入（生产入口：会读本地知识库的问答沉淀）
 pub fn classify(prompt: &str, knowledge: &KnowledgeStore) -> Route {
+    let known = crate::learn::context_block(prompt);
+    classify_with_known(prompt, knowledge, known.as_deref())
+}
+
+/// 分类核心；`known` 为已沉淀问答块（便于单测注入，不依赖磁盘）
+pub fn classify_with_known(
+    prompt: &str,
+    knowledge: &KnowledgeStore,
+    known: Option<&str>,
+) -> Route {
     let prompt = prompt.trim();
     if prompt.is_empty() {
         return Route::Llm {
@@ -188,7 +227,12 @@ pub fn classify(prompt: &str, knowledge: &KnowledgeStore) -> Route {
         };
     }
 
-    // 4) 兜底：LLM 逻辑单元
+    // 4) 已沉淀问答：把上次学到的答案直接带回
+    if let Some(reply) = known.and_then(known_reply) {
+        return Route::KnownAnswer { reply };
+    }
+
+    // 5) 兜底：LLM 逻辑单元
     Route::Llm {
         context: build_context(knowledge),
     }
@@ -273,7 +317,7 @@ mod tests {
     #[test]
     fn pure_query_answers_without_llm() {
         let knowledge = KnowledgeStore::from_parts(Some(mind()), vec![], vec![]);
-        let route = classify("当前主题是什么？", &knowledge);
+        let route = classify_with_known("当前主题是什么？", &knowledge, None);
         match route {
             Route::DirectAnswer { reply } => {
                 assert!(reply.contains("Nord"), "回复应含主题名: {reply}");
@@ -286,7 +330,7 @@ mod tests {
     #[test]
     fn status_query_dumps_multiple_fields() {
         let knowledge = KnowledgeStore::from_parts(Some(mind()), vec![], vec![]);
-        let route = classify("机器状态怎么样", &knowledge);
+        let route = classify_with_known("机器状态怎么样", &knowledge, None);
         match route {
             Route::DirectAnswer { reply } => {
                 assert!(reply.contains("theme=Nord"));
@@ -299,7 +343,7 @@ mod tests {
     #[test]
     fn query_without_mind_falls_back_to_llm() {
         let knowledge = KnowledgeStore::empty();
-        let route = classify("当前主题是什么？", &knowledge);
+        let route = classify_with_known("当前主题是什么？", &knowledge, None);
         assert!(matches!(route, Route::Llm { .. }));
     }
 
@@ -307,7 +351,7 @@ mod tests {
     fn active_skill_direct_executes_with_parsed_value() {
         let knowledge =
             KnowledgeStore::from_parts(Some(mind()), vec![], vec![skill(SkillStatus::Active)]);
-        let route = classify("帮我换主题成 Tokyo Night", &knowledge);
+        let route = classify_with_known("帮我换主题成 Tokyo Night", &knowledge, None);
         match route {
             Route::DirectSkill {
                 will_path,
@@ -325,7 +369,7 @@ mod tests {
     fn draft_skill_is_not_executed() {
         let knowledge =
             KnowledgeStore::from_parts(Some(mind()), vec![], vec![skill(SkillStatus::Draft)]);
-        let route = classify("帮我换主题成 Tokyo Night", &knowledge);
+        let route = classify_with_known("帮我换主题成 Tokyo Night", &knowledge, None);
         assert!(
             !matches!(route, Route::DirectSkill { .. }),
             "草稿不得直达执行: {route:?}"
@@ -336,7 +380,7 @@ mod tests {
     fn skill_without_value_falls_back_to_llm() {
         let knowledge =
             KnowledgeStore::from_parts(Some(mind()), vec![], vec![skill(SkillStatus::Active)]);
-        let route = classify("换主题", &knowledge);
+        let route = classify_with_known("换主题", &knowledge, None);
         assert!(
             !matches!(route, Route::DirectSkill { .. }),
             "无目标值不应执行: {route:?}"
@@ -346,7 +390,7 @@ mod tests {
     #[test]
     fn pitfall_warns_with_evidence_generation() {
         let knowledge = KnowledgeStore::from_parts(Some(mind()), vec![pitfall()], vec![]);
-        let route = classify("帮我换主题", &knowledge);
+        let route = classify_with_known("帮我换主题", &knowledge, None);
         match route {
             Route::Pitfall { reply } => assert!(reply.contains("generation 9"), "证据: {reply}"),
             other => panic!("应为 Pitfall，实际 {other:?}"),
@@ -356,11 +400,48 @@ mod tests {
     #[test]
     fn unrelated_prompt_goes_to_llm_with_context() {
         let knowledge = KnowledgeStore::from_parts(Some(mind()), vec![], vec![]);
-        let route = classify("帮我写一个排序算法", &knowledge);
+        let route = classify_with_known("帮我写一个排序算法", &knowledge, None);
         match route {
             Route::Llm { context } => assert!(context.contains("[这台机器]"), "context: {context}"),
             other => panic!("应为 Llm，实际 {other:?}"),
         }
+    }
+
+    #[test]
+    fn known_answer_route_carries_learned_reply() {
+        let knowledge = KnowledgeStore::empty();
+        let block = "[已知知识]\n- 备份配置：把 ~/.config/aos 复制到备份目录\n[回答时优先用已知知识，不必重复检索]\n";
+        let route = classify_with_known("怎么备份配置", &knowledge, Some(block));
+        match route {
+            Route::KnownAnswer { reply } => {
+                assert!(reply.contains("备份配置"), "reply: {reply}");
+                assert!(
+                    !reply.contains("[已知知识]"),
+                    "不应把包装行原样吐给用户: {reply}"
+                );
+            }
+            other => panic!("应为 KnownAnswer，实际 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn empty_known_block_falls_through_to_llm() {
+        let knowledge = KnowledgeStore::empty();
+        let route = classify_with_known("怎么备份配置", &knowledge, Some("[已知知识]\n[尾注]\n"));
+        assert!(matches!(route, Route::Llm { .. }));
+    }
+
+    #[test]
+    fn only_llm_route_requires_engine() {
+        let knowledge = KnowledgeStore::from_parts(Some(mind()), vec![], vec![]);
+        let direct = classify_with_known("当前主题是什么", &knowledge, None);
+        assert!(!requires_engine(&direct), "系统状态问句不依赖引擎");
+
+        let known = classify_with_known("怎么备份配置", &knowledge, Some("[已知知识]\n- x：y\n"));
+        assert!(!requires_engine(&known), "已沉淀问答不依赖引擎");
+
+        let llm = classify_with_known("写个排序算法", &knowledge, None);
+        assert!(requires_engine(&llm), "只有兜底路由依赖引擎");
     }
 
     #[test]
