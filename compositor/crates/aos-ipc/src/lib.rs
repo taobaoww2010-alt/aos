@@ -9,6 +9,7 @@
 use std::path::{Path, PathBuf};
 
 mod client;
+pub mod mind;
 mod proto;
 mod server;
 pub mod theme;
@@ -19,7 +20,7 @@ pub use proto::{
     AgentTraceItem, BluetoothDevice, ClipboardItem, Event, Request, SurfaceInfo, WifiNetwork,
 };
 pub use server::IpcServer;
-pub use will::{WillError, WillMutation, WillPath, WillState, WillStore};
+pub use will::{read_ledger, WillError, WillMutation, WillPath, WillState, WillStore};
 
 /// 默认 socket 路径。
 ///

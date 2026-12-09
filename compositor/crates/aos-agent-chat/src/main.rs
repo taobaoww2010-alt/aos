@@ -5,17 +5,19 @@
 //! 事件映射在 `bridge.rs`，模型连接在 `settings.rs`。
 
 mod bridge;
+mod controller;
 mod engine;
 mod learn;
 mod settings;
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, TryRecvError};
 use std::thread;
 use std::time::Duration;
 
 use anyhow::Result;
 use aos_ipc::{Event, IpcClient, Request};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use bridge::BridgeState;
 use engine::Engine;
@@ -144,6 +146,19 @@ fn main() -> Result<()> {
                     if text.is_empty() {
                         continue;
                     }
+                    // 知识直达：纯查询 / 已激活 skill / 已知坑都不经 LLM，
+                    // 也不受预算与 busy 队列影响（设计文档 §6.4.3）。引擎停掉时
+                    // 这三条分支仍能完成，这正是「知识在 OS 里」的验收形态。
+                    let knowledge = load_knowledge();
+                    let route = controller::classify(&text, &knowledge);
+                    if route.is_direct() {
+                        handle_direct(route, &mut ipc, &mut copilot);
+                        continue;
+                    }
+                    let extra_context = match &route {
+                        controller::Route::Llm { context } => context.clone(),
+                        _ => String::new(),
+                    };
                     // 每日预算到额后不再受理新任务；已在跑的任务不受影响
                     spend.roll();
                     if spend.blocked(copilot.budget) {
@@ -188,6 +203,7 @@ fn main() -> Result<()> {
                         &mut ipc,
                         &model,
                         &text,
+                        &extra_context,
                     );
                 }
                 Event::CopilotSettings {
@@ -311,6 +327,34 @@ fn main() -> Result<()> {
                         Some((app_id, title))
                     };
                 }
+                // 意志网关的定向回执：直达 skill 提交后的最终结果
+                Event::WillApplied {
+                    request_id,
+                    generation,
+                    ok,
+                    error,
+                } => {
+                    info!(request_id, generation, ok, %error, "意志变更回执");
+                    let text = if ok {
+                        format!(":: 已生效（generation {generation}）")
+                    } else {
+                        format!(":: 变更被拒绝：{error}")
+                    };
+                    send(&mut ipc, &Request::AgentReply { text });
+                    if bridge.busy {
+                        bridge.busy = false;
+                    }
+                    copilot.mode = if ok { "idle" } else { "error" }.to_string();
+                    copilot.task.clear();
+                    copilot.detail = if ok {
+                        format!("意志已落盘 generation {generation}")
+                    } else {
+                        "意志变更被拒".to_string()
+                    };
+                    copilot.report(&mut ipc);
+                }
+                // 广播事件由各 shell 消费，agent 侧无需处理
+                Event::WillChanged { .. } | Event::WillSnapshot { .. } => {}
                 _ => {}
             }
         }
@@ -386,6 +430,8 @@ fn main() -> Result<()> {
                         &mut ipc,
                         &model,
                         &text,
+                        // 排队任务在入队时已过知识分类，此处不再重复注入切片
+                        "",
                     );
                 }
             }
@@ -441,6 +487,111 @@ fn save_session(id: &str) {
     }
 }
 
+/// 状态目录：`$XDG_STATE_HOME/aos` 或 `$HOME/.local/state/aos`
+fn state_dir() -> Option<std::path::PathBuf> {
+    let base = match std::env::var_os("XDG_STATE_HOME") {
+        Some(dir) => std::path::PathBuf::from(dir),
+        None => std::path::PathBuf::from(std::env::var_os("HOME")?).join(".local/state"),
+    };
+    Some(base.join("aos"))
+}
+
+/// 意志账本目录：生产 `/var/lib/aos`，`AOS_WILL_DIR` 可覆盖（容器/测试）
+fn will_dir() -> std::path::PathBuf {
+    std::env::var_os("AOS_WILL_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(aos_ipc::will::DEFAULT_STATE_DIR))
+}
+
+/// 加载知识库；缺 `mind/current.json` 时用意志账本兜底，保证无 LLM 也能答纯查询
+fn load_knowledge() -> aos_ipc::mind::KnowledgeStore {
+    let knowledge = match state_dir() {
+        Some(dir) => aos_ipc::mind::KnowledgeStore::load(dir),
+        None => aos_ipc::mind::KnowledgeStore::empty(),
+    };
+    if knowledge.mind.is_some() {
+        return knowledge;
+    }
+    match aos_ipc::will::WillStore::open(will_dir()) {
+        Ok(store) => knowledge.with_will_fallback(&store),
+        Err(error) => {
+            debug!(%error, "读取意志账本失败，知识库保持空");
+            knowledge
+        }
+    }
+}
+
+/// 意志请求的关联 id：进程内单调递增
+fn next_request_id() -> u64 {
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+    SEQ.fetch_add(1, Ordering::Relaxed)
+}
+
+/// 知识直达分支的落地：只发 IPC 回复 / WillPatch，完全不触碰引擎
+fn handle_direct(
+    route: controller::Route,
+    ipc: &mut Option<IpcClient>,
+    copilot: &mut Copilot,
+) {
+    match route {
+        controller::Route::DirectAnswer { reply } => {
+            info!("知识直达：纯查询");
+            send(ipc, &Request::AgentReply { text: reply });
+            copilot.mode = "idle".into();
+            copilot.task.clear();
+            copilot.detail = "知识直达（未调用模型）".into();
+            copilot.report(ipc);
+        }
+        controller::Route::DirectSkill {
+            skill,
+            will_path,
+            new_value,
+            reply,
+        } => {
+            let request_id = next_request_id();
+            info!(
+                skill = %skill.name,
+                %will_path,
+                %new_value,
+                request_id,
+                "知识直达：执行技能"
+            );
+            send(
+                ipc,
+                &Request::WillPatch {
+                    request_id,
+                    actor: "agent".to_string(),
+                    path: will_path,
+                    new: serde_json::json!(new_value),
+                    reason: format!("skill:{}", skill.name),
+                },
+            );
+            send(ipc, &Request::AgentReply { text: reply });
+            send(
+                ipc,
+                &Request::AgentStatus {
+                    state: "BUSY".into(),
+                    detail: format!("技能 {} 已提交", skill.name),
+                },
+            );
+            copilot.mode = "busy".into();
+            copilot.task = format!("技能 {}", skill.name);
+            copilot.detail = format!("直达执行 {new_value}");
+            copilot.report(ipc);
+        }
+        controller::Route::Pitfall { reply } => {
+            info!("知识直达：已知坑拦截");
+            send(ipc, &Request::AgentReply { text: reply });
+            copilot.mode = "error".into();
+            copilot.task.clear();
+            copilot.detail = "命中已知坑，已拦截".into();
+            copilot.report(ipc);
+        }
+        // 非直达路由不会走到这里
+        controller::Route::Llm { .. } => {}
+    }
+}
+
 fn connect() -> Result<IpcClient> {
     let mut client = IpcClient::connect(aos_ipc::default_socket_path())?;
     client.send(&Request::Subscribe {
@@ -479,6 +630,7 @@ fn dispatch(
     ipc: &mut Option<IpcClient>,
     model: &ModelSettings,
     text: &str,
+    extra_context: &str,
 ) {
     if !engine.health() {
         bridge.busy = false;
@@ -525,7 +677,7 @@ fn dispatch(
         }
     }
 
-    let prompt = augment_prompt(copilot.observe, copilot.context.as_ref(), text);
+    let prompt = augment_prompt(copilot.observe, copilot.context.as_ref(), text, extra_context);
     let reference = session.clone().unwrap_or_default();
     let pair = model.pair();
     match engine.prompt(&reference, pair.as_ref(), &prompt) {
@@ -650,8 +802,13 @@ fn augment_prompt(
     observe: bool,
     context: Option<&(String, String)>,
     text: &str,
+    extra_context: &str,
 ) -> String {
     let mut prompt = String::new();
+    // 控制循环给的相关切片（[这台机器]/[可用做法]/[我记得]），不放全量
+    if !extra_context.is_empty() {
+        prompt.push_str(extra_context);
+    }
     // 先放进知识库里最相关的条目：这是「学会的东西」在下一轮生效的地方
     if let Some(block) = learn::context_block(text) {
         info!(lines = block.lines().count() - 2, "注入已知知识");
@@ -955,6 +1112,61 @@ mod tests {
                 None => std::env::remove_var("XDG_STATE_HOME"),
             }
             let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// 验收：引擎停掉时，纯知识查询仍能完成（知识与身份在 OS 的账本里）
+    #[test]
+    fn known_query_is_answered_without_engine() {
+        let guard = SPEND_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let dir = std::env::temp_dir().join(format!("aos-mind-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let will_dir = dir.join("will");
+        std::fs::create_dir_all(&will_dir).expect("创建临时账本目录");
+
+        let prev_state = std::env::var_os("XDG_STATE_HOME");
+        let prev_will = std::env::var_os("AOS_WILL_DIR");
+        std::env::set_var("XDG_STATE_HOME", &dir);
+        std::env::set_var("AOS_WILL_DIR", &will_dir);
+
+        // 先在账本里落一条意志（模拟合成器网关已提交）
+        {
+            let mut store = aos_ipc::will::WillStore::open(&will_dir).expect("打开账本");
+            store
+                .patch(
+                    "theme.package",
+                    "agent",
+                    serde_json::json!("Tokyo Night"),
+                    "user requested",
+                )
+                .expect("patch 成功");
+        }
+
+        // 不构造 Engine、不联网，直接走控制循环
+        let route = {
+            let knowledge = super::load_knowledge();
+            super::controller::classify("当前主题是什么", &knowledge)
+        };
+
+        match &prev_state {
+            Some(value) => std::env::set_var("XDG_STATE_HOME", value),
+            None => std::env::remove_var("XDG_STATE_HOME"),
+        }
+        match &prev_will {
+            Some(value) => std::env::set_var("AOS_WILL_DIR", value),
+            None => std::env::remove_var("AOS_WILL_DIR"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        drop(guard);
+
+        match route {
+            super::controller::Route::DirectAnswer { reply } => {
+                assert!(reply.contains("Tokyo Night"), "应读回账本值: {reply}");
+                assert!(reply.contains("generation 1"), "应含 generation: {reply}");
+            }
+            other => panic!("引擎缺席时应直达回答，实际 {other:?}"),
         }
     }
 

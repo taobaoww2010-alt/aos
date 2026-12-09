@@ -16,3 +16,5 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+# 复用意志账本与知识类型（aos-ipc 不依赖 Smithay/Slint，守护进程可直接用）
+aos-ipc.workspace = true
