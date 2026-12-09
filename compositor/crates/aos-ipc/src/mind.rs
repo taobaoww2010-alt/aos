@@ -882,6 +882,38 @@ mod tests {
     }
 
     #[test]
+    fn gate_rejects_missing_attribution_evidence() {
+        // 证据指向 generation 0（无具体账本条目）→ 门② 归因不成立
+        let mut experience = sample_experience(ExperienceKind::Success, Verdict::Ok);
+        experience.evidence[0].generation = 0;
+        let context = GateContext {
+            rolled_back: false,
+            acceptance_passed: true,
+            counterfactual_confirmed: true,
+            samples: 5,
+            new_tasks_benefited: 3,
+        };
+        assert_eq!(
+            gate(&experience, &context),
+            GateResult::Hold(Gate::Attribution)
+        );
+
+        // 证据完整但反事实未确认，同样停在门②
+        let experience = sample_experience(ExperienceKind::Success, Verdict::Ok);
+        let context = GateContext {
+            rolled_back: false,
+            acceptance_passed: true,
+            counterfactual_confirmed: false,
+            samples: 5,
+            new_tasks_benefited: 3,
+        };
+        assert_eq!(
+            gate(&experience, &context),
+            GateResult::Hold(Gate::Attribution)
+        );
+    }
+
+    #[test]
     fn gate_rejects_missing_boundary() {
         let mut experience = sample_experience(ExperienceKind::Success, Verdict::Ok);
         experience.boundary = String::new();
