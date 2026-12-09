@@ -3,12 +3,14 @@
 //! 后端选择：
 //! - `--backend winit`：嵌套到现有 Wayland/X11 会话，socket `wayland-5`
 //! - `--backend drm`：裸机 TTY，socket `wayland-1`
+//! - `--backend headless`：无显示栈的 agent 内核，只起 IPC + 意志账本
 //! - 不指定时看 `WAYLAND_DISPLAY`：有值走 winit，否则走 drm
 
 mod backend;
 mod clipboard;
 mod cursor;
 mod handlers;
+mod headless;
 mod input;
 mod ipc_bridge;
 mod keybindings;
@@ -41,6 +43,8 @@ const DRM_SOCKET: &str = "wayland-1";
 enum BackendKind {
     Winit,
     Drm,
+    /// 无显示栈：跳过 `Display::new`、`ListeningSocket`、壁纸与空闲通知
+    Headless,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -50,12 +54,22 @@ fn main() -> anyhow::Result<()> {
     let kind = select_backend();
     info!(?kind, "选择后端");
 
+    // headless 完全绕过显示路径：不创建 Display / Wayland socket，
+    // 不写终端配色、不刷壁纸、不注册 idle_notifier（对照下方显示路径 :53-81）。
+    if kind == BackendKind::Headless {
+        let state = headless::HeadlessState::new(aos_ipc::default_socket_path())?;
+        return headless::run(state);
+    }
+
     let display: Display<AosState> = Display::new()?;
     let dh = display.handle();
 
     let socket_name = match kind {
         BackendKind::Winit => WINIT_SOCKET,
         BackendKind::Drm => DRM_SOCKET,
+        BackendKind::Headless => {
+            return Err(anyhow::anyhow!("headless 后端不应进入显示路径"))
+        }
     };
     let socket = ListeningSocket::bind(socket_name)?;
     info!(socket = socket_name, "Wayland socket 就绪");
@@ -83,6 +97,7 @@ fn main() -> anyhow::Result<()> {
     match kind {
         BackendKind::Winit => backend::winit::run(display, state, socket, idle_loop),
         BackendKind::Drm => backend::drm::run(display, state, socket, idle_loop),
+        BackendKind::Headless => unreachable!("headless 后端已在主循环前返回"),
     }
 }
 
@@ -101,6 +116,7 @@ fn select_backend() -> BackendKind {
         match value {
             Some("winit") => return BackendKind::Winit,
             Some("drm") => return BackendKind::Drm,
+            Some("headless") => return BackendKind::Headless,
             Some(other) => warn!(%other, "--backend 参数无效，按环境判断"),
             None => {}
         }

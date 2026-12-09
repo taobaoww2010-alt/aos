@@ -2,7 +2,7 @@
 //!
 //! 合成器只在这里与 `aos-ipc` 交互，其他模块不直接碰 socket。
 
-use aos_ipc::{Event, Request, SurfaceInfo};
+use aos_ipc::{Event, IpcServer, Request, SurfaceInfo};
 
 use crate::input;
 use crate::keybindings::Action;
@@ -603,4 +603,347 @@ fn activate_app(state: &mut AosState, app: &str) {
     }
     let command: Vec<String> = command.iter().map(|part| part.to_string()).collect();
     launch::launch_command(&command);
+}
+
+// ---- 意志网关（headless 路径）------------------------------------------------
+//
+// 语义对齐 `baseline/aos_baseline.c:236-281`：读写 state.toml / will.jsonl
+// 由 `aos_ipc::will::WillStore` 完成，这里只负责协议校验、定向回包与广播。
+
+/// 处理 headless 内核本轮的 IPC 请求。
+///
+/// 定向回包（`WillSnapshot` / `WillApplied`）回传请求的 `request_id`；
+/// `WillChanged` 是广播通知，按设计文档语义不携带 `request_id`。
+pub fn poll_headless(state: &mut crate::headless::HeadlessState) {
+    for (client_id, request) in state.ipc.poll_with_sender() {
+        match request {
+            Request::Subscribe { name } => {
+                tracing::info!(name, "Shell 进程订阅 headless 状态");
+                // 新订阅者补发一次完整意志快照；无请求 id 的推送固定用 0
+                let (generation, theme_package) = state.will.snapshot_event_payload();
+                state.ipc.reply(
+                    client_id,
+                    &Event::WillSnapshot {
+                        request_id: 0,
+                        generation,
+                        theme_package,
+                    },
+                );
+            }
+            Request::WillGet { request_id } => {
+                let (generation, theme_package) = state.will.snapshot_event_payload();
+                state.ipc.reply(
+                    client_id,
+                    &Event::WillSnapshot {
+                        request_id,
+                        generation,
+                        theme_package,
+                    },
+                );
+            }
+            Request::WillPatch {
+                request_id,
+                actor,
+                path,
+                new,
+                reason,
+            } => {
+                let generation = state.will.generation();
+                match state.will.patch(&path, &actor, new, &reason) {
+                    Ok(mutation) => {
+                        // 先广播通知所有订阅者，再定向回执发起方
+                        state.ipc.broadcast(&Event::WillChanged {
+                            generation: mutation.generation,
+                            actor: mutation.actor.clone(),
+                            path: mutation.path.clone(),
+                            reason: mutation.reason.clone(),
+                        });
+                        reply_applied(
+                            &mut state.ipc,
+                            client_id,
+                            request_id,
+                            mutation.generation,
+                            true,
+                            String::new(),
+                        );
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, request_id, "WillPatch 被拒绝");
+                        reply_applied(
+                            &mut state.ipc,
+                            client_id,
+                            request_id,
+                            generation,
+                            false,
+                            error.to_string(),
+                        );
+                    }
+                }
+            }
+            Request::WillSnapshot { request_id, label } => {
+                match state.will.snapshot(&label) {
+                    Ok(mutation) => reply_applied(
+                        &mut state.ipc,
+                        client_id,
+                        request_id,
+                        mutation.generation,
+                        true,
+                        String::new(),
+                    ),
+                    Err(error) => reply_applied(
+                        &mut state.ipc,
+                        client_id,
+                        request_id,
+                        state.will.generation(),
+                        false,
+                        error.to_string(),
+                    ),
+                }
+            }
+            Request::WillRollback {
+                request_id,
+                to_generation,
+            } => {
+                let generation = state.will.generation();
+                match state.will.rollback(to_generation) {
+                    Ok(mutation) => {
+                        state.ipc.broadcast(&Event::WillChanged {
+                            generation: mutation.generation,
+                            actor: mutation.actor.clone(),
+                            path: mutation.path.clone(),
+                            reason: mutation.reason.clone(),
+                        });
+                        reply_applied(
+                            &mut state.ipc,
+                            client_id,
+                            request_id,
+                            mutation.generation,
+                            true,
+                            String::new(),
+                        );
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, request_id, "WillRollback 被拒绝");
+                        reply_applied(
+                            &mut state.ipc,
+                            client_id,
+                            request_id,
+                            generation,
+                            false,
+                            error.to_string(),
+                        );
+                    }
+                }
+            }
+            // headless 内核不处理窗口/系统控制类请求
+            _ => {}
+        }
+    }
+}
+
+/// 定向回执一条 `WillApplied`，`request_id` 原样回传
+fn reply_applied(
+    ipc: &mut IpcServer,
+    client_id: u64,
+    request_id: u64,
+    generation: u64,
+    ok: bool,
+    error: String,
+) {
+    if !ipc.reply(
+        client_id,
+        &Event::WillApplied {
+            request_id,
+            generation,
+            ok,
+            error,
+        },
+    ) {
+        tracing::debug!(client_id, request_id, "WillApplied 回执失败，连接可能已断开");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::headless::HeadlessState;
+    use aos_ipc::{socket_path_in, IpcClient, WillStore};
+    use std::fs;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    static NEXT_DIR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+    fn test_dir(tag: &str) -> std::path::PathBuf {
+        let seq = NEXT_DIR.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "aos-headless-test-{}-{tag}-{seq}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("创建临时目录");
+        dir
+    }
+
+    /// 等待条件成立，避免测试依赖固定 sleep
+    fn wait_until(mut condition: impl FnMut() -> bool) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            if condition() {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        false
+    }
+
+    #[test]
+    fn headless_patch_applies_ledger_and_replies_with_request_id() {
+        let dir = test_dir("patch");
+        let socket = socket_path_in(&dir);
+        let mut state = HeadlessState {
+            ipc: IpcServer::bind(&socket).unwrap(),
+            will: WillStore::open(dir.join("state")).unwrap(),
+        };
+        let mut client = IpcClient::connect(&socket).unwrap();
+
+        client
+            .send(&Request::WillPatch {
+                request_id: 42,
+                actor: "agent".into(),
+                path: "theme.package".into(),
+                new: serde_json::json!("Tokyo Night"),
+                reason: "user requested".into(),
+            })
+            .unwrap();
+
+        // headless 没有事件循环，在测试里手动驱动一轮
+        let mut got = Vec::new();
+        let ok = wait_until(|| {
+            poll_headless(&mut state);
+            got = client.poll();
+            !got.is_empty()
+        });
+        assert!(ok, "未收到 WillApplied");
+        assert_eq!(
+            got,
+            vec![Event::WillApplied {
+                request_id: 42,
+                generation: 1,
+                ok: true,
+                error: String::new(),
+            }]
+        );
+        assert_eq!(state.will.generation(), 1);
+        assert_eq!(state.will.state().theme_package, "Tokyo Night");
+
+        let ledger = fs::read_to_string(dir.join("state/will.jsonl")).unwrap();
+        assert!(ledger.contains("\"generation\":1"), "账本内容: {ledger}");
+        assert!(ledger.contains("\"actor\":\"agent\""), "账本内容: {ledger}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn headless_rejects_illegal_path_and_reports_same_request_id() {
+        let dir = test_dir("deny");
+        let socket = socket_path_in(&dir);
+        let mut state = HeadlessState {
+            ipc: IpcServer::bind(&socket).unwrap(),
+            will: WillStore::open(dir.join("state")).unwrap(),
+        };
+        let mut client = IpcClient::connect(&socket).unwrap();
+
+        client
+            .send(&Request::WillPatch {
+                request_id: 77,
+                actor: "agent".into(),
+                path: "/usr/bin/evil".into(),
+                new: serde_json::json!("bad"),
+                reason: "must be rejected".into(),
+            })
+            .unwrap();
+
+        let mut got = Vec::new();
+        let ok = wait_until(|| {
+            poll_headless(&mut state);
+            got = client.poll();
+            !got.is_empty()
+        });
+        assert!(ok, "未收到拒绝回执");
+        let applied = got.into_iter().next().unwrap();
+        match applied {
+            Event::WillApplied {
+                request_id,
+                generation,
+                ok,
+                error,
+            } => {
+                assert_eq!(request_id, 77);
+                assert_eq!(generation, 0);
+                assert!(!ok);
+                assert!(error.contains("path not allowed"), "错误信息: {error}");
+            }
+            other => panic!("回包类型错误: {other:?}"),
+        }
+        assert_eq!(state.will.generation(), 0, "拒绝的 patch 不得记入账本");
+        assert!(!dir.join("state/will.jsonl").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn headless_broadcasts_will_changed_to_subscribers_only() {
+        let dir = test_dir("broadcast");
+        let socket = socket_path_in(&dir);
+        let mut state = HeadlessState {
+            ipc: IpcServer::bind(&socket).unwrap(),
+            will: WillStore::open(dir.join("state")).unwrap(),
+        };
+        let mut subscriber = IpcClient::connect(&socket).unwrap();
+        subscriber
+            .send(&Request::Subscribe {
+                name: "panel".into(),
+            })
+            .unwrap();
+        let mut patcher = IpcClient::connect(&socket).unwrap();
+
+        // 让 Subscribe 被 poll 一次，标记为订阅者
+        let ok = wait_until(|| {
+            poll_headless(&mut state);
+            !subscriber.poll().is_empty()
+        });
+        assert!(ok, "订阅者未收到快照");
+        let snapshot = subscriber.poll();
+        assert!(
+            snapshot.is_empty(),
+            "快照只补发一次: {snapshot:?}"
+        );
+
+        patcher
+            .send(&Request::WillPatch {
+                request_id: 5,
+                actor: "agent".into(),
+                path: "theme.package".into(),
+                new: serde_json::json!("Nord"),
+                reason: "switch".into(),
+            })
+            .unwrap();
+
+        let mut events = Vec::new();
+        let ok = wait_until(|| {
+            poll_headless(&mut state);
+            events.extend(subscriber.poll());
+            !events.is_empty()
+        });
+        assert!(ok, "订阅者未收到 WillChanged");
+        assert_eq!(
+            events,
+            vec![Event::WillChanged {
+                generation: 1,
+                actor: "agent".into(),
+                path: "theme.package".into(),
+                reason: "switch".into(),
+            }]
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
