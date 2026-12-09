@@ -59,12 +59,12 @@ winit = { version = "0.30", default-features = false, features = [
 ] }
 
 # Shell UI
-slint = { version = "1.18", default-features = false, features = [
+slint = { version = "1.16", default-features = false, features = [
     "std",
     "renderer-software",
-    "compat-1-18",
+    "compat-1-2",
 ] }
-slint-build = "1.18"
+slint-build = "1.16"
 
 # Wayland 客户端（Shell 进程）
 wayland-client = "0.31"

@@ -297,8 +297,8 @@ export component Console inherits Window {
 
                             msg_flick := Flickable {
                                 vertical-stretch: 1;
-                                content-width: 268px;
-                                content-height: Math.max(self.height, root.messages.length * 38px);
+                                viewport-width: 268px;
+                                viewport-height: Math.max(self.height, root.messages.length * 38px);
 
                                 rows := VerticalLayout {
                                     width: 268px;
@@ -399,8 +399,8 @@ export component Console inherits Window {
                                     y: 10px;
                                     width: parent.width - 20px;
                                     height: parent.height - 20px;
-                                    content-width: self.width;
-                                    content-height: Math.max(self.height, out_body.preferred-height);
+                                    viewport-width: self.width;
+                                    viewport-height: Math.max(self.height, out_body.preferred-height);
 
                                     out_body := Text {
                                         width: out_flick.width;
@@ -495,8 +495,8 @@ export component Console inherits Window {
 
                             trace_flick := Flickable {
                                 vertical-stretch: 1;
-                                content-width: 268px;
-                                content-height: Math.max(self.height, root.trace.length * 38px);
+                                viewport-width: 268px;
+                                viewport-height: Math.max(self.height, root.trace.length * 38px);
 
                                 trace_rows := VerticalLayout {
                                     width: 268px;
@@ -622,8 +622,8 @@ export component Console inherits Window {
                                     y: 10px;
                                     width: parent.width - 20px;
                                     height: parent.height - 20px;
-                                    content-width: self.width;
-                                    content-height: Math.max(self.height, trace_body.preferred-height);
+                                    viewport-width: self.width;
+                                    viewport-height: Math.max(self.height, trace_body.preferred-height);
 
                                     trace_body := Text {
                                         width: trace_body_flick.width;
