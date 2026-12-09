@@ -13,6 +13,8 @@ use tracing::{debug, warn};
 use crate::proto::{Event, Request};
 
 struct Client {
+    /// 连接级稳定 id：客户端进出不改变其他连接的 id
+    id: u64,
     stream: UnixStream,
     /// 尚未解析的字节
     rx: Vec<u8>,
@@ -25,6 +27,7 @@ pub struct IpcServer {
     listener: UnixListener,
     path: PathBuf,
     clients: Vec<Client>,
+    next_client_id: u64,
 }
 
 impl IpcServer {
@@ -50,6 +53,7 @@ impl IpcServer {
             listener,
             path,
             clients: Vec::new(),
+            next_client_id: 1,
         })
     }
 
@@ -58,10 +62,22 @@ impl IpcServer {
         &self.path
     }
 
-    /// 取走本轮的请求。
+    /// 取走本轮的请求（兼容旧调用方，丢弃发送方 id）。
     ///
     /// 不阻塞；解析失败的单行会被丢弃并记日志，不会影响其他客户端。
     pub fn poll(&mut self) -> Vec<Request> {
+        self.poll_with_sender()
+            .into_iter()
+            .map(|(_, request)| request)
+            .collect()
+    }
+
+    /// 取走本轮的请求，并附带发起连接的稳定 id。
+    ///
+    /// 供需要点对点回复的请求使用（如 `WillPatch` → `WillApplied`）：
+    /// `broadcast` 只推送给Subscribe 过的客户端（见下方注释），
+    /// 而 agent 可能只发请求不订阅，必须能定向回执。
+    pub fn poll_with_sender(&mut self) -> Vec<(u64, Request)> {
         self.accept_new_clients();
 
         let mut requests = Vec::new();
@@ -97,7 +113,7 @@ impl IpcServer {
                             client.name = Some(name.clone());
                             debug!(name, "客户端订阅");
                         }
-                        requests.push(request);
+                        requests.push((client.id, request));
                     }
                     Err(e) => warn!(error = %e, "无法解析 IPC 请求，已丢弃"),
                 }
@@ -150,6 +166,32 @@ impl IpcServer {
         });
     }
 
+    /// 向发起某请求的连接定向回执一个事件，不要求该连接订阅过广播。
+    ///
+    /// 返回 `false` 表示该连接已断开或写入失败。与 `broadcast` 一样不阻塞：
+    /// 写满时丢弃本条，避免拖慢主循环。
+    pub fn reply(&mut self, client_id: u64, event: &Event) -> bool {
+        let mut line = match serde_json::to_vec(event) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                warn!(error = %error, "序列化 IPC 回执失败");
+                return false;
+            }
+        };
+        line.push(b'\n');
+
+        let Some(client) = self.clients.iter_mut().find(|client| client.id == client_id) else {
+            return false;
+        };
+        match client.stream.write_all(&line) {
+            Ok(()) => true,
+            Err(error) => {
+                warn!(client_id, error = %error, "IPC 定向回执失败");
+                false
+            }
+        }
+    }
+
     /// 当前连接数，用于决定是否需要推送状态快照
     pub fn client_count(&self) -> usize {
         self.clients.len()
@@ -163,7 +205,10 @@ impl IpcServer {
                         continue;
                     }
                     debug!("新的 IPC 客户端接入");
+                    let id = self.next_client_id;
+                    self.next_client_id = self.next_client_id.wrapping_add(1);
                     self.clients.push(Client {
+                        id,
                         stream,
                         rx: Vec::new(),
                         name: None,
@@ -288,6 +333,47 @@ mod tests {
         }
         assert!(client.is_closed(), "合成器退出后客户端未察觉");
         assert!(client.send(&Request::ToggleTheme).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unsubscribed_client_receives_targeted_reply() {
+        // WillPatch 的发起方可能不订阅广播；定向回执必须能到达。
+        let dir = temp_dir("reply");
+        let _ = fs::remove_dir_all(&dir);
+        let path = crate::socket_path_in(&dir);
+
+        let mut server = IpcServer::bind(&path).unwrap();
+        let mut client = IpcClient::connect(&path).unwrap();
+        client.send(&Request::ToggleTheme).unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut tagged = Vec::new();
+        while Instant::now() < deadline && tagged.is_empty() {
+            tagged = server.poll_with_sender();
+            if tagged.is_empty() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        assert_eq!(tagged.len(), 1);
+        let (client_id, request) = tagged.remove(0);
+        assert_eq!(request, Request::ToggleTheme);
+
+        let event = Event::SystemNotice {
+            message: "applied".into(),
+        };
+        assert!(server.reply(client_id, &event));
+        assert!(!server.reply(client_id + 999, &event), "未知连接应回执失败");
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut got = Vec::new();
+        while Instant::now() < deadline && got.is_empty() {
+            got = client.poll();
+            if got.is_empty() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        assert_eq!(got, vec![event]);
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -255,6 +255,26 @@ pub enum Event {
         peers: u32,
         exit_node: String,
     },
+    /// 意志快照：WillGet / WillSnapshot 的定向回包，`request_id` 与请求一致
+    WillSnapshot {
+        request_id: u64,
+        generation: u64,
+        theme_package: String,
+    },
+    /// 意志变更广播：发给所有订阅者，按设计文档语义不带 `request_id`
+    WillChanged {
+        generation: u64,
+        actor: String,
+        path: String,
+        reason: String,
+    },
+    /// 意志提交结果：Will* 请求的定向回包，`request_id` 与请求一致
+    WillApplied {
+        request_id: u64,
+        generation: u64,
+        ok: bool,
+        error: String,
+    },
 }
 
 /// Shell 进程 → 合成器的请求
@@ -478,6 +498,34 @@ pub enum Request {
     OpenPortal,
     Subscribe {
         name: String,
+    },
+
+    // ---- Will（意志）子系统 -------------------------------------------------
+    // 说明：request_id 关联**仅在本 Will 子系统的新增变体中提供**；
+    // 全局 D-IPC-4（现有 Request 无 request-reply 关联 ID）仍为独立未决项，
+    // 本次改动不改变任何既有 Request 变体及其线上 JSON 形状。
+    // 设计依据：aos-malleable-layer-deep-dive-2026-12-09.md:370-390。
+    /// 读取意志快照，定向回复 `Event::WillSnapshot`
+    WillGet {
+        request_id: u64,
+    },
+    /// 提交一条点分路径意志变更，定向回复 `Event::WillApplied`
+    WillPatch {
+        request_id: u64,
+        actor: String,
+        path: String,
+        new: serde_json::Value,
+        reason: String,
+    },
+    /// 给当前意志状态打快照标签（记入账本，不改意图文档）
+    WillSnapshot {
+        request_id: u64,
+        label: String,
+    },
+    /// 回滚到指定 generation（作为新账本条目追加）
+    WillRollback {
+        request_id: u64,
+        to_generation: u64,
     },
 }
 
@@ -907,5 +955,76 @@ mod tests {
         };
         let text = serde_json::to_string(&request).unwrap();
         assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
+    }
+
+    #[test]
+    fn will_requests_roundtrip_with_request_id() {
+        let get = Request::WillGet { request_id: 7 };
+        let text = serde_json::to_string(&get).unwrap();
+        assert_eq!(text, r#"{"type":"WillGet","request_id":7}"#);
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), get);
+
+        let patch = Request::WillPatch {
+            request_id: 9,
+            actor: "agent".into(),
+            path: "theme.package".into(),
+            new: serde_json::json!("Tokyo Night"),
+            reason: "user requested".into(),
+        };
+        let text = serde_json::to_string(&patch).unwrap();
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), patch);
+
+        let snapshot = Request::WillSnapshot {
+            request_id: 11,
+            label: "before-upgrade".into(),
+        };
+        let text = serde_json::to_string(&snapshot).unwrap();
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), snapshot);
+
+        let rollback = Request::WillRollback {
+            request_id: 13,
+            to_generation: 2,
+        };
+        let text = serde_json::to_string(&rollback).unwrap();
+        assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), rollback);
+    }
+
+    #[test]
+    fn will_events_keep_request_id_only_on_targeted_replies() {
+        let applied = Event::WillApplied {
+            request_id: 9,
+            generation: 3,
+            ok: true,
+            error: String::new(),
+        };
+        let text = serde_json::to_string(&applied).unwrap();
+        assert_eq!(
+            text,
+            r#"{"type":"WillApplied","request_id":9,"generation":3,"ok":true,"error":""}"#
+        );
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), applied);
+
+        let snapshot = Event::WillSnapshot {
+            request_id: 7,
+            generation: 2,
+            theme_package: "Nord".into(),
+        };
+        let text = serde_json::to_string(&snapshot).unwrap();
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), snapshot);
+
+        // 广播语义：WillChanged 不带 request_id
+        let changed = Event::WillChanged {
+            generation: 3,
+            actor: "agent".into(),
+            path: "theme.package".into(),
+            reason: "user requested".into(),
+        };
+        let text = serde_json::to_string(&changed).unwrap();
+        assert_eq!(
+            text,
+            r#"{"type":"WillChanged","generation":3,"actor":"agent","path":"theme.package","reason":"user requested"}"#
+        );
+        assert!(!text.contains("request_id"), "广播事件不得携带 request_id");
+        assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), changed);
     }
 }
