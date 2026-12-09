@@ -283,11 +283,17 @@ fn refresh_distill(state_dir: &Path) {
     }
     let report = distill::distill(&mutations);
     match distill::write_report(state_dir, &report) {
-        Ok(()) => info!(
-            experiences = report.experiences.len(),
-            drafts = report.drafts.len(),
-            "知识归纳完成"
-        ),
+        Ok(()) => {
+            // 四道门判定逐条落日志：HOLD 是正常结果（未过人审），不是错误
+            for (skill, result) in &report.gates {
+                info!(skill = %skill, gate = ?result, "skill 草稿四道门判定");
+            }
+            info!(
+                experiences = report.experiences.len(),
+                drafts = report.drafts.len(),
+                "知识归纳完成"
+            );
+        }
         Err(error) => warn!(%error, "写入归纳结果失败"),
     }
 }
