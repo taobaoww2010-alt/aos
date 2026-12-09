@@ -2,7 +2,7 @@
 //!
 //! 键位与语义对齐 Omarchy（Hyprland）：
 //! - Super+Return 终端、Super+Space 命令菜单、Super+Shift+Space 启动器、Super+W 关闭
-//! - Super+1..9、0 切工作区；Super+Shift+数字 移窗到工作区
+//! - 单桌面阶段数字键不绑定：Super+1..9、0 与 Super+Shift+数字均被忽略（动作枚举保留供后续多桌面恢复）
 //! - Super+方向 聚焦；Super+Shift+方向 交换窗口
 //! - Super+T 浮动、Super+F 全屏
 //! - Super+Tab / Shift+Tab 切工作区，Alt+Tab / Shift+Tab 切窗口

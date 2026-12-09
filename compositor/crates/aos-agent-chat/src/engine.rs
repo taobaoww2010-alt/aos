@@ -1,7 +1,8 @@
 //! OpenCode 引擎 HTTP / SSE 客户端
 //!
 //! 只连本机回环地址，不引入 TLS 与异步运行时。事件流在独立线程里读取，
-//! 通过 mpsc 交给主循环；断线后 1 秒重连，不阻塞对话。
+//! 通过 mpsc 交给主循环；断线后指数退避重连（1s 起、上限 30s），
+//! 读到事件即重置退避，不阻塞对话。
 
 use std::io::{BufRead, BufReader};
 use std::sync::mpsc::{self, Receiver};
@@ -180,32 +181,77 @@ impl Engine {
         }
     }
 
-    /// 事件流：后台线程持续读取，断线重连
+    /// SSE 重连退避：从 1s 起、每次翻倍、上限 30s
+    fn backoff_delay(attempt: u32) -> Duration {
+        let secs = 1u32.checked_shl(attempt).unwrap_or(u32::MAX).min(30);
+        Duration::from_secs(secs as u64)
+    }
+
+    /// 事件流：后台线程持续读取，断线按指数退避重连
     pub fn subscribe(&self) -> Receiver<Value> {
         let (tx, rx) = mpsc::channel();
         let engine = self.clone();
-        thread::spawn(move || loop {
-            let url = engine.url("/event");
-            match engine.stream.get(&url).call() {
-                Ok(response) => {
-                    let reader = BufReader::new(response.into_reader());
-                    for line in reader.lines() {
-                        let Ok(line) = line else { break };
-                        let Some(payload) = line.strip_prefix("data: ") else {
-                            continue;
-                        };
-                        if let Ok(value) = serde_json::from_str::<Value>(payload) {
-                            if tx.send(value).is_err() {
-                                return;
+        thread::spawn(move || {
+            // 退避状态只在本 SSE 线程内流转
+            let mut attempt = 0u32;
+            loop {
+                let url = engine.url("/event");
+                match engine.stream.get(&url).call() {
+                    Ok(response) => {
+                        let reader = BufReader::new(response.into_reader());
+                        for line in reader.lines() {
+                            let Ok(line) = line else { break };
+                            let Some(payload) = line.strip_prefix("data: ") else {
+                                continue;
+                            };
+                            if let Ok(value) = serde_json::from_str::<Value>(payload) {
+                                if tx.send(value).is_err() {
+                                    return;
+                                }
+                                // 成功读到事件：退避归零，下轮回到 1s
+                                attempt = 0;
                             }
                         }
+                        tracing::warn!("引擎事件流结束，准备重连");
                     }
-                    tracing::warn!("引擎事件流结束，准备重连");
+                    Err(error) => tracing::debug!(%error, "引擎事件流连接失败"),
                 }
-                Err(error) => tracing::debug!(%error, "引擎事件流连接失败"),
+                let delay = Self::backoff_delay(attempt);
+                tracing::warn!(secs = delay.as_secs(), attempt, "SSE 重连退避");
+                thread::sleep(delay);
+                attempt = attempt.saturating_add(1);
             }
-            thread::sleep(Duration::from_secs(1));
         });
         rx
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Engine;
+    use std::time::Duration;
+
+    #[test]
+    fn backoff_grows_and_caps_at_30s() {
+        for (attempt, secs) in [1, 2, 4, 8, 16, 30, 30, 30].iter().enumerate() {
+            assert_eq!(
+                Engine::backoff_delay(attempt as u32),
+                Duration::from_secs(*secs),
+                "attempt={attempt} 的退避应为 {secs}s"
+            );
+        }
+        assert_eq!(Engine::backoff_delay(u32::MAX), Duration::from_secs(30));
+    }
+
+    #[test]
+    fn backoff_resets_after_success() {
+        // 模拟 SSE 线程：连续失败递增，读到事件后 attempt 归零
+        let mut attempt = 0u32;
+        for _ in 0..6 {
+            attempt = attempt.saturating_add(1);
+        }
+        assert_eq!(Engine::backoff_delay(attempt), Duration::from_secs(30));
+        attempt = 0; // 成功读到 SSE 数据
+        assert_eq!(Engine::backoff_delay(attempt), Duration::from_secs(1));
     }
 }

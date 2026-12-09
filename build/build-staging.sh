@@ -83,7 +83,7 @@ done
 # 载荷内核版本（payload.json 由 build-root-image.sh 写入）
 KVER=$(sed -n 's/.*"kernel": *"\([^"]*\)".*/\1/p' "$IMAGES_DIR/payload.json")
 [[ -n $KVER ]] || { echo "payload.json 里没有 kernel 字段" >&2; exit 1; }
-# 暂存内核不走 dnf：7.3.4-200.fc44 是 OS 镜像内的定制内核，Fedora 官方仓库没有
+# 暂存内核不走 dnf：7.2.15-200.fc44 是 OS 镜像内锁定的定制内核（koji 归档，dnf 已移除）
 # 这个 NEVRA；步骤 5 从 root.img 直接注入整个模块树，保证与载荷内核完全同源。
 VERSION=${VERSION:-$(cat "$ROOT/VERSION" 2>/dev/null || echo 0.0)}
 
