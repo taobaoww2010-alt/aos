@@ -261,6 +261,33 @@ impl WillStore {
         Ok(mutation)
     }
 
+    /// 追加一条 `actor="system"` 的内部事件；只记账本，不改单一意图文档。
+    ///
+    /// 供槽位状态机等内部子系统复用同一条 WAL：`generation` 仍由本 store 权威分配，
+    /// 因此任何子系统写账本都不会让 generation 回退或分叉。`path` 用点分命名空间
+    /// （如 `slot.active`）与用户可写的 `theme.package` 区分；这里不经过
+    /// `WillPath` 白名单，因为调用方是系统而不是 agent。
+    pub fn system_event(
+        &mut self,
+        path: &str,
+        old: Value,
+        new: Value,
+        reason: &str,
+    ) -> Result<WillMutation, WillError> {
+        let mutation = WillMutation {
+            generation: self.generation + 1,
+            actor: "system".to_string(),
+            path: path.to_string(),
+            old,
+            new,
+            reason: reason.to_string(),
+            label: String::new(),
+        };
+        append_ledger(&self.state_dir.join(LEDGER_FILE), &mutation)?;
+        self.generation = mutation.generation;
+        Ok(mutation)
+    }
+
     /// 打一帧快照标签；记入账本但不改变意图文档。
     pub fn snapshot(&mut self, label: &str) -> Result<WillMutation, WillError> {
         let mutation = WillMutation {
