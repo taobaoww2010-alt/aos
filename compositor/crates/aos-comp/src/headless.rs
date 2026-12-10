@@ -106,9 +106,15 @@ pub fn run(mut state: HeadlessState) -> anyhow::Result<()> {
     // 到这里为止没有任何显示栈依赖：主循环可建立即视为 OS 启动成功
     confirm_boot(&mut state)?;
 
+    // 槽位未初始化时（例如干净的开发环境）不能让日志把主循环拦下来
+    let slot_label = state
+        .slots
+        .active()
+        .map(|slot| slot.as_str().to_string())
+        .unwrap_or_else(|_| "uninitialized".to_string());
     info!(
         socket = %state.ipc.path().display(),
-        slot = %state.slots.active()?,
+        slot = %slot_label,
         generation = state.will().generation(),
         "headless agent 内核进入主循环（无显示栈、无 LLM）"
     );
