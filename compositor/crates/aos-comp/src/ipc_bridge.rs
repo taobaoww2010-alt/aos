@@ -620,7 +620,7 @@ pub fn poll_headless(state: &mut crate::headless::HeadlessState) {
             Request::Subscribe { name } => {
                 tracing::info!(name, "Shell 进程订阅 headless 状态");
                 // 新订阅者补发一次完整意志快照；无请求 id 的推送固定用 0
-                let (generation, theme_package) = state.will.snapshot_event_payload();
+                let (generation, theme_package) = state.will().snapshot_event_payload();
                 state.ipc.reply(
                     client_id,
                     &Event::WillSnapshot {
@@ -631,7 +631,7 @@ pub fn poll_headless(state: &mut crate::headless::HeadlessState) {
                 );
             }
             Request::WillGet { request_id } => {
-                let (generation, theme_package) = state.will.snapshot_event_payload();
+                let (generation, theme_package) = state.will().snapshot_event_payload();
                 state.ipc.reply(
                     client_id,
                     &Event::WillSnapshot {
@@ -648,8 +648,8 @@ pub fn poll_headless(state: &mut crate::headless::HeadlessState) {
                 new,
                 reason,
             } => {
-                let generation = state.will.generation();
-                match state.will.patch(&path, &actor, new, &reason) {
+                let generation = state.will().generation();
+                match state.will_mut().patch(&path, &actor, new, &reason) {
                     Ok(mutation) => {
                         // 先广播通知所有订阅者，再定向回执发起方
                         state.ipc.broadcast(&Event::WillChanged {
@@ -681,7 +681,9 @@ pub fn poll_headless(state: &mut crate::headless::HeadlessState) {
                 }
             }
             Request::WillSnapshot { request_id, label } => {
-                match state.will.snapshot(&label) {
+                // 先取 generation，避免与 reply_applied(&mut state.ipc, ...) 的可变借用冲突
+                let current_generation = state.will().generation();
+                match state.will_mut().snapshot(&label) {
                     Ok(mutation) => reply_applied(
                         &mut state.ipc,
                         client_id,
@@ -694,7 +696,7 @@ pub fn poll_headless(state: &mut crate::headless::HeadlessState) {
                         &mut state.ipc,
                         client_id,
                         request_id,
-                        state.will.generation(),
+                        current_generation,
                         false,
                         error.to_string(),
                     ),
@@ -704,8 +706,8 @@ pub fn poll_headless(state: &mut crate::headless::HeadlessState) {
                 request_id,
                 to_generation,
             } => {
-                let generation = state.will.generation();
-                match state.will.rollback(to_generation) {
+                let generation = state.will().generation();
+                match state.will_mut().rollback(to_generation) {
                     Ok(mutation) => {
                         state.ipc.broadcast(&Event::WillChanged {
                             generation: mutation.generation,
@@ -767,7 +769,7 @@ fn reply_applied(
 mod tests {
     use super::*;
     use crate::headless::HeadlessState;
-    use aos_ipc::{socket_path_in, IpcClient, WillStore};
+    use aos_ipc::{socket_path_in, IpcClient, SlotStore};
     use std::fs;
     use std::thread;
     use std::time::{Duration, Instant};
@@ -803,7 +805,7 @@ mod tests {
         let socket = socket_path_in(&dir);
         let mut state = HeadlessState {
             ipc: IpcServer::bind(&socket).unwrap(),
-            will: WillStore::open(dir.join("state")).unwrap(),
+            slots: SlotStore::open(dir.join("state")).unwrap(),
         };
         let mut client = IpcClient::connect(&socket).unwrap();
 
@@ -834,8 +836,8 @@ mod tests {
                 error: String::new(),
             }]
         );
-        assert_eq!(state.will.generation(), 1);
-        assert_eq!(state.will.state().theme_package, "Tokyo Night");
+        assert_eq!(state.will().generation(), 1);
+        assert_eq!(state.will().state().theme_package, "Tokyo Night");
 
         let ledger = fs::read_to_string(dir.join("state/will.jsonl")).unwrap();
         assert!(ledger.contains("\"generation\":1"), "账本内容: {ledger}");
@@ -849,7 +851,7 @@ mod tests {
         let socket = socket_path_in(&dir);
         let mut state = HeadlessState {
             ipc: IpcServer::bind(&socket).unwrap(),
-            will: WillStore::open(dir.join("state")).unwrap(),
+            slots: SlotStore::open(dir.join("state")).unwrap(),
         };
         let mut client = IpcClient::connect(&socket).unwrap();
 
@@ -885,7 +887,7 @@ mod tests {
             }
             other => panic!("回包类型错误: {other:?}"),
         }
-        assert_eq!(state.will.generation(), 0, "拒绝的 patch 不得记入账本");
+        assert_eq!(state.will().generation(), 0, "拒绝的 patch 不得记入账本");
         assert!(!dir.join("state/will.jsonl").exists());
         let _ = fs::remove_dir_all(&dir);
     }
@@ -896,7 +898,7 @@ mod tests {
         let socket = socket_path_in(&dir);
         let mut state = HeadlessState {
             ipc: IpcServer::bind(&socket).unwrap(),
-            will: WillStore::open(dir.join("state")).unwrap(),
+            slots: SlotStore::open(dir.join("state")).unwrap(),
         };
         let mut subscriber = IpcClient::connect(&socket).unwrap();
         subscriber

@@ -7,36 +7,90 @@
 //!
 //! 主循环用 calloop 的周期定时器排空 IPC，模式与
 //! `backend/drm.rs:616-633` 一致，但状态类型换成轻量的 [`HeadlessState`]。
+//!
+//! **A/B 启动判据由本模块拥有**：headless 内核成功进入主循环 = 当前槽位
+//! `confirm_booted()`。判据不能再往上放（agentd 健康检查时 OS 早已起来），
+//! 也不能往下放（显示后端初始化失败不应算 OS 启动成功）。
+//! 判据逻辑拆成 `begin_boot()` / `confirm_boot()` 两个纯函数式入口，
+//! 使 `run()` 与单测走完全相同的路径，而 `run()` 本身保持无限循环不进入测试。
 
 use std::time::Duration;
 
-use aos_ipc::{IpcServer, WillStore};
+use aos_ipc::{IpcServer, SlotId, SlotStore, WillStore};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::EventLoop;
-use tracing::info;
+use tracing::{info, warn};
 
 /// IPC 轮询节拍。headless 没有渲染帧，用固定节拍驱动请求处理。
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
-/// Headless 状态内核：只有 IPC 服务与意志账本，不含任何 Smithay 显示类型。
+/// Headless 状态内核：只有 IPC 服务、槽位状态机与意志账本，不含任何 Smithay 显示类型。
 pub struct HeadlessState {
     /// Unix socket 服务端
     pub ipc: IpcServer,
-    /// 意志状态与 append-only 账本
-    pub will: WillStore,
+    /// A/B 槽位状态机；内部持有唯一的 `WillStore`，generation 不会分叉
+    pub slots: SlotStore,
 }
 
 impl HeadlessState {
-    /// 绑定 IPC 并从 `/var/lib/aos` 恢复意志状态
+    /// 绑定 IPC 并从状态目录恢复槽位 + 意志状态。
+    ///
+    /// 目录由 `SlotStore::open_default()` 决定：`/var/lib/aos`，可用
+    /// `AOS_WILL_DIR` 覆盖。`WillStore` 直接复用槽位状态机内部的那一个实例，
+    /// 避免两个实例各自记账导致 generation 分叉。
     pub fn new(socket_path: impl AsRef<std::path::Path>) -> anyhow::Result<Self> {
         let ipc = IpcServer::bind(socket_path)?;
-        let will = WillStore::open_default()?;
-        Ok(Self { ipc, will })
+        let slots = SlotStore::open_default()?;
+        Ok(Self { ipc, slots })
     }
+
+    /// 只读意志状态（IPC 网关查询用）
+    pub fn will(&self) -> &WillStore {
+        self.slots.will()
+    }
+
+    /// 可变意志状态（IPC 网关 patch / rollback 用）
+    pub fn will_mut(&mut self) -> &mut WillStore {
+        self.slots.will_mut()
+    }
+}
+
+/// 启动判据前半段：在事件循环建立之前调用。
+///
+/// 1. 若上一槽位处于 pending 且尝试次数超过阈值，切槽并复用 `WillStore::rollback`；
+/// 2. 记录本次启动尝试（attempts+1、phase 回 Pending）。
+/// 这样即使随后事件循环注册失败，本次未确认尝试仍留在账本里。
+pub fn begin_boot(state: &mut HeadlessState) -> anyhow::Result<()> {
+    if !state.slots.initialized() {
+        // 尚无槽位状态（例如首次开发调试的干净环境）：不伪造 A/B 事件
+        return Ok(());
+    }
+    if state.slots.should_switch()? {
+        let transition = state.slots.switch_and_rollback()?;
+        warn!(
+            from = %transition.from,
+            to = %transition.to,
+            rollback_target = transition.rollback_target,
+            "前一槽位启动未被确认且超过尝试阈值，切换到备用槽"
+        );
+    }
+    state.slots.note_boot()?;
+    Ok(())
+}
+
+/// 启动判据后半段：主循环已经建立并注册定时器，确认当前槽位启动成功。
+pub fn confirm_boot(state: &mut HeadlessState) -> anyhow::Result<()> {
+    if !state.slots.initialized() {
+        return Ok(());
+    }
+    state.slots.confirm_booted()?;
+    Ok(())
 }
 
 /// 启动 headless 主循环。调用方不应再创建 Wayland `Display`。
 pub fn run(mut state: HeadlessState) -> anyhow::Result<()> {
+    begin_boot(&mut state)?;
+
     let mut event_loop: EventLoop<'static, HeadlessState> = EventLoop::try_new()?;
     let handle = event_loop.handle();
     handle
@@ -49,12 +103,118 @@ pub fn run(mut state: HeadlessState) -> anyhow::Result<()> {
         )
         .map_err(|_| anyhow::anyhow!("注册 headless IPC 定时器失败"))?;
 
+    // 到这里为止没有任何显示栈依赖：主循环可建立即视为 OS 启动成功
+    confirm_boot(&mut state)?;
+
     info!(
         socket = %state.ipc.path().display(),
-        generation = state.will.generation(),
+        slot = %state.slots.active()?,
+        generation = state.will().generation(),
         "headless agent 内核进入主循环（无显示栈、无 LLM）"
     );
     loop {
         event_loop.dispatch(None, &mut state)?;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aos_ipc::{slot_ledger, SlotPhase, socket_path_in};
+    use serde_json::json;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
+
+    fn test_dir(tag: &str) -> PathBuf {
+        let seq = NEXT_DIR.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "aos-headless-slot-test-{}-{tag}-{seq}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("创建临时目录");
+        dir
+    }
+
+    fn state_with_initialized_slots(dir: &PathBuf) -> HeadlessState {
+        let mut slots = SlotStore::open(dir).expect("打开槽位状态");
+        slots.initialize().expect("初始化槽位");
+        HeadlessState {
+            ipc: IpcServer::bind(socket_path_in(dir)).expect("绑定 IPC"),
+            slots,
+        }
+    }
+
+    #[test]
+    fn headless_boot_confirms_pending_slot_and_records_system_ledger() {
+        let dir = test_dir("confirm");
+        let mut state = state_with_initialized_slots(&dir);
+        assert_eq!(
+            state.slots.state().unwrap().record(SlotId::A).phase,
+            SlotPhase::Pending
+        );
+
+        begin_boot(&mut state).expect("启动前半段成功");
+        let record = state.slots.state().unwrap().record(SlotId::A).clone();
+        assert_eq!(record.phase, SlotPhase::Pending, "未确认前仍是 pending");
+        assert_eq!(record.attempts, 2, "初始化计 1 次，本次启动再计 1 次");
+
+        confirm_boot(&mut state).expect("主循环建立，确认成功");
+        let record = state.slots.state().unwrap().record(SlotId::A).clone();
+        assert_eq!(record.phase, SlotPhase::Booted);
+        assert_eq!(record.attempts, 0);
+        assert_eq!(record.booted_generation, state.will().generation());
+
+        let entries = slot_ledger(&dir).expect("读取账本");
+        assert!(
+            entries
+                .iter()
+                .any(|e| e.actor == "system" && e.path == "slot.a.phase" && e.new == json!("booted")),
+            "账本必须有 actor=system 的槽位确认记录: {entries:?}"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn headless_boot_switches_slot_when_previous_attempts_exceed_threshold() {
+        let dir = test_dir("switch");
+        let mut state = state_with_initialized_slots(&dir);
+        // 模拟前 3 次启动都没确认成功
+        for _ in 0..3 {
+            state.slots.note_boot().expect("记失败尝试");
+        }
+        assert!(state.slots.should_switch().unwrap());
+
+        begin_boot(&mut state).expect("启动时切槽");
+        assert_eq!(state.slots.active().unwrap(), SlotId::B, "应切到备用槽");
+        confirm_boot(&mut state).expect("备用槽启动确认");
+
+        let persisted = aos_ipc::read_slot_state(&dir).unwrap().unwrap();
+        assert_eq!(persisted.active, SlotId::B);
+        assert_eq!(persisted.record(SlotId::B).phase, SlotPhase::Booted);
+        let entries = slot_ledger(&dir).unwrap();
+        assert!(
+            entries.iter().any(|e| e.path == "slot.active"
+                && e.old == json!("a")
+                && e.new == json!("b")),
+            "切槽必须写进账本: {entries:?}"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn boot_hooks_are_noop_when_slots_not_initialized() {
+        let dir = test_dir("uninit");
+        let mut state = HeadlessState {
+            ipc: IpcServer::bind(socket_path_in(&dir)).unwrap(),
+            slots: SlotStore::open(&dir).unwrap(),
+        };
+        begin_boot(&mut state).expect("未初始化不报错");
+        confirm_boot(&mut state).expect("未初始化不报错");
+        assert!(!dir.join("slot.json").exists(), "不得凭空造槽位状态");
+        let _ = fs::remove_dir_all(&dir);
     }
 }
