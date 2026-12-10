@@ -12,6 +12,7 @@ mod client;
 pub mod mind;
 mod proto;
 mod server;
+pub mod slot;
 pub mod theme;
 pub mod will;
 
@@ -20,6 +21,10 @@ pub use proto::{
     AgentTraceItem, BluetoothDevice, ClipboardItem, Event, Request, SurfaceInfo, WifiNetwork,
 };
 pub use server::IpcServer;
+pub use slot::{
+    append_cmdline, boot_cmdline, read_slot_state, slot_ledger, SlotError, SlotId, SlotPhase,
+    SlotRecord, SlotState, SlotStore, SlotTransition,
+};
 pub use will::{read_ledger, WillError, WillMutation, WillPath, WillState, WillStore};
 
 /// 默认 socket 路径。
