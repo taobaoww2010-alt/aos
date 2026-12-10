@@ -4,6 +4,11 @@
 //! T480 的 16 MB flash 装不下两份 BIOS region（CBFS 已占 9 MB），A/B 只能做在 OS 侧；
 //! 固件只需提供掉电不丢的启动选择变量（EDK2 payload + SMMSTORE）。本模块就是 OS 侧那一半。
 //!
+//! **本状态机是体系无关的**：它不假设 bootc / ostree / 任何既有安装器或引导管理器存在。
+//! 唯一对引导层的接口要求是「提供一个掉电不丢、且不依赖 rootfs 的持久启动选择变量」——
+//! 新架构里由自编译 OS 的引导链提供（参照固件报告 §4.1 的 EDK2 + SMMSTORE 方案）。
+//! 上层只需在启动时读出 `aos.slot` / `aos.generation` 并调用本模块的 API。
+//!
 //! 约定内核 cmdline：`aos.slot=a|b`、`aos.generation=N`。
 //!
 //! 契约：
@@ -14,8 +19,8 @@
 //!   它取账本里目标 generation 的最后一次 `theme.package` 值，**再追加一条新 mutation**，
 //!   所以回滚之后 generation 仍然比回滚前大，不会另造一套计数。
 //!
-//! 状态目录默认是 `/var/lib/aos`（自编译底座没有 `/home -> /var/home` 软链，见
-//! `installer/core/src/fstab.rs:6-12`），可用 `AOS_WILL_DIR` 覆盖以便测试。
+//! 状态目录默认是 `/var/lib/aos`：这是 AOS 自编译体系里系统状态的权威落点，
+//! 与 `aos-update` 的 STATE_FILE 一致；可用 `AOS_WILL_DIR` 覆盖以便测试。
 
 use std::env;
 use std::error::Error;
@@ -119,7 +124,7 @@ pub struct SlotState {
 }
 
 impl SlotState {
-    /// 装机完成后的初始状态：a 为活动槽且已计一次启动尝试；两槽的共同基线
+    /// 首次初始化后的状态：a 为活动槽且已计一次启动尝试；两槽的共同基线
     /// generation 都是 `generation`，因此第一次切换就有明确的回滚目标。
     fn initial(generation: u64) -> Self {
         Self {
@@ -176,7 +181,7 @@ pub struct SlotTransition {
 /// 槽位操作失败原因
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SlotError {
-    /// 还没有初始化槽位状态（装机未完成）
+    /// 还没有初始化槽位状态
     Uninitialized,
     /// 磁盘 I/O 失败
     Io(String),
@@ -216,14 +221,14 @@ pub fn state_dir() -> PathBuf {
     }
 }
 
-/// 构造内核 cmdline 片段；装机阶段用 `aos.slot=a aos.generation=1`
+/// 构造内核 cmdline 片段；首次启动用 `aos.slot=a aos.generation=1`
 pub fn boot_cmdline(slot: SlotId, generation: u64) -> String {
     format!("aos.slot={} aos.generation={generation}", slot.as_str())
 }
 
-/// 给 BLS 条目的 `options` 行追加槽位参数；已存在同名参数时先剥离，保证幂等。
+/// 给引导配置的 `options` 行追加槽位参数；已存在同名参数时先剥离，保证幂等。
 ///
-/// installer 的 BLS 改写只处理 UUID/nomodeset，这里独立追加，避免改动 core 的 `BlsPatch` 契约。
+/// 只识别 `options ` 前缀，不绑定 BLS / grub / 其他具体格式，也不依赖任何既有安装器。
 pub fn append_cmdline(conf: &str, args: &str) -> String {
     let mut out = String::with_capacity(conf.len() + args.len());
     for line in conf.lines() {
@@ -287,7 +292,7 @@ impl SlotStore {
         Self::open(state_dir())
     }
 
-    /// 打开并在未初始化时初始化；装机脚本与 agent 启动都可用这个便捷入口。
+    /// 打开并在未初始化时初始化；首次启动与 agent 启动都可用这个便捷入口。
     pub fn open_or_initialize(dir: impl AsRef<Path>) -> Result<Self, SlotError> {
         let mut store = Self::open(dir)?;
         if !store.initialized() {
@@ -340,7 +345,7 @@ impl SlotStore {
         Ok(boot_cmdline(slot, self.will.generation()))
     }
 
-    /// 装机完成后初始化：活动槽 = a，两槽基线 generation 取当前 will generation。
+    /// 首次初始化：活动槽 = a，两槽基线 generation 取当前 will generation。
     /// 重复调用返回 `SlotError::Uninitialized` 之外的幂等结果（不再写第二份初始状态）。
     pub fn initialize(&mut self) -> Result<WillMutation, SlotError> {
         if let Some(state) = &self.state {
@@ -654,11 +659,11 @@ mod tests {
 
     #[test]
     fn append_cmdline_is_idempotent() {
-        let conf = "title AOS\nlinux /vmlinuz\noptions ostree=/ostree/aos quiet root=UUID=x\n";
+        let conf = "title AOS\nlinux /vmlinuz\noptions root=UUID=x quiet\n";
         let once = append_cmdline(conf, &boot_cmdline(SlotId::A, 1));
         let twice = append_cmdline(&once, &boot_cmdline(SlotId::B, 9));
         assert_eq!(twice.matches("aos.slot=").count(), 1);
-        assert!(twice.contains("options ostree=/ostree/aos quiet root=UUID=x aos.slot=b aos.generation=9"));
+        assert!(twice.contains("options root=UUID=x quiet aos.slot=b aos.generation=9"));
         assert!(twice.contains("linux /vmlinuz"));
     }
 

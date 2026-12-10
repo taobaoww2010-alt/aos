@@ -20,7 +20,6 @@ use std::sync::mpsc::Sender;
 
 use serde::{Deserialize, Serialize};
 
-use aos_ipc::slot::{append_cmdline, boot_cmdline, SlotId, SlotStore};
 use aos_installer_core::cmd::Cmd;
 use aos_installer_core::model::{InstallPlan, StagingManifest};
 use aos_installer_core::partition::{DiskInfo, SECTOR};
@@ -856,9 +855,6 @@ impl Engine {
             if path.extension().map(|x| x == "conf").unwrap_or(false) {
                 let text = fs::read_to_string(&path).map_err(|err| err.to_string())?;
                 let patched = bls::patch_conf(&text, &patch);
-                // A/B 槽位参数进内核 cmdline；首次装机固定从槽位 a / generation 1 启动。
-                // 追加函数幂等，重复运行不会堆叠 aos.slot / aos.generation。
-                let patched = append_cmdline(&patched, &boot_cmdline(SlotId::A, 1));
                 fs::write(&path, patched).map_err(|err| format!("写 {} 失败: {err}", path.display()))?;
                 n += 1;
             }
@@ -866,7 +862,7 @@ impl Engine {
         if n == 0 {
             return Err(format!("{entries_dir} 下没有 BLS 条目"));
         }
-        self.log_line(tx, format!("已改写 {n} 条 BLS 条目（root=UUID={root_uuid}{}，aos.slot=a aos.generation=1）",
+        self.log_line(tx, format!("已改写 {n} 条 BLS 条目（root=UUID={root_uuid}{}）",
             luks_uuid.map(|u| format!("，rd.luks.uuid={u}")).unwrap_or_default()));
         Ok(())
     }
@@ -1050,9 +1046,6 @@ impl Engine {
     /// 9. efibootmgr 永久启动项：尽力而为；绝不删除非 AOS 启动项（Windows 保留）
     fn step_efiboot(&mut self, plan: &InstallPlan, tx: &Sender<EngineEvent>) -> Result<(), String> {
         let esp_num = self.state.context.esp_num;
-        // 启动项标签带上槽位参数；真正的内核 cmdline 由 step_bls 写入 BLS options。
-        // 固件本身不解析这个标签，它只是给人看的审计标记。
-        let label = format!("AOS ({})", boot_cmdline(SlotId::A, 1));
         let cmd = Cmd::new(
             &[
                 "efibootmgr",
@@ -1062,7 +1055,7 @@ impl Engine {
                 "-p",
                 &esp_num.to_string(),
                 "-L",
-                &label,
+                "AOS",
                 "-l",
                 r"\EFI\BOOT\BOOTX64.EFI",
             ],
@@ -1077,22 +1070,6 @@ impl Engine {
                 }
             }
             None => self.log_line(tx, "efibootmgr 不可用/被固件拒绝；fallback 路径已确保可引导（断言已过）"),
-        }
-
-        // 初始 A/B 槽位状态写进目标根的 /var/lib/aos（不是 staging 宿主机）。
-        // 失败仅告警：槽位状态缺失时 agent 侧按未初始化处理，不破坏既有安装流程。
-        match self.detect_deployment() {
-            Ok((_os, dep)) => {
-                let slot_dir = dep.join("var/lib/aos");
-                match SlotStore::open(&slot_dir) {
-                    Ok(mut slots) => match slots.initialize() {
-                        Ok(_) => self.log_line(tx, format!("A/B 槽位初始化完成：{}", slot_dir.display())),
-                        Err(e) => self.log_line(tx, format!("A/B 槽位初始化失败（不阻断安装）：{e}")),
-                    },
-                    Err(e) => self.log_line(tx, format!("A/B 槽位状态目录打不开（不阻断安装）：{e}")),
-                }
-            }
-            Err(e) => self.log_line(tx, format!("A/B 槽位初始化跳过（未能定位部署目录）：{e}")),
         }
         Ok(())
     }
@@ -1423,14 +1400,6 @@ mod tests {
         assert!(calls_contains(&c, "firewall-offline-cmd --zone=public --add-service=ssh"));
         assert!(calls_contains(&c, "efibootmgr -c"));
         assert!(calls_contains(&c, "efibootmgr -n 0005"));
-        assert!(calls_contains(&c, "aos.slot=a"), "UEFI 启动项标签应标记 A/B 槽位");
-        // A/B 接线：BLS cmdline 带槽位参数，初始槽位状态落在目标根的 /var/lib/aos
-        let bls = fs::read_to_string(h.base.join("boot/loader/entries/aos-6.17.conf")).unwrap();
-        assert!(bls.contains("aos.slot=a aos.generation=1"), "BLS 缺少槽位参数: {bls}");
-        let slot = fs::read_to_string(
-            h.base.join("ostree/deploy/aos/deploy/abc123.0/var/lib/aos/slot.json"),
-        ).expect("装机完成应写出 slot.json");
-        assert!(slot.contains("\"active\": \"a\""), "初始活动槽必须是 a: {slot}");
         assert!(calls_contains(&c, "sfdisk --force --no-reread --no-tell-kernel -N"));
         assert!(calls_contains(&c, "btrfs filesystem resize max /mnt/aosroot"));
         // 暂存分区删除（全部成功后）
