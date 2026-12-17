@@ -2,7 +2,10 @@
 #
 # 一手依据（访问 2026-12-17）：
 #   GitHub 官方 Python 教程 https://docs.github.com/zh/actions/tutorials/build-and-test-code/python
-#   示例使用 actions/checkout@v6、actions/setup-python@v5、actions/upload-artifact@v4。
+#   示例用 checkout@v6 / setup-python@v5 / upload-artifact@v4（教程页面滞后）；
+#   各 action 仓库 releases/latest 当前为 checkout v7.0.1 / setup-python v7.1.0 /
+#   upload-artifact v7.0.2。这里用主版本 @v7 —— 官方教程的 v5/v4 会触发
+#   "Node.js 20 deprecated" 警告（被强制跑在 Node 24）。升级后由 CI 实跑验证。
 #
 # 边界（重要，别误读）：
 #   本 CI 只跑 host mock target —— 验证「同一份 aos_core.c 的可移植性门」：
@@ -29,10 +32,10 @@ jobs:
     name: host mock — nm whitelist + proto vectors + ledger migration
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
           architecture: 'x64'
@@ -73,7 +76,7 @@ jobs:
 
       - name: Upload evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: agent-core-host-evidence-${{ github.sha }}
           path: build/agent-core/evidence/
