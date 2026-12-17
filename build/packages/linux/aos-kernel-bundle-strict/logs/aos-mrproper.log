@@ -13,13 +13,15 @@
   CLEAN   init
   CLEAN   kernel
   CLEAN   lib/crc
+  CLEAN   lib/raid6
   CLEAN   lib
   CLEAN   net/wireless
   CLEAN   security/selinux
-  CLEAN   usr/include
+  CLEAN   usr
   CLEAN   .
   CLEAN   modules.builtin modules.builtin.modinfo vmlinux.unstripped .vmlinux.export.c
   CLEAN   scripts/basic
+  CLEAN   scripts/gcc-plugins
   CLEAN   scripts/kconfig
   CLEAN   scripts/mod
   CLEAN   scripts/selinux/mdp

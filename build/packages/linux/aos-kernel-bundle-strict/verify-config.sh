@@ -77,6 +77,12 @@ expect CONFIG_UNIX y
 expect CONFIG_EXTRA_FIRMWARE '""'
 expect CONFIG_MODULES y
 
+# --- BPF 内核基础设施（P8-T1；用户态 bpf-framework/EDK2 前置见决策记录，不算 PASS）---
+expect CONFIG_BPF_SYSCALL y
+expect CONFIG_CGROUP_BPF y
+expect_unset CONFIG_BPF_JIT
+expect CONFIG_BPF_UNPRIV_DEFAULT_OFF y
+
 # --- 网络优先：最小栈内建，无线驱动可热插拔 ---
 expect CONFIG_NET y
 expect CONFIG_INET y

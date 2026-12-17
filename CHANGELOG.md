@@ -16,8 +16,11 @@
 - 实编修复并推送：`f023925`（loader/rpath、头文件注入、OpenSSL、IPv6、安装根与 smoke）、`4cb481c`（CMake/LLVM 路径）。
 - 证据入库：`build/p8-spike/evidence/2026-12-17/`（日志、`RESULTS.md`、`SHA256SUMS`）。
 - 环境记录：原 15 GiB VM 在 LLVM 编译中崩溃，已以 6 GiB / 8 vCPU 重启；`sync-to-builder.sh --delete` 会覆盖远端 `sources.lock`，最终同步后必须重跑 `apply-pins.sh`。
+- **S4 内核 BPF 重编与产物化**：严格链 GCC 15.2 重编 linux-6.18.67，`BUILD_RC=0`（1427 秒）；`.config` 与 `bzImage` IKCONFIG 均通过 BPF 断言；`vmlinux`/模块 `.comment` 无宿主 gcc 11.4.0 污染，i915 锚点 11。新增 `build/packages/linux/package-bundle.sh` 固化 bundle，`aos-kernel-bundle-strict.tar.xz` SHA256 `ae4b8eba1e72d047ddec850ef3b8f6ef39e8f373c762186ea5c9cd29ba025eb0`。
+- **QEMU 验收门**：用新内核 + P5 静态 busybox 重建最小 VM bundle，`smoke-test.py --mode direct-kernel --boots 3` 得 `SMOKE_PASS`（3/3 冷启，每轮 10 项断言全过，P5 无回归）。新增 `build/minimal-vm/bpf-runtime-check.py`，guest 内实测 `unprivileged_bpf_disabled=2`（`BPF_UNPRIV_DEFAULT_OFF=y` 的官方默认值）、bpffs 与 cgroup2 均可挂载，得 `BPF_RUNTIME_PASS`。证据入库 `build/minimal-vm/evidence/2026-12-17/`（含首次断言纠错日志、`RESULTS.md`、`SHA256SUMS`）。
+- 纠错：首次 BPF 门把 `unprivileged_bpf_disabled=2` 误判为失败、并把命令回显中的 `BTF_PRESENT` 子串误判为存在；查 kernel.org `sysctl/kernel.rst` 后按配置推导期望值，并改为独立行匹配。内核未开 `CONFIG_DEBUG_INFO_BTF`，BTF/CO-RE 明确记为 `NOT_CONFIGURED_NOT_COVERED`。
 
-**边界**：PoC 不是严格链交付物；内核 BPF bundle 未重编；运行时 BPF、UEFI 冷启、A/B 回滚、真机、ESP32 runtime 均未验证。`CI 绿 ≠ 严格链绿 ≠ 真机绿`。
+**边界**：PoC 不是严格链交付物；BTF/CO-RE、systemd bpf-framework、单元级 BPF 沙箱未验证；UEFI 冷启、A/B 回滚、真机、ESP32 runtime 均未验证。`direct-kernel` 门绕过固件，`CI 绿 ≠ QEMU 绿 ≠ 严格链绿 ≠ 真机绿`。
 
 ---
 
