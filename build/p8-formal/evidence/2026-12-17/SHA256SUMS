@@ -1,4 +1,6 @@
-f2efcdb7aeac0fe291e00f23dca25f6d145f1d819f39037fcd2bb74a6614eac5  ./RESULTS.md
+1ca35e1f546816701daa53928def29482b1688249fe076b1edca39d27537a986  ./RESULTS.md
+4680d7b26b174bd11ca2dc0fbff1d5866eb0a233a8ab3dbdd51a94296c819579  ./bpf-tools-verify.log
+5d8ac794c6b75946807ea8e328a485c6dee216c04ee9605e8767fe99f7fa82ff  ./bpftool-ldd.txt
 3c31d2e67c27b4d52cc14a5e4611f04399b382a2f3516795057ca3626eadcbf1  ./cmake-openssl-proof.txt
 1afd75ff287e18a8dffa7bc213eeeecc3c127e39ffbbb7163a8245cedc1fc35b  ./openssl-configure.log
 0ade17a4d092a27b6d04169029c5358dee104cb8a675a1fdec0f3a06f3656847  ./openssl-install.log

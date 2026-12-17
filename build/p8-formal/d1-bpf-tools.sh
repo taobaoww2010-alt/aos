@@ -23,7 +23,10 @@ CC=${AOS_D1_CC:-x86_64-unknown-linux-gnu-gcc}
 CXX=${AOS_D1_CXX:-x86_64-unknown-linux-gnu-g++}
 STRICT_LD=$LAB/sysroot3/usr/lib/ld-linux-x86-64.so.2
 STRICT_LDFLAGS="-Wl,--dynamic-linker,${STRICT_LD} -Wl,-rpath,${LAB}/sysroot3/usr/lib -Wl,-rpath,${LAB}/cross2/x86_64-unknown-linux-gnu/lib64"
-export PATH="$PREFIX/bin:$LAB/cross2/bin:$LAB/tools3/usr/bin:$PATH"
+# wrap 目录必须在 usr/bin 之前：在链 m4/flex/bison 的 ELF 解释器写死宿主
+# /lib64/ld-linux-x86-64.so.2，直接调用会因 GLIBC_2.38 not found 失败；
+# wrapper 用 pass3 loader 启动它们（spike-B 已验证）。
+export PATH="$PREFIX/bin:$LAB/cross2/bin:$LAB/tools3/wrap:$LAB/tools3/usr/bin:$PATH"
 
 ELFUTILS_VER=0.197
 ELFUTILS_SHA=1fdf525f22dcf796d99a99ba3ea00a1f7b1ae5421bc62e8443a708920b99b904
@@ -66,11 +69,13 @@ stage_libelf() {
     tar -C "$WORK" -xf "$DISTFILES/elfutils-$ELFUTILS_VER.tar.bz2"
     cd "$WORK/elfutils-$ELFUTILS_VER"
     # flex/bison/m4 来自在链 /glibc-lab/tools3/usr/bin；不依赖宿主。
+    # 交叉链下 __cxa_demangle 探测失败（严格链无宿主 libstdc++ 探测条件）；
+    # demangler 对 libelf/libdw 核心功能非必需，按 elfutils 官方 --disable-demangler 关闭。
     CC="$CC" CXX="$CXX" \
     CFLAGS="$CFLAGS_BASE -I$PREFIX/include" \
     CXXFLAGS="$CFLAGS_BASE -I$PREFIX/include" \
     LDFLAGS="$STRICT_LDFLAGS -L$PREFIX/lib -L$PREFIX/lib64" \
-        ./configure --prefix="$PREFIX" --disable-nls --with-zlib \
+        ./configure --prefix="$PREFIX" --disable-nls --disable-demangler --with-zlib \
         > "$WORK/elfutils-configure.log" 2>&1 \
         || { tail -50 "$WORK/elfutils-configure.log"; die "elfutils configure 失败"; }
     make -j"$JOBS" > "$WORK/elfutils-make.log" 2>&1 \
@@ -92,9 +97,20 @@ stage_bpftool() {
     OUTPUT=$WORK/bpftool-output
     mkdir -p "$OUTPUT"
     # 内核 Makefile 用 EXTRA_CFLAGS/EXTRA_LDFLAGS 追加；单目录构建不需要完整内核配置。
+    # 显式置空 VMLINUX_BTF：内核树 vmlinux 无 .BTF（未开 CONFIG_DEBUG_INFO_BTF），
+    # 否则 Makefile 会去 dump BTF 生成 vmlinux.h 而失败。置空后走
+    # -DBPFTOOL_WITHOUT_SKELETONS 分支，bpftool 主体功能不受影响。
+    # 严格链 pahole + CONFIG_DEBUG_INFO_BTF 补齐后可去掉此开关重建 skeleton。
+    # Makefile 硬编码 LIBS=$(LIBBPF) -lelf -lcrypto -lz；-l 会命中宿主
+    # /lib/x86_64-linux-gnu 的动态库（ldd 实证）。显式覆盖 LIBS 指向严格链
+    # 静态库（都是 GCC 15.2 编出），杜绝宿主预编译二进制混入交付物。
+    STRICT_LIBS="$OUTPUT/libbpf/libbpf.a $PREFIX/lib/libelf.a $PREFIX/lib64/libcrypto.a $PREFIX/lib/libz.a"
+    STRICT_BOOTSTRAP_LIBS="$OUTPUT/bootstrap/libbpf/libbpf.a $PREFIX/lib/libelf.a $PREFIX/lib64/libcrypto.a $PREFIX/lib/libz.a"
     make -C "$KERNEL_SRC/tools/bpf/bpftool" \
         OUTPUT="$OUTPUT/" \
+        VMLINUX_BTF= \
         CC="$CC" HOSTCC="$CC" \
+        LIBS="$STRICT_LIBS" LIBS_BOOTSTRAP="$STRICT_BOOTSTRAP_LIBS" \
         EXTRA_CFLAGS="$CFLAGS_BASE -I$PREFIX/include" \
         EXTRA_LDFLAGS="$STRICT_LDFLAGS -L$PREFIX/lib -L$PREFIX/lib64" \
         -j"$JOBS" > "$WORK/bpftool-make.log" 2>&1 \
@@ -118,6 +134,11 @@ stage_verify() {
     comment=$(readelf -p .comment "$PREFIX/bin/bpftool" 2>/dev/null || true)
     case $comment in *15.2.0*) ;; *) die "bpftool 的 .comment 无 GCC 15.2.0" ;; esac
     case $comment in *11.4.0*) die "bpftool 被宿主 gcc 11.4.0 污染" ;; esac
+    # 地基铁律：不得链接宿主预编译库。ldd 若出现 /lib/x86_64-linux-gnu 的
+    # libelf/libz/libcrypto，就是 Makefile 的 -lelf/-lz/-lcrypto 命中了宿主件。
+    host_libs=$(ldd "$PREFIX/bin/bpftool" 2>/dev/null | grep -E '/lib/x86_64-linux-gnu/(libelf|libz|libcrypto)' || true)
+    [ -z "$host_libs" ] || die "bpftool 链接了宿主预编译库:\n$host_libs"
+    ok "bpftool 未链接宿主 libelf/libz/libcrypto"
     "$PREFIX/bin/bpftool" version
     "$PREFIX/bin/bpftool" btf --help >/dev/null 2>&1 || die "bpftool 无 btf 子命令"
     echo "D1_BPF_TOOLS_PASS"
