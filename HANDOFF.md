@@ -67,14 +67,35 @@ git pull origin p8/strict-chain-bootstrap
 只读查证、脚本语法检查、fail-closed 行为验证。**不能**编译任何严格链产物——本机没有 pass3 sysroot（`/glibc-lab/sysroot3`）、cross2 工具链、docker、nasm、QEMU、内核源码树。
 纪律禁止用宿主 `/opt/homebrew` 的 gcc/iasl/python 冒充严格链产物。
 
-### 4.2 真正的编译在 Linux 构建机 —— 当前硬阻塞
+### 4.2 真正的编译在 Linux 构建机
 所有 spike 和内核重编**必须**在 Linux 构建机执行。构建机地址属于部署信息，**不入库**。
 ```sh
-REMOTE=user@host DEST=aos ./build/sync-to-builder.sh
+REMOTE=aos-builder DEST=aos-p8 ./build/sync-to-builder.sh
 ```
-接手人需要向项目负责人索取 `REMOTE=user@host`。**没有它，一切实编都无法开始**（这是开发计划里标记为唯一硬阻塞的项）。
 
-**一个坑**：`sync-to-builder.sh` 会同步被 git 忽略的 `reference/` 目录（`--include reference/`），而 clone 下来的仓库**没有** `reference/`。如果工作依赖它，需从项目负责人处单独获取，或确认构建机上是否已有。
+**接手前必须确认两件事**（2026-12-17 实测，曾造成误判）：
+
+1. **SSH 别名必须带对端口和用户**。本机 `~/.ssh/config` 里 `Host 192.0.2.164` 被映射成另一个用户且未写构建端口，直接 `REMOTE=user@192.0.2.164` 会走错端口/用户。建议向项目负责人索取一个专用别名配置，形如：
+   ```sshconfig
+   Host aos-builder
+       HostName <构建机地址>
+       Port <构建机端口>
+       User <构建机用户>
+       IdentityFile ~/.ssh/id_ed25519
+       IdentitiesOnly yes
+   ```
+   然后只传 `REMOTE=aos-builder`。`sync-to-builder.sh` 直接把 `REMOTE` 交给 `rsync`，**不接受 `-p` / `-i` 参数**，所以不要把 `ssh -p ...` 塞进 `REMOTE`。
+2. **不要同步到旧目录 `DEST=aos`**。`sync-to-builder.sh` 带 `--delete`；旧目录里有本地不存在的构建产物（例如整个 `strict-rootfs/`，属 P5/P6 验收资产）。对该目录 dry-run 会删掉约 1.1 万个文件。用**新目录**（如 `DEST=aos-p8`）跑 spike，保留旧产物。若确实要覆盖旧目录，先备份并逐项核对删除清单。
+
+另注意：`sync-to-builder.sh` 会显式同步被 git 忽略的 `reference/` 目录（`--include reference/`），clone 下来的仓库可能没有它，需确认来源。
+
+**构建机环境自检**（读到就说明门已通）：
+```sh
+ssh aos-builder 'hostname; ls -d /glibc-lab/sysroot3 /glibc-lab/cross2/bin; \
+  ls /glibc-lab/cross2/bin/x86_64-unknown-linux-gnu-{gcc,nm,readelf,strip,ld,ar,ranlib}; \
+  df -h /glibc-lab; ls ~/aos-bootstrap/live-bootstrap/distfiles | wc -l'
+```
+要求：`sysroot3/usr/lib/ld-linux-x86-64.so.2` 可执行、cross2 七个前缀工具齐全、可用空间 ≥25 GiB（实测远大于此）、distfiles 中 S1 的 10 个 tarball 全部存在且 SHA256 与 `PINS-TO-APPLY.md` 一致。缺任一就停在摄入门，不用宿主件替代。
 
 ---
 
@@ -82,8 +103,8 @@ REMOTE=user@host DEST=aos ./build/sync-to-builder.sh
 
 拿代码的人，在**先解决两个门**之后，才有实质开发可做：
 
-1. **决策门 S0**（需项目负责人拍板）：是否接受 CPython + CMake + LLVM 三棵大树进入严格链；确认 D1=B / D3=B / D2=A / D4=A 四个技术决策不变。
-2. **构建机门**：提供 `REMOTE=user@host`。
+1. **决策门 S0**（需项目负责人拍板，仍未签）：是否接受 CPython + CMake + LLVM 三棵大树进入严格链；确认 D1=B / D3=B / D2=A / D4=A 四个技术决策不变。
+2. **构建机门**：历史构建 VM 已于 2026-12-17 实测可达，pass3 sysroot、cross2、distfiles、磁盘空间均就位；接手人仍需从项目负责人处拿到专用 SSH 别名（`REMOTE=aos-builder`），按 §4.2 用新目录同步。不要再把"构建机不存在"当成阻塞理由，也不要在没确认别名的情况下直接同步。
 
 两个门确认后，按固定顺序执行（详见 `build/p8-spike/README.md`）：
 ```
