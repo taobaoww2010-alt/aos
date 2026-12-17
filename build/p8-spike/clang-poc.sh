@@ -59,7 +59,9 @@ case ${1:-} in
     *) die "usage: $0 [--smoke-only]" ;;
 esac
 
-CLANG_BIN=$WORK/llvm-project/build/bin/clang
+# LLVM release tarball 的顶层目录是 llvm-project-<ver>.src（不是 llvm-project）。
+LLVM_SRC=$WORK/llvm-project-${LLVM_VER}.src
+CLANG_BIN=$LLVM_SRC/build/bin/clang
 # CMake 3.31 bootstrap 的产出在 <源码树>/bin/cmake（不是 build/bin/cmake）。
 CMAKE_BIN=$WORK/cmake-$CMAKE_VER/bin/cmake
 
@@ -126,9 +128,10 @@ else
     # --- 2/4 配置 LLVM：只编 clang + BPF target + Release ---
     say "2/4 配置 LLVM ${LLVM_VER}（仅 clang + BPF target + Release，压体积）"
     tar -C "$WORK" -xf "$LLVM_TARBALL"
-    mkdir -p "$WORK/llvm-project/build" && cd "$WORK/llvm-project/build"
+    [ -d "$LLVM_SRC/llvm" ] || die "LLVM 源码目录不符合预期: ${LLVM_SRC}/llvm"
+    mkdir -p "$LLVM_SRC/build" && cd "$LLVM_SRC/build"
     "$CMAKE_BIN" -G "Unix Makefiles" \
-        -S "$WORK/llvm-project/llvm" \
+        -S "$LLVM_SRC/llvm" \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_C_COMPILER="$HOST_CC" \
         -DCMAKE_CXX_COMPILER="$HOST_CXX" \
