@@ -1,17 +1,33 @@
 # AOS
 
-自研 Linux 桌面系统。不可变底座 + 自研 Wayland 合成器 + 内置 Agent 运行时。
+**从源码自建的操作系统。** 不是任何现有发行版的定制版或派生版。
 
 ## 这是什么
 
-AOS 不是又一个发行版，而是一套"整机产品"的尝试：从引导链、安装器、桌面合成器到 Agent 运行时，全部自己实现或深度定制，目标是让一台机器开箱即是一个能干活的工作站。
+我们的目标是**重新写一套 Linux 系统**：从最底层的编译工具链、内核、C 运行时，到桌面合成器、Agent 运行时、安装器，全部由我们从开源源码完整编译、验证、发布。交付的是一台开机即 Agent 的机器，不是一个加装了 Agent 的 Fedora。
 
-| 层 | 实现 |
-|---|---|
-| 底座 | Fedora bootc（ostree 不可变镜像），`/usr` 只读，回滚以 deployment 为单位 |
-| 合成器 | Rust + Smithay 自研 `aos-comp`，Wayland，自带顶栏 / HUD / 通知中心 / 星图工作区 |
-| 安装器 | Windows 侧 `aos-winboot` + 目标机 `aos-setup`，支持双系统并存与无人值守 |
-| Agent | `aos-agentd` + 多个 Agent 面板，内置模型接入与工具调用 |
+**地基（最高优先级，不可妥协）**：完全开源可控 + 自主完整编译发布。信任根是 256 字节 hex0 可打印文本种子；从这里自举出 hex0 → gcc 全链，再编译内核与用户态。不拼装任何别人的预编译二进制。用户原话："AOS 是在一套完全开源可控的 Linux 代码上，我们进行的完整编译发布的。"
+
+| 层 | 目标实现 | 状态 |
+|---|---|---|
+| 信任根 | 256B hex0 文本种子 → stage0-posix 自举链 | ✅ P1 已跑通：gcc 15.2.0 静态自举，149 步成功 / 412 分钟 |
+| 内核 | Linux 6.18.67 LTS 源码自编译 | ✅ 已编出 bzImage（12,157,952 B）+ 22 模块（含 i915.ko） |
+| C 运行时 | glibc pass1/pass2 自举（严格路线，不走 musl 捷径） | ✅ P2 已跑通：libc.so.6 + pass2 gcc/g++ 实链自建 glibc |
+| 系统服务 | meson / ninja → systemd 自编译 | ✅ P3 已跑通：systemd 255；networkd 需按本轮网络路线重开 |
+| 网络 | 内核网络栈 + iwlwifi + systemd-networkd + wpa_supplicant / wpa_cli | 🔄 **本轮最高优先级**：配置与构建入口已补，真机待验 |
+| 桌面合成器 | Rust + Smithay 自研 `aos-comp`，Wayland，顶栏 / HUD / 通知 / 星图 | ✅ 已实现，含无显示栈的 headless 后端；本轮先用文本界面，不把 GUI 当验收前置 |
+| Agent 运行时 | `aos-agentd` + 知识直达控制循环 + Will 意志账本 | ✅ 已实现，LLM 降为按需调用的逻辑单元 |
+| 安装器 / 回滚 | 自研安装器 + OS 侧 A/B 槽位 + generation 对齐回滚 | ✅ P4 槽位状态机与 headless 启动钩子已落地；旧 bootc 安装器仍是 legacy |
+
+### 当前优先级（本轮拍板）
+
+**网络 > 文本界面 > 图形桌面。** 视窗窗口只是 agent 和人之间的交互接口，不是 OS 本身；先把网络这条"神经"打通，再谈界面。首轮验收只用 Linux 文本终端 + `wpa_cli` + headless Agent 的文本回执，不做 Wayland 视觉回归；图形合成器保留为后续可选层。
+
+## 边界（诚实说明）
+
+- **内核源码取自 Linux 主线 6.18.67**：我们完整编译它，但不发明新内核。"重新写一套系统"指自己构建整套 OS 并掌控全链，不是重写内核算法。
+- **固件层**（Intel FSP / ME / CPU 微码 / EC）物理上闭源，是硬件信任根，无法自编译。coreboot 无华为板支持、libreboot 上限 8 代 Intel，详见 [`deliverables/software-company/aos-firmware-track-2026-12-09.md`](deliverables/software-company/aos-firmware-track-2026-12-09.md)。对外统一表述"软件层全链自编译 + 固件为硬件信任根"，不写"100% 自由固件"。
+- **`os/Containerfile` 与 `build/build-root-image.sh` 里的 Fedora bootc 底座是旧地基的历史残留**，正被上表的自编译链替换。在切换完成前，不要把它当成目标架构。
 
 ## 目录结构
 
@@ -26,15 +42,43 @@ specs/          阶段性需求与任务拆解
 
 ## 构建
 
-镜像构建需要 Linux + rootful podman：
+### 自编译底座（P1–P3 已跑通，剩余边界见上表）
+
+从 hex0 种子到完整工具链的可复现脚本在 `bootstrap-lab/`：
 
 ```bash
-./build/build-root-image.sh      # 构建 bootc 镜像
-./build/build-installer.sh       # 构建安装器
-./build/build-staging.sh         # 构建 staging 镜像（安装时写入 AOSSTAGE 分区）
+bash bootstrap-lab/run-p1.sh     # P1：live-bootstrap 端到端（下载+校验+chroot 自举+产物哈希）
 ```
 
-合成器单独构建：
+详见 [`bootstrap-lab/README.md`](bootstrap-lab/README.md) 的信任边界与分期说明。
+
+### 网络优先（当前阶段）
+
+网络能力按"内核栈 → 驱动与固件 → 用户态守护 → 文本界面"四层补齐：
+
+```bash
+sh build/packages/linux/verify-config.sh build/packages/linux/config.min   # 语法/断言自测（正式用法传 .config）
+sh build/network/build-network-userland.sh --dry-run                       # 查看将执行的自编译步骤
+```
+
+- **内核层**：`build/packages/linux/config.min` 已把 `CONFIG_NET / CONFIG_INET / CONFIG_FW_LOADER / CONFIG_CFG80211 / CONFIG_MAC80211 / CONFIG_IWLWIFI / CONFIG_IWLMVM` 定为显式约束；`CONFIG_VIRTIO_NET=y` 让 VM 也走同一套网络栈。
+- **固件层**：`CONFIG_EXTRA_FIRMWARE=""` 保持不变——固件不内嵌内核镜像，运行时从 `/lib/firmware` 热插拔加载。Intel Wi-Fi 固件是硬件信任根的一部分，不宣称"完全自由固件"。
+- **用户态**：`build/network/` 提供 systemd-networkd 的 DHCP `.network` 文件，以及用 P2 pass2 工具链自编译 wpa_supplicant 2.12.2 + `wpa_cli` 的脚本；`wpa_cli` 就是本轮的文本界面。
+- **验收口径**：拿到 `ip link` 看到 wlan/virtio 网卡、`wpa_cli status` 显示 `COMPLETED`、`networkctl` 拿到地址、headless Agent 能经 Unix socket 回执，才算网络通；此前不宣称真机网络可用。
+
+完整说明与一手依据见 [`build/network/README.md`](build/network/README.md)。
+
+### 旧地基脚本（legacy，bootc 体系，待替换）
+
+以下脚本仍基于 Fedora bootc，保留仅为过渡期可用；目标架构如上，不再是 bootc：
+
+```bash
+./build/build-root-image.sh      # 旧：构建 bootc 镜像
+./build/build-installer.sh       # 安装器（A/B 槽位改造见 P4）
+./build/build-staging.sh         # 旧：构建 staging 镜像（安装时写入 AOSSTAGE 分区）
+```
+
+合成器单独构建（这部分是当前实现，与底座路线无关）：
 
 ```bash
 ./build/build-shell.sh           # cargo build --workspace --release
@@ -54,6 +98,8 @@ specs/          阶段性需求与任务拆解
 
 - [让华为 MateBook E 2023 的内屏亮起来](docs/bringup-drr-wxx-dsi-oled.md)
 - [已知问题台账](docs/known-issues.md)
+
+网络侧不预设 Wi-Fi 型号：真机接上后先用 `lspci -nn | grep -i network` 确认芯片。若为 Intel AX201 / AX211，Intel 官方给出的最小内核版本分别是 5.2 / 5.14，6.18.67 均满足；对应 `iwlwifi` 固件从 `/lib/firmware` 热插拔加载，不进内核镜像。
 
 ## 许可
 

@@ -1,0 +1,5 @@
+root filesystem UUID from /etc/fstab: d8b1d934-6dfb-482d-baed-4e04fa6bd493
+Prepared strict-base ext4 image: /home/ubuntu/aos/strict-agent.raw
+root UUID: d8b1d934-6dfb-482d-baed-4e04fa6bd493
+kernel release: 6.18.67
+base image SHA-256: cb33f6e7d41444f04b4f9102264a08ade668c6c61b5d90aebac8ea09bea60307

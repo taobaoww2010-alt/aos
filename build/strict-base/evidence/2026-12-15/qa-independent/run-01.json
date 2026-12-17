@@ -1,0 +1,298 @@
+{
+  "run": 1,
+  "started_utc": "2026-12-15T02:46:29.453400+00:00",
+  "passed": true,
+  "gates": [
+    {
+      "gate": "G7",
+      "name": "agetty auto-login banner on serial console",
+      "passed": true,
+      "expected": "'login: root (automatic login)'",
+      "actual": "aos-base login: root (automatic login)",
+      "output": "aos-base login: root (automatic login)"
+    },
+    {
+      "gate": "G7",
+      "name": "login shell identity (id -un)",
+      "passed": true,
+      "expected": "root",
+      "actual": "root",
+      "output": "root"
+    },
+    {
+      "gate": "G-PASSWD",
+      "name": "password-based /etc/shadow login",
+      "passed": true,
+      "status": "UNVERIFIED",
+      "expected": "UNVERIFIED / P7 (not a P5 gate)",
+      "actual": "UNVERIFIED: agetty uses --autologin root in P5, so the password path is bypassed; no password authentication is claimed by this gate",
+      "output": ""
+    },
+    {
+      "gate": "G0",
+      "name": "PID 1 is systemd",
+      "passed": true,
+      "expected": "comm=systemd and /proc/1/exe is the regular init file",
+      "actual": "systemd /usr/sbin/init",
+      "output": "systemd /usr/sbin/init"
+    },
+    {
+      "gate": "G0",
+      "name": "cgroup v2 is mounted",
+      "passed": true,
+      "expected": "1",
+      "actual": "1",
+      "output": "1"
+    },
+    {
+      "gate": "G1",
+      "name": "find / -xdev -name '*glibc-lab*' is empty",
+      "passed": true,
+      "expected": "empty output",
+      "actual": "<empty>",
+      "output": ""
+    },
+    {
+      "gate": "G1",
+      "name": "glibc-lab path count",
+      "passed": true,
+      "expected": "0",
+      "actual": "0",
+      "output": "0"
+    },
+    {
+      "gate": "G1",
+      "name": "readlink -f /bin /sbin /lib /lib64",
+      "passed": true,
+      "expected": "['/usr/bin', '/usr/sbin', '/usr/lib', '/usr/lib64']",
+      "actual": "['/usr/bin', '/usr/sbin', '/usr/lib', '/usr/lib64']",
+      "output": "/usr/bin\n/usr/sbin\n/usr/lib\n/usr/lib64"
+    },
+    {
+      "gate": "G1",
+      "name": "top-level symlinks point at usr/*",
+      "passed": true,
+      "expected": "all four -> usr/<name>",
+      "actual": "{'bin': 'usr/bin', 'sbin': 'usr/sbin', 'lib': 'usr/lib', 'lib64': 'usr/lib64'}",
+      "output": "bin->usr/bin\nsbin->usr/sbin\nlib->usr/lib\nlib64->usr/lib64"
+    },
+    {
+      "gate": "G2",
+      "name": "systemd-analyze taint verb availability",
+      "passed": true,
+      "expected": "recorded",
+      "actual": "absent in systemd 255.7; using 'systemctl show -P Tainted'",
+      "output": "Unknown command verb 'taint', did you mean 'time'?"
+    },
+    {
+      "gate": "G2",
+      "name": "manager Tainted property is readable",
+      "passed": true,
+      "expected": "rc=0",
+      "actual": "rc=0",
+      "output": ""
+    },
+    {
+      "gate": "G2",
+      "name": "taint has no 'unmerged-usr'",
+      "passed": true,
+      "expected": "no unmerged-usr",
+      "actual": "<empty>",
+      "output": ""
+    },
+    {
+      "gate": "G2",
+      "name": "taint verbatim",
+      "passed": true,
+      "expected": "recorded",
+      "actual": "<empty>",
+      "output": ""
+    },
+    {
+      "gate": "G3",
+      "name": "systemctl is-system-running",
+      "passed": true,
+      "expected": "running (degraded is NOT a pass)",
+      "actual": "running",
+      "output": "running"
+    },
+    {
+      "gate": "G3",
+      "name": "systemctl --failed is empty",
+      "passed": true,
+      "expected": "no failed units",
+      "actual": "<empty>",
+      "output": ""
+    },
+    {
+      "gate": "G3",
+      "name": "multi-user.target is active",
+      "passed": true,
+      "expected": "active",
+      "actual": "active",
+      "output": "active"
+    },
+    {
+      "gate": "G3",
+      "name": "aos-console.service is active",
+      "passed": true,
+      "expected": "active",
+      "actual": "active",
+      "output": "active"
+    },
+    {
+      "gate": "G4",
+      "name": "systemd-journald is active",
+      "passed": true,
+      "expected": "active",
+      "actual": "active",
+      "output": "active"
+    },
+    {
+      "gate": "G4",
+      "name": "journalctl -b line count >= 50",
+      "passed": true,
+      "expected": ">= 50",
+      "actual": "497",
+      "output": "497"
+    },
+    {
+      "gate": "G4",
+      "name": "journal tail",
+      "passed": true,
+      "expected": "non-empty",
+      "actual": "hed Record Runlevel Change in UTMP.\nDec 15 02:46:49 aos-base systemd[1]: Startup finished in 3.635s (kernel) + 14.612s (userspace) = 18.248s.\nDec 15 02:46:49 aos-base login[161]: root login on 'ttyS0'",
+      "output": "Dec 15 02:46:49 aos-base systemd[1]: Finished Record Runlevel Change in UTMP.\nDec 15 02:46:49 aos-base systemd[1]: Startup finished in 3.635s (kernel) + 14.612s (userspace) = 18.248s.\nDec 15 02:46:49 aos-base login[161]: root login on 'ttyS0'"
+    },
+    {
+      "gate": "G5",
+      "name": "uname -r",
+      "passed": true,
+      "expected": "6.18.67",
+      "actual": "6.18.67",
+      "output": "6.18.67"
+    },
+    {
+      "gate": "G5",
+      "name": "udevadm info -q path /dev/vda",
+      "passed": true,
+      "expected": "/devices/...",
+      "actual": "/devices/pci0000:00/0000:00:03.0/virtio1/block/vda",
+      "output": "/devices/pci0000:00/0000:00:03.0/virtio1/block/vda"
+    },
+    {
+      "gate": "G5",
+      "name": "modprobe -n -v i915 rc",
+      "passed": true,
+      "expected": "rc=0",
+      "actual": "rc=0",
+      "output": "insmod /lib/modules/6.18.67/drivers/gpu/drm/drm_panel_orientation_quirks.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/drm.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/drm_kms_helper.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/display/drm_display_helper.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/ttm/ttm.ko \ninsmod /lib/modules/6.18.67/drivers/i2c/algos/i2c-algo-bit.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/drm_buddy.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/i915/i915.ko"
+    },
+    {
+      "gate": "G5",
+      "name": "modprobe reports a /lib/modules path",
+      "passed": true,
+      "expected": "insmod /lib/modules/6.18.67/...",
+      "actual": "insmod /lib/modules/6.18.67/drivers/gpu/drm/drm_panel_orientation_quirks.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/drm.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/drm_kms_helper.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/display/drm_display_helper.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/ttm/ttm.ko \ninsmod /lib/modules/6.18.67/drivers/i2c/algos/i2c-algo-bit.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/drm_buddy.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/i915/i915.ko",
+      "output": "insmod /lib/modules/6.18.67/drivers/gpu/drm/drm_panel_orientation_quirks.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/drm.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/drm_kms_helper.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/display/drm_display_helper.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/ttm/ttm.ko \ninsmod /lib/modules/6.18.67/drivers/i2c/algos/i2c-algo-bit.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/drm_buddy.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/i915/i915.ko"
+    },
+    {
+      "gate": "G5",
+      "name": "modinfo -n i915 path",
+      "passed": true,
+      "expected": "/lib/modules/6.18.67/.../i915.ko",
+      "actual": "/lib/modules/6.18.67/drivers/gpu/drm/i915/i915.ko",
+      "output": "/lib/modules/6.18.67/drivers/gpu/drm/i915/i915.ko"
+    },
+    {
+      "gate": "G6",
+      "name": "findmnt -no FSTYPE /tmp",
+      "passed": true,
+      "expected": "tmpfs",
+      "actual": "tmpfs",
+      "output": "tmpfs"
+    },
+    {
+      "gate": "G6",
+      "name": "tmp mount detail",
+      "passed": true,
+      "expected": "recorded",
+      "actual": "/tmp   tmpfs  tmpfs",
+      "output": "/tmp   tmpfs  tmpfs"
+    },
+    {
+      "gate": "G6",
+      "name": "QEMU exit status after poweroff",
+      "passed": true,
+      "expected": "0",
+      "actual": "0",
+      "output": ""
+    },
+    {
+      "gate": "G6",
+      "name": "shutdown stage 1 shutdown.target",
+      "passed": true,
+      "expected": "Reached target System Shutdown.",
+      "actual": "found",
+      "output": ""
+    },
+    {
+      "gate": "G6",
+      "name": "shutdown stage 2 final.target",
+      "passed": true,
+      "expected": "Reached target Late Shutdown Services.",
+      "actual": "found",
+      "output": ""
+    },
+    {
+      "gate": "G6",
+      "name": "shutdown stage 3 poweroff.target",
+      "passed": true,
+      "expected": "Reached target System Power Off.",
+      "actual": "found",
+      "output": ""
+    },
+    {
+      "gate": "G6",
+      "name": "shutdown stage 4 systemd-shutdown",
+      "passed": true,
+      "expected": "systemd-shutdown[1]: Powering off.",
+      "actual": "found",
+      "output": ""
+    },
+    {
+      "gate": "G6",
+      "name": "shutdown stages are ordered",
+      "passed": true,
+      "expected": "monotonically increasing offsets",
+      "actual": "[52926, 53022, 53112, 54456]",
+      "output": ""
+    },
+    {
+      "gate": "G6",
+      "name": "kernel reports power down",
+      "passed": true,
+      "expected": "reboot: Power down",
+      "actual": "found",
+      "output": ""
+    },
+    {
+      "gate": "G6",
+      "name": "no forced poweroff was used",
+      "passed": true,
+      "expected": "no force",
+      "actual": "none",
+      "output": ""
+    }
+  ],
+  "unverified": [
+    {
+      "gate": "G-PASSWD",
+      "name": "password-based /etc/shadow login",
+      "status": "UNVERIFIED",
+      "scope": "P7",
+      "reason": "agetty uses --autologin root in P5, so the password path is bypassed; no password authentication is claimed by this gate"
+    }
+  ],
+  "serial_log": "/home/ubuntu/aos/build/strict-base/evidence/2026-12-15/qa-independent/run-01.serial.log"
+}

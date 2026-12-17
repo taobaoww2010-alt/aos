@@ -1,0 +1,16 @@
+# command: strings /glibc-lab/sysroot3/usr/lib/ld-linux-x86-64.so.2 | grep -c glibc-lab
+glibc-lab_occurrences=0
+
+# every glibc-lab string found in the pass3 loader (must be empty)
+(none)
+
+# pass3 loader default search path, from the loader itself
+  --inhibit-cache       Do not use /etc/ld.so.cache
+  --library-path PATH   use given PATH instead of content of the environment
+
+# default search directories compiled into the loader (SYSTEM_DIRS)
+/usr/libI9
+/usr/libI9
+/usr/lib/
+/usr/lib/ld-linux-x86-64.so.2
+/usr/lib/

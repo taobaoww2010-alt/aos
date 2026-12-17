@@ -1,0 +1,137 @@
+# T03: systemd 255.7 configure matrix for the AOS strict base.
+#
+# Same source tree as the previous milestone (src/systemd-255.7), brand new
+# build directory (work/p5-systemd).  Nothing is rebuilt in place.
+#
+# Principle: everything that would add a second trust root (PAM, OpenSSL,
+# libseccomp, polkit, IMA, audit, SELinux) or a second IPC daemon (dbus,
+# networkd, resolved) is switched off, because the strict chain has none of
+# them and inventing them would mean importing host binaries.
+#
+# What is switched ON compared with the previous diagnostic build:
+#   -Drandomseed, -Dsysusers, -Dtmpfiles   (real systemd components, were off)
+#   -Dkmod=enabled                          (libkmod is now built by T02)
+#   -Dblkid=enabled                         (libblkid is now built by T02)
+#   -Dsplit-usr=false -Dsplit-bin=false     (merged-usr is the target layout)
+#   -Ddefault-hierarchy=unified             (cgroup v2 only)
+#   -Ddefault-compression=auto              (all compression libs disabled => resolves to none)
+#
+# Build and install: see build-systemd-components.sh
+#   meson setup  ... --cross-file meson-cross3.txt
+#   ninja -C build                     # all components, not a hand-picked subset
+#   DESTDIR=$SYSROOT3 ninja -C build install
+
+[paths]
+prefix                 = /usr
+sysconfdir             = /etc
+localstatedir          = /var
+libdir                 = /usr/lib
+rootlibdir             = /usr/lib
+rootprefix             = /
+mount-path             = /usr/bin/mount
+umount-path            = /usr/bin/umount
+sulogin-path           = /usr/sbin/sulogin
+kmod-path              = /usr/sbin/kmod
+nologin-path           = /usr/sbin/nologin
+sysvinit-path          =
+sysvrcnd-path          =
+telinit-path           =
+
+[layout]
+split-usr              = false      # merged-usr: /bin /sbin /lib /lib64 -> /usr/*
+split-bin              = false
+default-hierarchy      = unified    # cgroup v2 only
+mode                   = release
+default-timeout-sec    = 90
+default-kill-user-processes = true
+create-log-dirs        = true
+
+[components ON]
+analyze                = true       # gate 2 needs `systemd-analyze taint`
+utmp                   = true       # systemd-update-utmp keeps /run/utmp valid for login
+randomseed             = true
+sysusers               = true
+tmpfiles               = true
+kmod                   = enabled
+blkid                  = enabled
+binfmt                 = true       # unit is condition-gated on /proc/sys/fs/binfmt_misc
+gshadow                = true
+
+[components OFF — no such dependency exists in the strict chain]
+pam                    = disabled
+pwquality              = disabled
+seccomp                = disabled
+selinux                = disabled
+apparmor               = disabled
+smack                  = false
+polkit                 = disabled
+ima                    = false
+audit                  = disabled
+acl                    = disabled
+openssl                = disabled
+gcrypt                 = disabled
+gnutls                 = disabled
+p11kit                 = disabled
+libfido2               = disabled
+tpm2                   = disabled
+libcryptsetup          = disabled
+libcurl                = disabled
+elfutils               = disabled
+pcre2                  = disabled
+glib                   = disabled
+dbus                   = disabled
+xenctrl                = disabled
+
+[components OFF — daemons outside the P5 scope]
+logind                 = false
+machined               = false
+portabled              = false
+homed                  = false
+hostnamed              = false
+localed                = false
+timedated              = false
+timesyncd              = false
+networkd               = false
+resolved               = false
+remote                 = disabled
+firstboot              = false
+importd                = disabled
+hwdb                   = false
+rfkill                 = false
+coredump               = false
+pstore                 = false
+oomd                   = false
+backlight              = false
+vconsole               = false   # serial-only VM, no VT console
+sysupdate              = disabled
+repart                 = disabled
+vmspawn                = disabled
+storagetm              = false
+sysext                 = false
+userdb                 = false
+nss-systemd            = false
+nss-myhostname         = false
+nss-mymachines         = disabled
+nss-resolve            = disabled
+efi                    = false
+hibernate              = false
+ukify                  = disabled
+kernel-install         = false
+bpf-framework          = disabled   # would need clang
+bpf-compiler           = disabled
+
+[compression — all off, the chain has no compression libraries]
+zlib                   = disabled
+bzip2                  = disabled
+xz                     = disabled
+lz4                    = disabled
+zstd                   = disabled
+default-compression    = auto   (every compressor is disabled, so this resolves to no compression)
+
+[tests/docs]
+tests                  = false
+slow-tests             = false
+fuzz-tests             = false
+man                    = disabled
+html                   = disabled
+translations           = false

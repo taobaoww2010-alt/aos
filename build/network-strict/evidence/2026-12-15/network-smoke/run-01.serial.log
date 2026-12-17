@@ -1,0 +1,957 @@
+c[?7l[2J[0mSeaBIOS (version 1.15.0-1)
+
+
+iPXE (https://ipxe.org) 00:02.0 CA00 PCI2.10 PnP PMM+3FF8B080+3FECB080 CA00
+Press Ctrl-B to configure iPXE (PCI 00:02.0)...                                                                               
+
+
+Booting from ROM..c[?7l[2J[    0.000000] Linux version 6.18.67 (ubuntu@aos-build) (x86_64-unknown-linux-gnu-gcc (GCC) 15.2.0, GNU ld (GNU Binutils) 2.41) #1 SMP PREEMPT_DYNAMIC Mon Dec 14 03:29:00 UTC 2026
+[    0.000000] Command line: console=ttyS0 root=/dev/vda rw panic=-1 net.ifnames=0 biosdevname=0
+[    0.000000] BIOS-provided physical RAM map:
+[    0.000000] BIOS-e820: [mem 0x0000000000000000-0x000000000009fbff] usable
+[    0.000000] BIOS-e820: [mem 0x000000000009fc00-0x000000000009ffff] reserved
+[    0.000000] BIOS-e820: [mem 0x00000000000f0000-0x00000000000fffff] reserved
+[    0.000000] BIOS-e820: [mem 0x0000000000100000-0x000000003ffdbfff] usable
+[    0.000000] BIOS-e820: [mem 0x000000003ffdc000-0x000000003fffffff] reserved
+[    0.000000] BIOS-e820: [mem 0x00000000b0000000-0x00000000bfffffff] reserved
+[    0.000000] BIOS-e820: [mem 0x00000000fed1c000-0x00000000fed1ffff] reserved
+[    0.000000] BIOS-e820: [mem 0x00000000fffc0000-0x00000000ffffffff] reserved
+[    0.000000] NX (Execute Disable) protection: active
+[    0.000000] APIC: Static calls initialized
+[    0.000000] SMBIOS 2.8 present.
+[    0.000000] DMI: QEMU Standard PC (Q35 + ICH9, 2009), BIOS 1.15.0-1 04/01/2014
+[    0.000000] DMI: Memory slots populated: 1/1
+[    0.000000] tsc: Fast TSC calibration using PIT
+[    0.000000] tsc: Detected 2194.867 MHz processor
+[    0.009726] last_pfn = 0x3ffdc max_arch_pfn = 0x400000000
+[    0.010384] MTRR map: 4 entries (3 fixed + 1 variable; max 19), built from 8 variable MTRRs
+[    0.010558] x86/PAT: Configuration [0-7]: WB  WC  UC- UC  WB  WP  UC- WT  
+[    0.022745] found SMP MP-table at [mem 0x000f5b90-0x000f5b9f]
+[    0.027379] RAMDISK: [mem 0x3fd5f000-0x3ffcffff]
+[    0.028020] ACPI: Early table checksum verification disabled
+[    0.028453] ACPI: RSDP 0x00000000000F59E0 000014 (v00 BOCHS )
+[    0.028784] ACPI: RSDT 0x000000003FFE22CB 000038 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.029478] ACPI: FACP 0x000000003FFE20C3 0000F4 (v03 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.030524] ACPI: DSDT 0x000000003FFE0040 002083 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.030612] ACPI: FACS 0x000000003FFE0000 000040
+[    0.030677] ACPI: APIC 0x000000003FFE21B7 000078 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.030705] ACPI: HPET 0x000000003FFE222F 000038 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.030727] ACPI: MCFG 0x000000003FFE2267 00003C (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.030748] ACPI: WAET 0x000000003FFE22A3 000028 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.030843] ACPI: Reserving FACP table memory at [mem 0x3ffe20c3-0x3ffe21b6]
+[    0.030877] ACPI: Reserving DSDT table memory at [mem 0x3ffe0040-0x3ffe20c2]
+[    0.030886] ACPI: Reserving FACS table memory at [mem 0x3ffe0000-0x3ffe003f]
+[    0.030891] ACPI: Reserving APIC table memory at [mem 0x3ffe21b7-0x3ffe222e]
+[    0.030896] ACPI: Reserving HPET table memory at [mem 0x3ffe222f-0x3ffe2266]
+[    0.030902] ACPI: Reserving MCFG table memory at [mem 0x3ffe2267-0x3ffe22a2]
+[    0.030907] ACPI: Reserving WAET table memory at [mem 0x3ffe22a3-0x3ffe22ca]
+[    0.033532] No NUMA configuration found
+[    0.033561] Faking a node at [mem 0x0000000000000000-0x000000003ffdbfff]
+[    0.034225] NODE_DATA(0) allocated [mem 0x3ffd8900-0x3ffdbfff]
+[    0.036262] Zone ranges:
+[    0.036294]   DMA      [mem 0x0000000000001000-0x0000000000ffffff]
+[    0.036379]   DMA32    [mem 0x0000000001000000-0x000000003ffdbfff]
+[    0.036392]   Normal   empty
+[    0.036415] Movable zone start for each node
+[    0.036447] Early memory node ranges
+[    0.036476]   node   0: [mem 0x0000000000001000-0x000000000009efff]
+[    0.036648]   node   0: [mem 0x0000000000100000-0x000000003ffdbfff]
+[    0.036813] Initmem setup node 0 [mem 0x0000000000001000-0x000000003ffdbfff]
+[    0.038163] On node 0, zone DMA: 1 pages in unavailable ranges
+[    0.038549] On node 0, zone DMA: 97 pages in unavailable ranges
+[    0.053876] On node 0, zone DMA32: 36 pages in unavailable ranges
+[    0.054379] ACPI: PM-Timer IO Port: 0x608
+[    0.054813] ACPI: LAPIC_NMI (acpi_id[0xff] dfl dfl lint[0x1])
+[    0.055229] IOAPIC[0]: apic_id 0, version 32, address 0xfec00000, GSI 0-23
+[    0.055377] ACPI: INT_SRC_OVR (bus 0 bus_irq 0 global_irq 2 dfl dfl)
+[    0.055654] ACPI: INT_SRC_OVR (bus 0 bus_irq 5 global_irq 5 high level)
+[    0.055705] ACPI: INT_SRC_OVR (bus 0 bus_irq 9 global_irq 9 high level)
+[    0.055797] ACPI: INT_SRC_OVR (bus 0 bus_irq 10 global_irq 10 high level)
+[    0.055809] ACPI: INT_SRC_OVR (bus 0 bus_irq 11 global_irq 11 high level)
+[    0.056011] ACPI: Using ACPI (MADT) for SMP configuration information
+[    0.056072] ACPI: HPET id: 0x8086a201 base: 0xfed00000
+[    0.056455] CPU topo: Max. logical packages:   1
+[    0.056472] CPU topo: Max. logical dies:       1
+[    0.056482] CPU topo: Max. dies per package:   1
+[    0.056543] CPU topo: Max. threads per core:   1
+[    0.056699] CPU topo: Num. cores per package:     1
+[    0.056718] CPU topo: Num. threads per package:   1
+[    0.056727] CPU topo: Allowing 1 present CPUs plus 0 hotplug CPUs
+[    0.057577] PM: hibernation: Registered nosave memory: [mem 0x00000000-0x00000fff]
+[    0.057619] PM: hibernation: Registered nosave memory: [mem 0x0009f000-0x000fffff]
+[    0.057727] [mem 0x40000000-0xafffffff] available for PCI devices
+[    0.057783] Booting paravirtualized kernel on bare hardware
+[    0.058091] clocksource: refined-jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 1910969940391419 ns
+[    0.071629] setup_percpu: NR_CPUS:64 nr_cpumask_bits:1 nr_cpu_ids:1 nr_node_ids:1
+[    0.073889] percpu: Embedded 52 pages/cpu s173272 r8192 d31528 u2097152
+[    0.075858] Kernel command line: console=ttyS0 root=/dev/vda rw panic=-1 net.ifnames=0 biosdevname=0
+[    0.077154] Unknown kernel command line parameters "biosdevname=0", will be passed to user space.
+[    0.077376] printk: log buffer data + meta data: 262144 + 917504 = 1179648 bytes
+[    0.077878] Dentry cache hash table entries: 131072 (order: 8, 1048576 bytes, linear)
+[    0.078103] Inode-cache hash table entries: 65536 (order: 7, 524288 bytes, linear)
+[    0.081431] Fallback order for Node 0: 0 
+[    0.081736] Built 1 zonelists, mobility grouping on.  Total pages: 262010
+[    0.081760] Policy zone: DMA32
+[    0.082012] mem auto-init: stack:all(zero), heap alloc:off, heap free:off
+[    0.092264] SLUB: HWalign=64, Order=0-3, MinObjects=0, CPUs=1, Nodes=1
+[    0.105680] Dynamic Preempt: voluntary
+[    0.109403] rcu: Preemptible hierarchical RCU implementation.
+[    0.109419] rcu: 	RCU event tracing is enabled.
+[    0.109445] rcu: 	RCU restricting CPUs from NR_CPUS=64 to nr_cpu_ids=1.
+[    0.109603] 	Trampoline variant of Tasks RCU enabled.
+[    0.109618] 	Tracing variant of Tasks RCU enabled.
+[    0.109719] rcu: RCU calculated value of scheduler-enlistment delay is 100 jiffies.
+[    0.109757] rcu: Adjusting geometry for rcu_fanout_leaf=16, nr_cpu_ids=1
+[    0.110973] RCU Tasks: Setting shift to 0 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=1.
+[    0.111004] RCU Tasks Trace: Setting shift to 0 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=1.
+[    0.133061] NR_IRQS: 4352, nr_irqs: 256, preallocated irqs: 16
+[    0.142943] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+[    0.143676] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 1911260446275000 ns
+[    0.149067] Console: colour VGA+ 80x25
+[    0.151103] printk: legacy console [ttyS0] enabled
+[    0.193652] ACPI: Core revision 20250807
+[    0.199983] clocksource: hpet: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604467 ns
+[    0.206388] APIC: Switch to symmetric I/O mode setup
+[    0.211369] ..TIMER: vector=0x30 apic1=0 pin1=2 apic2=-1 pin2=-1
+[    0.217013] clocksource: tsc-early: mask: 0xffffffffffffffff max_cycles: 0x1fa341dd9bf, max_idle_ns: 440795274508 ns
+[    0.218269] Calibrating delay loop (skipped), value calculated using timer frequency.. 4389.73 BogoMIPS (lpj=2194867)
+[    0.223048] Last level iTLB entries: 4KB 512, 2MB 255, 4MB 127
+[    0.223492] Last level dTLB entries: 4KB 512, 2MB 255, 4MB 127, 1GB 0
+[    0.224264] mitigations: Enabled attack vectors: user_kernel, user_user, SMT mitigations: auto
+[    0.225408] Spectre V2 : Mitigation: Retpolines
+[    0.226055] Spectre V1 : Mitigation: usercopy/swapgs barriers and __user pointer sanitization
+[    0.226828] Spectre V2 : Spectre v2 / SpectreRSB: Filling RSB on context switch and VMEXIT
+[    0.230572] x86/fpu: x87 FPU will use FXSAVE
+[    0.796817] Freeing SMP alternatives memory: 52K
+[    0.798351] pid_max: default: 32768 minimum: 301
+[    0.806179] LSM: initializing lsm=capability,selinux
+[    0.808675] SELinux:  Initializing.
+[    0.813127] VFS: Disk quotas dquot_6.6.0
+[    0.813668] VFS: Dquot-cache hash table entries: 512 (order 0, 4096 bytes)
+[    0.815724] Mount-cache hash table entries: 2048 (order: 2, 16384 bytes, linear)
+[    0.816196] Mountpoint-cache hash table entries: 2048 (order: 2, 16384 bytes, linear)
+[    0.952802] smpboot: CPU0: AMD QEMU Virtual CPU version 2.5+ (family: 0xf, model: 0x6b, stepping: 0x1)
+[    0.967663] Performance Events: PMU not available due to virtualization, using software events only.
+[    0.969523] signal: max sigframe size: 1440
+[    0.971565] rcu: Hierarchical SRCU implementation.
+[    0.972009] rcu: 	Max phase no-delay instances is 400.
+[    0.977652] smp: Bringing up secondary CPUs ...
+[    0.980445] smp: Brought up 1 node, 1 CPU
+[    0.980862] smpboot: Total of 1 processors activated (4389.73 BogoMIPS)
+[    0.991632] Memory: 984320K/1048040K available (17745K kernel code, 2882K rwdata, 6640K rodata, 2688K init, 1608K bss, 60252K reserved, 0K cma-reserved)
+[    1.001741] devtmpfs: initialized
+[    1.015612] posixtimers hash table entries: 512 (order: 1, 8192 bytes, linear)
+[    1.016362] futex hash table entries: 256 (16384 bytes on 1 NUMA nodes, total 16 KiB, linear).
+[    1.021328] PM: RTC time: 07:05:41, date: 2026-12-15
+[    1.027457] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+[    1.031663] audit: initializing netlink subsys (disabled)
+[    1.034415] audit: type=2000 audit(1797318340.828:1): state=initialized audit_enabled=0 res=1
+[    1.041283] thermal_sys: Registered thermal governor 'step_wise'
+[    1.041766] cpuidle: using governor menu
+[    1.047416] PCI: ECAM [mem 0xb0000000-0xbfffffff] (base 0xb0000000) for domain 0000 [bus 00-ff]
+[    1.049251] PCI: ECAM [mem 0xb0000000-0xbfffffff] reserved as E820 entry
+[    1.051435] PCI: Using configuration type 1 for base access
+[    1.054560] kprobes: kprobe jump-optimization is enabled. All kprobes are optimized if possible.
+[    1.061121] HugeTLB: registered 2.00 MiB page size, pre-allocated 0 pages
+[    1.061599] HugeTLB: 28 KiB vmemmap can be freed for a 2.00 MiB page
+[    1.087086] raid6: sse2x4   gen()   587 MB/s
+[    1.104012] raid6: sse2x2   gen()   647 MB/s
+[    1.120995] raid6: sse2x1   gen()   593 MB/s
+[    1.121364] raid6: using algorithm sse2x2 gen() 647 MB/s
+[    1.138016] raid6: .... xor() 373 MB/s, rmw enabled
+[    1.138455] raid6: using intx1 recovery algorithm
+[    1.211697] ACPI: Added _OSI(Module Device)
+[    1.213104] ACPI: Added _OSI(Processor Device)
+[    1.213442] ACPI: Added _OSI(Processor Aggregator Device)
+[    1.290386] ACPI: 1 ACPI AML tables successfully acquired and loaded
+[    1.342491] ACPI: Interpreter enabled
+[    1.344216] ACPI: PM: (supports S0 S3 S4 S5)
+[    1.344525] ACPI: Using IOAPIC for interrupt routing
+[    1.346649] PCI: Using host bridge windows from ACPI; if necessary, use "pci=nocrs" and report a bug
+[    1.347039] PCI: Using E820 reservations for host bridge windows
+[    1.355304] ACPI: Enabled 2 GPEs in block 00 to 3F
+[    1.457671] ACPI: PCI Root Bridge [PCI0] (domain 0000 [bus 00-ff])
+[    1.458574] acpi PNP0A08:00: _OSC: OS supports [ExtendedConfig ASPM ClockPM Segments MSI HPX-Type3]
+[    1.461813] acpi PNP0A08:00: _OSC: platform does not support [LTR]
+[    1.465641] acpi PNP0A08:00: _OSC: OS now controls [PME PCIeCapability]
+[    1.474392] PCI host bridge to bus 0000:00
+[    1.482294] pci_bus 0000:00: root bus resource [io  0x0000-0x0cf7 window]
+[    1.482862] pci_bus 0000:00: root bus resource [io  0x0d00-0xffff window]
+[    1.483004] pci_bus 0000:00: root bus resource [mem 0x000a0000-0x000bffff window]
+[    1.484001] pci_bus 0000:00: root bus resource [mem 0x40000000-0xafffffff window]
+[    1.484500] pci_bus 0000:00: root bus resource [mem 0xc0000000-0xfebfffff window]
+[    1.485000] pci_bus 0000:00: root bus resource [mem 0x100000000-0x8ffffffff window]
+[    1.485738] pci_bus 0000:00: root bus resource [bus 00-ff]
+[    1.488701] pci 0000:00:00.0: [8086:29c0] type 00 class 0x060000 conventional PCI endpoint
+[    1.501793] pci 0000:00:01.0: [1234:1111] type 00 class 0x030000 conventional PCI endpoint
+[    1.503128] pci 0000:00:01.0: BAR 0 [mem 0xfd000000-0xfdffffff pref]
+[    1.503704] pci 0000:00:01.0: BAR 2 [mem 0xfeb90000-0xfeb90fff]
+[    1.504043] pci 0000:00:01.0: ROM [mem 0xfeb80000-0xfeb8ffff pref]
+[    1.510458] pci 0000:00:01.0: Video device with shadowed ROM at [mem 0x000c0000-0x000dffff]
+[    1.512293] pci 0000:00:02.0: [1af4:1000] type 00 class 0x020000 conventional PCI endpoint
+[    1.513970] pci 0000:00:02.0: BAR 0 [io  0xc0c0-0xc0df]
+[    1.514422] pci 0000:00:02.0: BAR 4 [mem 0xfe000000-0xfe003fff 64bit pref]
+[    1.515489] pci 0000:00:02.0: ROM [mem 0xfeb00000-0xfeb7ffff pref]
+[    1.522549] pci 0000:00:03.0: [1af4:1001] type 00 class 0x010000 conventional PCI endpoint
+[    1.524998] pci 0000:00:03.0: BAR 0 [io  0xc000-0xc07f]
+[    1.525412] pci 0000:00:03.0: BAR 1 [mem 0xfeb91000-0xfeb91fff]
+[    1.526004] pci 0000:00:03.0: BAR 4 [mem 0xfe004000-0xfe007fff 64bit pref]
+[    1.533466] pci 0000:00:1f.0: [8086:2918] type 00 class 0x060100 conventional PCI endpoint
+[    1.534506] pci 0000:00:1f.0: quirk: [io  0x0600-0x067f] claimed by ICH6 ACPI/GPIO/TCO
+[    1.536513] pci 0000:00:1f.2: [8086:2922] type 00 class 0x010601 conventional PCI endpoint
+[    1.537993] pci 0000:00:1f.2: BAR 4 [io  0xc0e0-0xc0ff]
+[    1.538375] pci 0000:00:1f.2: BAR 5 [mem 0xfeb92000-0xfeb92fff]
+[    1.545357] pci 0000:00:1f.3: [8086:2930] type 00 class 0x0c0500 conventional PCI endpoint
+[    1.546470] pci 0000:00:1f.3: BAR 4 [io  0x0700-0x073f]
+[    1.566062] ACPI: PCI: Interrupt link LNKA configured for IRQ 10
+[    1.568215] ACPI: PCI: Interrupt link LNKB configured for IRQ 10
+[    1.577345] ACPI: PCI: Interrupt link LNKC configured for IRQ 11
+[    1.579011] ACPI: PCI: Interrupt link LNKD configured for IRQ 11
+[    1.580545] ACPI: PCI: Interrupt link LNKE configured for IRQ 10
+[    1.582408] ACPI: PCI: Interrupt link LNKF configured for IRQ 10
+[    1.592689] ACPI: PCI: Interrupt link LNKG configured for IRQ 11
+[    1.594479] ACPI: PCI: Interrupt link LNKH configured for IRQ 11
+[    1.595338] ACPI: PCI: Interrupt link GSIA configured for IRQ 16
+[    1.596097] ACPI: PCI: Interrupt link GSIB configured for IRQ 17
+[    1.596693] ACPI: PCI: Interrupt link GSIC configured for IRQ 18
+[    1.597198] ACPI: PCI: Interrupt link GSID configured for IRQ 19
+[    1.598143] ACPI: PCI: Interrupt link GSIE configured for IRQ 20
+[    1.598819] ACPI: PCI: Interrupt link GSIF configured for IRQ 21
+[    1.599162] ACPI: PCI: Interrupt link GSIG configured for IRQ 22
+[    1.600184] ACPI: PCI: Interrupt link GSIH configured for IRQ 23
+[    1.612322] iommu: Default domain type: Translated
+[    1.612678] iommu: DMA domain TLB invalidation policy: lazy mode
+[    1.614986] SCSI subsystem initialized
+[    1.623536] ACPI: bus type USB registered
+[    1.624563] usbcore: registered new interface driver usbfs
+[    1.625428] usbcore: registered new interface driver hub
+[    1.626121] usbcore: registered new device driver usb
+[    1.627124] pps_core: LinuxPPS API ver. 1 registered
+[    1.627465] pps_core: Software ver. 5.3.6 - Copyright 2005-2007 Rodolfo Giometti <giometti@linux.it>
+[    1.628095] PTP clock support registered
+[    1.636530] Advanced Linux Sound Architecture Driver Initialized.
+[    1.657067] NetLabel: Initializing
+[    1.657336] NetLabel:  domain hash size = 128
+[    1.657710] NetLabel:  protocols = UNLABELED CIPSOv4 CALIPSO
+[    1.659100] NetLabel:  unlabeled traffic allowed by default
+[    1.677629] PCI: Using ACPI for IRQ routing
+[    1.689895] pci 0000:00:01.0: vgaarb: setting as boot VGA device
+[    1.689970] pci 0000:00:01.0: vgaarb: bridge control possible
+[    1.689970] pci 0000:00:01.0: vgaarb: VGA device added: decodes=io+mem,owns=io+mem,locks=none
+[    1.690088] vgaarb: loaded
+[    1.692673] hpet: 3 channels of 0 reserved for per-cpu timers
+[    1.694067] hpet0: at MMIO 0xfed00000, IRQs 2, 8, 0
+[    1.694495] hpet0: 3 comparators, 64-bit 100.000000 MHz counter
+[    1.704755] clocksource: Switched to clocksource tsc-early
+[    1.726968] pnp: PnP ACPI init
+[    1.740979] system 00:04: [mem 0xb0000000-0xbfffffff window] has been reserved
+[    1.746809] pnp: PnP ACPI: found 5 devices
+[    1.822284] clocksource: acpi_pm: mask: 0xffffff max_cycles: 0xffffff, max_idle_ns: 2085701024 ns
+[    1.832156] NET: Registered PF_INET protocol family
+[    1.839419] IP idents hash table entries: 16384 (order: 5, 131072 bytes, linear)
+[    1.853212] tcp_listen_portaddr_hash hash table entries: 512 (order: 1, 8192 bytes, linear)
+[    1.853899] Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)
+[    1.854943] TCP established hash table entries: 8192 (order: 4, 65536 bytes, linear)
+[    1.861056] TCP bind hash table entries: 8192 (order: 6, 262144 bytes, linear)
+[    1.861901] TCP: Hash tables configured (established 8192 bind 8192)
+[    1.863298] UDP hash table entries: 512 (order: 3, 32768 bytes, linear)
+[    1.864078] UDP-Lite hash table entries: 512 (order: 3, 32768 bytes, linear)
+[    1.866386] NET: Registered PF_UNIX/PF_LOCAL protocol family
+[    1.877614] RPC: Registered named UNIX socket transport module.
+[    1.878132] RPC: Registered udp transport module.
+[    1.878441] RPC: Registered tcp transport module.
+[    1.878875] RPC: Registered tcp-with-tls transport module.
+[    1.879301] RPC: Registered tcp NFSv4.1 backchannel transport module.
+[    1.892528] pci_bus 0000:00: resource 4 [io  0x0000-0x0cf7 window]
+[    1.893221] pci_bus 0000:00: resource 5 [io  0x0d00-0xffff window]
+[    1.893723] pci_bus 0000:00: resource 6 [mem 0x000a0000-0x000bffff window]
+[    1.894181] pci_bus 0000:00: resource 7 [mem 0x40000000-0xafffffff window]
+[    1.894708] pci_bus 0000:00: resource 8 [mem 0xc0000000-0xfebfffff window]
+[    1.895196] pci_bus 0000:00: resource 9 [mem 0x100000000-0x8ffffffff window]
+[    1.896331] PCI: CLS 0 bytes, default 64
+[    1.918786] Unpacking initramfs...
+[    1.961427] Freeing initrd memory: 2500K
+[    2.161158] Initialise system trusted keyrings
+[    2.165838] workingset: timestamp_bits=56 max_order=18 bucket_order=0
+[    2.171098] NFS: Registering the id_resolver key type
+[    2.171845] Key type id_resolver registered
+[    2.172169] Key type id_legacy registered
+[    2.173603] 9p: Installing v9fs 9p2000 file system support
+[    2.273885] xor: measuring software checksum speed
+[    2.276741]    prefetch64-sse  :  1368 MB/sec
+[    2.279485]    generic_sse     :  1374 MB/sec
+[    2.279964] xor: using function: generic_sse (1374 MB/sec)
+[    2.280377] Key type asymmetric registered
+[    2.280862] Asymmetric key parser 'x509' registered
+[    2.281589] Block layer SCSI generic (bsg) driver version 0.4 loaded (major 251)
+[    2.282805] io scheduler mq-deadline registered
+[    2.283274] io scheduler kyber registered
+[    2.287622] input: Power Button as /devices/platform/LNXPWRBN:00/input/input0
+[    2.289314] ACPI: button: Power Button [PWRF]
+[    2.298283] ACPI: \_SB_.GSIG: Enabled at IRQ 22
+[    2.306591] ACPI: \_SB_.GSIH: Enabled at IRQ 23
+[    2.308988] Serial: 8250/16550 driver, 4 ports, IRQ sharing enabled
+[    2.314568] 00:03: ttyS0 at I/O 0x3f8 (irq = 4, base_baud = 115200) is a 16550A
+[    2.323980] Non-volatile memory driver v1.3
+[    2.324299] Linux agpgart interface v0.103
+[    2.348858] loop: module loaded
+[    2.350384] virtio_blk virtio1: 1/0/0 default/read/poll queues
+[    2.360142] virtio_blk virtio1: [vda] 2097152 512-byte logical blocks (1.07 GB/1.00 GiB)
+[    2.381128] ACPI: \_SB_.GSIA: Enabled at IRQ 16
+[    2.386864] ahci 0000:00:1f.2: AHCI vers 0001.0000, 32 command slots, 1.5 Gbps, SATA mode
+[    2.387397] ahci 0000:00:1f.2: 6/6 ports implemented (port mask 0x3f)
+[    2.388054] ahci 0000:00:1f.2: flags: 64bit ncq only 
+[    2.397436] scsi host0: ahci
+[    2.400044] scsi host1: ahci
+[    2.401652] scsi host2: ahci
+[    2.403164] scsi host3: ahci
+[    2.404730] scsi host4: ahci
+[    2.406336] scsi host5: ahci
+[    2.407379] ata1: SATA max UDMA/133 abar m4096@0xfeb92000 port 0xfeb92100 irq 26 lpm-pol 1
+[    2.408181] ata2: SATA max UDMA/133 abar m4096@0xfeb92000 port 0xfeb92180 irq 26 lpm-pol 1
+[    2.408877] ata3: SATA max UDMA/133 abar m4096@0xfeb92000 port 0xfeb92200 irq 26 lpm-pol 1
+[    2.409404] ata4: SATA max UDMA/133 abar m4096@0xfeb92000 port 0xfeb92280 irq 26 lpm-pol 1
+[    2.410048] ata5: SATA max UDMA/133 abar m4096@0xfeb92000 port 0xfeb92300 irq 26 lpm-pol 1
+[    2.410739] ata6: SATA max UDMA/133 abar m4096@0xfeb92000 port 0xfeb92380 irq 26 lpm-pol 1
+[    2.430229] e100: Intel(R) PRO/100 Network Driver
+[    2.430642] e100: Copyright(c) 1999-2006 Intel Corporation
+[    2.431195] e1000: Intel(R) PRO/1000 Network Driver
+[    2.431579] e1000: Copyright (c) 1999-2006 Intel Corporation.
+[    2.432270] e1000e: Intel(R) PRO/1000 Network Driver
+[    2.432804] e1000e: Copyright(c) 1999 - 2015 Intel Corporation.
+[    2.433394] sky2: driver version 1.30
+[    2.437332] usbcore: registered new interface driver usblp
+[    2.438091] usbcore: registered new interface driver usb-storage
+[    2.439449] i8042: PNP: PS/2 Controller [PNP0303:KBD,PNP0f13:MOU] at 0x60,0x64 irq 1,12
+[    2.444118] serio: i8042 KBD port at 0x60,0x64 irq 1
+[    2.444746] serio: i8042 AUX port at 0x60,0x64 irq 12
+[    2.449979] rtc_cmos PNP0B00:00: RTC can wake from S4
+[    2.453033] input: AT Translated Set 2 keyboard as /devices/platform/i8042/serio0/input/input1
+[    2.459442] rtc_cmos PNP0B00:00: registered as rtc0
+[    2.463153] rtc_cmos PNP0B00:00: alarms up to one day, y3k, 242 bytes nvram, hpet irqs
+[    2.467887] device-mapper: ioctl: 4.50.0-ioctl (2025-04-28) initialised: dm-devel@lists.linux.dev
+[    2.470896] amd_pstate: the _CPC object is not present in SBIOS or ACPI disabled
+[    2.472425] i801_smbus 0000:00:1f.3: SMBus using PCI interrupt
+[    2.473505] hid: raw HID events driver (C) Jiri Kosina
+[    2.479136] i2c i2c-0: Memory type 0x07 not supported yet, not instantiating SPD
+[    2.481142] usbcore: registered new interface driver usbhid
+[    2.481544] usbhid: USB HID core driver
+[    2.491853] Initializing XFRM netlink socket
+[    2.492734] NET: Registered PF_INET6 protocol family
+[    2.502169] Segment Routing with IPv6
+[    2.502855] In-situ OAM (IOAM) with IPv6
+[    2.504274] sit: IPv6, IPv4 and MPLS over IPv4 tunneling driver
+[    2.508188] NET: Registered PF_PACKET protocol family
+[    2.510316] 9pnet: Installing 9P2000 support
+[    2.511067] Key type dns_resolver registered
+[    2.513885] IPI shorthand broadcast: enabled
+[    2.555013] sched_clock: Marking stable (2493113315, 61413549)->(2562913773, -8386909)
+[    2.558969] registered taskstats version 1
+[    2.559252] Loading compiled-in X.509 certificates
+[    2.577650] Demotion targets for Node 0: null
+[    2.582384] Btrfs loaded, zoned=no, fsverity=yes
+[    2.586825] PM:   Magic number: 6:418:66
+[    2.587457] netconsole: network logging started
+[    2.589239] cfg80211: Loading compiled-in X.509 certificates for regulatory database
+[    2.599096] kworker/u4:9 (69) used greatest stack depth: 15240 bytes left
+[    2.612169] Loaded X.509 cert 'sforshee: 00b28ddf47aef9cea7'
+[    2.613706] Loaded X.509 cert 'wens: 61c038651aabdcf94bd0ac7ff06c7248db18c600'
+[    2.616363] faux_driver regulatory: Direct firmware load for regulatory.db failed with error -2
+[    2.618059] ALSA device list:
+[    2.618743]   No soundcards found.
+[    2.619943] cfg80211: failed to load regulatory.db
+[    2.728713] ata2: SATA link down (SStatus 0 SControl 300)
+[    2.735266] ata1: SATA link down (SStatus 0 SControl 300)
+[    2.736991] ata6: SATA link down (SStatus 0 SControl 300)
+[    2.738301] ata4: SATA link down (SStatus 0 SControl 300)
+[    2.739888] ata5: SATA link down (SStatus 0 SControl 300)
+[    2.741868] ata3: SATA link up 1.5 Gbps (SStatus 113 SControl 300)
+[    2.750423] ata3.00: ATAPI: QEMU DVD-ROM, 2.5+, max UDMA/100
+[    2.751762] ata3.00: applying bridge limits
+[    2.755222] ata3.00: configured for UDMA/100
+[    2.769855] scsi 2:0:0:0: CD-ROM            QEMU     QEMU DVD-ROM     2.5+ PQ: 0 ANSI: 5
+[    2.779702] sr 2:0:0:0: [sr0] scsi3-mmc drive: 4x/4x cd/rw xa/form2 tray
+[    2.782081] cdrom: Uniform CD-ROM driver Revision: 3.20
+[    2.784130] sr 2:0:0:0: [sr0] Hmm, seems the drive doesn't support multisession CD's
+[    2.793391] sr 2:0:0:0: Attached scsi generic sg0 type 5
+[    2.851334] Freeing unused kernel image (initmem) memory: 2688K
+[    2.852143] Write protecting the kernel read-only data: 26624k
+[    2.854991] Freeing unused kernel image (text/rodata gap) memory: 684K
+[    2.857154] Freeing unused kernel image (rodata/data gap) memory: 1552K
+[    3.042138] x86/mm: Checked W+X mappings: passed, no W+X pages found.
+[    3.044296] input: ImExPS/2 Generic Explorer Mouse as /devices/platform/i8042/serio1/input/input3
+[    3.045328] tsc: Refined TSC clocksource calibration: 2194.850 MHz
+[    3.046243] clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x1fa331bcbda, max_idle_ns: 440795214968 ns
+[    3.047271] clocksource: Switched to clocksource tsc
+[    3.048723] Run /init as init process
+[    3.143087] mount (72) used greatest stack depth: 13960 bytes left
+[    3.176162] mkdir (75) used greatest stack depth: 13792 bytes left
+
+=== AOS_MINIMAL_IDENTITY_BEGIN ===
+AOS_IDENTITY=aos
+AOS_PRETTY_NAME=AOS minimal BusyBox verification initramfs
+AOS_PID1=1
+AOS_UNAME=Linux 6.18.67 x86_64
+AOS_KERNEL_CMDLINE=console=ttyS0 root=/dev/vda rw panic=-1 net.ifnames=0 biosdevname=0
+AOS_INPUT_HASHES_BEGIN
+892e0c5e90691988cb7bcfd1bf4f7367a33be4f7f8012b31b5e998ee685d9d05  /bin/busybox
+ac155380f7894b312c7085275bdcd4ee0b35f2c96252e47326eb0b80865d5ec7  /bzImage
+8b3176f493b535acb93f987b8428a947b2669e2fb985960185309480aa92c61e  /config
+AOS_INPUT_HASHES_END
+AOS_MOUNTS_BEGIN
+rootfs / rootfs rw 0 0
+proc /proc proc rw,relatime 0 0
+sysfs /sys sysfs rw,relatime 0 0
+devtmpfs /dev devtmpfs rw,relatime,size=493892k,nr_inodes=123473,mode=755 0 0
+devpts /dev/pts devpts rw,relatime,mode=600,ptmxmode=000 0 0
+tmpfs /run tmpfs rw,relatime 0 0
+AOS_MOUNTS_END
+=== AOS_MINIMAL_IDENTITY_END ===
+[    3.310485] EXT4-fs (vda): mounted filesystem 87cdbdc0-24c3-4a8a-ba42-424ffea7f2f3 r/w with ordered data mode. Quota mode: none.
+[    3.312771] mount (85) used greatest stack depth: 13080 bytes left
+[    3.589559] systemd[1]: systemd 255 running in system mode (-PAM -AUDIT -SELINUX -APPARMOR -IMA -SMACK -SECCOMP -GCRYPT -GNUTLS -OPENSSL -ACL +BLKID -CURL -ELFUTILS -FIDO2 -IDN2 -IDN -IPTC +KMOD -LIBCRYPTSETUP +LIBFDISK -PCRE2 -PWQUALITY -P11KIT -QRENCODE -TPM2 -BZIP2 -LZ4 -XZ -ZLIB -ZSTD -BPF_FRAMEWORK -XKBCOMMON +UTMP +SYSVINIT default-hierarchy=unified)
+[    3.592151] systemd[1]: Detected virtualization qemu.
+[    3.593007] systemd[1]: Detected architecture x86-64.
+
+Welcome to [0;36mAOS P5 strict base (systemd 255.7 / Linux 6.18.67)[0m!
+
+[    3.604735] systemd[1]: Hostname set to <aos-base>.
+[    4.263421] systemd-debug-g (91) used greatest stack depth: 12768 bytes left
+[    4.305125] systemd-run-gen (96) used greatest stack depth: 12672 bytes left
+[    5.153141] systemd[1]: Queued start job for default target Multi-User System.
+[    5.186451] systemd[1]: Created slice Slice /system/modprobe.
+[[0;32m  OK  [0m] Created slice [0;1;39mSlice /system/modprobe[0m.
+[    5.194894] systemd[1]: Started Dispatch Password Requests to Console Directory Watch.
+[[0;32m  OK  [0m] Started [0;1;39mDispatch Password Requests to Console Directory Watch[0m.
+[    5.197557] systemd[1]: Started Forward Password Requests to Wall Directory Watch.
+[[0;32m  OK  [0m] Started [0;1;39mForward Password Requests to Wall Directory Watch[0m.
+[    5.205883] systemd[1]: Set up automount Arbitrary Executable File Formats File System Automount Point.
+[[0;32m  OK  [0m] Set up automount [0;1;39mArbitrary Executa…ormats File System Automount Point[0m.
+[    5.208826] systemd[1]: Reached target Login Prompts.
+[[0;32m  OK  [0m] Reached target [0;1;39mLogin Prompts[0m.
+[    5.210976] systemd[1]: Reached target Slice Units.
+[[0;32m  OK  [0m] Reached target [0;1;39mSlice Units[0m.
+[    5.212761] systemd[1]: Reached target Swaps.
+[[0;32m  OK  [0m] Reached target [0;1;39mSwaps[0m.
+[    5.217488] systemd[1]: Listening on initctl Compatibility Named Pipe.
+[[0;32m  OK  [0m] Listening on [0;1;39minitctl Compatibility Named Pipe[0m.
+[    5.223357] systemd[1]: Listening on Journal Socket (/dev/log).
+[[0;32m  OK  [0m] Listening on [0;1;39mJournal Socket (/dev/log)[0m.
+[    5.227150] systemd[1]: Listening on Journal Socket.
+[[0;32m  OK  [0m] Listening on [0;1;39mJournal Socket[0m.
+[    5.231392] systemd[1]: Listening on Network Service Netlink Socket.
+[[0;32m  OK  [0m] Listening on [0;1;39mNetwork Service Netlink Socket[0m.
+[    5.236408] systemd[1]: Listening on udev Control Socket.
+[[0;32m  OK  [0m] Listening on [0;1;39mudev Control Socket[0m.
+[    5.239795] systemd[1]: Listening on udev Kernel Socket.
+[[0;32m  OK  [0m] Listening on [0;1;39mudev Kernel Socket[0m.
+[    5.241555] systemd[1]: Reached target Socket Units.
+[[0;32m  OK  [0m] Reached target [0;1;39mSocket Units[0m.
+[    5.275002] systemd[1]: Mounting Huge Pages File System...
+         Mounting [0;1;39mHuge Pages File System[0m...
+[    5.298364] systemd[1]: Mounting POSIX Message Queue File System...
+         Mounting [0;1;39mPOSIX Message Queue File System[0m...
+[    5.341280] systemd[1]: Mounting Kernel Debug File System...
+         Mounting [0;1;39mKernel Debug File System[0m...
+[    5.390323] systemd[1]: Mounting Kernel Trace File System...
+         Mounting [0;1;39mKernel Trace File System[0m...
+[    5.453234] systemd[1]: Mounting Temporary Directory /tmp...
+         Mounting [0;1;39mTemporary Directory /tmp[0m...
+[    5.472036] systemd[1]: Create List of Static Device Nodes was skipped because of an unmet condition check (ConditionFileNotEmpty=/lib/modules/6.18.67/modules.devname).
+[    5.569430] systemd[1]: Starting Load Kernel Module fuse...
+         Starting [0;1;39mLoad Kernel Module fuse[0m...
+[    5.602993] systemd[1]: systemd-journald.service: unit configures an IP firewall, but the local system does not support BPF/cgroup firewalling.
+[    5.610784] systemd[1]: systemd-journald.service: (This warning is only shown for the first unit using IP firewalling.)
+[    5.692454] systemd[1]: Starting Journal Service...
+         Starting [0;1;39mJournal Service[0m...
+[    5.738251] systemd[1]: Load Kernel Modules was skipped because no trigger condition checks were met.
+[    5.822388] systemd[1]: Starting Remount Root and Kernel File Systems...
+         Starting [0;1;39mRemount Root and Kernel File Systems[0m...
+[    5.936105] systemd[1]: Starting Apply Kernel Variables...
+         Starting [0;1;39mApply Kernel Variables[0m...
+[    6.051142] systemd[1]: Starting Create Static Device Nodes in /dev gracefully...
+         Starting [0;1;39mCreate Static Device Nodes in /dev gracefully[0m...
+[    6.188068] systemd[1]: Starting Coldplug All udev Devices...
+         Starting [0;1;39mColdplug All udev Devices[0m...
+[    6.753206] systemd[1]: Mounted Huge Pages File System.
+[[0;32m  OK  [0m] Mounted [0;1;39mHuge Pages File System[0m.
+[    6.838901] systemd[1]: Mounted POSIX Message Queue File System.
+[[0;32m  OK  [0m] Mounted [0;1;39mPOSIX Message Queue File System[0m.
+[    6.865462] systemd[1]: Mounted Kernel Debug File System.
+[[0;32m  OK  [0m] Mounted [0;1;39mKernel Debug File System[0m.
+[    6.938847] systemd[1]: Mounted Kernel Trace File System.
+[[0;32m  OK  [0m] Mounted [0;1;39mKernel Trace File System[0m.
+[    6.972581] systemd[1]: Mounted Temporary Directory /tmp.
+[[0;32m  OK  [0m] Mounted [0;1;39mTemporary Directory /tmp[0m.
+[    7.029303] systemd[1]: modprobe@fuse.service: Deactivated successfully.
+[    7.065380] systemd[1]: Finished Load Kernel Module fuse.
+[[0;32m  OK  [0m] Finished [0;1;39mLoad Kernel Module fuse[0m.
+[    7.251339] systemd-journald[105]: /etc/systemd/journald.conf:9: Unknown key 'RuntimeDirectory' in section [Journal], ignoring.
+[    7.283388] systemd[1]: FUSE Control File System was skipped because of an unmet condition check (ConditionPathExists=/sys/fs/fuse/connections).
+[    7.331195] systemd-journald[105]: Collecting audit messages is disabled.
+[    7.815994] systemd[1]: Finished Create Static Device Nodes in /dev gracefully.
+[[0;32m  OK  [0m] Finished [0;1;39mCreate Static Device Nodes in /dev gracefully[0m.
+[    7.864087] EXT4-fs (vda): re-mounted 87cdbdc0-24c3-4a8a-ba42-424ffea7f2f3.
+[    7.867430] systemd[1]: Finished Apply Kernel Variables.
+[[0;32m  OK  [0m] Finished [0;1;39mApply Kernel Variables[0m.
+[    7.917219] systemd[1]: Finished Remount Root and Kernel File Systems.
+[[0;32m  OK  [0m] Finished [0;1;39mRemount Root and Kernel File Systems[0m.
+[    7.965342] systemd[1]: Starting Load/Save OS Random Seed...
+         Starting [0;1;39mLoad/Save OS Random Seed[0m...
+[    8.018245] systemd[1]: Starting Create System Users...
+         Starting [0;1;39mCreate System Users[0m...
+[    8.715986] systemd[1]: Started Journal Service.
+[[0;32m  OK  [0m] Started [0;1;39mJournal Service[0m.
+         Starting [0;1;39mFlush Journal to Persistent Storage[0m...
+[    9.172028] random: crng init done
+[[0;32m  OK  [0m] Finished [0;1;39mLoad/Save OS Random Seed[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mCreate System Users[0m.
+         Starting [0;1;39mCreate Static Device Nodes in /dev[0m...
+[    9.596759] systemd-journald[105]: Received client request to flush runtime journal.
+[    9.641074] journalctl (118) used greatest stack depth: 12552 bytes left
+[[0;32m  OK  [0m] Finished [0;1;39mFlush Journal to Persistent Storage[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mCreate Static Device Nodes in /dev[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mPreparation for Local File Systems[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mLocal File Systems[0m.
+         Starting [0;1;39mRebuild Dynamic Linker Cache[0m...
+         Starting [0;1;39mCreate Volatile Files and Directories[0m...
+         Starting [0;1;39mRule-based Manager for Device Events and Files[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mRebuild Dynamic Linker Cache[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mCreate Volatile Files and Directories[0m.
+[[0;32m  OK  [0m] Started [0;1;39mRule-based Manager for Device Events and Files[0m.
+         Starting [0;1;39mRebuild Journal Catalog[0m...
+         Starting [0;1;39mNetwork Configuration[0m...
+         Starting [0;1;39mRecord System Boot/Shutdown in UTMP[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mRecord System Boot/Shutdown in UTMP[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mRebuild Journal Catalog[0m.
+         Starting [0;1;39mUpdate is Completed[0m...
+[[0;32m  OK  [0m] Started [0;1;39mNetwork Configuration[0m.
+[   14.316780] systemd-update- (146) used greatest stack depth: 12472 bytes left
+[[0;32m  OK  [0m] Finished [0;1;39mUpdate is Completed[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mColdplug All udev Devices[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mNetwork[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mNetwork is Online[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mSystem Initialization[0m.
+[[0;32m  OK  [0m] Started [0;1;39mWatch systemd-networkd DHCP leases for DNS changes[0m.
+[[0;32m  OK  [0m] Started [0;1;39mDaily Cleanup of Temporary Directories[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mPath Units[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mBasic System[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mTimer Units[0m.
+[[0;32m  OK  [0m] Started [0;1;39mAOS strict base serial console on ttyS0[0m.
+         Starting [0;1;39mAOS P6 resolv.conf from systemd-networkd DHCP leases[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mAOS P6 resolv.conf from systemd-networkd DHCP leases[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mMulti-User System[0m.
+         Starting [0;1;39mRecord Runlevel Change in UTMP[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mRecord Runlevel Change in UTMP[0m.
+
+AOS P5 strict base (systemd 255.7 / Linux 6.18.67)
+Kernel 6.18.67 on an x86_64 (ttyS0)
+
+aos-base login: root (automatic login)
+
+AOS_BASE> { id -un; } > /tmp/.aos-p6-__AOS001__-out 2>&1; __aos_rc=$?; printf '\
+001__AOS001__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS001__-out; printf '\001__AOS001
+__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS001__END\001\n'; rm -f /tmp/.aos-p6
+-__AOS001__-out
+__AOS001__BEGIN
+root
+__AOS001__RC=0
+__AOS001__END
+{ echo "$(cat /proc/1/comm) $(readlink /proc/1/exe)"; } > /tmp/.aos-p6-__AOS002__-out 2>&1; __aos_rc=$?; printf '\001__AOS002__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS002__-out; printf '\001__AOS002__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS002__END\001\n'; rm -f /tmp/.aos-p6-__AOS002__-out
+AOS_BASE> { echo "$(cat /proc/1/comm) $(readlink /proc/1/exe)"; } > /tmp/.aos-p6
+-__AOS002__-out 2>&1; __aos_rc=$?; printf '\001__AOS002__BEGIN\001\n'; cat /tmp/
+.aos-p6-__AOS002__-out; printf '\001__AOS002__RC=%s\001\n' "$__aos_rc"; printf '
+\001__AOS002__END\001\n'; rm -f /tmp/.aos-p6-__AOS002__-out
+__AOS002__BEGIN
+systemd /usr/sbin/init
+__AOS002__RC=0
+__AOS002__END
+{ find / -xdev -name '*glibc-lab*' -print 2>/dev/null | head -10; } > /tmp/.aos-p6-__AOS003__-out 2>&1; __aos_rc=$?; printf '\001__AOS003__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS003__-out; printf '\001__AOS003__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS003__END\001\n'; rm -f /tmp/.aos-p6-__AOS003__-out
+AOS_BASE> { find / -xdev -name '*glibc-lab*' -print 2>/dev/null | head -10; } > 
+/tmp/.aos-p6-__AOS003__-out 2>&1; __aos_rc=$?; printf '\001__AOS003__BEGIN\001\n
+'; cat /tmp/.aos-p6-__AOS003__-out; printf '\001__AOS003__RC=%s\001\n' "$__aos_r
+c"; printf '\001__AOS003__END\001\n'; rm -f /tmp/.aos-p6-__AOS003__-out
+__AOS003__BEGIN
+__AOS003__RC=0
+__AOS003__END
+{ for d in bin sbin lib lib64; do readlink -f /$d; done; } > /tmp/.aos-p6-__AOS004__-out 2>&1; __aos_rc=$?; printf '\001__AOS004__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS004__-out; printf '\001__AOS004__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS004__END\001\n'; rm -f /tmp/.aos-p6-__AOS004__-out
+AOS_BASE> { for d in bin sbin lib lib64; do readlink -f /$d; done; } > /tmp/.aos
+-p6-__AOS004__-out 2>&1; __aos_rc=$?; printf '\001__AOS004__BEGIN\001\n'; cat /t
+mp/.aos-p6-__AOS004__-out; printf '\001__AOS004__RC=%s\001\n' "$__aos_rc"; print
+f '\001__AOS004__END\001\n'; rm -f /tmp/.aos-p6-__AOS004__-out
+__AOS004__BEGIN
+/usr/bin
+/usr/sbin
+/usr/lib
+/usr/lib64
+__AOS004__RC=0
+__AOS004__END
+{ systemctl show -P Tainted; } > /tmp/.aos-p6-__AOS005__-out 2>&1; __aos_rc=$?; printf '\001__AOS005__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS005__-out; printf '\001__AOS005__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS005__END\001\n'; rm -f /tmp/.aos-p6-__AOS005__-out
+AOS_BASE> { systemctl show -P Tainted; } > /tmp/.aos-p6-__AOS005__-out 2>&1; __a
+os_rc=$?; printf '\001__AOS005__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS005__-out; p
+rintf '\001__AOS005__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS005__END\001\n';
+ rm -f /tmp/.aos-p6-__AOS005__-out
+__AOS005__BEGIN
+
+__AOS005__RC=0
+__AOS005__END
+{ systemctl is-system-running; } > /tmp/.aos-p6-__AOS006__-out 2>&1; __aos_rc=$?; printf '\001__AOS006__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS006__-out; printf '\001__AOS006__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS006__END\001\n'; rm -f /tmp/.aos-p6-__AOS006__-out
+AOS_BASE> { systemctl is-system-running; } > /tmp/.aos-p6-__AOS006__-out 2>&1; _
+_aos_rc=$?; printf '\001__AOS006__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS006__-out;
+ printf '\001__AOS006__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS006__END\001\n
+'; rm -f /tmp/.aos-p6-__AOS006__-out
+__AOS006__BEGIN
+running
+__AOS006__RC=0
+__AOS006__END
+{ systemctl --failed --no-legend --plain; } > /tmp/.aos-p6-__AOS007__-out 2>&1; __aos_rc=$?; printf '\001__AOS007__BEGIN\001\n'; cat /tmp/AOS_BASE> { systemctl --failed --no-legend --plain; } > /tmp/.aos-p6-__AOS007__-
+out 2>&1; __aos_rc=$?; printf '\001__AOS007__BEGIN\001\n'; cat /tmp/.aos-p6-__AO
+S007__-out; printf '\001__AOS007__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS007
+__END\001\n'; rm -f /tmp/.aos-p6-__AOS007__-out
+__AOS007__BEGIN
+__AOS007__RC=0
+__AOS007__END
+{ systemctl is-active systemd-journald; } > /tmp/.aos-p6-__AOS008__-out 2>&1; __aos_rc=$?; printf '\001__AOS008__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS008__-out; printf '\001__AOS008__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS008__END\001\n'; rm -f /tmp/.aos-p6-__AOS008__-out
+AOS_BASE> { systemctl is-active systemd-journald; } > /tmp/.aos-p6-__AOS008__-ou
+t 2>&1; __aos_rc=$?; printf '\001__AOS008__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS0
+08__-out; printf '\001__AOS008__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS008__
+END\001\n'; rm -f /tmp/.aos-p6-__AOS008__-out
+__AOS008__BEGIN
+active
+__AOS008__RC=0
+__AOS008__END
+{ journalctl -b --no-pager | wc -l; } > /tmp/.aos-p6-__AOS009__-out 2>&1; __aos_rc=$?; printf '\001__AOS009__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS009__-out; printf '\001__AOS009__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS009__END\001\n'; rm -f /tmp/.aos-p6-__AOS009__-out
+AOS_BASE> { journalctl -b --no-pager | wc -l; } > /tmp/.aos-p6-__AOS009__-out 2>
+&1; __aos_rc=$?; printf '\001__AOS009__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS009__
+-out; printf '\001__AOS009__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS009__END\
+001\n'; rm -f /tmp/.aos-p6-__AOS009__-out
+__AOS009__BEGIN
+520
+__AOS009__RC=0
+__AOS009__END
+{ udevadm info -q path /dev/vda; } > /tmp/.aos-p6-__AOS010__-out 2>&1; __aos_rc=$?; printf '\001__AOS010__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS010__-out; printf '\001__AOS010__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS010__END\001\n'; rm -f /tmp/.aos-p6-__AOS010__-out
+AOS_BASE> { udevadm info -q path /dev/vda; } > /tmp/.aos-p6-__AOS010__-out 2>&1;
+ __aos_rc=$?; printf '\001__AOS010__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS010__-ou
+t; printf '\001__AOS010__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS010__END\001
+\n'; rm -f /tmp/.aos-p6-__AOS010__-out
+__AOS010__BEGIN
+/devices/pci0000:00/0000:00:03.0/virtio1/block/vda
+__AOS010__RC=0
+__AOS010__END
+{ uname -r; } > /tmp/.aos-p6-__AOS011__-out 2>&1; __aos_rc=$?; printf '\001__AOS011__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS011__-out; printf '\001__AOS011__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS011__END\001\n'; rm -f /tmp/.aos-p6-__AOS011__-out
+AOS_BASE> { uname -r; } > /tmp/.aos-p6-__AOS011__-out 2>&1; __aos_rc=$?; printf 
+'\001__AOS011__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS011__-out; printf '\001__AOS0
+11__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS011__END\001\n'; rm -f /tmp/.aos-
+p6-__AOS011__-out
+__AOS011__BEGIN
+6.18.67
+__AOS011__RC=0
+__AOS011__END
+{ modprobe -n -v i915; } > /tmp/.aos-p6-__AOS012__-out 2>&1; __aos_rc=$?; printf '\001__AOS012__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS012__-out; printf '\001__AOS012__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS012__END\001\n'; rm -f /tmp/.aos-p6-__AOS012__-out
+AOS_BASE> { modprobe -n -v i915; } > /tmp/.aos-p6-__AOS012__-out 2>&1; __aos_rc=
+$?; printf '\001__AOS012__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS012__-out; printf 
+'\001__AOS012__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS012__END\001\n'; rm -f
+ /tmp/.aos-p6-__AOS012__-out
+__AOS012__BEGIN
+insmod /lib/modules/6.18.67/drivers/gpu/drm/drm_panel_orientation_quirks.ko 
+insmod /lib/modules/6.18.67/drivers/gpu/drm/drm.ko 
+insmod /lib/modules/6.18.67/drivers/gpu/drm/drm_kms_helper.ko 
+insmod /lib/modules/6.18.67/drivers/gpu/drm/display/drm_display_helper.ko 
+insmod /lib/modules/6.18.67/drivers/gpu/drm/ttm/ttm.ko 
+insmod /lib/modules/6.18.67/drivers/i2c/algos/i2c-algo-bit.ko 
+insmod /lib/modules/6.18.67/drivers/gpu/drm/drm_buddy.ko 
+insmod /lib/modules/6.18.67/drivers/gpu/drm/i915/i915.ko 
+__AOS012__RC=0
+__AOS012__END
+{ systemctl is-active systemd-networkd; } > /tmp/.aos-p6-__AOS013__-out 2>&1; __aos_rc=$?; printf '\001__AOS013__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS013__-out; printf '\001__AOS013__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS013__END\001\n'; rm -f /tmp/.aos-p6-__AOS013__-out
+AOS_BASE> { systemctl is-active systemd-networkd; } > /tmp/.aos-p6-__AOS013__-ou
+t 2>&1; __aos_rc=$?; printf '\001__AOS013__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS0
+13__-out; printf '\001__AOS013__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS013__
+END\001\n'; rm -f /tmp/.aos-p6-__AOS013__-out
+__AOS013__BEGIN
+active
+__AOS013__RC=0
+__AOS013__END
+{ journalctl -u systemd-networkd -b --no-pager | tail -40; } > /tmp/.aos-p6-__AOS014__-out 2>&1; __aos_rc=$?; printf '\001__AOS014__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS014__-out; printf '\001__AOS014__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS014__END\001\n'; rm -f /tmp/.aos-p6-__AOS014__-out
+AOS_BASE> { journalctl -u systemd-networkd -b --no-pager | tail -40; } > /tmp/.a
+os-p6-__AOS014__-out 2>&1; __aos_rc=$?; printf '\001__AOS014__BEGIN\001\n'; cat 
+/tmp/.aos-p6-__AOS014__-out; printf '\001__AOS014__RC=%s\001\n' "$__aos_rc"; pri
+ntf '\001__AOS014__END\001\n'; rm -f /tmp/.aos-p6-__AOS014__-out
+__AOS014__BEGIN
+Dec 15 07:05:51 aos-base systemd[1]: Starting Network Configuration...
+Dec 15 07:05:53 aos-base systemd-networkd[142]: lo: Link UP
+Dec 15 07:05:53 aos-base systemd-networkd[142]: lo: Gained carrier
+Dec 15 07:05:54 aos-base systemd-networkd[142]: Enumeration completed
+Dec 15 07:05:54 aos-base systemd[1]: Started Network Configuration.
+Dec 15 07:05:55 aos-base systemd-networkd[142]: eth0: found matching network '/etc/systemd/network/10-eth-dhcp.network', based on potentially unpredictable interface name.
+Dec 15 07:05:55 aos-base systemd-networkd[142]: eth0: Configuring with /etc/systemd/network/10-eth-dhcp.network.
+Dec 15 07:05:55 aos-base systemd-networkd[142]: eth0: Link UP
+Dec 15 07:05:55 aos-base systemd-networkd[142]: eth0: Gained carrier
+Dec 15 07:05:55 aos-base systemd-networkd[142]: eth0: found matching network '/etc/systemd/network/10-eth-dhcp.network', based on potentially unpredictable interface name.
+Dec 15 07:05:55 aos-base systemd-networkd[142]: eth0: DHCPv4 address 10.0.2.15/24, gateway 10.0.2.2 acquired from 10.0.2.2
+Dec 15 07:05:56 aos-base systemd-networkd[142]: eth0: Gained IPv6LL
+__AOS014__RC=0
+__AOS014__END
+{ networkctl status eth0 2>&1 || true; } > /tmp/.aos-p6-__AOS015__-out 2>&1; __aos_rc=$?; printf '\001__AOS015__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS015__-out; printf '\001__AOS015__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS015__END\001\n'; rm -f /tmp/.aos-p6-__AOS015__-out
+AOS_BASE> { networkctl status eth0 2>&1 || true; } > /tmp/.aos-p6-__AOS015__-out
+ 2>&1; __aos_rc=$?; printf '\001__AOS015__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS01
+5__-out; printf '\001__AOS015__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS015__E
+ND\001\n'; rm -f /tmp/.aos-p6-__AOS015__-out
+__AOS015__BEGIN
+Failed to connect to system bus: No such file or directory
+__AOS015__RC=0
+__AOS015__END
+{ ls -l /run/systemd/netif/links/ 2>&1; for f in /run/systemd/netif/links/*; do echo "==$f"; cat "$f"; done; } > /tmp/.aos-p6-__AOS016__-out 2>&1; __aos_rc=$?; printf '\001__AOS016__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS016__-out; printf '\001__AOS016__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS016__END\001\n'; rm -f /tmp/.aos-p6-__AOS016__-out
+AOS_BASE> { ls -l /run/systemd/netif/links/ 2>&1; for f in /run/systemd/netif/li
+nks/*; do echo "==$f"; cat "$f"; done; } > /tmp/.aos-p6-__AOS016__-out 2>&1; __a
+os_rc=$?; printf '\001__AOS016__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS016__-out; p
+rintf '\001__AOS016__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS016__END\001\n';
+ rm -f /tmp/.aos-p6-__AOS016__-out
+__AOS016__BEGIN
+total 12
+-rw-r--r--    1 systemd- systemd-       165 Dec 15 07:05 1
+-rw-r--r--    1 systemd- systemd-       500 Dec 15 07:05 2
+-rw-r--r--    1 systemd- systemd-       157 Dec 15 07:05 3
+==/run/systemd/netif/links/1
+# This is private data. Do not parse.
+ADMIN_STATE=unmanaged
+OPER_STATE=carrier
+CARRIER_STATE=carrier
+ADDRESS_STATE=off
+IPV4_ADDRESS_STATE=off
+IPV6_ADDRESS_STATE=off
+==/run/systemd/netif/links/2
+# This is private data. Do not parse.
+ADMIN_STATE=configured
+OPER_STATE=routable
+CARRIER_STATE=carrier
+ADDRESS_STATE=routable
+IPV4_ADDRESS_STATE=routable
+IPV6_ADDRESS_STATE=degraded
+ONLINE_STATE=online
+REQUIRED_FOR_ONLINE=yes
+REQUIRED_OPER_STATE_FOR_ONLINE=degraded
+REQUIRED_FAMILY_FOR_ONLINE=any
+ACTIVATION_POLICY=up
+NETWORK_FILE=/etc/systemd/network/10-eth-dhcp.network
+NETWORK_FILE_DROPINS=""
+DNS=10.0.2.3
+NTP=
+SIP=
+DOMAINS=
+ROUTE_DOMAINS=
+LLMNR=yes
+MDNS=no
+DHCP_LEASE=/run/systemd/netif/leases/2
+==/run/systemd/netif/links/3
+# This is private data. Do not parse.
+ADMIN_STATE=unmanaged
+OPER_STATE=off
+CARRIER_STATE=off
+ADDRESS_STATE=off
+IPV4_ADDRESS_STATE=off
+IPV6_ADDRESS_STATE=off
+__AOS016__RC=0
+__AOS016__END
+{ idx=$(ip -4 -o addr show eth0 | head -1 | cut -d: -f1); [ -n "$idx" ] && grep -E '^(OPER_STATE|IPV4_ADDRESS_STATE)=' "/run/systemd/netif/links/$idx"; } > /tmp/.aos-p6-__AOS017__-out 2>&1; __aos_rc=$?; printf '\001__AOS017__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS017__-out; printf '\001__AOS017__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS017__END\001\n'; rm -f /tmp/.aos-p6-__AOS017__-out
+AOS_BASE> { idx=$(ip -4 -o addr show eth0 | head -1 | cut -d: -f1); [ -n "$idx" 
+] && grep -E '^(OPER_STATE|IPV4_ADDRESS_STATE)=' "/run/systemd/netif/links/$idx"
+; } > /tmp/.aos-p6-__AOS017__-out 2>&1; __aos_rc=$?; printf '\001__AOS017__BEGIN
+\001\n'; cat /tmp/.aos-p6-__AOS017__-out; printf '\001__AOS017__RC=%s\001\n' "$_
+_aos_rc"; printf '\001__AOS017__END\001\n'; rm -f /tmp/.aos-p6-__AOS017__-out
+__AOS017__BEGIN
+OPER_STATE=routable
+IPV4_ADDRESS_STATE=routable
+__AOS017__RC=0
+__AOS017__END
+{ ip -4 -o addr show eth0; } > /tmp/.aos-p6-__AOS018__-out 2>&1; __aos_rc=$?; printf '\001__AOS018__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS018__-out; printf '\001__AOS018__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS018__END\001\n'; rm -f /tmp/.aos-p6-__AOS018__-out
+AOS_BASE> { ip -4 -o addr show eth0; } > /tmp/.aos-p6-__AOS018__-out 2>&1; __aos
+_rc=$?; printf '\001__AOS018__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS018__-out; pri
+ntf '\001__AOS018__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS018__END\001\n'; r
+m -f /tmp/.aos-p6-__AOS018__-out
+__AOS018__BEGIN
+2: eth0    inet 10.0.2.15/24 brd 10.0.2.255 scope global dynamic eth0\       valid_lft 86396sec preferred_lft 86396sec
+__AOS018__RC=0
+__AOS018__END
+{ cat /etc/resolv.conf; } > /tmp/.aos-p6-__AOS019__-out 2>&1; __aos_rc=$?; printf '\001__AOS019__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS019__-out; printf '\001__AOS019__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS019__END\001\n'; rm -f /tmp/.aos-p6-__AOS019__-out
+AOS_BASE> { cat /etc/resolv.conf; } > /tmp/.aos-p6-__AOS019__-out 2>&1; __aos_rc
+=$?; printf '\001__AOS019__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS019__-out; printf
+ '\001__AOS019__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS019__END\001\n'; rm -
+f /tmp/.aos-p6-__AOS019__-out
+__AOS019__BEGIN
+nameserver 10.0.2.3
+__AOS019__RC=0
+__AOS019__END
+{ for f in /run/systemd/netif/leases/*; do [ -f "$f" ] && cat "$f"; done; } > /tmp/.aos-p6-__AOS020__-out 2>&1; __aos_rc=$?; printf '\001__AOS020__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS020__-out; printf '\001__AOS020__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS020__EAOS_BASE> { for f in /run/systemd/netif/leases/*; do [ -f "$f" ] && cat "$f"; do
+ne; } > /tmp/.aos-p6-__AOS020__-out 2>&1; __aos_rc=$?; printf '\001__AOS020__BEG
+IN\001\n'; cat /tmp/.aos-p6-__AOS020__-out; printf '\001__AOS020__RC=%s\001\n' "
+$__aos_rc"; printf '\001__AOS020__END\001\n'; rm -f /tmp/.aos-p6-__AOS020__-out
+__AOS020__BEGIN
+# This is private data. Do not parse.
+ADDRESS=10.0.2.15
+NETMASK=255.255.255.0
+ROUTER=10.0.2.2
+SERVER_ADDRESS=10.0.2.2
+NEXT_SERVER=10.0.2.2
+T1=12h
+T2=21h
+LIFETIME=1d
+DNS=10.0.2.3
+CLIENTID=ff5cbbeb5e00020000ab117e8cd950514a1253
+__AOS020__RC=0
+__AOS020__END
+{ ping -c1 -W2 10.0.2.2; rc=$?; printf 'AOS_PING_RC=%s\n' "$rc"; } > /tmp/.aos-p6-__AOS021__-out 2>&1; __aos_rc=$?; printf '\001__AOS021__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS021__-out; printf '\001__AOS021__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS021__END\001\n'; rm -f /tmp/.aos-p6-__AOS021__-out
+AOS_BASE> { ping -c1 -W2 10.0.2.2; rc=$?; printf 'AOS_PING_RC=%s\n' "$rc"; } > /
+tmp/.aos-p6-__AOS021__-out 2>&1; __aos_rc=$?; printf '\001__AOS021__BEGIN\001\n'
+; cat /tmp/.aos-p6-__AOS021__-out; printf '\001__AOS021__RC=%s\001\n' "$__aos_rc
+"; printf '\001__AOS021__END\001\n'; rm -f /tmp/.aos-p6-__AOS021__-out
+__AOS021__BEGIN
+PING 10.0.2.2 (10.0.2.2): 56 data bytes
+64 bytes from 10.0.2.2: seq=0 ttl=255 time=9.649 ms
+
+--- 10.0.2.2 ping statistics ---
+1 packets transmitted, 1 packets received, 0% packet loss
+round-trip min/avg/max = 9.649/9.649/9.649 ms
+AOS_PING_RC=0
+__AOS021__RC=0
+__AOS021__END
+{ ping -c1 -W2 10.0.2.2; rc=$?; printf 'AOS_PING_RC=%s\n' "$rc"; } > /tmp/.aos-p6-_AOS_BASE> { ping -c1 -W2 10.0.2.2; rc=$?; printf 'AOS_PING_RC=%s\n' "$rc"; } > /
+tmp/.aos-p6-__AOS022__-out 2>&1; __aos_rc=$?; printf '\001__AOS022__BEGIN\001\n'
+; cat /tmp/.aos-p6-__AOS022__-out; printf '\001__AOS022__RC=%s\001\n' "$__aos_rc
+"; printf '\001__AOS022__END\001\n'; rm -f /tmp/.aos-p6-__AOS022__-out
+__AOS022__BEGIN
+PING 10.0.2.2 (10.0.2.2): 56 data bytes
+ping: sendto: Network is unreachable
+AOS_PING_RC=1
+__AOS022__RC=0
+__AOS022__END
+{ id -un; } > /tmp/.aos-p6-__AOS023__-out 2>&1; __aos_rc=$?; printf '\001__AOS023__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS023__-out; printf '\001__AOS023__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS023__END\001\n'; rm -f /tmp/.aos-p6-__AOS023__-out
+AOS_BASE> { id -un; } > /tmp/.aos-p6-__AOS023__-out 2>&1; __aos_rc=$?; printf '\
+001__AOS023__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS023__-out; printf '\001__AOS023
+__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS023__END\001\n'; rm -f /tmp/.aos-p6
+-__AOS023__-out
+__AOS023__BEGIN
+root
+__AOS023__RC=0
+__AOS023__END
+{ idx=$(ip -4 -o addr show eth0 | head -1 | cut -d: -f1); [ -n "$idx" ] && grep -E '^(OPER_STATE|IPV4_ADDRESS_STATE)=' "/run/systemd/netif/links/$idx"; } > /tmp/.aos-p6-__AOS024__-out 2>&1; __aos_rc=$?; printf '\001__AOS024__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS024__-out; printf '\001__AOS024__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS024__END\001\n'; rm -f /tmp/.aos-p6-__AOS024__-out
+AOS_BASE> { idx=$(ip -4 -o addr show eth0 | head -1 | cut -d: -f1); [ -n "$idx" 
+] && grep -E '^(OPER_STATE|IPV4_ADDRESS_STATE)=' "/run/systemd/netif/links/$idx"
+; } > /tmp/.aos-p6-__AOS024__-out 2>&1; __aos_rc=$?; printf '\001__AOS024__BEGIN
+\001\n'; cat /tmp/.aos-p6-__AOS024__-out; printf '\001__AOS024__RC=%s\001\n' "$_
+_aos_rc"; printf '\001__AOS024__END\001\n'; rm -f /tmp/.aos-p6-__AOS024__-out
+__AOS024__BEGIN
+OPER_STATE=routable
+IPV4_ADDRESS_STATE=routable
+__AOS024__RC=0
+__AOS024__END
+{ ip -4 -o addr show eth0; } > /tmp/.aos-p6-__AOS025__-out 2>&1; __aos_rc=$?; printf '\001__AOS025__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS025__-out; printf '\001__AOS025__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS025__END\001\n'; rm -f /tmp/.aos-p6-__AOS025__-out
+AOS_BASE> { ip -4 -o addr show eth0; } > /tmp/.aos-p6-__AOS025__-out 2>&1; __aos
+_rc=$?; printf '\001__AOS025__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS025__-out; pri
+ntf '\001__AOS025__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS025__END\001\n'; r
+m -f /tmp/.aos-p6-__AOS025__-out
+__AOS025__BEGIN
+2: eth0    inet 10.0.2.15/24 brd 10.0.2.255 scope global dynamic eth0\       valid_lft 86400sec preferred_lft 86400sec
+__AOS025__RC=0
+__AOS025__END
+{ ping -c1 -W2 10.0.2.2; rc=$?; printf 'AOS_PING_RC=%s\n' "$rc"; } > /tmp/.aos-p6-__AOS026__-out 2>&1; __aos_rc=$?; printf '\001__AOS026__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS026__-out; printf '\001__AOS026__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS026__END\001\n'; rm -f /tmp/.aos-p6-__AOS026__-out
+AOS_BASE> { ping -c1 -W2 10.0.2.2; rc=$?; printf 'AOS_PING_RC=%s\n' "$rc"; } > /
+tmp/.aos-p6-__AOS026__-out 2>&1; __aos_rc=$?; printf '\001__AOS026__BEGIN\001\n'
+; cat /tmp/.aos-p6-__AOS026__-out; printf '\001__AOS026__RC=%s\001\n' "$__aos_rc
+"; printf '\001__AOS026__END\001\n'; rm -f /tmp/.aos-p6-__AOS026__-out
+__AOS026__BEGIN
+PING 10.0.2.2 (10.0.2.2): 56 data bytes
+64 bytes from 10.0.2.2: seq=0 ttl=255 time=0.866 ms
+
+--- 10.0.2.2 ping statistics ---
+1 packets transmitted, 1 packets received, 0% packet loss
+round-trip min/avg/max = 0.866/0.866/0.866 ms
+AOS_PING_RC=0
+__AOS026__RC=0
+__AOS026__END
+{ wpa_cli -v; } > /tmp/.aos-p6-__AOS027__-out 2>&1; __aos_rc=$?; printf '\001__AOS027__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS027__-out; printf '\001__AOS027__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS027__END\001\n'; rm -f /tmp/.aos-p6-__AOS027__-out
+AOS_BASE> { wpa_cli -v; } > /tmp/.aos-p6-__AOS027__-out 2>&1; __aos_rc=$?; print
+f '\001__AOS027__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS027__-out; printf '\001__AO
+S027__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS027__END\001\n'; rm -f /tmp/.ao
+s-p6-__AOS027__-out
+__AOS027__BEGIN
+wpa_cli v2.12.2
+Copyright (c) 2004-2026, Jouni Malinen <j@w1.fi> and contributors
+__AOS027__RC=0
+__AOS027__END
+AOS_BASE> { findmnt -no FSTYPE /tmp; } > /tmp/.aos-p6-__AOS028__-out 2>&1; __aos
+_rc=$?; printf '\001__AOS028__BEGIN\001\n'; cat /tmp/.aos-p6-__AOS028__-out; pri
+ntf '\001__AOS028__RC=%s\001\n' "$__aos_rc"; printf '\001__AOS028__END\001\n'; r
+m -f /tmp/.aos-p6-__AOS028__-out
+__AOS028__BEGIN
+tmpfs
+__AOS028__RC=0
+__AOS028__END
+systemctl poweroff --no-block
+AOS_BASE> systemctl poweroff --no-block
+[[0;32m  OK  [0m] Removed slice [0;1;39mSlice /system/modprobe[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mMulti-User System[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mLogin Prompts[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mTimer Units[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mDaily Cleanup of Temporary Directories[0m.
+         Stopping [0;1;39mAOS strict base serial console on ttyS0[0m...
+[[0;32m  OK  [0m] Stopped [0;1;39mAOS P6 resolv.conf from systemd-networkd DHCP leases[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mNetwork is Online[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mNetwork[0m.
+         Stopping [0;1;39mNetwork Configuration[0m...
+         Stopping [0;1;39mLoad/Save OS Random Seed[0m...
+[[0;32m  OK  [0m] Stopped [0;1;39mAOS strict base serial console on ttyS0[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mNetwork Configuration[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mBasic System[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mPath Units[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mWatch systemd-networkd DHCP leases for DNS changes[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mDispatch Password Requests to Console Directory Watch[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mForward Password Requests to Wall Directory Watch[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mSlice Units[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mSocket Units[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mSystem Initialization[0m.
+[[0;32m  OK  [0m] Unset automount [0;1;39mArbitrary Executab…ormats File System Automount Point[0m.
+[[0;32m  OK  [0m] Closed [0;1;39mNetwork Service Netlink Socket[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mApply Kernel Variables[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mUpdate is Completed[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mRebuild Dynamic Linker Cache[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mRebuild Journal Catalog[0m.
+         Stopping [0;1;39mRecord System Boot/Shutdown in UTMP[0m...
+[[0;32m  OK  [0m] Stopped [0;1;39mLoad/Save OS Random Seed[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mRecord System Boot/Shutdown in UTMP[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mCreate Volatile Files and Directories[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mLocal File Systems[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mPreparation for Local File Systems[0m.
+         Unmounting [0;1;39mTemporary Directory /tmp[0m...
+[[0;32m  OK  [0m] Stopped [0;1;39mCreate Static Device Nodes in /dev[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mCreate System Users[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mRemount Root and Kernel File Systems[0m.
+[[0;32m  OK  [0m] Stopped [0;1;39mCreate Static Device Nodes in /dev gracefully[0m.
+[[0;32m  OK  [0m] Unmounted [0;1;39mTemporary Directory /tmp[0m.
+[[0;32m  OK  [0m] Stopped target [0;1;39mSwaps[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mSystem Shutdown[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mUnmount All Filesystems[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mLate Shutdown Services[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mSystem Power Off[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mSystem Power Off[0m.
+[   23.173503] systemd-shutdown[1]: Syncing filesystems and block devices.
+[   23.198407] systemd-shutdown[1]: Sending SIGTERM to remaining processes...
+[   23.323347] systemd-journald[105]: Received SIGTERM from PID 1 (systemd-shutdow).
+[   23.377255] systemd-shutdown[1]: Sending SIGKILL to remaining processes...
+[   23.448494] systemd-shutdown[1]: Unmounting file systems.
+[   23.476497] (sd-remount)[293]: Remounting '/' read-only with options ''.
+[   23.506810] EXT4-fs (vda): re-mounted 87cdbdc0-24c3-4a8a-ba42-424ffea7f2f3 ro.
+[   23.518523] systemd-shutdown[1]: All filesystems unmounted.
+[   23.519440] systemd-shutdown[1]: Deactivating swaps.
+[   23.521804] systemd-shutdown[1]: All swaps deactivated.
+[   23.522429] systemd-shutdown[1]: Detaching loop devices.
+[   23.593492] systemd-shutdown[1]: All loop devices detached.
+[   23.594325] systemd-shutdown[1]: Stopping MD devices.
+[   23.596725] systemd-shutdown[1]: All MD devices stopped.
+[   23.597335] systemd-shutdown[1]: Detaching DM devices.
+[   23.599375] systemd-shutdown[1]: All DM devices detached.
+[   23.600154] systemd-shutdown[1]: All filesystems, swaps, loop devices, MD devices and DM devices detached.
+[   23.608989] systemd-shutdown[1]: Syncing filesystems and block devices.
+[   23.614106] systemd-shutdown[1]: Powering off.
+[   23.620850] ACPI: PM: Preparing to enter system sleep state S5
+[   23.623000] reboot: Power down

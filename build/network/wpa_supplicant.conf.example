@@ -1,0 +1,21 @@
+# wpa_supplicant 文本配置模板（不含真实凭据）。
+# 安装到目标机：/etc/wpa_supplicant/wpa_supplicant.conf
+# 首轮接入用 wpa_cli（文本前端）交互式完成，避免依赖图形网络 applet。
+ctrl_interface=DIR=/run/wpa_supplicant GROUP=wheel
+update_config=1
+country=CN
+
+# 交互式示例：
+#   wpa_cli -i wlan0 scan
+#   wpa_cli -i wlan0 scan_results
+#   wpa_cli -i wlan0 add_network
+#   wpa_cli -i wlan0 set_network 0 ssid '"YOUR-SSID"'
+#   wpa_cli -i wlan0 set_network 0 psk '"YOUR-PASSPHRASE"'
+#   wpa_cli -i wlan0 enable_network 0
+#   wpa_cli -i wlan0 status        # 期望 wpa_state=COMPLETED
+
+network={
+    ssid="AOS-TEST"
+    psk="CHANGE-ME"
+    key_mgmt=WPA-PSK
+}

@@ -1,0 +1,81 @@
+# meson setup summary
+Message: Using /usr/sbin/kmod for kmod
+Message: Using /usr/sbin/sulogin for sulogin
+Message: Using /usr/bin/mount for mount
+Message: Using /usr/bin/umount for umount
+Message: Using /usr/sbin/nologin for nologin
+Message: gperf len type is size_t
+Message: default-dnssec cannot be set to yes or allow-downgrade openssl and gcrypt are disabled. Setting default-dnssec to no.
+Message: network/test-acd is a manual test
+Message: network/test-ipv4ll-manual is a manual test
+Message: udev/test-udev-rule-runner is a manual test
+Message: coredump/test-coredump-vacuum is a manual test
+Message: login/test-inhibit is a manual test
+Message: login/test-session-properties is a manual test
+Message: nspawn/test-patch-uid is a manual test
+Message: resolve/test-dnssec-complex is a manual test
+Message: test/test-ask-password-api is a manual test
+Message: test/test-btrfs is a manual test
+Message: test/test-btrfs-physical-offset is a manual test
+Message: test/test-chase-manual is a manual test
+Message: test/test-dlopen is a manual test
+Message: test/test-ipcrm is an unsafe test
+Message: test/test-netlink-manual is a manual test
+Message: test/test-nft-set is a manual test
+Message: test/test-nscd-flush is a manual test
+Message: test/test-watchdog is an unsafe test
+Message: core/test-install is a manual test
+Message: core/test-ns is a manual test
+Message: libsystemd/test-bus-benchmark is a manual test
+Message: libsystemd/test-journal-append is a manual test
+Message: Skipping test-rpm-macros since rpm and/or rpmspec are not available
+Message: Skipping bootctl.1 because ENABLE_BOOTLOADER is false
+Message: Skipping coredump.conf.5 because ENABLE_COREDUMP is false
+Message: Skipping coredumpctl.1 because ENABLE_COREDUMP is false
+Message: Skipping crypttab.5 because HAVE_LIBCRYPTSETUP is false
+Message: Skipping dnssec-trust-anchors.d.5 because ENABLE_RESOLVE is false
+Message: Skipping homectl.1 because ENABLE_HOMED is false
+Message: Skipping homed.conf.5 because ENABLE_HOMED is false
+Message: Skipping hostnamectl.1 because ENABLE_HOSTNAMED is false
+Message: Skipping hwdb.7 because ENABLE_HWDB is false
+Message: Skipping integritytab.5 because HAVE_LIBCRYPTSETUP is false
+Message: Skipping journal-remote.conf.5 because HAVE_MICROHTTPD is false
+Message: Skipping journal-upload.conf.5 because HAVE_MICROHTTPD is false
+Message: Skipping kernel-install.8 because ENABLE_KERNEL_INSTALL is false
+Message: Skipping loader.conf.5 because ENABLE_BOOTLOADER is false
+Message: Skipping localectl.1 because ENABLE_LOCALED is false
+Message: Skipping loginctl.1 because ENABLE_LOGIND is false
+Message: Skipping logind.conf.5 because ENABLE_LOGIND is false
+Message: Skipping machinectl.1 because ENABLE_MACHINED is false
+Message: Skipping networkctl.1 because ENABLE_NETWORKD is false
+Message: Skipping networkd.conf.5 because ENABLE_NETWORKD is false
+Message: Skipping nss-myhostname.8 because ENABLE_NSS_MYHOSTNAME is false
+Message: Skipping nss-mymachines.8 because ENABLE_NSS_MYMACHINES is false
+Message: Skipping nss-resolve.8 because ENABLE_NSS_RESOLVE is false
+Message: Skipping nss-systemd.8 because ENABLE_NSS_SYSTEMD is false
+Message: Skipping oomctl.1 because ENABLE_OOMD is false
+Message: Skipping oomd.conf.5 because ENABLE_OOMD is false
+Message: Skipping org.freedesktop.home1.5 because ENABLE_HOMED is false
+Message: Skipping org.freedesktop.hostname1.5 because ENABLE_HOSTNAMED is false
+Message: Skipping org.freedesktop.import1.5 because ENABLE_IMPORTD is false
+Message: Skipping org.freedesktop.locale1.5 because ENABLE_LOCALED is false
+Message: Skipping org.freedesktop.login1.5 because ENABLE_LOGIND is false
+Message: Skipping org.freedesktop.machine1.5 because ENABLE_MACHINED is false
+Message: Skipping org.freedesktop.network1.5 because ENABLE_NETWORKD is false
+Message: Skipping org.freedesktop.oom1.5 because ENABLE_OOMD is false
+Message: Skipping org.freedesktop.portable1.5 because ENABLE_PORTABLED is false
+Message: Skipping org.freedesktop.resolve1.5 because ENABLE_RESOLVE is false
+Message: Skipping org.freedesktop.timedate1.5 because ENABLE_TIMEDATED is false
+Message: Skipping pam_systemd.8 because HAVE_PAM is false
+Message: Skipping pam_systemd_home.8 because ENABLE_PAM_HOME is false
+Message: Skipping pam_systemd_loadkey.8 because HAVE_PAM is false
+Message: Skipping portablectl.1 because ENABLE_PORTABLED is false
+Message: Skipping pstore.conf.5 because ENABLE_PSTORE is false
+Message: Skipping repart.d.5 because ENABLE_REPART is false
+Message: Skipping resolvectl.1 because ENABLE_RESOLVE is false
+Message: Skipping resolved.conf.5 because ENABLE_RESOLVE is false
+Message: Skipping sd-login.3 because HAVE_PAM is false
+Message: Skipping sd_get_seats.3 because HAVE_PAM is false
+Message: Skipping sd_login_monitor_new.3 because HAVE_PAM is false
+Message: Skipping sd_pid_get_owner_uid.3 because HAVE_PAM is false
+Message: Skipping sd_seat_get_active.3 because HAVE_PAM is false

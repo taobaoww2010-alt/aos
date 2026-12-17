@@ -1,0 +1,28 @@
+# AOS P6 meson cross file — identical to P5's meson-cross3.txt except that the
+# sysroot is the P6 copy (/glibc-lab/sysroot-p6).  The P5 sysroot and all P5
+# images remain untouched.  pkg-config is a host *build tool* whose search
+# path is locked to the P6 sysroot; none of its own libraries are shipped.
+[binaries]
+c = '/glibc-lab/cross2/bin/x86_64-unknown-linux-gnu-gcc'
+cpp = '/glibc-lab/cross2/bin/x86_64-unknown-linux-gnu-g++'
+ar = '/glibc-lab/cross2/bin/x86_64-unknown-linux-gnu-ar'
+strip = '/glibc-lab/cross2/bin/x86_64-unknown-linux-gnu-strip'
+ld = '/glibc-lab/cross2/bin/x86_64-unknown-linux-gnu-ld'
+pkgconfig = '/usr/bin/pkg-config'
+
+[built-in options]
+c_args = ['--sysroot=/glibc-lab/sysroot-p6', '-I/glibc-lab/sysroot-p6/usr/include']
+c_link_args = ['--sysroot=/glibc-lab/sysroot-p6', '-Wl,-rpath-link,/glibc-lab/sysroot-p6/usr/lib']
+cpp_args = ['--sysroot=/glibc-lab/sysroot-p6', '-I/glibc-lab/sysroot-p6/usr/include']
+cpp_link_args = ['--sysroot=/glibc-lab/sysroot-p6', '-Wl,-rpath-link,/glibc-lab/sysroot-p6/usr/lib']
+
+[properties]
+sys_root = '/glibc-lab/sysroot-p6'
+pkg_config_libdir = ['/glibc-lab/sysroot-p6/usr/lib/pkgconfig', '/glibc-lab/sysroot-p6/usr/share/pkgconfig']
+skip_sanity_check = true
+
+[host_machine]
+system = 'linux'
+cpu_family = 'x86_64'
+cpu = 'x86_64'
+endian = 'little'

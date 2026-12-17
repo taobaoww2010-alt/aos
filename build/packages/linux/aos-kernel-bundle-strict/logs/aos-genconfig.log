@@ -1,0 +1,49 @@
+[1/3] make defconfig
+[2/3] merge config.min
+Using .config as base
+Merging /home/ubuntu/kernel-build/pkg/config.min
+Value of CONFIG_MAC80211 is redefined by fragment /home/ubuntu/kernel-build/pkg/config.min:
+Previous value: CONFIG_MAC80211=y
+New value: CONFIG_MAC80211=m
+
+Value of CONFIG_IWLWIFI is redefined by fragment /home/ubuntu/kernel-build/pkg/config.min:
+Previous value: # CONFIG_IWLWIFI is not set
+New value: CONFIG_IWLWIFI=m
+
+Value of CONFIG_IKCONFIG is redefined by fragment /home/ubuntu/kernel-build/pkg/config.min:
+Previous value: # CONFIG_IKCONFIG is not set
+New value: CONFIG_IKCONFIG=y
+
+Value of CONFIG_DRM is redefined by fragment /home/ubuntu/kernel-build/pkg/config.min:
+Previous value: CONFIG_DRM=y
+New value: CONFIG_DRM=m
+
+Value of CONFIG_DRM_I915 is redefined by fragment /home/ubuntu/kernel-build/pkg/config.min:
+Previous value: CONFIG_DRM_I915=y
+New value: CONFIG_DRM_I915=m
+
+Value of CONFIG_BLK_DEV_NVME is redefined by fragment /home/ubuntu/kernel-build/pkg/config.min:
+Previous value: # CONFIG_BLK_DEV_NVME is not set
+New value: CONFIG_BLK_DEV_NVME=y
+
+Value of CONFIG_BTRFS_FS is redefined by fragment /home/ubuntu/kernel-build/pkg/config.min:
+Previous value: # CONFIG_BTRFS_FS is not set
+New value: CONFIG_BTRFS_FS=y
+
+Value of CONFIG_OVERLAY_FS is redefined by fragment /home/ubuntu/kernel-build/pkg/config.min:
+Previous value: # CONFIG_OVERLAY_FS is not set
+New value: CONFIG_OVERLAY_FS=y
+
+Value of CONFIG_FS_VERITY is redefined by fragment /home/ubuntu/kernel-build/pkg/config.min:
+Previous value: # CONFIG_FS_VERITY is not set
+New value: CONFIG_FS_VERITY=y
+
+Value of CONFIG_EROFS_FS is redefined by fragment /home/ubuntu/kernel-build/pkg/config.min:
+Previous value: # CONFIG_EROFS_FS is not set
+New value: CONFIG_EROFS_FS=y
+
+#
+# merged configuration written to .config (needs make)
+#
+[3/3] make olddefconfig
+已生成 ./.config（1789 个 CONFIG_ 行）

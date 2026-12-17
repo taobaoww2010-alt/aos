@@ -1,0 +1,176 @@
+{
+  "run": 2,
+  "started_utc": "2026-12-16T12:32:46.239517+00:00",
+  "passed": true,
+  "gates": [
+    {
+      "gate": "L1",
+      "name": "agetty password prompt",
+      "passed": true,
+      "expected": "login: prompt",
+      "actual": "found",
+      "output": "\r\n[\u001b[0;32m  OK  \u001b[0m] Started \u001b[0;1;39mAOS P7 portable agent core (ABI 1)\u001b[0m.\r\r\r\n         Starting \u001b[0;1;39mAOS P6 resolv.conf from systemd-networkd DHCP leases\u001b[0m...\r\r\r\n[\u001b[0;32m  OK  \u001b[0m] Finished \u001b[0;1;39mAOS P6 resolv.conf from systemd-networkd DHCP leases\u001b[0m.\r\r\r\n[\u001b[0;32m  OK  \u001b[0m] Reached target \u001b[0;1;39mMulti-User System\u001b[0m.\r\r\r\n         Starting \u001b[0;1;39mRecord Runlevel Change in UTMP\u001b[0m...\r\r\r\n[\u001b[0;32m  OK  \u001b[0m] Finished \u001b[0;1;39mRecord Runlevel Change in UTMP\u001b[0m.\r\r\r\n\r\r\r\nAOS P5 strict base (systemd 255.7 / Linux 6.18.67)\r\r\nKernel 6.18.67 on an x86_64 (ttyS0)\r\r\n\r\r\naos-base login: "
+    },
+    {
+      "gate": "L1",
+      "name": "no autologin bypass",
+      "passed": true,
+      "expected": "no automatic login",
+      "actual": "none",
+      "output": ""
+    },
+    {
+      "gate": "L2",
+      "name": "login asks for password",
+      "passed": true,
+      "expected": "Password: prompt",
+      "actual": "found",
+      "output": ""
+    },
+    {
+      "gate": "L3",
+      "name": "id -un after password login",
+      "passed": true,
+      "expected": "aostest",
+      "actual": "aostest",
+      "output": "aostest"
+    },
+    {
+      "gate": "L4",
+      "name": "aos-core runtime socket present",
+      "passed": true,
+      "expected": "SOCKET_OK",
+      "actual": "SOCKET_OK",
+      "output": "SOCKET_OK"
+    },
+    {
+      "gate": "L4",
+      "name": "systemctl D-Bus limitation",
+      "passed": true,
+      "expected": "recorded",
+      "actual": "systemctl is-active unavailable to non-root: systemd built with -Ddbus=disabled; unit activity verified via listen socket + live protocol ping",
+      "output": ""
+    },
+    {
+      "gate": "L5",
+      "name": "aos-core protocol ping",
+      "passed": true,
+      "expected": "Event|Pong",
+      "actual": "PING_PASS Event|Pong",
+      "output": "PING_PASS Event|Pong"
+    },
+    {
+      "gate": "L6",
+      "name": "agetty re-prompts after aostest exit",
+      "passed": true,
+      "expected": "login: prompt",
+      "actual": "found",
+      "output": ""
+    },
+    {
+      "gate": "L6",
+      "name": "root session identity",
+      "passed": true,
+      "expected": "root",
+      "actual": "root",
+      "output": "root"
+    },
+    {
+      "gate": "L6",
+      "name": "QEMU exit status after root poweroff",
+      "passed": true,
+      "expected": "0",
+      "actual": "0",
+      "output": ""
+    },
+    {
+      "gate": "L6",
+      "name": "shutdown reached shutdown.target",
+      "passed": true,
+      "expected": "Reached target System Shutdown.",
+      "actual": "found",
+      "output": ""
+    },
+    {
+      "gate": "L6",
+      "name": "shutdown reached final.target",
+      "passed": true,
+      "expected": "Reached target Late Shutdown Services.",
+      "actual": "found",
+      "output": ""
+    },
+    {
+      "gate": "L6",
+      "name": "shutdown reached systemd-poweroff.service",
+      "passed": true,
+      "expected": "Finished System Power Off.",
+      "actual": "found",
+      "output": ""
+    },
+    {
+      "gate": "L6",
+      "name": "shutdown reached poweroff.target",
+      "passed": true,
+      "expected": "Reached target System Power Off.",
+      "actual": "found",
+      "output": ""
+    },
+    {
+      "gate": "L6",
+      "name": "shutdown reached systemd-shutdown sync",
+      "passed": true,
+      "expected": "systemd-shutdown[1]: Syncing filesystems and block devices.",
+      "actual": "found",
+      "output": ""
+    },
+    {
+      "gate": "L6",
+      "name": "shutdown reached systemd-shutdown unmount",
+      "passed": true,
+      "expected": "systemd-shutdown[1]: Unmounting file systems.",
+      "actual": "found",
+      "output": ""
+    },
+    {
+      "gate": "L6",
+      "name": "shutdown reached systemd-shutdown all unmounted",
+      "passed": true,
+      "expected": "systemd-shutdown[1]: All filesystems unmounted.",
+      "actual": "found",
+      "output": ""
+    },
+    {
+      "gate": "L6",
+      "name": "shutdown reached systemd-shutdown powering off",
+      "passed": true,
+      "expected": "systemd-shutdown[1]: Powering off.",
+      "actual": "found",
+      "output": ""
+    },
+    {
+      "gate": "L6",
+      "name": "shutdown reached kernel power down",
+      "passed": true,
+      "expected": "reboot: Power down",
+      "actual": "found",
+      "output": ""
+    },
+    {
+      "gate": "L6",
+      "name": "shutdown stages are ordered",
+      "passed": true,
+      "expected": "monotonically increasing offsets",
+      "actual": "[41807, 41903, 41954, 41993, 42044, 42368, 42593, 43337, 43509]",
+      "output": ""
+    },
+    {
+      "gate": "L6",
+      "name": "no forced poweroff was used",
+      "passed": true,
+      "expected": "no force",
+      "actual": "none",
+      "output": ""
+    }
+  ],
+  "serial_log": "/home/ubuntu/aos/build/agent-core/evidence/2026-12-16/qa-independent/run-02.serial.log"
+}

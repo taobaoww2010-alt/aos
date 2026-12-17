@@ -1,0 +1,682 @@
+===== BUILD START 2026-12-14T03:42:29Z =====
+  HOSTCC  scripts/basic/fixdep
+  HOSTCC  scripts/basic/split-include
+  HOSTCC  scripts/basic/docproc
+  HOSTCC  scripts/kconfig/conf.o
+  HOSTCC  scripts/kconfig/kxgettext.o
+  HOSTCC  scripts/kconfig/mconf.o
+  HOSTCC  scripts/kconfig/zconf.tab.o
+  HOSTLD  scripts/kconfig/conf
+scripts/kconfig/conf -s Config.in
+#
+# using defaults found in .config
+#
+  SPLIT   include/autoconf.h -> include/config/*
+  GEN     include/bbconfigopts.h
+  GEN     include/common_bufsiz.h
+  GEN     include/embedded_scripts.h
+  HOSTCC  applets/usage
+  HOSTCC  applets/applet_tables
+applets/usage.c: In function ‘main’:
+applets/usage.c:52:17: warning: ignoring return value of ‘write’ declared with attribute ‘warn_unused_result’ [-Wunused-result]
+   52 |                 write(STDOUT_FILENO, usage_array[i].usage, strlen(usage_array[i].usage) + 1);
+      |                 ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  GEN     include/usage_compressed.h
+  GEN     include/applet_tables.h include/NUM_APPLETS.h
+  GEN     include/applet_tables.h include/NUM_APPLETS.h
+  HOSTCC  applets/usage_pod
+  CC      applets/applets.o
+  LD      applets/built-in.o
+  DOC     busybox.pod
+  DOC     BusyBox.txt
+  DOC     busybox.1
+  DOC     BusyBox.html
+  LD      archival/built-in.o
+  CC      archival/bbunzip.o
+  CC      archival/bzip2.o
+  CC      archival/cpio.o
+  CC      archival/chksum_and_xwrite_tar_header.o
+  CC      archival/dpkg.o
+  LD      archival/libarchive/built-in.o
+  CC      archival/libarchive/common.o
+  CC      archival/libarchive/data_align.o
+  LD      console-tools/built-in.o
+  CC      console-tools/chvt.o
+  LD      coreutils/built-in.o
+  CC      coreutils/basename.o
+  CC      console-tools/clear.o
+  CC      archival/libarchive/data_extract_all.o
+  CC      console-tools/deallocvt.o
+  CC      archival/dpkg_deb.o
+  CC      archival/gzip.o
+  CC      coreutils/cat.o
+  CC      console-tools/dumpkmap.o
+  CC      console-tools/fgconsole.o
+  CC      archival/libarchive/data_extract_to_command.o
+  CC      archival/lzop.o
+  CC      coreutils/chgrp.o
+  CC      console-tools/kbd_mode.o
+  CC      console-tools/loadfont.o
+  CC      archival/libarchive/data_extract_to_stdout.o
+  CC      coreutils/chmod.o
+  CC      archival/libarchive/data_skip.o
+  CC      archival/libarchive/decompress_bunzip2.o
+  CC      coreutils/chown.o
+  CC      console-tools/loadkmap.o
+  CC      archival/libarchive/decompress_gunzip.o
+  CC      archival/rpm.o
+  CC      archival/tar.o
+  CC      archival/unzip.o
+  CC      coreutils/chroot.o
+  CC      console-tools/openvt.o
+  CC      console-tools/reset.o
+  CC      coreutils/cksum.o
+  CC      coreutils/comm.o
+  CC      archival/libarchive/decompress_unlzma.o
+  CC      console-tools/resize.o
+  CC      console-tools/setconsole.o
+  CC      console-tools/setkeycodes.o
+  AR      archival/lib.a
+  LD      coreutils/libcoreutils/built-in.o
+  CC      coreutils/libcoreutils/cp_mv_stat.o
+  CC      coreutils/cp.o
+  CC      coreutils/libcoreutils/getopt_mk_fifo_nod.o
+  CC      archival/libarchive/decompress_unxz.o
+  CC      console-tools/setlogcons.o
+  CC      console-tools/showkey.o
+  CC      archival/libarchive/filter_accept_all.o
+  CC      archival/libarchive/filter_accept_list.o
+  CC      archival/libarchive/filter_accept_list_reassign.o
+  AR      coreutils/libcoreutils/lib.a
+  LD      debianutils/built-in.o
+  CC      coreutils/cut.o
+  CC      coreutils/date.o
+  CC      debianutils/pipe_progress.o
+  AR      console-tools/lib.a
+  CC      archival/libarchive/filter_accept_reject_list.o
+  LD      klibc-utils/built-in.o
+  CC      klibc-utils/resume.o
+  CC      archival/libarchive/find_list_entry.o
+  CC      archival/libarchive/get_header_ar.o
+  CC      debianutils/run_parts.o
+  CC      coreutils/dd.o
+  CC      archival/libarchive/get_header_cpio.o
+  AR      klibc-utils/lib.a
+  LD      e2fsprogs/built-in.o
+  CC      e2fsprogs/chattr.o
+  CC      archival/libarchive/get_header_tar.o
+  CC      coreutils/df.o
+  CC      archival/libarchive/get_header_tar_bz2.o
+  CC      debianutils/start_stop_daemon.o
+  CC      archival/libarchive/get_header_tar_gz.o
+  CC      archival/libarchive/get_header_tar_lzma.o
+  CC      archival/libarchive/get_header_tar_xz.o
+  CC      e2fsprogs/e2fs_lib.o
+  CC      coreutils/dirname.o
+  CC      archival/libarchive/header_list.o
+  CC      coreutils/dos2unix.o
+  CC      archival/libarchive/header_skip.o
+  CC      archival/libarchive/header_verbose_list.o
+  CC      archival/libarchive/init_handle.o
+  CC      e2fsprogs/fsck.o
+  CC      debianutils/which.o
+  CC      coreutils/du.o
+  CC      archival/libarchive/lzo1x_1.o
+  CC      coreutils/echo.o
+  CC      archival/libarchive/lzo1x_1o.o
+  CC      archival/libarchive/lzo1x_d.o
+  CC      archival/libarchive/open_transformer.o
+  AR      debianutils/lib.a
+  CC      archival/libarchive/seek_by_jump.o
+  CC      coreutils/env.o
+  CC      coreutils/expand.o
+  CC      archival/libarchive/seek_by_read.o
+  CC      archival/libarchive/unpack_ar_archive.o
+  CC      archival/libarchive/unsafe_prefix.o
+  CC      archival/libarchive/unsafe_symlink_target.o
+  CC      coreutils/expr.o
+  CC      coreutils/factor.o
+  CC      e2fsprogs/lsattr.o
+  CC      coreutils/false.o
+  CC      coreutils/fold.o
+  CC      coreutils/head.o
+  CC      coreutils/hostid.o
+  AR      archival/libarchive/lib.a
+  LD      editors/built-in.o
+  CC      editors/awk.o
+  AR      e2fsprogs/lib.a
+  LD      findutils/built-in.o
+  CC      findutils/find.o
+  CC      coreutils/id.o
+  CC      coreutils/install.o
+  CC      coreutils/link.o
+  CC      coreutils/ln.o
+  CC      coreutils/logname.o
+  CC      coreutils/ls.o
+  CC      coreutils/md5_sha1_sum.o
+  LD      init/built-in.o
+  CC      init/bootchartd.o
+  CC      findutils/grep.o
+  CC      coreutils/mkdir.o
+  CC      coreutils/mkfifo.o
+  CC      init/halt.o
+  CC      coreutils/mknod.o
+  LD      libbb/built-in.o
+  CC      libbb/appletlib.o
+  CC      editors/cmp.o
+  CC      findutils/xargs.o
+  CC      coreutils/mktemp.o
+  CC      coreutils/mv.o
+  CC      coreutils/nice.o
+  CC      init/init.o
+  CC      editors/diff.o
+  CC      coreutils/nl.o
+  CC      coreutils/nohup.o
+  CC      coreutils/nproc.o
+  AR      findutils/lib.a
+  LD      libpwdgrp/built-in.o
+  CC      libpwdgrp/pwd_grp.o
+  CC      libbb/ask_confirmation.o
+  CC      coreutils/od.o
+  LD      loginutils/built-in.o
+  CC      loginutils/add-remove-shell.o
+  LD      mailutils/built-in.o
+  CC      mailutils/mail.o
+  AR      init/lib.a
+  CC      libpwdgrp/uidgid_get.o
+  CC      libbb/auto_string.o
+  CC      loginutils/addgroup.o
+  CC      mailutils/makemime.o
+  CC      mailutils/popmaildir.o
+  AR      libpwdgrp/lib.a
+  CC      libbb/bb_askpass.o
+  LD      miscutils/built-in.o
+  CC      miscutils/adjtimex.o
+  CC      loginutils/adduser.o
+  CC      miscutils/ascii.o
+  CC      libbb/bb_bswap_64.o
+  CC      miscutils/bc.o
+  CC      editors/ed.o
+  CC      mailutils/reformime.o
+  CC      coreutils/paste.o
+  CC      loginutils/chpasswd.o
+  CC      miscutils/beep.o
+  CC      libbb/bb_cat.o
+  CC      editors/patch.o
+  CC      mailutils/sendmail.o
+  CC      coreutils/printenv.o
+  CC      loginutils/cryptpw.o
+  CC      libbb/bb_do_delay.o
+  CC      miscutils/chat.o
+  CC      coreutils/printf.o
+  CC      loginutils/deluser.o
+  CC      libbb/bb_getgroups.o
+  CC      editors/sed.o
+  CC      editors/vi.o
+  AR      mailutils/lib.a
+  LD      modutils/built-in.o
+  CC      modutils/modinfo.o
+  CC      miscutils/conspy.o
+  CC      libbb/bb_getsockname.o
+  CC      loginutils/getty.o
+  CC      coreutils/pwd.o
+  CC      modutils/modprobe-small.o
+  CC      libbb/bb_pwd.o
+  CC      coreutils/readlink.o
+  CC      loginutils/login.o
+  CC      coreutils/realpath.o
+  CC      libbb/bb_qsort.o
+  CC      coreutils/rm.o
+  CC      modutils/modutils.o
+  CC      coreutils/rmdir.o
+  CC      coreutils/seq.o
+  CC      libbb/bb_strtonum.o
+  CC      coreutils/shred.o
+modutils/modutils.c: In function 'filename2modname':
+modutils/modutils.c:115:1: warning: function may return address of local variable [-Wreturn-local-addr]
+  115 | }
+      | ^
+modutils/modutils.c:94:14: note: declared here
+   94 |         char local_modname[MODULE_NAME_LEN];
+      |              ^~~~~~~~~~~~~
+  CC      coreutils/shuf.o
+  CC      loginutils/passwd.o
+  AR      modutils/lib.a
+  LD      networking/built-in.o
+  CC      networking/arp.o
+  CC      coreutils/sleep.o
+  CC      coreutils/sort.o
+  CC      libbb/capability.o
+  CC      coreutils/split.o
+  CC      loginutils/su.o
+  CC      coreutils/stat.o
+  CC      libbb/change_identity.o
+  CC      networking/arping.o
+  CC      loginutils/sulogin.o
+  CC      loginutils/vlock.o
+  CC      libbb/chomp.o
+  LD      networking/libiproute/built-in.o
+  CC      networking/libiproute/ip_parse_common_args.o
+  CC      networking/libiproute/ipaddress.o
+  CC      coreutils/stty.o
+  AR      loginutils/lib.a
+  LD      networking/udhcp/built-in.o
+  CC      networking/udhcp/arpping.o
+  CC      networking/brctl.o
+  CC      libbb/common_bufsiz.o
+  CC      miscutils/crond.o
+  CC      libbb/compare_string_array.o
+  CC      networking/udhcp/common.o
+  CC      networking/libiproute/iplink.o
+  AR      editors/lib.a
+  LD      printutils/built-in.o
+  CC      printutils/lpd.o
+  CC      networking/dnsd.o
+  CC      libbb/concat_path_file.o
+  CC      printutils/lpr.o
+  CC      coreutils/sum.o
+  CC      miscutils/crontab.o
+  CC      networking/udhcp/d6_dhcpc.o
+  CC      libbb/concat_subpath_file.o
+  CC      coreutils/sync.o
+  CC      networking/libiproute/ipneigh.o
+  CC      networking/ether-wake.o
+  CC      coreutils/tac.o
+  AR      printutils/lib.a
+  LD      procps/built-in.o
+  CC      procps/free.o
+  CC      libbb/const_hack.o
+  CC      miscutils/devmem.o
+  CC      procps/fuser.o
+  CC      networking/ftpd.o
+  CC      coreutils/tail.o
+  CC      libbb/copy_file.o
+  CC      networking/libiproute/iproute.o
+  CC      coreutils/tee.o
+  CC      miscutils/fbsplash.o
+  CC      procps/iostat.o
+  CC      coreutils/test.o
+  CC      networking/udhcp/d6_packet.o
+  CC      libbb/copyfd.o
+  CC      coreutils/test_ptr_hack.o
+  CC      coreutils/timeout.o
+  CC      miscutils/hdparm.o
+  CC      networking/udhcp/d6_socket.o
+  CC      procps/kill.o
+  CC      libbb/correct_password.o
+  CC      networking/libiproute/iprule.o
+  CC      coreutils/touch.o
+  CC      networking/ftpgetput.o
+  CC      networking/udhcp/dhcpc.o
+  CC      procps/lsof.o
+  CC      libbb/crc32.o
+  CC      coreutils/tr.o
+  CC      coreutils/true.o
+  CC      networking/libiproute/iptunnel.o
+  CC      procps/mpstat.o
+  CC      libbb/default_error_retval.o
+  CC      coreutils/truncate.o
+  CC      networking/hostname.o
+  CC      coreutils/tsort.o
+  CC      libbb/device_open.o
+  CC      networking/libiproute/libnetlink.o
+  CC      networking/httpd.o
+  CC      coreutils/tty.o
+  CC      libbb/dump.o
+  CC      coreutils/uname.o
+  CC      networking/udhcp/dhcpd.o
+  CC      coreutils/uniq.o
+  CC      procps/nmeter.o
+  CC      miscutils/hexedit.o
+  CC      networking/libiproute/ll_addr.o
+  CC      networking/ifconfig.o
+  CC      coreutils/unlink.o
+  CC      networking/libiproute/ll_map.o
+  CC      libbb/duration.o
+  CC      networking/ifenslave.o
+  CC      coreutils/usleep.o
+  CC      miscutils/i2c_tools.o
+  CC      networking/udhcp/dhcprelay.o
+  CC      networking/libiproute/ll_proto.o
+  CC      libbb/endofname.o
+  CC      procps/pgrep.o
+  CC      coreutils/uudecode.o
+  CC      coreutils/uuencode.o
+miscutils/i2c_tools.c: In function 'list_i2c_busses_and_exit':
+miscutils/i2c_tools.c:1152:46: warning: '%s' directive output may be truncated writing up to 255 bytes into a region of size 236 [-Wformat-truncation=]
+ 1152 |                 snprintf(path, NAME_MAX, "%s/%s/name",
+      |                                              ^~
+miscutils/i2c_tools.c:1152:17: note: 'snprintf' output between 25 and 280 bytes into a destination of size 255
+ 1152 |                 snprintf(path, NAME_MAX, "%s/%s/name",
+      |                 ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 1153 |                          i2cdev_path, de->d_name);
+      |                          ~~~~~~~~~~~~~~~~~~~~~~~~
+miscutils/i2c_tools.c:1157:38: warning: '%s' directive output may be truncated writing up to 255 bytes into a region of size 236 [-Wformat-truncation=]
+ 1157 |                                  "%s/%s/device/name",
+      |                                      ^~
+miscutils/i2c_tools.c:1156:25: note: 'snprintf' output between 32 and 287 bytes into a destination of size 255
+ 1156 |                         snprintf(path, NAME_MAX,
+      |                         ^~~~~~~~~~~~~~~~~~~~~~~~
+ 1157 |                                  "%s/%s/device/name",
+      |                                  ~~~~~~~~~~~~~~~~~~~~
+ 1158 |                                  i2cdev_path, de->d_name);
+      |                                  ~~~~~~~~~~~~~~~~~~~~~~~~
+miscutils/i2c_tools.c:1165:38: warning: '%s' directive output may be truncated writing up to 255 bytes into a region of size 236 [-Wformat-truncation=]
+ 1165 |                                  "%s/%s/device/name",
+      |                                      ^~
+miscutils/i2c_tools.c:1164:25: note: 'snprintf' output between 32 and 287 bytes into a destination of size 255
+ 1164 |                         snprintf(path, NAME_MAX,
+      |                         ^~~~~~~~~~~~~~~~~~~~~~~~
+ 1165 |                                  "%s/%s/device/name",
+      |                                  ~~~~~~~~~~~~~~~~~~~~
+ 1166 |                                  i2cdev_path, de->d_name);
+      |                                  ~~~~~~~~~~~~~~~~~~~~~~~~
+miscutils/i2c_tools.c:1177:54: warning: '%s' directive output may be truncated writing up to 255 bytes into a region of size 236 [-Wformat-truncation=]
+ 1177 |                                                  "%s/%s/device/%s/name",
+      |                                                      ^~
+miscutils/i2c_tools.c:1176:41: note: 'snprintf' output between 33 and 543 bytes into a destination of size 255
+ 1176 |                                         snprintf(path, NAME_MAX,
+      |                                         ^~~~~~~~~~~~~~~~~~~~~~~~
+ 1177 |                                                  "%s/%s/device/%s/name",
+      |                                                  ~~~~~~~~~~~~~~~~~~~~~~~
+ 1178 |                                                  i2cdev_path, de->d_name,
+      |                                                  ~~~~~~~~~~~~~~~~~~~~~~~~
+ 1179 |                                                  subde->d_name);
+      |                                                  ~~~~~~~~~~~~~~
+  CC      networking/libiproute/ll_types.o
+  CC      networking/udhcp/domain_codec.o
+  CC      libbb/executable.o
+  CC      libbb/fclose_nonstdin.o
+  CC      procps/pidof.o
+  CC      coreutils/wc.o
+  CC      networking/libiproute/rt_names.o
+  CC      libbb/fflush_stdout_and_exit.o
+  CC      networking/udhcp/dumpleases.o
+  CC      libbb/fgets_str.o
+  CC      procps/pmap.o
+  CC      coreutils/who.o
+  CC      networking/ifplugd.o
+  CC      libbb/find_mount_point.o
+  CC      networking/udhcp/packet.o
+  CC      libbb/find_pid_by_name.o
+  CC      networking/udhcp/signalpipe.o
+  CC      procps/powertop.o
+  CC      libbb/find_root_device.o
+  CC      coreutils/whoami.o
+  CC      networking/libiproute/rtm_map.o
+  CC      networking/udhcp/socket.o
+  CC      miscutils/less.o
+  CC      coreutils/yes.o
+  CC      miscutils/lsscsi.o
+  CC      networking/libiproute/utils.o
+  CC      libbb/full_write.o
+  AR      networking/udhcp/lib.a
+  LD      runit/built-in.o
+  CC      runit/chpst.o
+procps/powertop.c: In function 'read_cstate_counts':
+procps/powertop.c:181:34: warning: '%s' directive writing up to 255 bytes into a region of size 171 [-Wformat-overflow=]
+  181 |                 sprintf(buf, "%s/%s/power", "/proc/acpi/processor", d->d_name);
+      |                                  ^~
+procps/powertop.c:181:17: note: 'sprintf' output between 28 and 283 bytes into a destination of size 192
+  181 |                 sprintf(buf, "%s/%s/power", "/proc/acpi/processor", d->d_name);
+      |                 ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  CC      networking/ifupdown.o
+  AR      coreutils/lib.a
+  CC      networking/inetd.o
+  CC      miscutils/makedevs.o
+  CC      libbb/get_console.o
+  CC      procps/ps.o
+  CC      runit/runsv.o
+  AR      networking/libiproute/lib.a
+  LD      selinux/built-in.o
+  AR      selinux/lib.a
+  LD      shell/built-in.o
+  CC      shell/ash.o
+  CC      libbb/get_cpu_count.o
+  CC      shell/ash_ptr_hack.o
+  CC      miscutils/man.o
+  CC      procps/pstree.o
+  CC      libbb/get_last_path_component.o
+  CC      runit/runsvdir.o
+  CC      miscutils/microcom.o
+  CC      libbb/get_line_from_file.o
+  CC      networking/interface.o
+  CC      networking/ip.o
+  CC      procps/pwdx.o
+  CC      libbb/get_shell_name.o
+  CC      miscutils/mt.o
+  CC      networking/ipcalc.o
+  CC      runit/sv.o
+  CC      miscutils/nandwrite.o
+  CC      procps/smemcap.o
+  CC      libbb/get_volsize.o
+  CC      miscutils/partprobe.o
+miscutils/nandwrite.c:52:10: fatal error: mtd/mtd-user.h: No such file or directory
+   52 | #include <mtd/mtd-user.h>
+      |          ^~~~~~~~~~~~~~~~
+compilation terminated.
+make[1]: *** [scripts/Makefile.build:197: miscutils/nandwrite.o] Error 1
+make[1]: *** Waiting for unfinished jobs....
+  CC      libbb/getopt32.o
+  CC      networking/isrv.o
+  CC      procps/sysctl.o
+  CC      networking/isrv_identd.o
+  CC      libbb/getopt_allopts.o
+make: *** [Makefile:744: miscutils] Error 2
+make: *** Waiting for unfinished jobs....
+  CC      libbb/getpty.o
+  CC      runit/svlogd.o
+  CC      networking/nameif.o
+  CC      libbb/hash_md5_sha.o
+  AS      libbb/hash_md5_sha256_x86-32_shaNI.o
+  CC      procps/top.o
+  AS      libbb/hash_md5_sha256_x86-64_shaNI.o
+  AS      libbb/hash_md5_sha_x86-32_shaNI.o
+  AS      libbb/hash_md5_sha_x86-64.o
+  AS      libbb/hash_md5_sha_x86-64_shaNI.o
+  CC      libbb/herror_msg.o
+  CC      libbb/human_readable.o
+  CC      networking/nbd-client.o
+  CC      networking/nc.o
+  CC      libbb/in_ether.o
+  CC      libbb/inet_cksum.o
+  CC      networking/netstat.o
+  CC      libbb/inet_common.o
+  CC      libbb/inode_hash.o
+  CC      libbb/isdirectory.o
+  AR      runit/lib.a
+  CC      libbb/isqrt.o
+  CC      networking/nslookup.o
+  CC      procps/uptime.o
+  CC      libbb/iterate_on_dir.o
+  CC      libbb/kernel_version.o
+  CC      libbb/last_char_is.o
+  CC      networking/ntpd.o
+  CC      libbb/lineedit.o
+  CC      libbb/lineedit_ptr_hack.o
+  CC      procps/watch.o
+  CC      libbb/llist.o
+  CC      libbb/logenv.o
+  CC      libbb/login.o
+  CC      networking/parse_pasv_epsv.o
+  AR      procps/lib.a
+  CC      libbb/loop.o
+  CC      libbb/make_directory.o
+  CC      libbb/makedev.o
+  CC      libbb/match_fstype.o
+  CC      libbb/messages.o
+  CC      networking/ping.o
+  CC      libbb/missing_syscalls.o
+  CC      libbb/mode_string.o
+  CC      libbb/nuke_str.o
+  CC      libbb/obscure.o
+  CC      libbb/parse_config.o
+  CC      libbb/parse_mode.o
+  CC      libbb/percent_decode.o
+  CC      libbb/perror_msg.o
+  CC      networking/pscan.o
+  CC      libbb/perror_nomsg.o
+  CC      networking/route.o
+  CC      libbb/perror_nomsg_and_die.o
+  CC      libbb/pidfile.o
+  CC      networking/slattach.o
+  CC      libbb/platform.o
+  CC      libbb/print_flags.o
+  CC      libbb/print_numbered_lines.o
+  CC      networking/ssl_client.o
+  CC      libbb/printable.o
+  CC      libbb/printable_string.o
+  CC      libbb/process_escape_sequence.o
+  CC      networking/tc.o
+  CC      libbb/procps.o
+  CC      networking/tcpudp.o
+  CC      networking/tcpudp_perhost.o
+  CC      libbb/progress.o
+  CC      libbb/ptr_to_globals.o
+  CC      libbb/pw_encrypt.o
+  CC      libbb/read.o
+networking/tc.c: In function 'cbq_print_opt':
+networking/tc.c:236:27: error: 'TCA_CBQ_MAX' undeclared (first use in this function); did you mean 'TCA_CBS_MAX'?
+  236 |         struct rtattr *tb[TCA_CBQ_MAX+1];
+      |                           ^~~~~~~~~~~
+      |                           TCA_CBS_MAX
+networking/tc.c:236:27: note: each undeclared identifier is reported only once for each function it appears in
+networking/tc.c:249:16: error: 'TCA_CBQ_RATE' undeclared (first use in this function); did you mean 'TCA_TBF_RATE64'?
+  249 |         if (tb[TCA_CBQ_RATE]) {
+      |                ^~~~~~~~~~~~
+      |                TCA_TBF_RATE64
+networking/tc.c:255:16: error: 'TCA_CBQ_LSSOPT' undeclared (first use in this function)
+  255 |         if (tb[TCA_CBQ_LSSOPT]) {
+      |                ^~~~~~~~~~~~~~
+networking/tc.c:256:61: error: invalid application of 'sizeof' to incomplete type 'struct tc_cbq_lssopt'
+  256 |                 if (RTA_PAYLOAD(tb[TCA_CBQ_LSSOPT]) < sizeof(*lss))
+      |                                                             ^
+networking/tc.c:261:16: error: 'TCA_CBQ_WRROPT' undeclared (first use in this function)
+  261 |         if (tb[TCA_CBQ_WRROPT]) {
+      |                ^~~~~~~~~~~~~~
+networking/tc.c:262:61: error: invalid application of 'sizeof' to incomplete type 'struct tc_cbq_wrropt'
+  262 |                 if (RTA_PAYLOAD(tb[TCA_CBQ_WRROPT]) < sizeof(*wrr))
+      |                                                             ^
+networking/tc.c:267:16: error: 'TCA_CBQ_FOPT' undeclared (first use in this function)
+  267 |         if (tb[TCA_CBQ_FOPT]) {
+      |                ^~~~~~~~~~~~
+networking/tc.c:268:59: error: invalid application of 'sizeof' to incomplete type 'struct tc_cbq_fopt'
+  268 |                 if (RTA_PAYLOAD(tb[TCA_CBQ_FOPT]) < sizeof(*fopt))
+      |                                                           ^
+  CC      networking/telnet.o
+networking/tc.c:273:16: error: 'TCA_CBQ_OVL_STRATEGY' undeclared (first use in this function)
+  273 |         if (tb[TCA_CBQ_OVL_STRATEGY]) {
+      |                ^~~~~~~~~~~~~~~~~~~~
+networking/tc.c:274:67: error: invalid application of 'sizeof' to incomplete type 'struct tc_cbq_ovl'
+  274 |                 if (RTA_PAYLOAD(tb[TCA_CBQ_OVL_STRATEGY]) < sizeof(*ovl))
+      |                                                                   ^
+networking/tc.c:277:50: error: invalid application of 'sizeof' to incomplete type 'struct tc_cbq_ovl'
+  277 |                                 (unsigned) sizeof(*ovl));
+      |                                                  ^
+networking/tc.c:293:23: error: invalid use of undefined type 'struct tc_cbq_lssopt'
+  293 |         if (lss && lss->flags) {
+      |                       ^~
+networking/tc.c:296:24: error: invalid use of undefined type 'struct tc_cbq_lssopt'
+  296 |                 if (lss->flags&TCF_CBQ_LSS_BOUNDED) {
+      |                        ^~
+networking/tc.c:296:32: error: 'TCF_CBQ_LSS_BOUNDED' undeclared (first use in this function)
+  296 |                 if (lss->flags&TCF_CBQ_LSS_BOUNDED) {
+      |                                ^~~~~~~~~~~~~~~~~~~
+networking/tc.c:300:24: error: invalid use of undefined type 'struct tc_cbq_lssopt'
+  300 |                 if (lss->flags&TCF_CBQ_LSS_ISOLATED) {
+      |                        ^~
+networking/tc.c:300:32: error: 'TCF_CBQ_LSS_ISOLATED' undeclared (first use in this function)
+  300 |                 if (lss->flags&TCF_CBQ_LSS_ISOLATED) {
+      |                                ^~~~~~~~~~~~~~~~~~~~
+networking/tc.c:308:24: error: invalid use of undefined type 'struct tc_cbq_wrropt'
+  308 |                 if (wrr->priority != TC_CBQ_MAXPRIO)
+      |                        ^~
+networking/tc.c:308:38: error: 'TC_CBQ_MAXPRIO' undeclared (first use in this function)
+  308 |                 if (wrr->priority != TC_CBQ_MAXPRIO)
+      |                                      ^~~~~~~~~~~~~~
+networking/tc.c:309:46: error: invalid use of undefined type 'struct tc_cbq_wrropt'
+  309 |                         printf("prio %u", wrr->priority);
+      |                                              ^~
+networking/tc.c:313:43: error: invalid use of undefined type 'struct tc_cbq_wrropt'
+  313 |                         printf("/%u ", wrr->cpriority);
+      |                                           ^~
+networking/tc.c:314:32: error: invalid use of undefined type 'struct tc_cbq_wrropt'
+  314 |                         if (wrr->weight != 1) {
+      |                                ^~
+networking/tc.c:315:65: error: invalid use of undefined type 'struct tc_cbq_wrropt'
+  315 |                                 print_rate(buf, sizeof(buf), wrr->weight);
+      |                                                                 ^~
+networking/tc.c:318:32: error: invalid use of undefined type 'struct tc_cbq_wrropt'
+  318 |                         if (wrr->allot)
+      |                                ^~
+networking/tc.c:319:57: error: invalid use of undefined type 'struct tc_cbq_wrropt'
+  319 |                                 printf("allot %ub ", wrr->allot);
+      |                                                         ^~
+networking/tc.c:236:24: warning: unused variable 'tb' [-Wunused-variable]
+  236 |         struct rtattr *tb[TCA_CBQ_MAX+1];
+      |                        ^~
+make[1]: *** [scripts/Makefile.build:197: networking/tc.o] Error 1
+make[1]: *** Waiting for unfinished jobs....
+  CC      libbb/read_key.o
+  CC      libbb/recursive_action.o
+  CC      libbb/read_printf.o
+  CC      libbb/remove_file.o
+  CC      libbb/replace.o
+  CC      libbb/rtc.o
+  CC      libbb/run_shell.o
+  CC      libbb/safe_gethostname.o
+  CC      libbb/safe_poll.o
+  CC      libbb/safe_strncpy.o
+make: *** [Makefile:744: networking] Error 2
+  CC      libbb/safe_write.o
+  CC      libbb/securetty.o
+  CC      libbb/setup_environment.o
+  CC      libbb/signals.o
+  CC      libbb/simplify_path.o
+  CC      libbb/single_argv.o
+  CC      libbb/skip_whitespace.o
+  CC      libbb/speed_table.o
+  CC      libbb/str_tolower.o
+  CC      libbb/strrstr.o
+  CC      libbb/sysconf.o
+  CC      libbb/time.o
+  CC      libbb/trim.o
+  CC      libbb/u_signal_names.o
+  CC      libbb/ubi.o
+  CC      libbb/udp_io.o
+  CC      libbb/unicode.o
+  CC      libbb/update_passwd.o
+  CC      libbb/utmp.o
+  CC      libbb/uuencode.o
+  CC      libbb/verror_msg.o
+  CC      libbb/vfork_daemon_rexec.o
+  CC      libbb/warn_ignoring_args.o
+  CC      libbb/wfopen.o
+  CC      libbb/wfopen_input.o
+  CC      libbb/write.o
+  CC      shell/cttyhack.o
+  CC      libbb/xatonum.o
+  CC      shell/hush.o
+  CC      libbb/xconnect.o
+  CC      shell/match.o
+  CC      shell/math.o
+  CC      libbb/xfunc_die.o
+  CC      libbb/xfuncs.o
+  CC      shell/random.o
+  CC      shell/shell_common.o
+shell/hush.c: In function 'expand_one_var':
+shell/hush.c:6606:15: warning: 'exp_word' is used uninitialized [-Wuninitialized]
+ 6606 |         char *exp_word = exp_word; /* for compiler */
+      |               ^~~~~~~~
+shell/hush.c:6606:15: note: 'exp_word' was declared here
+ 6606 |         char *exp_word = exp_word; /* for compiler */
+      |               ^~~~~~~~
+  CC      libbb/xfuncs_printf.o
+  CC      libbb/xgetcwd.o
+  CC      libbb/xgethostbyname.o
+  CC      libbb/xreadlink.o
+  CC      libbb/xrealloc_vector.o
+  CC      libbb/xregcomp.o
+  AR      libbb/lib.a
+  AR      shell/lib.a
+===== BUILD RC=2 2026-12-14T03:43:00Z =====

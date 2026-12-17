@@ -1,0 +1,60 @@
+{
+  "format": "AOS_P6_SYSTEMD_NETWORKD_FORMAT=1",
+  "created_utc": "2026-12-15T06:27:15.118905+00:00",
+  "phase": "P6 \u7f51\u7edc\u95ed\u73af / T1 systemd-networkd",
+  "source": "systemd-255.7.tar.gz",
+  "source_sha256": "38e74f77bc47b1f75c8df5e3cac5038d2b481c1bdff2ec1376b8fcfad1e6e1c2",
+  "build_dir": "/glibc-lab/work/p6-systemd/build",
+  "sysroot": "/glibc-lab/sysroot-p6",
+  "meson_args_file": "meson-args.txt",
+  "single_option_change_from_p5": "-Dnetworkd=false -> -Dnetworkd=true",
+  "resolved": "disabled (unchanged from P5)",
+  "bpf": "DEFERRED / UNVERIFIED: -Dbpf-framework=disabled, unchanged from P5",
+  "build_tools": {
+    "gperf": "9389cf0a95c0523ea0bf0d5b6e2677b4eeda11b9e00b114c8b9ef30483193071",
+    "gperf_provider": "strict-chain live-bootstrap"
+  },
+  "artefacts": [
+    {
+      "path": "/usr/lib/systemd/systemd-networkd",
+      "sha256": "e282ae8f578eb1a332377505099826708ea80c8cf01be5aa82a9caf874dde467",
+      "interpreter": "/lib64/ld-linux-x86-64.so.2",
+      "runpath": [
+        "/usr/lib/systemd"
+      ],
+      "needed": [
+        "libsystemd-shared-255.so",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "compiler": "[     0]  GCC: (GNU) 15.2.0"
+    },
+    {
+      "path": "/usr/bin/networkctl",
+      "sha256": "110bc8b697e568a9b1194110896a892dc8149aa670e672fc80d8ab48b2d07427",
+      "interpreter": "/lib64/ld-linux-x86-64.so.2",
+      "runpath": [
+        "/usr/lib/systemd"
+      ],
+      "needed": [
+        "libsystemd-shared-255.so",
+        "libc.so.6"
+      ],
+      "compiler": "[     0]  GCC: (GNU) 15.2.0"
+    },
+    {
+      "path": "/usr/lib/systemd/systemd-networkd-wait-online",
+      "sha256": "7d09420daeb8207f1936099a864e9346a14f8b4577118b4bb28241c1eb07dfe7",
+      "interpreter": "/lib64/ld-linux-x86-64.so.2",
+      "runpath": [
+        "/usr/lib/systemd"
+      ],
+      "needed": [
+        "libsystemd-shared-255.so",
+        "libc.so.6"
+      ],
+      "compiler": "[     0]  GCC: (GNU) 15.2.0"
+    }
+  ],
+  "host_binaries_in_image": "none"
+}

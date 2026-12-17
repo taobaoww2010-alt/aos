@@ -1,0 +1,1035 @@
+ninja: Entering directory `/glibc-lab/work/p6-systemd/build'
+[1/1011] Generating catalog/systemd.de.catalog with a custom command (wrapped by meson to capture output)
+[2/1011] Generating catalog/systemd.be.catalog with a custom command (wrapped by meson to capture output)
+[3/1011] Generating catalog/systemd.catalog with a custom command (wrapped by meson to capture output)
+[4/1011] Generating catalog/systemd.bg.catalog with a custom command (wrapped by meson to capture output)
+[5/1011] Generating catalog/systemd.da.catalog with a custom command (wrapped by meson to capture output)
+[6/1011] Generating catalog/systemd.be@latin.catalog with a custom command (wrapped by meson to capture output)
+[7/1011] Generating version.h with a custom command
+[8/1011] Generating catalog/systemd.hr.catalog with a custom command (wrapped by meson to capture output)
+[9/1011] Generating catalog/systemd.pl.catalog with a custom command (wrapped by meson to capture output)
+[10/1011] Generating catalog/systemd.pt_BR.catalog with a custom command (wrapped by meson to capture output)
+[11/1011] Generating catalog/systemd.it.catalog with a custom command (wrapped by meson to capture output)
+[12/1011] Generating catalog/systemd.fr.catalog with a custom command (wrapped by meson to capture output)
+[13/1011] Generating catalog/systemd.ko.catalog with a custom command (wrapped by meson to capture output)
+[14/1011] Generating catalog/systemd.hu.catalog with a custom command (wrapped by meson to capture output)
+[15/1011] Generating catalog/systemd.ru.catalog with a custom command (wrapped by meson to capture output)
+[16/1011] Generating catalog/systemd.sr.catalog with a custom command (wrapped by meson to capture output)
+[17/1011] Generating src/basic/filesystems-gperf.h with a custom command
+[18/1011] Generating catalog/systemd.zh_TW.catalog with a custom command (wrapped by meson to capture output)
+[19/1011] Generating src/basic/arphrd-list.txt with a custom command (wrapped by meson to capture output)
+[20/1011] Generating catalog/systemd.zh_CN.catalog with a custom command (wrapped by meson to capture output)
+[21/1011] Generating src/basic/cap-list.txt with a custom command (wrapped by meson to capture output)
+[22/1011] Generating src/basic/af-list.txt with a custom command (wrapped by meson to capture output)
+[23/1011] Generating src/basic/errno-list.txt with a custom command (wrapped by meson to capture output)
+[24/1011] Generating src/basic/filesystem-switch-case.h with a custom command (wrapped by meson to capture output)
+[25/1011] Generating src/basic/arphrd-to-name.h with a custom command (wrapped by meson to capture output)
+[26/1011] Generating src/basic/filesystem-list.h with a custom command (wrapped by meson to capture output)
+[27/1011] Generating src/basic/arphrd-from-name.gperf with a custom command (wrapped by meson to capture output)
+[28/1011] Generating src/basic/cap-from-name.gperf with a custom command (wrapped by meson to capture output)
+[29/1011] Generating src/basic/af-from-name.gperf with a custom command (wrapped by meson to capture output)
+[30/1011] Generating src/basic/af-to-name.h with a custom command (wrapped by meson to capture output)
+[31/1011] Generating src/basic/cap-to-name.h with a custom command (wrapped by meson to capture output)
+[32/1011] Generating src/basic/errno-to-name.h with a custom command (wrapped by meson to capture output)
+[33/1011] Generating src/basic/arphrd-from-name.h with a custom command (wrapped by meson to capture output)
+[34/1011] Compiling C object src/basic/libbasic-gcrypt.a.p/gcrypt-util.c.o
+[35/1011] Linking static target src/basic/libbasic-gcrypt.a
+[36/1011] Generating src/basic/cap-from-name.h with a custom command (wrapped by meson to capture output)
+[37/1011] Generating src/basic/errno-from-name.gperf with a custom command (wrapped by meson to capture output)
+[38/1011] Generating src/libsystemd/libsystemd.pc with a custom command
+[39/1011] Generating src/basic/af-from-name.h with a custom command (wrapped by meson to capture output)
+[40/1011] Generating src/libsystemd/audit_type-list.txt with a custom command (wrapped by meson to capture output)
+[41/1011] Generating src/basic/errno-from-name.h with a custom command (wrapped by meson to capture output)
+[42/1011] Generating src/shared/ip-protocol-list.txt with a custom command (wrapped by meson to capture output)
+[43/1011] Generating src/shared/ethtool-link-mode.h with a custom command (wrapped by meson to capture output)
+[44/1011] Generating src/libsystemd/audit_type-to-name.h with a custom command (wrapped by meson to capture output)
+[45/1011] Compiling C object src/basic/libbasic.a.p/MurmurHash2.c.o
+[46/1011] Compiling C object src/basic/libbasic-compress.a.p/compress.c.o
+[47/1011] Compiling C object src/basic/libbasic.a.p/arphrd-util.c.o
+[48/1011] Compiling C object src/basic/libbasic.a.p/af-list.c.o
+[49/1011] Compiling C object src/libudev/libudev-basic.a.p/libudev-queue.c.o
+[50/1011] Generating src/libudev/libudev.pc with a custom command
+[51/1011] Compiling C object src/basic/libbasic.a.p/alloc-util.c.o
+[52/1011] Compiling C object src/basic/libbasic.a.p/architecture.c.o
+[53/1011] Compiling C object src/basic/libbasic.a.p/build.c.o
+[54/1011] Compiling C object src/basic/libbasic.a.p/bus-label.c.o
+[55/1011] Compiling C object src/basic/libbasic.a.p/gunicode.c.o
+[56/1011] Compiling C object src/basic/libbasic.a.p/argv-util.c.o
+[57/1011] Compiling C object src/basic/libbasic.a.p/btrfs.c.o
+[58/1011] Compiling C object src/basic/libbasic.a.p/audit-util.c.o
+[59/1011] Compiling C object src/basic/libbasic.a.p/cap-list.c.o
+[60/1011] Compiling C object src/basic/libbasic.a.p/siphash24.c.o
+[61/1011] Compiling C object src/basic/libbasic.a.p/chattr-util.c.o
+[62/1011] Compiling C object src/basic/libbasic.a.p/capability-util.c.o
+[63/1011] Compiling C object src/basic/libbasic.a.p/confidential-virt.c.o
+[64/1011] Compiling C object src/basic/libbasic.a.p/devnum-util.c.o
+[65/1011] Compiling C object src/basic/libbasic.a.p/conf-files.c.o
+[66/1011] Compiling C object src/basic/libbasic.a.p/efivars.c.o
+[67/1011] Compiling C object src/basic/libbasic.a.p/dirent-util.c.o
+[68/1011] Compiling C object src/basic/libbasic.a.p/chase.c.o
+[69/1011] Compiling C object src/basic/libbasic.a.p/ether-addr-util.c.o
+[70/1011] Compiling C object src/basic/libbasic.a.p/extract-word.c.o
+[71/1011] Compiling C object src/basic/libbasic.a.p/env-file.c.o
+[72/1011] Compiling C object src/basic/libbasic.a.p/escape.c.o
+[73/1011] Compiling C object src/basic/libbasic.a.p/errno-list.c.o
+[74/1011] Compiling C object src/basic/libbasic.a.p/pidref.c.o
+[75/1011] Compiling C object src/basic/libbasic.a.p/format-util.c.o
+[76/1011] Compiling C object src/basic/libbasic.a.p/filesystems.c.o
+[77/1011] Compiling C object src/basic/libbasic.a.p/env-util.c.o
+[78/1011] Compiling C object src/basic/libbasic.a.p/glyph-util.c.o
+[79/1011] Compiling C object src/basic/libbasic.a.p/cgroup-util.c.o
+[80/1011] Compiling C object src/basic/libbasic.a.p/glob-util.c.o
+[81/1011] Compiling C object src/basic/libbasic.a.p/hash-funcs.c.o
+[82/1011] Compiling C object src/basic/libbasic.a.p/hmac.c.o
+[83/1011] Compiling C object src/basic/libbasic.a.p/fd-util.c.o
+[84/1011] Compiling C object src/basic/libbasic.a.p/hostname-util.c.o
+[85/1011] Compiling C object src/basic/libbasic.a.p/initrd-util.c.o
+[86/1011] Compiling C object src/basic/libbasic.a.p/fileio.c.o
+[87/1011] Compiling C object src/basic/libbasic.a.p/inotify-util.c.o
+[88/1011] Compiling C object src/basic/libbasic.a.p/ioprio-util.c.o
+[89/1011] Compiling C object src/basic/libbasic.a.p/fs-util.c.o
+[90/1011] Compiling C object src/basic/libbasic.a.p/io-util.c.o
+[91/1011] Compiling C object src/basic/libbasic.a.p/label.c.o
+[92/1011] Compiling C object src/basic/libbasic.a.p/hexdecoct.c.o
+../../../src/systemd-255.7/src/basic/hexdecoct.c: In function 'hexchar':
+../../../src/systemd-255.7/src/basic/hexdecoct.c:39:39: warning: initializer-string for array of 'char' truncates NUL terminator but destination lacks 'nonstring' attribute (17 chars into 16 available) [-Wunterminated-string-initialization]
+   39 |         static const char table[16] = "0123456789abcdef";
+      |                                       ^~~~~~~~~~~~~~~~~~
+../../../src/systemd-255.7/src/basic/hexdecoct.c: In function 'base32hexchar':
+../../../src/systemd-255.7/src/basic/hexdecoct.c:171:39: warning: initializer-string for array of 'char' truncates NUL terminator but destination lacks 'nonstring' attribute (33 chars into 32 available) [-Wunterminated-string-initialization]
+  171 |         static const char table[32] = "0123456789"
+      |                                       ^~~~~~~~~~~~
+../../../src/systemd-255.7/src/basic/hexdecoct.c: In function 'base64char':
+../../../src/systemd-255.7/src/basic/hexdecoct.c:522:39: warning: initializer-string for array of 'char' truncates NUL terminator but destination lacks 'nonstring' attribute (65 chars into 64 available) [-Wunterminated-string-initialization]
+  522 |         static const char table[64] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+      |                                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../../src/systemd-255.7/src/basic/hexdecoct.c: In function 'urlsafe_base64char':
+../../../src/systemd-255.7/src/basic/hexdecoct.c:532:39: warning: initializer-string for array of 'char' truncates NUL terminator but destination lacks 'nonstring' attribute (65 chars into 64 available) [-Wunterminated-string-initialization]
+  532 |         static const char table[64] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+      |                                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[93/1011] Compiling C object src/basic/libbasic.a.p/iovec-util.c.o
+[94/1011] Compiling C object src/basic/libbasic.a.p/iovec-wrapper.c.o
+[95/1011] Compiling C object src/basic/libbasic.a.p/login-util.c.o
+[96/1011] Compiling C object src/basic/libbasic.a.p/limits-util.c.o
+[97/1011] Compiling C object src/basic/libbasic.a.p/locale-util.c.o
+[98/1011] Compiling C object src/basic/libbasic.a.p/lock-util.c.o
+[99/1011] Compiling C object src/basic/libbasic.a.p/in-addr-util.c.o
+[100/1011] Compiling C object src/basic/libbasic.a.p/memfd-util.c.o
+[101/1011] Compiling C object src/basic/libbasic.a.p/memory-util.c.o
+[102/1011] Compiling C object src/basic/libbasic.a.p/percent-util.c.o
+[103/1011] Compiling C object src/basic/libbasic.a.p/memstream-util.c.o
+[104/1011] Compiling C object src/basic/libbasic.a.p/mempool.c.o
+[105/1011] Compiling C object src/basic/libbasic.a.p/nulstr-util.c.o
+[106/1011] Compiling C object src/basic/libbasic.a.p/ordered-set.c.o
+[107/1011] Compiling C object src/basic/libbasic.a.p/mkdir.c.o
+[108/1011] Compiling C object src/basic/libbasic.a.p/namespace-util.c.o
+[109/1011] Compiling C object src/basic/libbasic.a.p/mountpoint-util.c.o
+[110/1011] Compiling C object src/basic/libbasic.a.p/hashmap.c.o
+[111/1011] Compiling C object src/basic/libbasic.a.p/log.c.o
+[112/1011] Compiling C object src/basic/libbasic.a.p/os-util.c.o
+[113/1011] Compiling C object src/basic/libbasic.a.p/path-lookup.c.o
+[114/1011] Compiling C object src/basic/libbasic.a.p/parse-util.c.o
+[115/1011] Compiling C object src/basic/libbasic.a.p/prioq.c.o
+[116/1011] Compiling C object src/basic/libbasic.a.p/ratelimit.c.o
+[117/1011] Compiling C object src/basic/libbasic.a.p/psi-util.c.o
+[118/1011] Compiling C object src/basic/libbasic.a.p/procfs-util.c.o
+[119/1011] Compiling C object src/basic/libbasic.a.p/proc-cmdline.c.o
+[120/1011] Compiling C object src/basic/libbasic.a.p/random-util.c.o
+../../../src/systemd-255.7/src/basic/random-util.c: In function 'fallback_random_bytes':
+../../../src/systemd-255.7/src/basic/random-util.c:47:26: warning: initializer-string for array of 'char' truncates NUL terminator but destination lacks 'nonstring' attribute (33 chars into 32 available) [-Wunterminated-string-initialization]
+   47 |                 .label = "systemd fallback random bytes v1",
+      |                          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[121/1011] Compiling C object src/basic/libbasic.a.p/path-util.c.o
+[122/1011] Compiling C object src/basic/libbasic.a.p/replace-var.c.o
+[123/1011] Compiling C object src/basic/libbasic.a.p/runtime-scope.c.o
+[124/1011] Compiling C object src/basic/libbasic.a.p/rlimit-util.c.o
+[125/1011] Compiling C object src/basic/libbasic.a.p/sigbus.c.o
+[126/1011] Compiling C object src/basic/libbasic.a.p/sort-util.c.o
+[127/1011] Compiling C object src/basic/libbasic.a.p/recurse-dir.c.o
+[128/1011] Compiling C object src/basic/libbasic.a.p/signal-util.c.o
+[129/1011] Compiling C object src/basic/libbasic.a.p/string-table.c.o
+[130/1011] Compiling C object src/basic/libbasic.a.p/strbuf.c.o
+[131/1011] Compiling C object src/basic/libbasic.a.p/strxcpyx.c.o
+[132/1011] Compiling C object src/basic/libbasic.a.p/process-util.c.o
+[133/1011] Compiling C object src/basic/libbasic.a.p/sync-util.c.o
+[134/1011] Compiling C object src/basic/libbasic.a.p/stat-util.c.o
+[135/1011] Compiling C object src/basic/libbasic.a.p/syslog-util.c.o
+[136/1011] Compiling C object src/basic/libbasic.a.p/sysctl-util.c.o
+[137/1011] Compiling C object src/basic/libbasic.a.p/socket-util.c.o
+[138/1011] Compiling C object src/basic/libbasic.a.p/uid-alloc-range.c.o
+[139/1011] Compiling C object src/basic/libbasic.a.p/strv.c.o
+[140/1011] Compiling C object src/basic/libbasic.a.p/tmpfile-util.c.o
+[141/1011] Compiling C object src/basic/libbasic.a.p/string-util.c.o
+[142/1011] Compiling C object src/basic/libbasic.a.p/uid-range.c.o
+[143/1011] Compiling C object src/basic/libbasic.a.p/unit-def.c.o
+[144/1011] Compiling C object src/basic/libbasic.a.p/terminal-util.c.o
+[145/1011] Compiling C object src/basic/libbasic.a.p/time-util.c.o
+[146/1011] Compiling C object src/basic/libbasic.a.p/utf8.c.o
+[147/1011] Compiling C object src/basic/libbasic.a.p/unit-file.c.o
+[148/1011] Compiling C object src/basic/libbasic.a.p/.._fundamental_bootspec-fundamental.c.o
+[149/1011] Compiling C object src/basic/libbasic.a.p/.._fundamental_efivars-fundamental.c.o
+[150/1011] Compiling C object src/basic/libbasic.a.p/.._fundamental_uki.c.o
+[151/1011] Linking static target src/basic/libbasic-compress.a
+[152/1011] Compiling C object src/basic/libbasic.a.p/unit-name.c.o
+[153/1011] Compiling C object src/basic/libbasic.a.p/user-util.c.o
+[154/1011] Compiling C object src/basic/libbasic.a.p/virt.c.o
+[155/1011] Compiling C object src/basic/libbasic.a.p/.._fundamental_string-util-fundamental.c.o
+[156/1011] Compiling C object src/basic/libbasic.a.p/.._fundamental_sha256.c.o
+[157/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-bus_bus-common-errors.c.o
+[158/1011] Compiling C object src/basic/libbasic.a.p/xattr-util.c.o
+[159/1011] Linking static target src/basic/libbasic.a
+[160/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-bus_bus-container.c.o
+[161/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-bus_bus-error.c.o
+[162/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-bus_bus-introspect.c.o
+[163/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-bus_bus-kernel.c.o
+[164/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-bus_bus-dump.c.o
+[165/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-bus_bus-convenience.c.o
+[166/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-bus_bus-control.c.o
+[167/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-bus_bus-internal.c.o
+[168/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-bus_bus-signature.c.o
+[169/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-bus_bus-creds.c.o
+[170/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-bus_bus-slot.c.o
+[171/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-bus_bus-track.c.o
+[172/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-bus_bus-match.c.o
+[173/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-bus_bus-type.c.o
+[174/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-bus_bus-socket.c.o
+[175/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-device_device-util.c.o
+[176/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-device_device-enumerator.c.o
+[177/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-device_device-filter.c.o
+[178/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-device_device-private.c.o
+[179/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-netlink_netlink-message-nfnl.c.o
+[180/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-bus_bus-objects.c.o
+[181/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-netlink_netlink-genl.c.o
+[182/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-hwdb_sd-hwdb.c.o
+[183/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-device_device-monitor.c.o
+[184/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-netlink_netlink-message-rtnl.c.o
+[185/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-netlink_netlink-types-rtnl.c.o
+[186/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-netlink_netlink-types.c.o
+[187/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-bus_bus-message.c.o
+[188/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-netlink_netlink-slot.c.o
+[189/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-netlink_netlink-types-genl.c.o
+[190/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-netlink_netlink-types-nfnl.c.o
+[191/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-netlink_netlink-socket.c.o
+[192/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-netlink_netlink-util.c.o
+[193/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-bus_sd-bus.c.o
+[194/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-path_sd-path.c.o
+[195/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-network_network-util.c.o
+[196/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-netlink_sd-netlink.c.o
+[197/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-device_sd-device.c.o
+[198/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-network_sd-network.c.o
+[199/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-netlink_netlink-message.c.o
+[200/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-resolve_sd-resolve.c.o
+[201/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-journal_audit-type.c.o
+[202/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-journal_journal-vacuum.c.o
+[203/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-journal_journal-send.c.o
+[204/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-id128_id128-util.c.o
+[205/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-journal_mmap-cache.c.o
+[206/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-journal_lookup3.c.o
+[207/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-journal_catalog.c.o
+[208/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-event_event-util.c.o
+[209/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-id128_sd-id128.c.o
+[210/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-journal_journal-verify.c.o
+[211/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-daemon_sd-daemon.c.o
+[212/1011] Generating src/shared/ip-protocol-from-name.gperf with a custom command (wrapped by meson to capture output)
+[213/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-login_sd-login.c.o
+[214/1011] Compiling C object src/libudev/libudev-basic.a.p/libudev-util.c.o
+[215/1011] Generating src/shared/ip-protocol-to-name.h with a custom command (wrapped by meson to capture output)
+[216/1011] Compiling C object src/libudev/libudev-basic.a.p/libudev.c.o
+[217/1011] Compiling C object src/libudev/libudev-basic.a.p/libudev-hwdb.c.o
+[218/1011] Compiling C object src/libudev/libudev-basic.a.p/libudev-enumerate.c.o
+[219/1011] Generating src/shared/ip-protocol-from-name.h with a custom command (wrapped by meson to capture output)
+[220/1011] Compiling C object src/libudev/libudev-basic.a.p/libudev-monitor.c.o
+[221/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/daemon-util.c.o
+[222/1011] Compiling C object src/libudev/libudev-basic.a.p/libudev-list.c.o
+[223/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-journal_sd-journal.c.o
+[224/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/cryptsetup-util.c.o
+[225/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-journal_journal-file.c.o
+[226/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/data-fd-util.c.o
+[227/1011] Compiling C object src/libudev/libudev-basic.a.p/libudev-device.c.o
+[228/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/install-printf.c.o
+[229/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/acl-util.c.o
+[230/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/acpi-fpdt.c.o
+[231/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/apparmor-util.c.o
+[232/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/cgroup-show.c.o
+[233/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/bpf-dlopen.c.o
+[234/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/bitmap.c.o
+[235/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/condition.c.o
+[236/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/async.c.o
+[237/1011] Compiling C object src/libsystemd/libsystemd_static.a.p/sd-event_sd-event.c.o
+[238/1011] Linking static target src/libsystemd/libsystemd_static.a
+[239/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/battery-util.c.o
+[240/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/barrier.c.o
+[241/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/conf-parser.c.o
+[242/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/binfmt-util.c.o
+[243/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/base-filesystem.c.o
+[244/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/bond-util.c.o
+[245/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/boot-timestamps.c.o
+[246/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/bootspec.c.o
+[247/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/bridge-util.c.o
+[248/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/ask-password-api.c.o
+[249/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/boot-entry.c.o
+[250/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/bus-get-properties.c.o
+[251/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/bus-locator.c.o
+[252/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/blockdev-util.c.o
+[253/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/bus-message-util.c.o
+[254/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/bpf-program.c.o
+[255/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/bus-map-properties.c.o
+[256/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/bus-log-control-api.c.o
+[257/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/bus-object.c.o
+[258/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/install.c.o
+[259/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/bus-wait-for-units.c.o
+[260/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/bus-wait-for-jobs.c.o
+[261/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/bus-polkit.c.o
+[262/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/bus-util.c.o
+[263/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/bus-print-properties.c.o
+[264/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/coredump-util.c.o
+[265/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/compare-operator.c.o
+[266/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/bus-unit-procs.c.o
+[267/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/btrfs-util.c.o
+[268/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/chown-recursive.c.o
+[269/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/clock-util.c.o
+[270/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/common-signal.c.o
+[271/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/clean-ipc.c.o
+[272/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/cgroup-setup.c.o
+[273/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/dm-util.c.o
+[274/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/copy.c.o
+[275/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/dlfcn-util.c.o
+[276/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/cpu-set-util.c.o
+[277/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/calendarspec.c.o
+[278/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/creds-util.c.o
+[279/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/device-nodes.c.o
+[280/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/dev-setup.c.o
+[281/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/efi-loader.c.o
+[282/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/efi-api.c.o
+[283/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/dropin.c.o
+[284/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/elf-util.c.o
+[285/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/enable-mempool.c.o
+[286/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/env-file-label.c.o
+[287/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/edit-util.c.o
+[288/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/dns-domain.c.o
+[289/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/exec-util.c.o
+[290/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/discover-image.c.o
+[291/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/extension-util.c.o
+[292/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/fileio-label.c.o
+[293/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/exit-status.c.o
+[294/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/bus-unit-util.c.o
+[295/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/firewall-util.c.o
+[296/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/fdset.c.o
+[297/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/group-record.c.o
+[298/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/gpt.c.o
+[299/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/ethtool-util.c.o
+[300/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/geneve-util.c.o
+[301/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/firewall-util-nft.c.o
+[302/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/fstab-util.c.o
+[303/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/find-esp.c.o
+[304/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/dissect-image.c.o
+[305/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/hostname-setup.c.o
+[306/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/generator.c.o
+[307/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/in-addr-prefix-util.c.o
+[308/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/import-util.c.o
+[309/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/id128-print.c.o
+[310/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/install-file.c.o
+[311/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/idn-util.c.o
+[312/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/ima-util.c.o
+[313/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/hibernate-util.c.o
+[314/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/ipvlan-util.c.o
+[315/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/hwdb-util.c.o
+[316/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/ip-protocol-list.c.o
+[317/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/journal-util.c.o
+[318/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/label-util.c.o
+[319/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/journal-file-util.c.o
+[320/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/image-policy.c.o
+[321/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/format-table.c.o
+[322/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/journal-importer.c.o
+[323/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/killall.c.o
+[324/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/kbd-util.c.o
+[325/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/libfido2-util.c.o
+[326/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/keyring-util.c.o
+[327/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/libcrypt-util.c.o
+[328/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/kernel-image.c.o
+[329/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/libmount-util.c.o
+[330/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/machine-pool.c.o
+[331/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/locale-setup.c.o
+[332/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/local-addresses.c.o
+[333/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/machine-credential.c.o
+[334/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/machine-id-setup.c.o
+[335/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/lsm-util.c.o
+[336/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/loopback-setup.c.o
+[337/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/macvlan-util.c.o
+[338/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/mkdir-label.c.o
+[339/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/mount-setup.c.o
+[340/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/net-condition.c.o
+[341/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/loop-util.c.o
+[342/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/mkfs-util.c.o
+[343/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/netif-sriov.c.o
+[344/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/netif-naming-scheme.c.o
+[345/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/netif-util.c.o
+[346/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/pager.c.o
+[347/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/parse-argument.c.o
+[348/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/nsflags.c.o
+[349/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/output-mode.c.o
+[350/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/logs-show.c.o
+[351/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/openssl-util.c.o
+[352/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/numa-util.c.o
+[353/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/open-file.c.o
+[354/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/plymouth-util.c.o
+[355/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/password-quality-util-pwquality.c.o
+[356/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/parse-helpers.c.o
+[357/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/password-quality-util-passwdqc.c.o
+[358/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/mount-util.c.o
+[359/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/qrcode-util.c.o
+[360/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/pcre2-util.c.o
+[361/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/pretty-print.c.o
+[362/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/pkcs11-util.c.o
+[363/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/pe-binary.c.o
+[364/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/pcrextend-util.c.o
+[365/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/reboot-util.c.o
+[366/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/quota-util.c.o
+[367/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/recovery-key.c.o
+[368/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/service-util.c.o
+[369/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/ptyfwd.c.o
+[370/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/selinux-util.c.o
+[371/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/resize-fs.c.o
+[372/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/resolve-util.c.o
+[373/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/securebits-util.c.o
+[374/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/spawn-polkit-agent.c.o
+[375/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/serialize.c.o
+[376/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/spawn-ask-password-agent.c.o
+[377/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/rm-rf.c.o
+[378/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/smack-util.c.o
+[379/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/tomoyo-util.c.o
+[380/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/json.c.o
+[381/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/socket-label.c.o
+[382/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/sleep-config.c.o
+[383/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/tmpfile-util-label.c.o
+[384/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/specifier.c.o
+[385/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/socket-netlink.c.o
+[386/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/tpm2-event-log.c.o
+[387/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/switch-root.c.o
+[388/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/udev-util.c.o
+[389/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/varlink-io.systemd.Journal.c.o
+[390/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/tpm2-util.c.o
+[391/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/varlink-io.systemd.ManagedOOM.c.o
+[392/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/varlink-io.systemd.c.o
+[393/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/user-record-show.c.o
+[394/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/user-record-nss.c.o
+[395/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/userdb-dropin.c.o
+[396/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/varlink-io.systemd.sysext.c.o
+[397/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/varlink-org.varlink.service.c.o
+[398/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/varlink-io.systemd.PCRExtend.c.o
+[399/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/varlink-io.systemd.service.c.o
+[400/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/varlink-io.systemd.Resolve.Monitor.c.o
+[401/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/varlink-io.systemd.Resolve.c.o
+[402/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/varlink-io.systemd.UserDatabase.c.o
+[403/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/varlink-io.systemd.oom.c.o
+[404/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/web-util.c.o
+[405/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/wall.c.o
+[406/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/userdb.c.o
+[407/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/verb-log-control.c.o
+[408/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/watchdog.c.o
+[409/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/vlan-util.c.o
+[410/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/volatile-util.c.o
+[411/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/verbs.c.o
+[412/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/varlink-idl.c.o
+[413/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/nscd-flush.c.o
+[414/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/xml.c.o
+[415/1011] Linking static target src/libudev/libudev-basic.a
+[416/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/wifi-util.c.o
+[417/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/module-util.c.o
+[418/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/user-record.c.o
+[419/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/utmp-wtmp.c.o
+[420/1011] Linking target libsystemd.so.0.38.0
+[421/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-timestamp.c.o
+[422/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-unit-paths.c.o
+[423/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-timespan.c.o
+[424/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-verify.c.o
+[425/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-unit-files.c.o
+[426/1011] Compiling C object src/shared/libsystemd-shared-255.a.p/varlink.c.o
+[427/1011] Linking static target src/shared/libsystemd-shared-255.a
+[428/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-verify-util.c.o
+[429/1011] Linking target libudev.so.1.7.8
+[430/1011] Compiling C object src/core/libsystemd-core-255.so.p/bpf-foreign.c.o
+[431/1011] Compiling C object systemd-analyze.p/src_analyze_analyze.c.o
+[432/1011] Compiling C object src/core/libsystemd-core-255.so.p/bpf-socket-bind.c.o
+[433/1011] Linking target src/shared/libsystemd-shared-255.so
+[434/1011] Compiling C object src/core/libsystemd-core-255.so.p/mount.c.o
+[435/1011] Compiling C object src/core/libsystemd-core-255.so.p/bpf-devices.c.o
+[436/1011] Compiling C object src/core/libsystemd-core-255.so.p/namespace.c.o
+[437/1011] Compiling C object src/core/libsystemd-core-255.so.p/dbus-automount.c.o
+[438/1011] Generating symbol file src/shared/libsystemd-shared-255.so.p/libsystemd-shared-255.so.symbols
+[439/1011] Compiling C object src/core/libsystemd-core-255.so.p/core-varlink.c.o
+[440/1011] Compiling C object src/core/libsystemd-core-255.so.p/dbus-device.c.o
+[441/1011] Compiling C object src/core/libsystemd-core-255.so.p/apparmor-setup.c.o
+[442/1011] Generating systemd-runtest.env with a custom command
+[443/1011] Compiling C object src/core/libsystemd-core-255.so.p/bpf-lsm.c.o
+[444/1011] Generating src/core/load-fragment-gperf.gperf with a custom command
+[445/1011] Compiling C object src/core/libsystemd-core-255.so.p/bpf-firewall.c.o
+[446/1011] Compiling C object src/core/libsystemd-core-255.so.p/manager.c.o
+[447/1011] Compiling C object src/core/libsystemd-core-255.so.p/audit-fd.c.o
+[448/1011] Generating src/core/load-fragment-gperf.c with a custom command
+[449/1011] Compiling C object src/core/libsystemd-core-255.so.p/dbus-swap.c.o
+[450/1011] Generating src/core/load-fragment-gperf-nulstr.c with a custom command (wrapped by meson to capture output)
+[451/1011] Compiling C object src/core/libsystemd-core-255.so.p/meson-generated_.._load-fragment-gperf-nulstr.c.o
+[452/1011] Compiling C object src/core/libsystemd-core-255.so.p/dbus-cgroup.c.o
+[453/1011] Compiling C object src/core/libsystemd-core-255.so.p/meson-generated_.._load-fragment-gperf.c.o
+[454/1011] Compiling C object src/core/libsystemd-core-255.so.p/dbus-util.c.o
+[455/1011] Compiling C object src/core/libsystemd-core-255.so.p/automount.c.o
+[456/1011] Compiling C object src/core/libsystemd-core-255.so.p/dbus-timer.c.o
+[457/1011] Compiling C object src/core/libsystemd-core-255.so.p/dbus-kill.c.o
+[458/1011] Compiling C object src/core/libsystemd-core-255.so.p/dbus-job.c.o
+[459/1011] Compiling C object src/core/libsystemd-core-255.so.p/dbus-mount.c.o
+[460/1011] Compiling C object src/core/libsystemd-core-255.so.p/dbus.c.o
+[461/1011] Compiling C object src/core/libsystemd-core-255.so.p/dbus-path.c.o
+[462/1011] Compiling C object src/core/libsystemd-core-255.so.p/dbus-execute.c.o
+[463/1011] Compiling C object src/core/libsystemd-core-255.so.p/dbus-scope.c.o
+[464/1011] Compiling C object src/core/libsystemd-core-255.so.p/dbus-slice.c.o
+[465/1011] Compiling C object src/core/libsystemd-core-255.so.p/dbus-target.c.o
+[466/1011] Compiling C object src/core/libsystemd-core-255.so.p/generator-setup.c.o
+[467/1011] Compiling C object src/core/libsystemd-core-255.so.p/cgroup.c.o
+[468/1011] Compiling C object src/core/libsystemd-core-255.so.p/ima-setup.c.o
+[469/1011] Compiling C object src/core/libsystemd-core-255.so.p/emergency-action.c.o
+[470/1011] Compiling C object src/core/libsystemd-core-255.so.p/dbus-socket.c.o
+[471/1011] Compiling C object src/core/libsystemd-core-255.so.p/dbus-service.c.o
+[472/1011] Compiling C object src/core/libsystemd-core-255.so.p/efi-random.c.o
+[473/1011] Compiling C object src/core/libsystemd-core-255.so.p/dynamic-user.c.o
+[474/1011] Compiling C object src/core/libsystemd-core-255.so.p/exec-credential.c.o
+[475/1011] Compiling C object src/core/libsystemd-core-255.so.p/dbus-manager.c.o
+[476/1011] Compiling C object src/core/libsystemd-core-255.so.p/dbus-unit.c.o
+[477/1011] Compiling C object src/core/libsystemd-core-255.so.p/device.c.o
+[478/1011] Compiling C object src/core/libsystemd-core-255.so.p/kmod-setup.c.o
+[479/1011] Compiling C object src/core/libsystemd-core-255.so.p/manager-dump.c.o
+[480/1011] Compiling C object src/core/libsystemd-core-255.so.p/kill.c.o
+[481/1011] Compiling C object src/core/libsystemd-core-255.so.p/execute.c.o
+[482/1011] Compiling C object src/core/libsystemd-core-255.so.p/import-creds.c.o
+[483/1011] Compiling C object src/core/libsystemd-core-255.so.p/load-dropin.c.o
+[484/1011] Compiling C object src/core/libsystemd-core-255.so.p/job.c.o
+[485/1011] Compiling C object src/core/libsystemd-core-255.so.p/target.c.o
+[486/1011] Compiling C object src/core/libsystemd-core-255.so.p/execute-serialize.c.o
+[487/1011] Compiling C object src/core/libsystemd-core-255.so.p/slice.c.o
+[488/1011] Compiling C object src/core/libsystemd-core-255.so.p/restrict-ifaces.c.o
+[489/1011] Compiling C object src/core/libsystemd-core-255.so.p/manager-serialize.c.o
+[490/1011] Compiling C object src/core/libsystemd-core-255.so.p/selinux-access.c.o
+[491/1011] Compiling C object src/core/libsystemd-core-255.so.p/timer.c.o
+[492/1011] Compiling C object src/core/libsystemd-core-255.so.p/selinux-setup.c.o
+[493/1011] Compiling C object src/core/libsystemd-core-255.so.p/smack-setup.c.o
+[494/1011] Compiling C object src/core/libsystemd-core-255.so.p/show-status.c.o
+[495/1011] Compiling C object src/core/libsystemd-core-255.so.p/path.c.o
+[496/1011] Compiling C object src/core/libsystemd-core-255.so.p/scope.c.o
+[497/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/dhcp-identifier.c.o
+[498/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/dhcp-network.c.o
+[499/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/dhcp-option.c.o
+[500/1011] Compiling C object src/core/libsystemd-core-255.so.p/unit-dependency-atom.c.o
+[501/1011] Compiling C object src/core/libsystemd-core-255.so.p/unit-printf.c.o
+[502/1011] Compiling C object src/core/libsystemd-core-255.so.p/load-fragment.c.o
+[503/1011] Compiling C object src/core/libsystemd-core-255.so.p/swap.c.o
+[504/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/arp-util.c.o
+[505/1011] Generating src/core/system.conf with a custom command
+[506/1011] Generating src/core/user.conf with a custom command
+[507/1011] Generating src/core/systemd.pc with a custom command
+[508/1011] Generating src/core/org.freedesktop.systemd1.policy with a custom command
+[509/1011] Compiling C object src/core/libsystemd-core-255.so.p/unit-serialize.c.o
+[510/1011] Compiling C object src/core/libsystemd-core-255.so.p/transaction.c.o
+[511/1011] Compiling C object src/core/libsystemd-core-255.so.p/socket.c.o
+[512/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/dhcp6-protocol.c.o
+[513/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/dhcp6-network.c.o
+[514/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/dhcp-packet.c.o
+[515/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/network-common.c.o
+[516/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/icmp6-util.c.o
+[517/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/ndisc-protocol.c.o
+[518/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/lldp-network.c.o
+[519/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/dhcp6-option.c.o
+[520/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/lldp-neighbor.c.o
+[521/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/sd-ipv4ll.c.o
+[522/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/sd-lldp-rx.c.o
+[523/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/ndisc-router.c.o
+[524/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/sd-lldp-tx.c.o
+[525/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/network-internal.c.o
+[526/1011] Compiling C object src/core/libsystemd-core-255.so.p/service.c.o
+[527/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/sd-dhcp6-lease.c.o
+[528/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/sd-dhcp-lease.c.o
+[529/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/sd-dhcp-server.c.o
+[530/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/sd-dhcp6-client.c.o
+[531/1011] Generating src/udev/link-config-gperf.c with a custom command
+[532/1011] Generating src/udev/udev.pc with a custom command
+[533/1011] Generating src/journal/journald-gperf.c with a custom command
+[534/1011] Generating src/udev/keyboard-keys-list.txt with a custom command (wrapped by meson to capture output)
+[535/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/sd-ipv4acd.c.o
+[536/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/sd-ndisc.c.o
+[537/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/sd-dhcp-client.c.o
+[538/1011] Compiling C object src/journal/libjournal-core.a.p/meson-generated_.._journald-gperf.c.o
+[539/1011] Compiling C object src/journal/libjournal-core.a.p/journald-client.c.o
+[540/1011] Generating src/udev/keyboard-keys-from-name.gperf with a custom command (wrapped by meson to capture output)
+[541/1011] Compiling C object src/journal/libjournal-core.a.p/journald-rate-limit.c.o
+[542/1011] Compiling C object src/journal/libjournal-core.a.p/journald-audit.c.o
+[543/1011] Compiling C object src/libsystemd-network/libsystemd-network.a.p/sd-radv.c.o
+[544/1011] Compiling C object src/journal/libjournal-core.a.p/journald-native.c.o
+[545/1011] Linking static target src/libsystemd-network/libsystemd-network.a
+[546/1011] Compiling C object src/journal/libjournal-core.a.p/journald-console.c.o
+[547/1011] Compiling C object src/core/libsystemd-core-255.so.p/unit.c.o
+[548/1011] Compiling C object src/journal/libjournal-core.a.p/journald-context.c.o
+[549/1011] Compiling C object src/journal/libjournal-core.a.p/journald-wall.c.o
+[550/1011] Compiling C object src/journal/libjournal-core.a.p/journald-kmsg.c.o
+[551/1011] Generating src/udev/keyboard-keys-from-name.h with a custom command (wrapped by meson to capture output)
+[552/1011] Generating src/network/netdev-gperf.c with a custom command
+[553/1011] Generating src/network/networkd-network-gperf.c with a custom command
+[554/1011] Linking target src/core/libsystemd-core-255.so
+[555/1011] Compiling C object src/journal/libjournal-core.a.p/journald-syslog.c.o
+[556/1011] Compiling C object src/udev/libudev-core.a.p/udev-builtin-blkid.c.o
+[557/1011] Compiling C object src/udev/libudev-core.a.p/udev-builtin.c.o
+[558/1011] Compiling C object src/udev/libudev-core.a.p/udev-builtin-usb_id.c.o
+[559/1011] Compiling C object src/journal/libjournal-core.a.p/journald-stream.c.o
+[560/1011] Generating symbol file src/core/libsystemd-core-255.so.p/libsystemd-core-255.so.symbols
+[561/1011] Compiling C object src/udev/libudev-core.a.p/meson-generated_.._link-config-gperf.c.o
+[562/1011] Compiling C object src/udev/libudev-core.a.p/udev-event.c.o
+[563/1011] Compiling C object src/udev/libudev-core.a.p/udev-ctrl.c.o
+[564/1011] Compiling C object src/udev/libudev-core.a.p/udev-node.c.o
+[565/1011] Compiling C object src/udev/libudev-core.a.p/udev-format.c.o
+[566/1011] Compiling C object src/udev/libudev-core.a.p/net_link-config.c.o
+[567/1011] Compiling C object src/udev/libudev-core.a.p/udev-manager.c.o
+[568/1011] Compiling C object src/udev/libudev-core.a.p/udev-worker.c.o
+[569/1011] Compiling C object src/udev/libudev-core.a.p/udev-builtin-keyboard.c.o
+[570/1011] Compiling C object src/udev/libudev-core.a.p/udev-builtin-btrfs.c.o
+[571/1011] Compiling C object src/udev/libudev-core.a.p/udev-watch.c.o
+[572/1011] Compiling C object src/udev/libudev-core.a.p/udev-builtin-net_driver.c.o
+[573/1011] Compiling C object src/udev/libudev-core.a.p/udev-spawn.c.o
+[574/1011] Compiling C object src/udev/libudev-core.a.p/udev-builtin-hwdb.c.o
+[575/1011] Compiling C object src/udev/libudev-core.a.p/udev-builtin-net_setup_link.c.o
+[576/1011] Generating src/network/networkd-gperf.c with a custom command
+[577/1011] Compiling C object src/udev/libudev-core.a.p/udev-builtin-kmod.c.o
+[578/1011] Compiling C object src/journal/libjournal-core.a.p/journald-server.c.o
+[579/1011] Linking static target src/journal/libjournal-core.a
+[580/1011] Compiling C object src/udev/libudev-core.a.p/udev-builtin-input_id.c.o
+[581/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_bareudp.c.o
+[582/1011] Compiling C object src/network/libnetworkd-core.a.p/meson-generated_.._networkd-gperf.c.o
+[583/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_batadv.c.o
+[584/1011] Compiling C object src/udev/libudev-core.a.p/udev-builtin-path_id.c.o
+[585/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_ifb.c.o
+[586/1011] Compiling C object src/network/libnetworkd-core.a.p/meson-generated_.._netdev-gperf.c.o
+[587/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_netdevsim.c.o
+[588/1011] Compiling C object src/network/libnetworkd-core.a.p/meson-generated_.._networkd-network-gperf.c.o
+[589/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_ipvlan.c.o
+[590/1011] Compiling C object src/udev/libudev-core.a.p/udev-builtin-net_id.c.o
+[591/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_bridge.c.o
+[592/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_bond.c.o
+[593/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_dummy.c.o
+[594/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_netdev.c.o
+[595/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_ipoib.c.o
+[596/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_geneve.c.o
+[597/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_fou-tunnel.c.o
+[598/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_vcan.c.o
+[599/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_veth.c.o
+[600/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_netdev-util.c.o
+[601/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_nlmon.c.o
+[602/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_macvlan.c.o
+[603/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_l2tp-tunnel.c.o
+[604/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_vxlan.c.o
+[605/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_tuntap.c.o
+[606/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_vlan.c.o
+[607/1011] Compiling C object src/udev/libudev-core.a.p/udev-rules.c.o
+[608/1011] Linking static target src/udev/libudev-core.a
+[609/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_vrf.c.o
+[610/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_macsec.c.o
+[611/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_vxcan.c.o
+[612/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-address-label.c.o
+[613/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_wireguard.c.o
+[614/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_tunnel.c.o
+[615/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_wlan.c.o
+[616/1011] Compiling C object src/network/libnetworkd-core.a.p/netdev_xfrm.c.o
+[617/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-bridge-mdb.c.o
+[618/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-bridge-fdb.c.o
+[619/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-address-generation.c.o
+[620/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-address-pool.c.o
+[621/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-ipv6-proxy-ndp.c.o
+[622/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-dhcp6-bus.c.o
+[623/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-conf.c.o
+[624/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-can.c.o
+[625/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-bridge-vlan.c.o
+[626/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-dhcp-server-bus.c.o
+[627/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-dhcp-server-static-lease.c.o
+[628/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-dhcp6.c.o
+[629/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-dhcp4-bus.c.o
+[630/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-dhcp-prefix-delegation.c.o
+[631/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-dhcp-common.c.o
+[632/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-dhcp-server.c.o
+[633/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-ipv4acd.c.o
+[634/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-ipv4ll.c.o
+[635/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-address.c.o
+[636/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-ipv6ll.c.o
+[637/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-queue.c.o
+[638/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-link-bus.c.o
+[639/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-lldp-rx.c.o
+[640/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-dhcp4.c.o
+[641/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-route-util.c.o
+[642/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-lldp-tx.c.o
+[643/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-json.c.o
+[644/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-manager-bus.c.o
+[645/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-routing-policy-rule.c.o
+[646/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-netlabel.c.o
+[647/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-network-bus.c.o
+[648/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-manager.c.o
+[649/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-neighbor.c.o
+[650/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-link.c.o
+[651/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-ndisc.c.o
+[652/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-sysctl.c.o
+[653/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-network.c.o
+[654/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-sriov.c.o
+[655/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-setlink.c.o
+[656/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-nexthop.c.o
+[657/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-speed-meter.c.o
+[658/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-radv.c.o
+[659/1011] Compiling C object src/network/libnetworkd-core.a.p/tc_fifo.c.o
+[660/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-util.c.o
+[661/1011] Compiling C object src/network/libnetworkd-core.a.p/tc_fq-codel.c.o
+[662/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-wiphy.c.o
+[663/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-wifi.c.o
+[664/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-state-file.c.o
+[665/1011] Compiling C object src/network/libnetworkd-core.a.p/tc_codel.c.o
+[666/1011] Compiling C object src/network/libnetworkd-core.a.p/tc_hhf.c.o
+[667/1011] Compiling C object src/network/libnetworkd-core.a.p/tc_cake.c.o
+[668/1011] Compiling C object src/network/libnetworkd-core.a.p/tc_drr.c.o
+[669/1011] Compiling C object src/network/libnetworkd-core.a.p/tc_fq-pie.c.o
+[670/1011] Compiling C object src/network/libnetworkd-core.a.p/tc_ets.c.o
+[671/1011] Compiling C object src/network/libnetworkd-core.a.p/tc_htb.c.o
+[672/1011] Compiling C object src/network/libnetworkd-core.a.p/tc_sfb.c.o
+[673/1011] Compiling C object src/network/libnetworkd-core.a.p/tc_qfq.c.o
+[674/1011] Compiling C object src/network/libnetworkd-core.a.p/tc_gred.c.o
+[675/1011] Compiling C object src/network/libnetworkd-core.a.p/networkd-route.c.o
+[676/1011] Compiling C object src/network/libnetworkd-core.a.p/tc_fq.c.o
+[677/1011] Compiling C object src/network/libnetworkd-core.a.p/tc_tc.c.o
+[678/1011] Compiling C object src/network/libnetworkd-core.a.p/tc_netem.c.o
+[679/1011] Compiling C object src/network/libnetworkd-core.a.p/tc_pie.c.o
+[680/1011] Compiling C object src/network/libnetworkd-core.a.p/tc_sfq.c.o
+[681/1011] Compiling C object src/network/libnetworkd-core.a.p/tc_teql.c.o
+[682/1011] Compiling C object src/nspawn/libnspawn-core.a.p/nspawn-patch-uid.c.o
+[683/1011] Compiling C object src/network/libnetworkd-core.a.p/tc_tc-util.c.o
+[684/1011] Compiling C object src/network/libnetworkd-core.a.p/tc_tclass.c.o
+[685/1011] Compiling C object src/network/libnetworkd-core.a.p/tc_tbf.c.o
+[686/1011] Generating src/nspawn/nspawn-gperf.c with a custom command
+[687/1011] Compiling C object src/network/libnetworkd-core.a.p/tc_qdisc.c.o
+[688/1011] Compiling C object src/nspawn/libnspawn-core.a.p/nspawn-expose-ports.c.o
+[689/1011] Linking static target src/network/libnetworkd-core.a
+[690/1011] Compiling C object src/nspawn/libnspawn-core.a.p/meson-generated_.._nspawn-gperf.c.o
+[691/1011] Compiling C object src/nspawn/libnspawn-core.a.p/nspawn-cgroup.c.o
+[692/1011] Compiling C object src/nspawn/libnspawn-core.a.p/nspawn-network.c.o
+[693/1011] Compiling C object src/nspawn/libnspawn-core.a.p/nspawn-bind-user.c.o
+[694/1011] Compiling C object src/nspawn/libnspawn-core.a.p/nspawn-mount.c.o
+[695/1011] Compiling C object src/nspawn/libnspawn-core.a.p/nspawn-register.c.o
+[696/1011] Compiling C object src/nspawn/libnspawn-core.a.p/nspawn-seccomp.c.o
+[697/1011] Compiling C object src/nspawn/libnspawn-core.a.p/nspawn-setuid.c.o
+[698/1011] Generating src/rpm/systemd-update-helper with a custom command
+[699/1011] Generating src/rpm/macros.systemd with a custom command
+[700/1011] Generating src/rpm/triggers.systemd with a custom command
+[701/1011] Compiling C object src/nspawn/libnspawn-core.a.p/nspawn-util.c.o
+[702/1011] Generating src/rpm/triggers.systemd.sh with a custom command
+[703/1011] Compiling C object src/nspawn/libnspawn-core.a.p/nspawn-stub-pid1.c.o
+[704/1011] Compiling C object src/nspawn/libnspawn-core.a.p/nspawn-settings.c.o
+[705/1011] Compiling C object udevadm.p/src_udev_udevadm-control.c.o
+[706/1011] Compiling C object udevadm.p/src_udev_udevadm-hwdb.c.o
+[707/1011] Compiling C object systemd.p/src_core_crash-handler.c.o
+[708/1011] Compiling C object src/nspawn/libnspawn-core.a.p/nspawn-oci.c.o
+[709/1011] Linking static target src/nspawn/libnspawn-core.a
+[710/1011] Compiling C object udevadm.p/src_udev_udevadm-test-builtin.c.o
+[711/1011] Compiling C object udevadm.p/src_udev_udevadm-test.c.o
+[712/1011] Compiling C object systemd-executor.p/src_core_executor.c.o
+[713/1011] Compiling C object udevadm.p/src_udev_udevadm-lock.c.o
+[714/1011] Compiling C object udevadm.p/src_udev_udevadm-monitor.c.o
+[715/1011] Compiling C object udevadm.p/src_udev_udevadm-settle.c.o
+[716/1011] Compiling C object udevadm.p/src_udev_udevadm-trigger.c.o
+[717/1011] Compiling C object udevadm.p/src_udev_udevadm-info.c.o
+[718/1011] Compiling C object ata_id.p/src_udev_ata_id_ata_id.c.o
+[719/1011] Compiling C object udevadm.p/src_udev_udevadm-util.c.o
+[720/1011] Compiling C object udevadm.p/src_udev_udevadm-wait.c.o
+[721/1011] Compiling C object udevadm.p/src_udev_udevadm-verify.c.o
+[722/1011] Compiling C object udevadm.p/src_udev_udevadm.c.o
+[723/1011] Linking target ata_id
+[724/1011] Compiling C object udevadm.p/src_udev_udevd.c.o
+[725/1011] Linking target udevadm
+[726/1011] Compiling C object dmi_memory_id.p/src_udev_dmi_memory_id_dmi_memory_id.c.o
+[727/1011] Linking target dmi_memory_id
+[728/1011] Compiling C object mtd_probe.p/src_udev_mtd_probe_mtd_probe.c.o
+[729/1011] Compiling C object systemd.p/src_core_main.c.o
+[730/1011] Compiling C object fido_id.p/src_udev_fido_id_fido_id_desc.c.o
+[731/1011] Compiling C object fido_id.p/src_udev_fido_id_fido_id.c.o
+[732/1011] Linking target systemd
+[733/1011] Linking target fido_id
+[734/1011] Compiling C object mtd_probe.p/src_udev_mtd_probe_probe_smartmedia.c.o
+[735/1011] Linking target mtd_probe
+[736/1011] Compiling C object cdrom_id.p/src_udev_cdrom_id_cdrom_id.c.o
+[737/1011] Linking target cdrom_id
+[738/1011] Compiling C object scsi_id.p/src_udev_scsi_id_scsi_id.c.o
+[739/1011] Compiling C object iocost.p/src_udev_iocost_iocost.c.o
+[740/1011] Linking target iocost
+[741/1011] Compiling C object systemd-ac-power.p/src_ac-power_ac-power.c.o
+[742/1011] Compiling C object v4l_id.p/src_udev_v4l_id_v4l_id.c.o
+[743/1011] Linking target systemd-ac-power
+[744/1011] Linking target v4l_id
+[745/1011] Compiling C object scsi_id.p/src_udev_scsi_id_scsi_serial.c.o
+[746/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-blame.c.o
+[747/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-calendar.c.o
+[748/1011] Linking target scsi_id
+[749/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-compare-versions.c.o
+[750/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-capability.c.o
+[751/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-condition.c.o
+[752/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-cat-config.c.o
+[753/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-critical-chain.c.o
+[754/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-fdstore.c.o
+[755/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-exit-status.c.o
+[756/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-filesystems.c.o
+[757/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-dot.c.o
+[758/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-dump.c.o
+[759/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-image-policy.c.o
+[760/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-log-control.c.o
+[761/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-inspect-elf.c.o
+[762/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-pcrs.c.o
+[763/1011] Compiling C object systemd-executor.p/src_core_exec-invoke.c.o
+[764/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-syscall-filter.c.o
+[765/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-malloc.c.o
+[766/1011] Linking target systemd-executor
+[767/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-srk.c.o
+[768/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-service-watchdogs.c.o
+[769/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-plot.c.o
+[770/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-time.c.o
+[771/1011] Compiling C object bootctl.p/src_boot_bootctl-reboot-to-firmware.c.o
+[772/1011] Compiling C object bootctl.p/src_boot_bootctl-random-seed.c.o
+[773/1011] Compiling C object systemd-battery-check.p/src_battery-check_battery-check.c.o
+[774/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-time-data.c.o
+[775/1011] Compiling C object systemd-ask-password.p/src_ask-password_ask-password.c.o
+[776/1011] Linking target systemd-ask-password
+[777/1011] Linking target systemd-battery-check
+[778/1011] Compiling C object bootctl.p/src_boot_bootctl-uki.c.o
+[779/1011] Compiling C object systemd-binfmt.p/src_binfmt_binfmt.c.o
+[780/1011] Compiling C object bootctl.p/src_boot_bootctl-set-efivar.c.o
+[781/1011] Linking target systemd-binfmt
+[782/1011] Compiling C object bootctl.p/src_boot_bootctl-systemd-efi-options.c.o
+[783/1011] Compiling C object systemd-boot-check-no-failures.p/src_boot_boot-check-no-failures.c.o
+[784/1011] Compiling C object systemd-analyze.p/src_analyze_analyze-security.c.o
+[785/1011] Linking target systemd-boot-check-no-failures
+[786/1011] Compiling C object bootctl.p/src_boot_bootctl-util.c.o
+[787/1011] Linking target systemd-analyze
+[788/1011] Compiling C object systemd-cgroups-agent.p/src_cgroups-agent_cgroups-agent.c.o
+[789/1011] Compiling C object bootctl.p/src_boot_bootctl-status.c.o
+[790/1011] Compiling C object bootctl.p/src_boot_bootctl.c.o
+[791/1011] Linking target systemd-cgroups-agent
+[792/1011] Compiling C object bootctl.p/src_boot_bootctl-install.c.o
+[793/1011] Compiling C object busctl.p/src_busctl_busctl-introspect.c.o
+[794/1011] Compiling C object systemd-cgls.p/src_cgls_cgls.c.o
+[795/1011] Linking target systemd-cgls
+[796/1011] Linking target bootctl
+[797/1011] Compiling C object systemd-cgtop.p/src_cgtop_cgtop.c.o
+[798/1011] Linking target systemd-cgtop
+[799/1011] Compiling C object systemd-debug-generator.p/src_debug-generator_debug-generator.c.o
+[800/1011] Compiling C object systemd-creds.p/src_creds_creds.c.o
+[801/1011] Compiling C object systemd-detect-virt.p/src_detect-virt_detect-virt.c.o
+[802/1011] Linking target systemd-creds
+[803/1011] Linking target systemd-debug-generator
+[804/1011] Linking target systemd-detect-virt
+[805/1011] Compiling C object 30-systemd-environment-d-generator.p/src_environment-d-generator_environment-d-generator.c.o
+[806/1011] Linking target 30-systemd-environment-d-generator
+[807/1011] Compiling C object systemd-delta.p/src_delta_delta.c.o
+[808/1011] Linking target systemd-delta
+[809/1011] Compiling C object systemd-fstab-generator.p/src_fstab-generator_fstab-generator.c.o
+[810/1011] Compiling C object systemd-escape.p/src_escape_escape.c.o
+[811/1011] Compiling C object systemd-fsck.p/src_fsck_fsck.c.o
+[812/1011] Linking target systemd-fstab-generator
+[813/1011] Linking target systemd-escape
+[814/1011] Linking target systemd-fsck
+[815/1011] Compiling C object systemd-journald.p/src_journal_journald.c.o
+[816/1011] Compiling C object busctl.p/src_busctl_busctl.c.o
+[817/1011] Linking target busctl
+[818/1011] Linking target systemd-journald
+[819/1011] Compiling C object systemd-id128.p/src_id128_id128.c.o
+[820/1011] Linking target systemd-id128
+[821/1011] Compiling C object systemd-cat.p/src_journal_cat.c.o
+[822/1011] Compiling C object systemd-initctl.p/src_initctl_initctl.c.o
+[823/1011] Compiling C object systemd-getty-generator.p/src_getty-generator_getty-generator.c.o
+[824/1011] Compiling C object systemd-gpt-auto-generator.p/src_gpt-auto-generator_gpt-auto-generator.c.o
+[825/1011] Linking target systemd-cat
+[826/1011] Linking target systemd-initctl
+[827/1011] Linking target systemd-getty-generator
+[828/1011] Linking target systemd-gpt-auto-generator
+[829/1011] Compiling C object systemd-dissect.p/src_dissect_dissect.c.o
+[830/1011] Compiling C object systemd-machine-id-setup.p/src_machine-id-setup_machine-id-setup-main.c.o
+[831/1011] Linking target systemd-dissect
+[832/1011] Compiling C object systemd-modules-load.p/src_modules-load_modules-load.c.o
+[833/1011] Linking target systemd-machine-id-setup
+[834/1011] Compiling C object systemd-networkd-wait-online.p/src_network_wait-online_wait-online.c.o
+[835/1011] Linking target systemd-modules-load
+[836/1011] Compiling C object systemd-networkd-wait-online.p/src_network_wait-online_manager.c.o
+[837/1011] Compiling C object systemd-networkd-wait-online.p/src_network_wait-online_link.c.o
+[838/1011] Compiling C object systemd-networkd.p/src_network_networkd.c.o
+[839/1011] Compiling C object systemd-network-generator.p/src_network_generator_main.c.o
+[840/1011] Linking target systemd-networkd-wait-online
+[841/1011] Linking target systemd-networkd
+[842/1011] Compiling C object journalctl.p/src_journal_journalctl.c.o
+[843/1011] Compiling C object systemd-mount.p/src_mount_mount-tool.c.o
+[844/1011] Compiling C object systemd-growfs.p/src_partition_growfs.c.o
+[845/1011] Linking target systemd-mount
+[846/1011] Linking target journalctl
+[847/1011] Linking target systemd-growfs
+[848/1011] Compiling C object systemd-notify.p/src_notify_notify.c.o
+[849/1011] Linking target systemd-notify
+[850/1011] Compiling C object systemd-network-generator.p/src_network_generator_network-generator.c.o
+[851/1011] Linking target systemd-network-generator
+[852/1011] Compiling C object systemd-quotacheck.p/src_quotacheck_quotacheck.c.o
+[853/1011] Compiling C object systemd-path.p/src_path_path.c.o
+[854/1011] Linking target systemd-quotacheck
+[855/1011] Compiling C object systemd-makefs.p/src_partition_makefs.c.o
+[856/1011] Linking target systemd-path
+[857/1011] Linking target systemd-makefs
+[858/1011] Compiling C object systemd-rc-local-generator.p/src_rc-local-generator_rc-local-generator.c.o
+[859/1011] Compiling C object systemd-random-seed.p/src_random-seed_random-seed.c.o
+[860/1011] Linking target systemd-rc-local-generator
+[861/1011] Linking target systemd-random-seed
+[862/1011] Compiling C object systemd-remount-fs.p/src_remount-fs_remount-fs.c.o
+[863/1011] Compiling C object systemd-reply-password.p/src_reply-password_reply-password.c.o
+[864/1011] Linking target systemd-reply-password
+[865/1011] Linking target systemd-remount-fs
+[866/1011] Compiling C object systemd-shutdown.p/src_shutdown_detach-dm.c.o
+[867/1011] Compiling C object systemd-run-generator.p/src_run-generator_run-generator.c.o
+[868/1011] Compiling C object systemd-shutdown.p/src_shutdown_detach-md.c.o
+[869/1011] Linking target systemd-run-generator
+[870/1011] Compiling C object systemd-shutdown.p/src_shutdown_detach-loopback.c.o
+[871/1011] Compiling C object systemd-shutdown.p/src_shutdown_detach-swap.c.o
+[872/1011] Compiling C object systemd-shutdown.p/src_shutdown_umount.c.o
+[873/1011] Compiling C object systemd-shutdown.p/src_shutdown_shutdown.c.o
+[874/1011] Compiling C object systemd-sleep.p/src_sleep_battery-capacity.c.o
+[875/1011] Compiling C object networkctl.p/src_network_networkctl.c.o
+[876/1011] Compiling C object systemd-run.p/src_run_run.c.o
+[877/1011] Compiling C object systemd-sleep.p/src_sleep_sleep.c.o
+[878/1011] Compiling C object systemd-socket-activate.p/src_socket-activate_socket-activate.c.o
+[879/1011] Linking target systemd-sleep
+[880/1011] Linking target systemd-socket-activate
+[881/1011] Linking target systemd-shutdown
+[882/1011] Linking target systemd-run
+[883/1011] Linking target networkctl
+[884/1011] Compiling C object systemctl.p/src_systemctl_systemctl-add-dependency.c.o
+[885/1011] Compiling C object systemd-sulogin-shell.p/src_sulogin-shell_sulogin-shell.c.o
+[886/1011] Linking target systemd-sulogin-shell
+[887/1011] Compiling C object systemctl.p/src_systemctl_systemctl-clean-or-freeze.c.o
+[888/1011] Compiling C object systemd-stdio-bridge.p/src_stdio-bridge_stdio-bridge.c.o
+[889/1011] Linking target systemd-stdio-bridge
+[890/1011] Compiling C object systemd-socket-proxyd.p/src_socket-proxy_socket-proxyd.c.o
+[891/1011] Compiling C object systemd-system-update-generator.p/src_system-update-generator_system-update-generator.c.o
+[892/1011] Compiling C object systemd-sysctl.p/src_sysctl_sysctl.c.o
+[893/1011] Linking target systemd-system-update-generator
+[894/1011] Linking target systemd-socket-proxyd
+[895/1011] Compiling C object systemctl.p/src_systemctl_systemctl-cancel-job.c.o
+[896/1011] Linking target systemd-sysctl
+[897/1011] Compiling C object systemctl.p/src_systemctl_systemctl-switch-root.c.o
+[898/1011] Compiling C object systemctl.p/src_systemctl_systemctl-start-unit.c.o
+[899/1011] Compiling C object systemctl.p/src_systemctl_systemctl-compat-shutdown.c.o
+[900/1011] Compiling C object systemctl.p/src_systemctl_systemctl-compat-runlevel.c.o
+[901/1011] Compiling C object systemctl.p/src_systemctl_systemctl-start-special.c.o
+[902/1011] Compiling C object systemctl.p/src_systemctl_systemctl-compat-halt.c.o
+[903/1011] Compiling C object systemctl.p/src_systemctl_systemctl-compat-telinit.c.o
+[904/1011] Compiling C object systemctl.p/src_systemctl_systemctl-daemon-reload.c.o
+[905/1011] Compiling C object systemctl.p/src_systemctl_systemctl-edit.c.o
+[906/1011] Compiling C object systemctl.p/src_systemctl_systemctl-is-enabled.c.o
+[907/1011] Compiling C object systemctl.p/src_systemctl_systemctl-is-active.c.o
+[908/1011] Compiling C object systemd-nspawn.p/src_nspawn_nspawn.c.o
+[909/1011] Compiling C object systemctl.p/src_systemctl_systemctl-enable.c.o
+[910/1011] Compiling C object systemctl.p/src_systemctl_systemctl-kill.c.o
+[911/1011] Compiling C object systemctl.p/src_systemctl_systemctl-is-system-running.c.o
+[912/1011] Linking target systemd-nspawn
+[913/1011] Compiling C object systemctl.p/src_systemctl_systemctl-list-dependencies.c.o
+[914/1011] Compiling C object systemctl.p/src_systemctl_systemctl-list-machines.c.o
+[915/1011] Compiling C object systemctl.p/src_systemctl_systemctl-log-setting.c.o
+[916/1011] Compiling C object systemctl.p/src_systemctl_systemctl-list-jobs.c.o
+[917/1011] Compiling C object systemctl.p/src_systemctl_systemctl-logind.c.o
+../../../src/systemd-255.7/src/systemctl/systemctl-logind.c:18:12: warning: 'logind_set_wall_message' defined but not used [-Wunused-function]
+   18 | static int logind_set_wall_message(sd_bus *bus) {
+      |            ^~~~~~~~~~~~~~~~~~~~~~~
+[918/1011] Compiling C object systemctl.p/src_systemctl_systemctl-preset-all.c.o
+[919/1011] Compiling C object systemctl.p/src_systemctl_systemctl-list-unit-files.c.o
+[920/1011] Compiling C object systemctl.p/src_systemctl_systemctl-reset-failed.c.o
+[921/1011] Compiling C object systemctl.p/src_systemctl_systemctl-mount.c.o
+[922/1011] Compiling C object systemctl.p/src_systemctl_systemctl-set-default.c.o
+[923/1011] Compiling C object systemctl.p/src_systemctl_systemctl-set-property.c.o
+[924/1011] Compiling C object systemctl.p/src_systemctl_systemctl-set-environment.c.o
+[925/1011] Compiling C object systemctl.p/src_systemctl_systemctl-service-watchdogs.c.o
+[926/1011] Compiling C object systemctl.p/src_systemctl_systemctl-trivial-method.c.o
+[927/1011] Compiling C object systemctl.p/src_systemctl_systemctl-whoami.c.o
+[928/1011] Compiling C object systemctl.p/src_systemctl_systemctl-sysv-compat.c.o
+[929/1011] Compiling C object systemctl.p/src_systemctl_systemctl-list-units.c.o
+[930/1011] Compiling C object systemd-tmpfiles.p/src_tmpfiles_offline-passwd.c.o
+[931/1011] Compiling C object systemctl.p/src_systemctl_systemctl-util.c.o
+[932/1011] Compiling C object systemctl.p/src_systemctl_systemctl.c.o
+[933/1011] Compiling C object systemd-update-done.p/src_update-done_update-done.c.o
+[934/1011] Linking target systemd-update-done
+[935/1011] Compiling C object systemd-update-utmp.p/src_update-utmp_update-utmp.c.o
+[936/1011] Compiling C object systemd-sysv-generator.p/src_sysv-generator_sysv-generator.c.o
+[937/1011] Linking target systemd-sysv-generator
+[938/1011] Linking target systemd-update-utmp
+[939/1011] Compiling C object systemd-tty-ask-password-agent.p/src_tty-ask-password-agent_tty-ask-password-agent.c.o
+[940/1011] Linking target systemd-tty-ask-password-agent
+[941/1011] Compiling C object systemd-xdg-autostart-generator.p/src_xdg-autostart-generator_xdg-autostart-generator.c.o
+[942/1011] Compiling C object systemd-volatile-root.p/src_volatile-root_volatile-root.c.o
+[943/1011] Compiling C object systemctl.p/src_systemctl_systemctl-show.c.o
+[944/1011] Linking target systemd-volatile-root
+[945/1011] Linking target systemctl
+[946/1011] Compiling C object systemd-xdg-autostart-condition.p/src_xdg-autostart-generator_xdg-autostart-condition.c.o
+[947/1011] Compiling C object varlinkctl.p/src_varlinkctl_varlinkctl.c.o
+[948/1011] Linking target systemd-xdg-autostart-condition
+[949/1011] Generating rules.d/60-persistent-storage.rules with a custom command
+[950/1011] Generating rules.d/50-udev-default.rules with a custom command
+[951/1011] Linking target varlinkctl
+[952/1011] Generating rules.d/64-btrfs.rules with a custom command
+[953/1011] Generating rules.d/99-systemd.rules with a custom command
+[954/1011] Generating docs/sysvinit/README with a custom command
+[955/1011] Generating units/user-runtime-dir@.service with a custom command
+[956/1011] Generating units/systemd-volatile-root.service with a custom command
+[957/1011] Compiling C object systemd-sysusers.p/src_sysusers_sysusers.c.o
+[958/1011] Generating factory/templates/vconsole.conf with a custom command
+[959/1011] Generating units/user@.service with a custom command
+[960/1011] Compiling C object systemd-xdg-autostart-generator.p/src_xdg-autostart-generator_xdg-autostart-service.c.o
+[961/1011] Linking target systemd-sysusers
+[962/1011] Generating units/systemd-update-utmp.service with a custom command
+[963/1011] Generating factory/templates/locale.conf with a custom command
+[964/1011] Generating shell-completion/bash/systemctl with a custom command
+[965/1011] Linking target systemd-xdg-autostart-generator
+[966/1011] Generating shell-completion/zsh/_systemctl with a custom command
+[967/1011] Generating sysusers.d/systemd-journal.conf with a custom command
+[968/1011] Generating sysusers.d/systemd-network.conf with a custom command
+[969/1011] Generating sysusers.d/basic.conf with a custom command
+[970/1011] Generating tmpfiles.d/static-nodes-permissions.conf with a custom command
+[971/1011] Generating tmpfiles.d/etc.conf with a custom command
+[972/1011] Generating tmpfiles.d/legacy.conf with a custom command
+[973/1011] Generating units/container-getty@.service with a custom command
+[974/1011] Generating units/console-getty.service with a custom command
+[975/1011] Generating tmpfiles.d/systemd.conf with a custom command
+[976/1011] Generating tmpfiles.d/var.conf with a custom command
+[977/1011] Generating units/emergency.service with a custom command
+[978/1011] Generating units/debug-shell.service with a custom command
+[979/1011] Generating units/systemd-battery-check.service with a custom command
+[980/1011] Generating units/getty@.service with a custom command
+[981/1011] Generating units/initrd-parse-etc.service with a custom command
+[982/1011] Generating units/kmod-static-nodes.service with a custom command
+[983/1011] Generating units/quotaon.service with a custom command
+[984/1011] Generating units/rc-local.service with a custom command
+[985/1011] Generating units/serial-getty@.service with a custom command
+[986/1011] Generating units/systemd-binfmt.service with a custom command
+[987/1011] Generating units/rescue.service with a custom command
+[988/1011] Generating units/systemd-fsck-root.service with a custom command
+[989/1011] Generating units/systemd-boot-check-no-failures.service with a custom command
+[990/1011] Generating units/systemd-growfs-root.service with a custom command
+[991/1011] Generating units/systemd-fsck@.service with a custom command
+[992/1011] Generating units/systemd-growfs@.service with a custom command
+[993/1011] Generating units/systemd-journald.service with a custom command
+[994/1011] Generating units/systemd-initctl.service with a custom command
+[995/1011] Generating units/systemd-journald@.service with a custom command
+[996/1011] Generating units/systemd-network-generator.service with a custom command
+[997/1011] Generating units/systemd-modules-load.service with a custom command
+[998/1011] Generating units/systemd-networkd.service with a custom command
+[999/1011] Generating units/systemd-nspawn@.service with a custom command
+[1000/1011] Generating units/systemd-networkd-wait-online.service with a custom command
+[1001/1011] Generating units/systemd-networkd-wait-online@.service with a custom command
+[1002/1011] Generating units/systemd-quotacheck.service with a custom command
+[1003/1011] Generating units/systemd-random-seed.service with a custom command
+[1004/1011] Generating units/systemd-remount-fs.service with a custom command
+[1005/1011] Generating units/systemd-suspend.service with a custom command
+[1006/1011] Generating units/systemd-sysctl.service with a custom command
+[1007/1011] Generating units/systemd-udevd.service with a custom command
+[1008/1011] Generating units/systemd-update-done.service with a custom command
+[1009/1011] Generating units/systemd-update-utmp-runlevel.service with a custom command
+[1010/1011] Compiling C object systemd-tmpfiles.p/src_tmpfiles_tmpfiles.c.o
+[1011/1011] Linking target systemd-tmpfiles

@@ -1,0 +1,348 @@
+Making all in include
+make[1]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/include'
+make[1]: Nothing to be done for 'all'.
+make[1]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/include'
+Making all in lib
+make[1]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/lib'
+make  all-am
+make[2]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/lib'
+  CC       version.lo
+  CC       cli/qdisc/htb.lo
+  CC       cli/qdisc/blackhole.lo
+  CC       cli/qdisc/pfifo.lo
+  CC       cli/qdisc/plug.lo
+  CC       cli/qdisc/bfifo.lo
+  CC       cli/qdisc/ingress.lo
+  CC       cli/qdisc/fq_codel.lo
+  CC       cli/cls/basic.lo
+  CC       cli/cls/cgroup.lo
+  CC       addr.lo
+  CC       attr.lo
+  CC       cache.lo
+  CC       cache_mngr.lo
+  CC       cache_mngt.lo
+  CC       data.lo
+  CC       error.lo
+  CC       handlers.lo
+  CC       nl.lo
+  CC       msg.lo
+  CC       object.lo
+  CC       utils.lo
+  CC       socket.lo
+  CC       hashtable.lo
+  CC       genl/ctrl.lo
+  CC       genl/family.lo
+  CC       genl/genl.lo
+  CC       genl/mngt.lo
+  CC       route/addr.lo
+  CC       route/class.lo
+  CC       route/cls.lo
+  CC       route/act.lo
+  CC       route/link.lo
+  CC       route/neigh.lo
+  CC       route/neightbl.lo
+  CC       route/nexthop.lo
+  CC       route/qdisc.lo
+  CC       route/route.lo
+  CC       route/route_obj.lo
+  CC       route/route_utils.lo
+  CC       route/rtnl.lo
+  CC       route/rule.lo
+  CC       route/tc.lo
+  CC       route/classid.lo
+  CC       route/cls/fw.lo
+  CC       route/cls/police.lo
+  CC       route/cls/u32.lo
+route/tc.c: In function 'rtnl_tc_data':
+route/tc.c:1012:29: warning: the comparison will always evaluate as 'true' for the address of 'tc_kind' will never be NULL [-Waddress]
+ 1012 |                         if (!tc->tc_kind)
+      |                             ^
+In file included from ../include/netlink-private/netlink.h:68,
+                 from route/tc.c:18:
+../include/netlink-private/types.h:492:23: note: 'tc_kind' declared here
+  492 |         NL_TC_GENERIC(tc);
+      |                       ^~
+../include/netlink-private/types.h:481:33: note: in definition of macro 'NL_TC_GENERIC'
+  481 |         char                    pre ##_kind[TCKINDSIZ]; \
+      |                                 ^~~
+  CC       route/cls/basic.lo
+  CC       route/cls/cgroup.lo
+  CC       route/act/mirred.lo
+  CC       route/cls/ematch.lo
+  CC       route/cls/ematch/container.lo
+  CC       route/cls/ematch/cmp.lo
+  CC       route/cls/ematch/text.lo
+  CC       route/cls/ematch/nbyte.lo
+  CC       route/cls/ematch/meta.lo
+route/cls/ematch/text.c: In function 'rtnl_ematch_text_set_algo':
+route/cls/ematch/text.c:93:9: warning: 'strncpy' specified bound 16 equals destination size [-Wstringop-truncation]
+   93 |         strncpy(t->cfg.algo, algo, sizeof(t->cfg.algo));
+      |         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  CC       route/link/api.lo
+  CC       route/link/vlan.lo
+  CC       route/link/dummy.lo
+  CC       route/link/bridge.lo
+  CC       route/link/inet6.lo
+  CC       route/link/inet.lo
+  CC       route/link/bonding.lo
+  CC       route/link/can.lo
+  CC       route/link/macvlan.lo
+  CC       route/link/vxlan.lo
+  CC       route/link/veth.lo
+  CC       route/link/ipip.lo
+route/link/inet6.c: In function 'inet6_dump_details':
+route/link/inet6.c:318:17: warning: 'strncpy' output may be truncated copying between 0 and 63 bytes from a string of length 63 [-Wstringop-truncation]
+  318 |                 strncpy(&buf[offset], buf2, strlen(buf2));
+      |                 ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  CC       route/link/ipgre.lo
+  CC       route/link/sit.lo
+  CC       route/link/ipvti.lo
+  CC       route/link/ip6tnl.lo
+  CC       route/qdisc/blackhole.lo
+  CC       route/qdisc/cbq.lo
+  CC       route/qdisc/dsmark.lo
+  CC       route/qdisc/fifo.lo
+  CC       route/qdisc/htb.lo
+  CC       route/qdisc/netem.lo
+  CC       route/qdisc/prio.lo
+  CC       route/qdisc/red.lo
+  CC       route/qdisc/sfq.lo
+  CC       route/qdisc/tbf.lo
+  CC       route/qdisc/plug.lo
+  CC       route/qdisc/ingress.lo
+  CC       route/qdisc/fq_codel.lo
+  CC       fib_lookup/lookup.lo
+  CC       fib_lookup/request.lo
+  CC       route/pktloc.lo
+  CC       route/pktloc_syntax.lo
+  CC       route/pktloc_grammar.lo
+  CC       route/cls/ematch_syntax.lo
+  CC       route/cls/ematch_grammar.lo
+  CC       netfilter/ct.lo
+  CC       netfilter/ct_obj.lo
+  CC       netfilter/log.lo
+  CC       netfilter/log_msg.lo
+  CC       netfilter/log_msg_obj.lo
+  CC       netfilter/log_obj.lo
+netfilter/ct.c:47:17: warning: 'htonll' defined but not used [-Wunused-function]
+   47 | static uint64_t htonll(uint64_t x)
+      |                 ^~~~~~
+  CC       netfilter/netfilter.lo
+  CC       netfilter/nfnl.lo
+  CC       netfilter/queue.lo
+  CC       netfilter/queue_msg.lo
+  CC       netfilter/queue_msg_obj.lo
+  CC       netfilter/queue_obj.lo
+  CC       netfilter/exp.lo
+  CC       netfilter/exp_obj.lo
+  CC       idiag/idiag_meminfo_obj.lo
+  CC       idiag/idiag_vegasinfo_obj.lo
+  CC       idiag/idiag_msg_obj.lo
+  CC       idiag/idiag_req_obj.lo
+  CC       idiag/idiag.lo
+netfilter/exp.c: In function 'nfnl_exp_build_tuple':
+netfilter/exp.c:355:5: warning: this 'else' clause does not guard... [-Wmisleading-indentation]
+  355 |     else
+      |     ^~~~
+netfilter/exp.c:358:9: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the 'else'
+  358 |         if (!tuple)
+      |         ^~
+  CCLD     cli/qdisc/htb.la
+  CCLD     cli/qdisc/blackhole.la
+  CCLD     cli/qdisc/pfifo.la
+  CCLD     cli/qdisc/plug.la
+  CCLD     cli/qdisc/bfifo.la
+  CCLD     cli/qdisc/ingress.la
+  CCLD     cli/qdisc/fq_codel.la
+  CCLD     cli/cls/basic.la
+  CCLD     cli/cls/cgroup.la
+  CCLD     libnl-3.la
+  CCLD     libnl-genl-3.la
+  CCLD     libnl-route-3.la
+  CCLD     libnl-idiag-3.la
+  CCLD     libnl-nf-3.la
+make[2]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/lib'
+make[1]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/lib'
+Making all in man
+make[1]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/man'
+make[1]: Nothing to be done for 'all'.
+make[1]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/man'
+Making all in python
+make[1]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python'
+Making all in doc
+make[2]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/doc'
+make[2]: Nothing to be done for 'all'.
+make[2]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/doc'
+Making all in examples
+make[2]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/examples'
+make[2]: Nothing to be done for 'all'.
+make[2]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/examples'
+Making all in netlink
+make[2]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/netlink'
+Making all in route
+make[3]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/netlink/route'
+make[3]: Nothing to be done for 'all'.
+make[3]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/netlink/route'
+Making all in genl
+make[3]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/netlink/genl'
+make[3]: Nothing to be done for 'all'.
+make[3]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/netlink/genl'
+make[3]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/netlink'
+make[3]: Nothing to be done for 'all-am'.
+make[3]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/netlink'
+make[2]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/netlink'
+Making all in tests
+make[2]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/tests'
+make[2]: Nothing to be done for 'all'.
+make[2]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/tests'
+make[2]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python'
+make[2]: Nothing to be done for 'all-am'.
+make[2]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python'
+make[1]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python'
+Making all in tests
+make[1]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/tests'
+make[1]: Nothing to be done for 'all'.
+make[1]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/tests'
+Making all in src
+make[1]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/src'
+Making all in lib
+make[2]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/src/lib'
+  CC       utils.lo
+  CC       addr.lo
+  CC       ct.lo
+  CC       link.lo
+  CC       neigh.lo
+  CC       rule.lo
+  CC       route.lo
+  CC       tc.lo
+  CC       qdisc.lo
+  CC       class.lo
+  CC       cls.lo
+  CC       exp.lo
+  CCLD     libnl-cli-3.la
+make[2]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/src/lib'
+make[2]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/src'
+  CC       nf-ct-list.o
+  CC       nf-ct-add.o
+  CC       nf-log.o
+  CC       nf-queue.o
+  CC       nf-monitor.o
+  CC       nf-exp-list.o
+  CC       nf-exp-add.o
+nf-log.c: In function 'main':
+nf-log.c:55:26: warning: variable 'link_cache' set but not used [-Wunused-but-set-variable]
+   55 |         struct nl_cache *link_cache;
+      |                          ^~~~~~~~~~
+nf-queue.c: In function 'main':
+nf-queue.c:63:26: warning: variable 'link_cache' set but not used [-Wunused-but-set-variable]
+   63 |         struct nl_cache *link_cache;
+      |                          ^~~~~~~~~~
+  CC       nf-exp-delete.o
+  CC       nl-addr-add.o
+  CC       nl-addr-delete.o
+  CC       nl-addr-list.o
+  CC       nl-link-set.o
+  CC       nl-link-stats.o
+  CC       nl-link-ifindex2name.o
+  CC       nl-link-name2ifindex.o
+  CC       nl-neigh-add.o
+  CC       nl-neigh-delete.o
+  CC       nl-neigh-list.o
+  CC       nl-rule-list.o
+  CC       nl-neightbl-list.o
+  CC       nl-monitor.o
+  CC       nl-tctree-list.o
+nl-rule-list.c: In function 'main':
+nl-rule-list.c:37:26: warning: variable 'link_cache' set but not used [-Wunused-but-set-variable]
+   37 |         struct nl_cache *link_cache, *rule_cache;
+      |                          ^~~~~~~~~~
+  CC       nl-route-add.o
+  CC       nl-route-delete.o
+nl-neightbl-list.c: In function 'main':
+nl-neightbl-list.c:31:26: warning: variable 'link_cache' set but not used [-Wunused-but-set-variable]
+   31 |         struct nl_cache *link_cache, *neightbl_cache;
+      |                          ^~~~~~~~~~
+nl-monitor.c: In function 'main':
+nl-monitor.c:38:26: warning: variable 'link_cache' set but not used [-Wunused-but-set-variable]
+   38 |         struct nl_cache *link_cache;
+      |                          ^~~~~~~~~~
+  CC       nl-route-get.o
+  CC       nl-route-list.o
+  CC       nl-fib-lookup.o
+  CC       nl-list-caches.o
+nl-route-get.c: In function 'main':
+nl-route-get.c:46:39: warning: variable 'route_cache' set but not used [-Wunused-but-set-variable]
+   46 |         struct nl_cache *link_cache, *route_cache;
+      |                                       ^~~~~~~~~~~
+nl-route-get.c:46:26: warning: variable 'link_cache' set but not used [-Wunused-but-set-variable]
+   46 |         struct nl_cache *link_cache, *route_cache;
+      |                          ^~~~~~~~~~
+  CC       nl-list-sockets.o
+  CC       nl-util-addr.o
+  CC       nl-link-enslave.o
+  CC       nl-link-release.o
+  CC       idiag-socket-details.o
+  CC       genl-ctrl-list.o
+  CC       nl-qdisc-add.o
+  CC       nl-qdisc-list.o
+  CC       nl-qdisc-delete.o
+  CC       nl-class-add.o
+  CC       nl-class-list.o
+  CC       nl-class-delete.o
+  CC       nl-cls-add.o
+  CC       nl-cls-list.o
+  CC       nl-cls-delete.o
+  CC       nl-classid-lookup.o
+  CC       nl-pktloc-lookup.o
+  CC       nl-link-list.o
+  CCLD     nf-ct-list
+  CCLD     nf-ct-add
+  CCLD     nf-log
+  CCLD     nf-queue
+  CCLD     nf-monitor
+  CCLD     nf-exp-list
+  CCLD     nf-exp-add
+  CCLD     nf-exp-delete
+  CCLD     nl-addr-add
+  CCLD     nl-addr-delete
+  CCLD     nl-addr-list
+  CCLD     nl-link-set
+  CCLD     nl-link-stats
+  CCLD     nl-link-ifindex2name
+  CCLD     nl-link-name2ifindex
+  CCLD     nl-neigh-add
+  CCLD     nl-neigh-delete
+  CCLD     nl-neigh-list
+  CCLD     nl-rule-list
+  CCLD     nl-neightbl-list
+  CCLD     nl-monitor
+  CCLD     nl-tctree-list
+  CCLD     nl-route-add
+  CCLD     nl-route-delete
+  CCLD     nl-route-get
+  CCLD     nl-route-list
+  CCLD     nl-fib-lookup
+  CCLD     nl-list-caches
+  CCLD     nl-list-sockets
+  CCLD     nl-util-addr
+  CCLD     nl-link-enslave
+  CCLD     nl-link-release
+  CCLD     idiag-socket-details
+  CCLD     genl-ctrl-list
+  CCLD     nl-qdisc-add
+  CCLD     nl-qdisc-list
+  CCLD     nl-qdisc-delete
+  CCLD     nl-class-add
+  CCLD     nl-class-list
+  CCLD     nl-class-delete
+  CCLD     nl-cls-add
+  CCLD     nl-cls-list
+  CCLD     nl-cls-delete
+  CCLD     nl-classid-lookup
+  CCLD     nl-pktloc-lookup
+  CCLD     nl-link-list
+make[2]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/src'
+make[1]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/src'
+make[1]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25'
+make[1]: Nothing to be done for 'all-am'.
+make[1]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25'

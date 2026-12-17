@@ -1,0 +1,183 @@
+[
+  {
+    "source": "/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/prefix1/lib/ld-linux-x86-64.so.2",
+    "destination": "/lib64/ld-linux-x86-64.so.2",
+    "sha256": "8465751f3aad535c9c582f766a4987b00850175eb638a385d0356d3d3b996631",
+    "needed": [],
+    "soname": "ld-linux-x86-64.so.2",
+    "interpreter": null,
+    "search": [],
+    "compiler": "15.2.0",
+    "loader_default_destination": "/glibc-lab/prefix1/lib/ld-linux-x86-64.so.2"
+  },
+  {
+    "source": "/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/prefix1/lib/libc.so.6",
+    "destination": "/usr/lib64/libc.so.6",
+    "sha256": "95c6cb1869f79058d53466a625ebab6ba22e439ac0cabe8699b19fc1deb98ecb",
+    "needed": [
+      "ld-linux-x86-64.so.2"
+    ],
+    "soname": "libc.so.6",
+    "interpreter": "/glibc-lab/prefix1/lib/ld-linux-x86-64.so.2",
+    "search": [],
+    "compiler": "15.2.0",
+    "loader_default_destination": "/glibc-lab/prefix1/lib/libc.so.6"
+  },
+  {
+    "source": "/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/prefix1/lib/libm.so.6",
+    "destination": "/usr/lib64/libm.so.6",
+    "sha256": "6e49f02f39066ede37acb2a043e63a239179b7655ca32e7351409d8bc47482fa",
+    "needed": [
+      "libc.so.6",
+      "ld-linux-x86-64.so.2"
+    ],
+    "soname": "libm.so.6",
+    "interpreter": null,
+    "search": [],
+    "compiler": "15.2.0",
+    "loader_default_destination": "/glibc-lab/prefix1/lib/libm.so.6"
+  },
+  {
+    "source": "/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/sysroot/lib/libblkid.so.1.1.0",
+    "destination": "/usr/lib64/libblkid.so.1",
+    "sha256": "1fac197054dab6a604e9cd391ff8449da750a012b80eb2dfa00ec4b4a067229f",
+    "needed": [
+      "libc.so.6",
+      "ld-linux-x86-64.so.2"
+    ],
+    "soname": "libblkid.so.1",
+    "interpreter": null,
+    "search": [],
+    "compiler": "15.2.0",
+    "loader_default_destination": "/glibc-lab/prefix1/lib/libblkid.so.1"
+  },
+  {
+    "source": "/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/sysroot/lib/libcap.so.2.69",
+    "destination": "/usr/lib64/libcap.so.2",
+    "sha256": "dcf2a290a169d3dc5ec512eb8273f505b37a66cd68cb13cf976ed680e8d1bb20",
+    "needed": [
+      "libc.so.6"
+    ],
+    "soname": "libcap.so.2",
+    "interpreter": "/lib64/ld-linux-x86-64.so.2",
+    "search": [],
+    "compiler": "15.2.0",
+    "loader_default_destination": "/glibc-lab/prefix1/lib/libcap.so.2"
+  },
+  {
+    "source": "/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/sysroot/lib/libmount.so.1.1.0",
+    "destination": "/usr/lib64/libmount.so.1",
+    "sha256": "b7b1b95e17000d497a99f32a68f5530ea0a313993166f763e2a877d9241b7baa",
+    "needed": [
+      "libblkid.so.1",
+      "libc.so.6",
+      "ld-linux-x86-64.so.2"
+    ],
+    "soname": "libmount.so.1",
+    "interpreter": null,
+    "search": [
+      "/glibc-lab/work/ul-build/.libs:/glibc-lab/sysroot/lib"
+    ],
+    "compiler": "15.2.0",
+    "loader_default_destination": "/glibc-lab/prefix1/lib/libmount.so.1"
+  },
+  {
+    "source": "/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/systemd-build/src/core/libsystemd-core-255.so",
+    "destination": "/usr/lib/systemd/src/core/libsystemd-core-255.so",
+    "sha256": "60e7e55424948e2f86d885332b0bf79b1f0bc3e4947d008ae411c1a8d435156d",
+    "needed": [
+      "libsystemd-shared-255.so",
+      "libm.so.6",
+      "libmount.so.1",
+      "libc.so.6"
+    ],
+    "soname": "libsystemd-core-255.so",
+    "interpreter": null,
+    "search": [
+      "$ORIGIN/../shared"
+    ],
+    "compiler": "15.2.0",
+    "loader_default_destination": "/glibc-lab/prefix1/lib/libsystemd-core-255.so"
+  },
+  {
+    "source": "/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/systemd-build/src/shared/libsystemd-shared-255.so",
+    "destination": "/usr/lib/systemd/src/shared/libsystemd-shared-255.so",
+    "sha256": "7770cf4ed22ec22eb7f46004fe90248250de1d1a4d0b667a1758112824d4ba6c",
+    "needed": [
+      "libblkid.so.1",
+      "libcap.so.2",
+      "libmount.so.1",
+      "libm.so.6",
+      "libc.so.6",
+      "ld-linux-x86-64.so.2"
+    ],
+    "soname": "libsystemd-shared-255.so",
+    "interpreter": null,
+    "search": [],
+    "compiler": "15.2.0",
+    "loader_default_destination": "/glibc-lab/prefix1/lib/libsystemd-shared-255.so"
+  },
+  {
+    "source": "/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/systemd-build/systemctl",
+    "destination": "/usr/lib/systemd/systemctl",
+    "sha256": "5dcb7244d6522046c25b0fc53b93742c03b203baa6b56cd00a02a3e6b79ee942",
+    "needed": [
+      "libsystemd-shared-255.so",
+      "libc.so.6"
+    ],
+    "soname": null,
+    "interpreter": "/lib64/ld-linux-x86-64.so.2",
+    "search": [
+      "$ORIGIN/src/shared:XXXXXXXXXXXX"
+    ],
+    "compiler": "15.2.0"
+  },
+  {
+    "source": "/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/systemd-build/systemd",
+    "destination": "/usr/lib/systemd/systemd",
+    "sha256": "b6c892949290277305ffce8a9829c15bc6689ccfef21d03bcaec729d588d32d1",
+    "needed": [
+      "libsystemd-core-255.so",
+      "libsystemd-shared-255.so",
+      "libc.so.6"
+    ],
+    "soname": null,
+    "interpreter": "/lib64/ld-linux-x86-64.so.2",
+    "search": [
+      "$ORIGIN/src/core:$ORIGIN/src/shared"
+    ],
+    "compiler": "15.2.0"
+  },
+  {
+    "source": "/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/systemd-build/systemd-executor",
+    "destination": "/glibc-lab/sysroot/lib/systemd/systemd-executor",
+    "sha256": "7d830abb3ef805ad6653097a6d2a8b786d2a65734ae853a9e83c4c607180ffb2",
+    "needed": [
+      "libsystemd-core-255.so",
+      "libsystemd-shared-255.so",
+      "libc.so.6"
+    ],
+    "soname": null,
+    "interpreter": "/lib64/ld-linux-x86-64.so.2",
+    "search": [
+      "$ORIGIN/src/core:$ORIGIN/src/shared"
+    ],
+    "compiler": "15.2.0"
+  },
+  {
+    "source": "/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/systemd-build/systemd-shutdown",
+    "destination": "/glibc-lab/sysroot/lib/systemd/systemd-shutdown",
+    "sha256": "939dcac849d32174d5fb058312e455550635809824dfa9e30f0654db26c35d24",
+    "needed": [
+      "libsystemd-shared-255.so",
+      "libmount.so.1",
+      "libc.so.6"
+    ],
+    "soname": null,
+    "interpreter": "/lib64/ld-linux-x86-64.so.2",
+    "search": [
+      "$ORIGIN/src/shared:XXXXXXXXXXXX"
+    ],
+    "compiler": "15.2.0"
+  }
+]

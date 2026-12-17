@@ -1,0 +1,7 @@
+{
+  "usr/bin/aos-core": "12b55a367ec11acee7d97aa24d0ac68a5b7a8539d92de28b313b397ccfdbaaf6",
+  "usr/bin/aos-tools": "3bf5400691399ed704ac3fc48a45f0931cf604668066fea6f86fc6015e12408a",
+  "usr/lib/systemd/system/aos-core.service": "310c587d7e5e8630d818d937d841951f6e99319093ae72de3a7c2464e2b2497f",
+  "etc/systemd/system/multi-user.target.wants/aos-core.service": "symlink:/usr/lib/systemd/system/aos-core.service",
+  "usr/lib/systemd/system/aos-console.service": "43d2d24098633d78f1e61450b71107f8a814cac03bee633853d7092a3098999c"
+}

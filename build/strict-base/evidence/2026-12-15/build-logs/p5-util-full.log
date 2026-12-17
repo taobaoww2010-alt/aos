@@ -1,0 +1,55 @@
+=== configure util-linux 2.38.1 (prefix=/usr, sysroot3) ===
+CONFIGURE_OK
+=== record PAM detection result ===
+# util-linux has no --without-pam switch; it keys PAM support off headers.
+have_security_pam_appl_h=
+have_security_pam_misc_h=
+have_security_openpam_h=
+# BUILD_LOGIN / BUILD_AGETTY / BUILD_MOUNT / BUILD_FSCK / BUILD_SWAPON
+# login is provided by the statically linked BusyBox 1.36.1 shadow-path applet.
+login_provider=busybox-1.36.1-applet:/usr/bin/login
+util_linux_login_build=no (BUILD_LOGIN_TRUE is commented out without PAM headers)
+=== make -j7 all ===
+MAKE_OK
+=== install util-linux libraries into sysroot3 (libtool install mode) ===
+lrwxrwxrwx 1 ubuntu ubuntu     17 Dec 15 01:05 /glibc-lab/sysroot3/usr/lib/libblkid.so -> libblkid.so.1.1.0
+lrwxrwxrwx 1 ubuntu ubuntu     17 Dec 15 01:05 /glibc-lab/sysroot3/usr/lib/libblkid.so.1 -> libblkid.so.1.1.0
+-rwxr-xr-x 1 ubuntu ubuntu 400760 Dec 15 01:05 /glibc-lab/sysroot3/usr/lib/libblkid.so.1.1.0
+lrwxrwxrwx 1 ubuntu ubuntu     17 Dec 15 01:05 /glibc-lab/sysroot3/usr/lib/libmount.so -> libmount.so.1.1.0
+lrwxrwxrwx 1 ubuntu ubuntu     17 Dec 15 01:05 /glibc-lab/sysroot3/usr/lib/libmount.so.1 -> libmount.so.1.1.0
+-rwxr-xr-x 1 ubuntu ubuntu 435936 Dec 15 01:05 /glibc-lab/sysroot3/usr/lib/libmount.so.1.1.0
+lrwxrwxrwx 1 ubuntu ubuntu     21 Dec 15 01:05 /glibc-lab/sysroot3/usr/lib/libsmartcols.so -> libsmartcols.so.1.1.0
+lrwxrwxrwx 1 ubuntu ubuntu     21 Dec 15 01:05 /glibc-lab/sysroot3/usr/lib/libsmartcols.so.1 -> libsmartcols.so.1.1.0
+-rwxr-xr-x 1 ubuntu ubuntu 277096 Dec 15 01:05 /glibc-lab/sysroot3/usr/lib/libsmartcols.so.1.1.0
+lrwxrwxrwx 1 ubuntu ubuntu     16 Dec 15 01:05 /glibc-lab/sysroot3/usr/lib/libuuid.so -> libuuid.so.1.3.0
+lrwxrwxrwx 1 ubuntu ubuntu     16 Dec 15 01:05 /glibc-lab/sysroot3/usr/lib/libuuid.so.1 -> libuuid.so.1.3.0
+-rwxr-xr-x 1 ubuntu ubuntu  36672 Dec 15 01:05 /glibc-lab/sysroot3/usr/lib/libuuid.so.1.3.0
+=== install util-linux pkg-config files and public headers ===
+=== install util-linux programs into sysroot3 ===
+installed agetty                             -> /usr/sbin/agetty       mode=0755
+installed sulogin                            -> /usr/sbin/sulogin      mode=0755
+  resolving libtool wrapper mount -> .libs/mount
+installed .libs/mount                        -> /usr/bin/mount         mode=0755
+  resolving libtool wrapper umount -> .libs/umount
+installed .libs/umount                       -> /usr/bin/umount        mode=0755
+  resolving libtool wrapper fsck -> .libs/fsck
+installed .libs/fsck                         -> /usr/sbin/fsck         mode=0755
+  resolving libtool wrapper swapon -> .libs/swapon
+installed .libs/swapon                       -> /usr/sbin/swapon       mode=0755
+  resolving libtool wrapper swapoff -> .libs/swapoff
+installed .libs/swapoff                      -> /usr/sbin/swapoff      mode=0755
+  resolving libtool wrapper findmnt -> .libs/findmnt
+installed .libs/findmnt                      -> /usr/bin/findmnt       mode=0755
+=== install manifest: /glibc-lab/work/p5-ul-runtime/install-manifest.txt (21 records) ===
+=== assert no util-linux artefact has a PAM dependency ===
+/usr/sbin/agetty: libc.so.6 
+/usr/sbin/sulogin: libc.so.6 libcrypt.so.2 
+/usr/bin/mount: libblkid.so.1 libc.so.6 libmount.so.1 
+/usr/bin/umount: libblkid.so.1 libc.so.6 libmount.so.1 
+/usr/bin/findmnt: libblkid.so.1 libc.so.6 libmount.so.1 libsmartcols.so.1 
+NO_PAM_OK (login itself is the pinned static BusyBox shadow-path applet)
+=== assert every shipped util-linux ELF is pass3-clean ===
+checked 12 artefacts
+all util-linux runtime artefacts: no glibc-lab, no PAM, PT_INTERP=/lib64/ld-linux-x86-64.so.2, GCC 15.2.0
+=== T02 util-linux runtime DONE ===
+RC=0

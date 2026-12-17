@@ -1,0 +1,21 @@
+5e30e04ef5e05436f4ecf8fcd2596849bcbd7dc5ef6a46031273d42af787aedb  /usr/lib/libuuid.so.1.3.0  soname=libuuid.so.1  rpath=none
+67a74258f5db3d53792e06b7df9535346df0b80b5f2aa6e706cd55d9873dc9f0  /usr/lib/libblkid.so.1.1.0  soname=libblkid.so.1  rpath=none
+cf01b7842ed24dbcdd5b4d28b224de0c3e4f0fd396224293428a726c0f41f670  /usr/lib/libmount.so.1.1.0  soname=libmount.so.1  rpath=none
+c44851b2f7532e019df67576aa167454bda3ccacf79ec4682b87950d2bc9e3b3  /usr/lib/libsmartcols.so.1.1.0  soname=libsmartcols.so.1  rpath=none
+ec0588873f8accaa0f80d78bf02538591447c0986740609fad38aca07455c1f3  /usr/lib/pkgconfig/uuid.pc
+d323b7cb6e29ad216b2f99c19d0fbeffaf03bdcbd1eb4642dc64cff49c5b64db  /usr/lib/pkgconfig/blkid.pc
+c559dc7010f96ef5dac022f608bd4f90762bb8a0dbd1dc5be5ead7f83b18c329  /usr/lib/pkgconfig/mount.pc
+14deffd7473d9e38fa441f1ea9499f7fff8591997f6b726e9658f959d0752197  /usr/lib/pkgconfig/smartcols.pc
+5e8499b64e5ec1a04bfc25856d7fb151bd6cbffe7fbaaa9010e8cc41a590e189  /usr/lib/pkgconfig/fdisk.pc
+7e6bbce997237228b004bd38694cd3c76c1dfe75ff4ac25e519872dd3d70fd02  /usr/include/blkid/blkid.h
+f86414626f196fe8095b9cb847818306fb67b7bc3e84486c14cdb928a585c0e7  /usr/include/libmount/libmount.h
+3a37869dd85e5305cc15bb4d4d248a3ce5ed77c7290c73b6706021159c99cdc8  /usr/include/libsmartcols/libsmartcols.h
+ab95c5f2b66fe27880e945147d9c992c5ac5fb67404cf5d0c29ca2af09446fca  /usr/include/libfdisk/libfdisk.h
+7e6e603fda4600352c28cdf800bfd23c122f5bfc0200d2740d360d4a2b50afdc  /usr/sbin/agetty  mode=0755  from=agetty
+70dd4a060116a61e29efc6e3d57a5bc3daebbc4ef8715bd11557beb4fd0ed946  /usr/sbin/sulogin  mode=0755  from=sulogin
+ee813027858108eabbc9cb8fdf4c3b753e3ab2927f2dc83092ec84d5a7f315be  /usr/bin/mount  mode=0755  from=.libs/mount
+a95af3a4ea4dd6be6478a1f965934478791d474a286547571cc920dd565332d5  /usr/bin/umount  mode=0755  from=.libs/umount
+447b65d1316e73fb66e2b0f1ab52da8d5dcd44a3a8433d38b599886497386fa5  /usr/sbin/fsck  mode=0755  from=.libs/fsck
+d9bb605b510cde97e3c7db5eb4a9f190657cb834ceeff558476a808c6f55ac1d  /usr/sbin/swapon  mode=0755  from=.libs/swapon
+66df3f47bd0246dcc286960059b7b8ab9d4032a62777cb3ae365fe8c969ebcce  /usr/sbin/swapoff  mode=0755  from=.libs/swapoff
+9630d8a5a696777ad13ae14036277253225ae67772df0119bd9a47c50857cf4f  /usr/bin/findmnt  mode=0755  from=.libs/findmnt

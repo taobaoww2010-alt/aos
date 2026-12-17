@@ -1,0 +1,7 @@
+object=/Users/amyyu12/Documents/aos/build/agent-core/work/host/aos_core.o
+target=host
+allowlist=memcmp,memcpy,memmove,memset,strcmp,strlen,strncmp,vsnprintf
+undefined=bzero,chkstk_darwin,memcpy,memcpy_chk,strcmp,strlen,strncmp,vsnprintf
+host Mach-O platform runtime stubs recorded: bzero,chkstk_darwin,memcpy_chk
+unexpected=none
+NM_WHITELIST_PASS

@@ -1,0 +1,48 @@
+{
+  "name": "proto_v1",
+  "description": "AOS P7 shared protocol conformance vectors. Same bytes drive the host mock port and the x86_64 strict-chain linux port. Covers every baseline semantic plus schema-v2 ledger fields and restart recovery.",
+  "vectors": 12,
+  "steps": [
+    {"kind": "connect", "conn": "sub"},
+    {"kind": "connect", "conn": "patcher"},
+
+    {"kind": "send",   "conn": "sub",     "line": "Subscribe"},
+    {"kind": "expect", "conn": "sub",     "line": "Event|Subscribed"},
+
+    {"kind": "send",   "conn": "patcher", "line": "Ping"},
+    {"kind": "expect", "conn": "patcher", "line": "Event|Pong"},
+
+    {"kind": "send", "conn": "patcher", "line": "Clock"},
+    {"kind": "expect_one_of", "conn": "patcher", "lines": ["Event|Clock|untrusted|rel", "Event|Clock|trusted|abs"]},
+
+    {"kind": "send",   "conn": "patcher", "line": "WillGet"},
+    {"kind": "expect", "conn": "patcher", "line": "Event|WillSnapshot|0|theme.package|default"},
+
+    {"kind": "send",   "conn": "patcher", "line": "WillPatch\t7\tagent\ttheme.package\tTokyo Night\tuser requested"},
+    {"kind": "expect", "conn": "patcher", "line": "Event|WillApplied|7|1|1|"},
+    {"kind": "expect", "conn": "sub",     "line": "Event|WillChanged|1|agent|theme.package|user requested"},
+
+    {"kind": "send",   "conn": "patcher", "line": "WillGet"},
+    {"kind": "expect", "conn": "patcher", "line": "Event|WillSnapshot|1|theme.package|Tokyo Night"},
+
+    {"kind": "send",   "conn": "patcher", "line": "WillPatch\t8\tagent\t/usr/bin/evil\tbad\tmust be rejected"},
+    {"kind": "expect", "conn": "patcher", "line": "Event|WillApplied|8|0|1|path not allowed"},
+
+    {"kind": "send",   "conn": "patcher", "line": "Bogus"},
+    {"kind": "expect", "conn": "patcher", "line": "Event|Error|unknown command"},
+
+    {"kind": "state_contains", "path": "state.toml", "text": "theme.package = \"Tokyo Night\""},
+
+    {"kind": "ledger_require", "count": 1, "fields": ["schema_version", "ts", "ts_kind", "body_id", "generation", "hash", "prev_hash"], "schema_version": 2, "clock_rule": true},
+
+    {"kind": "close", "conn": "patcher"},
+    {"kind": "close", "conn": "sub"},
+
+    {"kind": "restart"},
+
+    {"kind": "connect", "conn": "after"},
+    {"kind": "send",   "conn": "after", "line": "WillGet"},
+    {"kind": "expect", "conn": "after", "line": "Event|WillSnapshot|1|theme.package|Tokyo Night"},
+    {"kind": "close",  "conn": "after"}
+  ]
+}

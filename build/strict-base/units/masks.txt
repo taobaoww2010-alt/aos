@@ -1,0 +1,29 @@
+# Units that are deliberately masked in the AOS strict base.
+#
+# One unit name per line; '#' starts a comment.  build-systemd-components.sh
+# masks each one by symlinking it to /dev/null in /etc/systemd/system, and
+# prints "skipped" for names this build configuration did not install.
+#
+# Masking is used only where the *kernel* or the *platform* cannot support the
+# unit.  Everything else is left enabled, because a base that hides units to
+# make is-system-running green is not a base, it is a lie.
+
+# CONFIG_CONFIGFS_FS is not set in the AOS kernel (packages/linux/config.min
+# has no CONFIG_CONFIGFS_FS=y), so mounting configfs on /sys/kernel/config
+# fails.  Without this mask systemd ends the boot in "degraded" for a reason
+# that is purely a missing kernel option, not a broken userspace.
+sys-kernel-config.mount
+
+# One owner for /dev/ttyS0: aos-console.service.  serial-getty@ttyS0.service is
+# *generated at boot* by systemd-getty-generator, so it does not exist in
+# /usr/lib/systemd/system at install time and an instance-level mask would be
+# skipped.  Mask the template: that also covers every generated instance.
+serial-getty@.service
+
+# No VT session on a serial-only VM (CONFIG_VT is on, but there is no usable
+# console on tty1 in the QEMU -nographic configuration).  Same template
+# reasoning as above.
+getty@.service
+
+# debug-shell would grab tty9 and is only useful with a physical console.
+debug-shell.service

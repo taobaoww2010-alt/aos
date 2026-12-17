@@ -1,0 +1,44 @@
+gperf from strict chain: 9389cf0a95c0523ea0bf0d5b6e2677b4eeda11b9e00b114c8b9ef30483193071
+=== --resume: reusing the already configured build dir ===
+MESON_ALREADY_CONFIGURED
+=== ninja -j7 (all components) ===
+NINJA_OK
+=== install into sysroot3 ===
+--resume: reinstalling from the same verified build tree (overwrite allowed)
+INSTALL_OK
+=== verify required components ===
+  ok  /usr/lib/systemd/systemd
+  ok  /usr/lib/systemd/systemd-executor
+  ok  /usr/lib/systemd/systemd-shutdown
+  ok  /usr/lib/systemd/systemd-udevd
+  ok  /usr/bin/udevadm
+  ok  /usr/lib/systemd/systemd-journald
+  ok  /usr/bin/journalctl
+  ok  /usr/bin/systemctl
+  ok  /usr/bin/systemd-tmpfiles
+  ok  /usr/bin/systemd-sysusers
+  ok  /usr/lib/systemd/systemd-modules-load
+  ok  /usr/lib/systemd/systemd-sysctl
+  ok  /usr/lib/systemd/systemd-random-seed
+  ok  /usr/bin/systemd-analyze
+  ok  /usr/lib/systemd/systemd-remount-fs
+  ok  /usr/lib/systemd/systemd-update-utmp
+  ok  /usr/lib/systemd/systemd-update-done
+  ok  /usr/lib/systemd/system-generators/systemd-fstab-generator
+=== install AOS unit overlay ===
+OVERLAY_OK
+=== apply unit masks ===
+  masked sys-kernel-config.mount
+  masked serial-getty@.service
+  masked getty@.service
+  masked debug-shell.service
+=== check for dangling unit references ===
+unit files known: 164
+no dangling .wants/.requires references
+=== assert systemd binaries are pass3-clean ===
+readelf: Warning: Section '.comment' was not dumped because it does not exist
+readelf: Warning: Section '.comment' was not dumped because it does not exist
+ELF files checked under /usr: 399
+unused embedded path strings (disclosed): 82
+all systemd artefacts: no lab path in any dynamic tag, no PAM/seccomp/selinux/audit/acl/crypto/zstd/dbus, GCC 15.2.0
+=== T03 systemd components DONE ===

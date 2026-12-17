@@ -1,0 +1,140 @@
+AOS_P6_SMOKE_STARTED=2026-12-15T07:05:38.206515+00:00
+AOS_P6_KERNEL=6.18.67
+AOS_P6_DISK=/home/ubuntu/aos/strict-network.raw
+AOS_P6_DISK_SHA256_BEFORE=793f4ca232155e36ed0c11cd4839d3fc900c80c1373278b976e3057f0882c0bb
+AOS_P6_DISK_SHA256_AFTER=793f4ca232155e36ed0c11cd4839d3fc900c80c1373278b976e3057f0882c0bb
+AOS_P6_DISK_UNCHANGED=yes
+AOS_P6_RUNS=3
+AOS_P6_RUNS_PASSED=3
+AOS_P6_G_BPF=DEFERRED / UNVERIFIED (kernel unchanged; systemd -Dbpf-framework=disabled)
+AOS_P6_PASSWORD_LOGIN=UNVERIFIED / P7 (P5 agetty uses --autologin root)
+run01 G7 PASS agetty auto-login banner: expected='login: root (automatic login)' actual='aos-base login: root (automatic login)'
+run01 G7 PASS login shell identity: expected='root' actual='root'
+run01 G0 PASS PID 1 is systemd: expected='comm=systemd with init path' actual='systemd /usr/sbin/init'
+run01 G1 PASS no lab paths in the root filesystem: expected='empty output' actual='<empty>'
+run01 G1 PASS merged-usr links: expected='/usr/bin,/usr/sbin,/usr/lib,/usr/lib64' actual="['/usr/bin', '/usr/sbin', '/usr/lib', '/usr/lib64']"
+run01 G2 PASS no unmerged-usr taint: expected='rc=0 and no unmerged-usr' actual='<empty>'
+run01 G2 PASS taint substitution: expected='recorded' actual="255.7 lacks 'systemd-analyze taint'; used systemctl show -P Tainted"
+run01 G3 PASS system manager is running: expected='running (degraded is NOT a pass)' actual='running'
+run01 G3 PASS no failed units: expected='empty' actual='<empty>'
+run01 G4 PASS journald active: expected='active' actual='active'
+run01 G4 PASS journal has content: expected='>= 50' actual='520'
+run01 G5 PASS udev knows the root disk: expected='/devices/...' actual='/devices/pci0000:00/0000:00:03.0/virtio1/block/vda'
+run01 G5 PASS kernel release: expected='6.18.67' actual='6.18.67'
+run01 G5 PASS kmod resolves i915: expected='rc=0 and /lib/modules/6.18.67/' actual='rc=0'
+run01 N1 PASS systemd-networkd is active: expected='active' actual='active'
+run01 N1 PASS networkd journal: expected='recorded' actual="Dec 15 07:05:51 aos-base systemd[1]: Starting Network Configuration...\nDec 15 07:05:53 aos-base systemd-networkd[142]: lo: Link UP\nDec 15 07:05:53 aos-base systemd-networkd[142]: lo: Gained carrier\nDec 15 07:05:54 aos-base systemd-networkd[142]: Enumeration completed\nDec 15 07:05:54 aos-base systemd[1]: Started Network Configuration.\nDec 15 07:05:55 aos-base systemd-networkd[142]: eth0: found matching network '/etc/systemd/network/10-eth-dhcp.network', based on potentially unpredictable interface name.\nDec 15 07:05:55 aos-base systemd-networkd[142]: eth0: Configuring with /etc/systemd/network/10-eth-dhcp.network.\nDec 15 07:05:55 aos-base systemd-networkd[142]: eth0: Link UP\nDec 15 07:05:55 aos-base systemd-networkd[142]: eth0: Gained carrier\nDec 15 07:05:55 aos-base systemd-networkd[142]: eth0: found matching network '/etc/systemd/network/10-eth-dhcp.network', based on potentially unpredictable interface name.\nDec 15 07:05:55 aos-base systemd-networkd[142]: eth0: DHCPv4 address 10.0.2.15/24, gateway 10.0.2.2 acquired from 10.0.2.2\nDec 15 07:05:56 aos-base systemd-networkd[142]: eth0: Gained IPv6LL"
+run01 N1 PASS networkctl availability: expected='recorded' actual="system bus disabled by the P5 meson matrix; using networkd's own /run/systemd/netif/links state"
+run01 N1 PASS networkd netif link files: expected='recorded' actual='total 12\n-rw-r--r--    1 systemd- systemd-       165 Dec 15 07:05 1\n-rw-r--r--    1 systemd- systemd-       500 Dec 15 07:05 2\n-rw-r--r--    1 systemd- systemd-       157 Dec 15 07:05 3\n==/run/systemd/netif/links/1\n# This is private data. Do not parse.\nADMIN_STATE=unmanaged\nOPER_STATE=carrier\nCARRIER_STATE=carrier\nADDRESS_STATE=off\nIPV4_ADDRESS_STATE=off\nIPV6_ADDRESS_STATE=off\n==/run/systemd/netif/links/2\n# This is private data. Do not parse.\nADMIN_STATE=configured\nOPER_STATE=routable\nCARRIER_STATE=carrier\nADDRESS_STATE=routable\nIPV4_ADDRESS_STATE=routable\nIPV6_ADDRESS_STATE=degraded\nONLINE_STATE=online\nREQUIRED_FOR_ONLINE=yes\nREQUIRED_OPER_STATE_FOR_ONLINE=degraded\nREQUIRED_FAMILY_FOR_ONLINE=any\nACTIVATION_POLICY=up\nNETWORK_FILE=/etc/systemd/network/10-eth-dhcp.network\nNETWORK_FILE_DROPINS=""\nDNS=10.0.2.3\nNTP=\nSIP=\nDOMAINS=\nROUTE_DOMAINS=\nLLMNR=yes\nMDNS=no\nDHCP_LEASE=/run/systemd/netif/leases/2\n==/run/systemd/netif/links/3\n# This is private data. Do not parse.\nADMIN_STATE=unmanaged\nOPER_STATE=off\nCARRIER_STATE=off\nADDRESS_STATE=off\nIPV4_ADDRESS_STATE=off\nIPV6_ADDRESS_STATE=off'
+run01 N1 PASS networkd reports eth0 routable (equivalent field): expected='STATE=routable / OPER_STATE=routable / IPV4_ADDRESS_STATE=routable' actual='OPER_STATE=routable\nIPV4_ADDRESS_STATE=routable'
+run01 N1 PASS eth0 has the QEMU DHCP address: expected='10.0.2.15' actual='2: eth0    inet 10.0.2.15/24 brd 10.0.2.255 scope global dynamic eth0\\       valid_lft 86396sec preferred_lft 86396sec'
+run01 N2 PASS /etc/resolv.conf carries the lease DNS: expected='nameserver 10.0.2.3' actual='nameserver 10.0.2.3'
+run01 N2 PASS networkd lease contains the same DNS: expected='DNS=...10.0.2.3' actual='# This is private data. Do not parse.\nADDRESS=10.0.2.15\nNETMASK=255.255.255.0\nROUTER=10.0.2.2\nSERVER_ADDRESS=10.0.2.2\nNEXT_SERVER=10.0.2.2\nT1=12h\nT2=21h\nLIFETIME=1d\nDNS=10.0.2.3\nCLIENTID=ff5cbbeb5e00020000ab117e8cd950514a1253'
+run01 N2 PASS DNS provider: expected='recorded' actual='networkd lease -> /usr/bin/aos-resolvconf (BusyBox applets); no resolved'
+run01 N3 PASS gateway ping before link loss: expected='rc=0' actual='rc=0'
+run01 N3 PASS gateway ping fails with QMP link off: expected='non-zero' actual='rc=1'
+run01 N3 PASS serial console still executes commands while link is off: expected='root' actual='root'
+run01 N3 PASS eth0 returns to routable after link restore: expected='networkd routable field' actual='OPER_STATE=routable\nIPV4_ADDRESS_STATE=routable'
+run01 N3 PASS gateway ping after link restore: expected='rc=0' actual='rc=0'
+run01 N3 PASS ping rc sequence: expected='[0, 1, 0]' actual='[0, 1, 0]'
+run01 N4 PASS wpa_cli version: expected='2.12.2' actual='wpa_cli v2.12.2\nCopyright (c) 2004-2026, Jouni Malinen <j@w1.fi> and contributors'
+run01 N4 PASS wpa_supplicant .comment: expected='GCC 15.2.0' actual='found'
+run01 N4 PASS wpa_supplicant NEEDED libnl: expected='libnl-3.so.200' actual="['libnl-genl-3.so.200', 'libnl-3.so.200']"
+run01 N4 PASS libnl-genl-3.so.200 resolves under /usr/lib: expected='/home/ubuntu/aos/strict-network-rootfs/usr/lib/libnl-genl-3.so.200' actual='found'
+run01 N4 PASS libnl-3.so.200 resolves under /usr/lib: expected='/home/ubuntu/aos/strict-network-rootfs/usr/lib/libnl-3.so.200' actual='found'
+run01 N5 PASS /tmp is tmpfs: expected='tmpfs' actual='tmpfs'
+run01 N5 PASS QEMU exit status: expected='0' actual='0'
+run01 N5 PASS shutdown stage shutdown.target: expected='Reached target System Shutdown.' actual='found'
+run01 N5 PASS shutdown stage final.target: expected='Reached target Late Shutdown Services.' actual='found'
+run01 N5 PASS shutdown stage poweroff.target: expected='Reached target System Power Off.' actual='found'
+run01 N5 PASS shutdown stage systemd-shutdown: expected='systemd-shutdown[1]: Powering off.' actual='found'
+run01 N5 PASS shutdown stages are ordered: expected='monotonically increasing' actual='[60846, 60942, 61032, 62376]'
+run01 N5 PASS kernel power down: expected='reboot: Power down' actual='found'
+run01 PING_SEQUENCE=[0, 1, 0]
+run02 G7 PASS agetty auto-login banner: expected='login: root (automatic login)' actual='aos-base login: root (automatic login)'
+run02 G7 PASS login shell identity: expected='root' actual='root'
+run02 G0 PASS PID 1 is systemd: expected='comm=systemd with init path' actual='systemd /usr/sbin/init'
+run02 G1 PASS no lab paths in the root filesystem: expected='empty output' actual='<empty>'
+run02 G1 PASS merged-usr links: expected='/usr/bin,/usr/sbin,/usr/lib,/usr/lib64' actual="['/usr/bin', '/usr/sbin', '/usr/lib', '/usr/lib64']"
+run02 G2 PASS no unmerged-usr taint: expected='rc=0 and no unmerged-usr' actual='<empty>'
+run02 G2 PASS taint substitution: expected='recorded' actual="255.7 lacks 'systemd-analyze taint'; used systemctl show -P Tainted"
+run02 G3 PASS system manager is running: expected='running (degraded is NOT a pass)' actual='running'
+run02 G3 PASS no failed units: expected='empty' actual='<empty>'
+run02 G4 PASS journald active: expected='active' actual='active'
+run02 G4 PASS journal has content: expected='>= 50' actual='520'
+run02 G5 PASS udev knows the root disk: expected='/devices/...' actual='/devices/pci0000:00/0000:00:03.0/virtio1/block/vda'
+run02 G5 PASS kernel release: expected='6.18.67' actual='6.18.67'
+run02 G5 PASS kmod resolves i915: expected='rc=0 and /lib/modules/6.18.67/' actual='rc=0'
+run02 N1 PASS systemd-networkd is active: expected='active' actual='active'
+run02 N1 PASS networkd journal: expected='recorded' actual="Dec 15 07:06:16 aos-base systemd[1]: Starting Network Configuration...\nDec 15 07:06:18 aos-base systemd-networkd[142]: lo: Link UP\nDec 15 07:06:18 aos-base systemd-networkd[142]: lo: Gained carrier\nDec 15 07:06:19 aos-base systemd-networkd[142]: Enumeration completed\nDec 15 07:06:19 aos-base systemd[1]: Started Network Configuration.\nDec 15 07:06:19 aos-base systemd-networkd[142]: eth0: found matching network '/etc/systemd/network/10-eth-dhcp.network', based on potentially unpredictable interface name.\nDec 15 07:06:19 aos-base systemd-networkd[142]: eth0: Configuring with /etc/systemd/network/10-eth-dhcp.network.\nDec 15 07:06:20 aos-base systemd-networkd[142]: eth0: Link UP\nDec 15 07:06:20 aos-base systemd-networkd[142]: eth0: Gained carrier\nDec 15 07:06:20 aos-base systemd-networkd[142]: eth0: found matching network '/etc/systemd/network/10-eth-dhcp.network', based on potentially unpredictable interface name.\nDec 15 07:06:20 aos-base systemd-networkd[142]: eth0: DHCPv4 address 10.0.2.15/24, gateway 10.0.2.2 acquired from 10.0.2.2\nDec 15 07:06:21 aos-base systemd-networkd[142]: eth0: Gained IPv6LL"
+run02 N1 PASS networkctl availability: expected='recorded' actual="system bus disabled by the P5 meson matrix; using networkd's own /run/systemd/netif/links state"
+run02 N1 PASS networkd netif link files: expected='recorded' actual='total 12\n-rw-r--r--    1 systemd- systemd-       165 Dec 15 07:06 1\n-rw-r--r--    1 systemd- systemd-       500 Dec 15 07:06 2\n-rw-r--r--    1 systemd- systemd-       157 Dec 15 07:06 3\n==/run/systemd/netif/links/1\n# This is private data. Do not parse.\nADMIN_STATE=unmanaged\nOPER_STATE=carrier\nCARRIER_STATE=carrier\nADDRESS_STATE=off\nIPV4_ADDRESS_STATE=off\nIPV6_ADDRESS_STATE=off\n==/run/systemd/netif/links/2\n# This is private data. Do not parse.\nADMIN_STATE=configured\nOPER_STATE=routable\nCARRIER_STATE=carrier\nADDRESS_STATE=routable\nIPV4_ADDRESS_STATE=routable\nIPV6_ADDRESS_STATE=degraded\nONLINE_STATE=online\nREQUIRED_FOR_ONLINE=yes\nREQUIRED_OPER_STATE_FOR_ONLINE=degraded\nREQUIRED_FAMILY_FOR_ONLINE=any\nACTIVATION_POLICY=up\nNETWORK_FILE=/etc/systemd/network/10-eth-dhcp.network\nNETWORK_FILE_DROPINS=""\nDNS=10.0.2.3\nNTP=\nSIP=\nDOMAINS=\nROUTE_DOMAINS=\nLLMNR=yes\nMDNS=no\nDHCP_LEASE=/run/systemd/netif/leases/2\n==/run/systemd/netif/links/3\n# This is private data. Do not parse.\nADMIN_STATE=unmanaged\nOPER_STATE=off\nCARRIER_STATE=off\nADDRESS_STATE=off\nIPV4_ADDRESS_STATE=off\nIPV6_ADDRESS_STATE=off'
+run02 N1 PASS networkd reports eth0 routable (equivalent field): expected='STATE=routable / OPER_STATE=routable / IPV4_ADDRESS_STATE=routable' actual='OPER_STATE=routable\nIPV4_ADDRESS_STATE=routable'
+run02 N1 PASS eth0 has the QEMU DHCP address: expected='10.0.2.15' actual='2: eth0    inet 10.0.2.15/24 brd 10.0.2.255 scope global dynamic eth0\\       valid_lft 86396sec preferred_lft 86396sec'
+run02 N2 PASS /etc/resolv.conf carries the lease DNS: expected='nameserver 10.0.2.3' actual='nameserver 10.0.2.3'
+run02 N2 PASS networkd lease contains the same DNS: expected='DNS=...10.0.2.3' actual='# This is private data. Do not parse.\nADDRESS=10.0.2.15\nNETMASK=255.255.255.0\nROUTER=10.0.2.2\nSERVER_ADDRESS=10.0.2.2\nNEXT_SERVER=10.0.2.2\nT1=12h\nT2=21h\nLIFETIME=1d\nDNS=10.0.2.3\nCLIENTID=ff5cbbeb5e00020000ab117e8cd950514a1253'
+run02 N2 PASS DNS provider: expected='recorded' actual='networkd lease -> /usr/bin/aos-resolvconf (BusyBox applets); no resolved'
+run02 N3 PASS gateway ping before link loss: expected='rc=0' actual='rc=0'
+run02 N3 PASS gateway ping fails with QMP link off: expected='non-zero' actual='rc=1'
+run02 N3 PASS serial console still executes commands while link is off: expected='root' actual='root'
+run02 N3 PASS eth0 returns to routable after link restore: expected='networkd routable field' actual='OPER_STATE=routable\nIPV4_ADDRESS_STATE=routable'
+run02 N3 PASS gateway ping after link restore: expected='rc=0' actual='rc=0'
+run02 N3 PASS ping rc sequence: expected='[0, 1, 0]' actual='[0, 1, 0]'
+run02 N4 PASS wpa_cli version: expected='2.12.2' actual='wpa_cli v2.12.2\nCopyright (c) 2004-2026, Jouni Malinen <j@w1.fi> and contributors'
+run02 N4 PASS wpa_supplicant .comment: expected='GCC 15.2.0' actual='found'
+run02 N4 PASS wpa_supplicant NEEDED libnl: expected='libnl-3.so.200' actual="['libnl-genl-3.so.200', 'libnl-3.so.200']"
+run02 N4 PASS libnl-genl-3.so.200 resolves under /usr/lib: expected='/home/ubuntu/aos/strict-network-rootfs/usr/lib/libnl-genl-3.so.200' actual='found'
+run02 N4 PASS libnl-3.so.200 resolves under /usr/lib: expected='/home/ubuntu/aos/strict-network-rootfs/usr/lib/libnl-3.so.200' actual='found'
+run02 N5 PASS /tmp is tmpfs: expected='tmpfs' actual='tmpfs'
+run02 N5 PASS QEMU exit status: expected='0' actual='0'
+run02 N5 PASS shutdown stage shutdown.target: expected='Reached target System Shutdown.' actual='found'
+run02 N5 PASS shutdown stage final.target: expected='Reached target Late Shutdown Services.' actual='found'
+run02 N5 PASS shutdown stage poweroff.target: expected='Reached target System Power Off.' actual='found'
+run02 N5 PASS shutdown stage systemd-shutdown: expected='systemd-shutdown[1]: Powering off.' actual='found'
+run02 N5 PASS shutdown stages are ordered: expected='monotonically increasing' actual='[60739, 60835, 60925, 62269]'
+run02 N5 PASS kernel power down: expected='reboot: Power down' actual='found'
+run02 PING_SEQUENCE=[0, 1, 0]
+run03 G7 PASS agetty auto-login banner: expected='login: root (automatic login)' actual='aos-base login: root (automatic login)'
+run03 G7 PASS login shell identity: expected='root' actual='root'
+run03 G0 PASS PID 1 is systemd: expected='comm=systemd with init path' actual='systemd /usr/sbin/init'
+run03 G1 PASS no lab paths in the root filesystem: expected='empty output' actual='<empty>'
+run03 G1 PASS merged-usr links: expected='/usr/bin,/usr/sbin,/usr/lib,/usr/lib64' actual="['/usr/bin', '/usr/sbin', '/usr/lib', '/usr/lib64']"
+run03 G2 PASS no unmerged-usr taint: expected='rc=0 and no unmerged-usr' actual='<empty>'
+run03 G2 PASS taint substitution: expected='recorded' actual="255.7 lacks 'systemd-analyze taint'; used systemctl show -P Tainted"
+run03 G3 PASS system manager is running: expected='running (degraded is NOT a pass)' actual='running'
+run03 G3 PASS no failed units: expected='empty' actual='<empty>'
+run03 G4 PASS journald active: expected='active' actual='active'
+run03 G4 PASS journal has content: expected='>= 50' actual='519'
+run03 G5 PASS udev knows the root disk: expected='/devices/...' actual='/devices/pci0000:00/0000:00:03.0/virtio1/block/vda'
+run03 G5 PASS kernel release: expected='6.18.67' actual='6.18.67'
+run03 G5 PASS kmod resolves i915: expected='rc=0 and /lib/modules/6.18.67/' actual='rc=0'
+run03 N1 PASS systemd-networkd is active: expected='active' actual='active'
+run03 N1 PASS networkd journal: expected='recorded' actual="Dec 15 07:06:40 aos-base systemd[1]: Starting Network Configuration...\nDec 15 07:06:43 aos-base systemd-networkd[142]: lo: Link UP\nDec 15 07:06:43 aos-base systemd-networkd[142]: lo: Gained carrier\nDec 15 07:06:43 aos-base systemd-networkd[142]: Enumeration completed\nDec 15 07:06:43 aos-base systemd[1]: Started Network Configuration.\nDec 15 07:06:44 aos-base systemd-networkd[142]: eth0: found matching network '/etc/systemd/network/10-eth-dhcp.network', based on potentially unpredictable interface name.\nDec 15 07:06:44 aos-base systemd-networkd[142]: eth0: Configuring with /etc/systemd/network/10-eth-dhcp.network.\nDec 15 07:06:44 aos-base systemd-networkd[142]: eth0: Link UP\nDec 15 07:06:44 aos-base systemd-networkd[142]: eth0: Gained carrier\nDec 15 07:06:44 aos-base systemd-networkd[142]: eth0: found matching network '/etc/systemd/network/10-eth-dhcp.network', based on potentially unpredictable interface name.\nDec 15 07:06:45 aos-base systemd-networkd[142]: eth0: DHCPv4 address 10.0.2.15/24, gateway 10.0.2.2 acquired from 10.0.2.2\nDec 15 07:06:46 aos-base systemd-networkd[142]: eth0: Gained IPv6LL"
+run03 N1 PASS networkctl availability: expected='recorded' actual="system bus disabled by the P5 meson matrix; using networkd's own /run/systemd/netif/links state"
+run03 N1 PASS networkd netif link files: expected='recorded' actual='total 12\n-rw-r--r--    1 systemd- systemd-       165 Dec 15 07:06 1\n-rw-r--r--    1 systemd- systemd-       500 Dec 15 07:06 2\n-rw-r--r--    1 systemd- systemd-       157 Dec 15 07:06 3\n==/run/systemd/netif/links/1\n# This is private data. Do not parse.\nADMIN_STATE=unmanaged\nOPER_STATE=carrier\nCARRIER_STATE=carrier\nADDRESS_STATE=off\nIPV4_ADDRESS_STATE=off\nIPV6_ADDRESS_STATE=off\n==/run/systemd/netif/links/2\n# This is private data. Do not parse.\nADMIN_STATE=configured\nOPER_STATE=routable\nCARRIER_STATE=carrier\nADDRESS_STATE=routable\nIPV4_ADDRESS_STATE=routable\nIPV6_ADDRESS_STATE=degraded\nONLINE_STATE=online\nREQUIRED_FOR_ONLINE=yes\nREQUIRED_OPER_STATE_FOR_ONLINE=degraded\nREQUIRED_FAMILY_FOR_ONLINE=any\nACTIVATION_POLICY=up\nNETWORK_FILE=/etc/systemd/network/10-eth-dhcp.network\nNETWORK_FILE_DROPINS=""\nDNS=10.0.2.3\nNTP=\nSIP=\nDOMAINS=\nROUTE_DOMAINS=\nLLMNR=yes\nMDNS=no\nDHCP_LEASE=/run/systemd/netif/leases/2\n==/run/systemd/netif/links/3\n# This is private data. Do not parse.\nADMIN_STATE=unmanaged\nOPER_STATE=off\nCARRIER_STATE=off\nADDRESS_STATE=off\nIPV4_ADDRESS_STATE=off\nIPV6_ADDRESS_STATE=off'
+run03 N1 PASS networkd reports eth0 routable (equivalent field): expected='STATE=routable / OPER_STATE=routable / IPV4_ADDRESS_STATE=routable' actual='OPER_STATE=routable\nIPV4_ADDRESS_STATE=routable'
+run03 N1 PASS eth0 has the QEMU DHCP address: expected='10.0.2.15' actual='2: eth0    inet 10.0.2.15/24 brd 10.0.2.255 scope global dynamic eth0\\       valid_lft 86396sec preferred_lft 86396sec'
+run03 N2 PASS /etc/resolv.conf carries the lease DNS: expected='nameserver 10.0.2.3' actual='nameserver 10.0.2.3'
+run03 N2 PASS networkd lease contains the same DNS: expected='DNS=...10.0.2.3' actual='# This is private data. Do not parse.\nADDRESS=10.0.2.15\nNETMASK=255.255.255.0\nROUTER=10.0.2.2\nSERVER_ADDRESS=10.0.2.2\nNEXT_SERVER=10.0.2.2\nT1=12h\nT2=21h\nLIFETIME=1d\nDNS=10.0.2.3\nCLIENTID=ff5cbbeb5e00020000ab117e8cd950514a1253'
+run03 N2 PASS DNS provider: expected='recorded' actual='networkd lease -> /usr/bin/aos-resolvconf (BusyBox applets); no resolved'
+run03 N3 PASS gateway ping before link loss: expected='rc=0' actual='rc=0'
+run03 N3 PASS gateway ping fails with QMP link off: expected='non-zero' actual='rc=1'
+run03 N3 PASS serial console still executes commands while link is off: expected='root' actual='root'
+run03 N3 PASS eth0 returns to routable after link restore: expected='networkd routable field' actual='OPER_STATE=routable\nIPV4_ADDRESS_STATE=routable'
+run03 N3 PASS gateway ping after link restore: expected='rc=0' actual='rc=0'
+run03 N3 PASS ping rc sequence: expected='[0, 1, 0]' actual='[0, 1, 0]'
+run03 N4 PASS wpa_cli version: expected='2.12.2' actual='wpa_cli v2.12.2\nCopyright (c) 2004-2026, Jouni Malinen <j@w1.fi> and contributors'
+run03 N4 PASS wpa_supplicant .comment: expected='GCC 15.2.0' actual='found'
+run03 N4 PASS wpa_supplicant NEEDED libnl: expected='libnl-3.so.200' actual="['libnl-genl-3.so.200', 'libnl-3.so.200']"
+run03 N4 PASS libnl-genl-3.so.200 resolves under /usr/lib: expected='/home/ubuntu/aos/strict-network-rootfs/usr/lib/libnl-genl-3.so.200' actual='found'
+run03 N4 PASS libnl-3.so.200 resolves under /usr/lib: expected='/home/ubuntu/aos/strict-network-rootfs/usr/lib/libnl-3.so.200' actual='found'
+run03 N5 PASS /tmp is tmpfs: expected='tmpfs' actual='tmpfs'
+run03 N5 PASS QEMU exit status: expected='0' actual='0'
+run03 N5 PASS shutdown stage shutdown.target: expected='Reached target System Shutdown.' actual='found'
+run03 N5 PASS shutdown stage final.target: expected='Reached target Late Shutdown Services.' actual='found'
+run03 N5 PASS shutdown stage poweroff.target: expected='Reached target System Power Off.' actual='found'
+run03 N5 PASS shutdown stage systemd-shutdown: expected='systemd-shutdown[1]: Powering off.' actual='found'
+run03 N5 PASS shutdown stages are ordered: expected='monotonically increasing' actual='[60463, 60559, 60649, 61993]'
+run03 N5 PASS kernel power down: expected='reboot: Power down' actual='found'
+run03 PING_SEQUENCE=[0, 1, 0]
+AOS_P6_SMOKE_RESULT=PASS

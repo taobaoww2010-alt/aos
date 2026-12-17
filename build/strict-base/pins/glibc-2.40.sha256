@@ -1,0 +1,28 @@
+# T01 pin: glibc 2.40, the only libc in the AOS strict chain.
+#
+# Upstream tarball (matches /glibc-lab/src/glibc-2.40.tar.xz and the GNU
+# release announcement checksum for glibc-2.40):
+19a890175e9263d748f627993de6f4b1af9cd21e03f080e4bfb3a1fac10205a2  glibc-2.40.tar.xz
+
+# Configure invocation that defines the ABI of the shipped loader.  Recorded
+# here because the loader's *compiled-in* library search path is derived from
+# these two variables and cannot be changed afterwards without patching the
+# binary (which AOS forbids):
+#   libdir=slibdir=/usr/lib  ->  default-rpath = /usr/lib   (Makeconfig:654)
+#   prefix=/usr              ->  every installed path is rootfs-absolute
+prefix=/usr
+libdir=/usr/lib
+slibdir=/usr/lib
+rtlddir=/usr/lib
+sysconfdir=/etc
+rootsbindir=/sbin
+
+# Expected artefacts of pass3 (filled in by build-glibc-pass3.sh; the build
+# script re-verifies them on every run and writes them to evidence):
+#   /usr/lib/ld-linux-x86-64.so.2
+#   /usr/lib/libc.so.6
+#   /usr/lib/libm.so.6
+#   /usr/include/{stdio.h,...}
+#
+# Invariant asserted by the build script (hard gate):
+#   strings /usr/lib/ld-linux-x86-64.so.2 | grep -c glibc-lab  ==  0

@@ -1,0 +1,7 @@
+# AOS 无线网络最小配置。
+# 一手依据：systemd.network(5) —— [Match] 支持 Type=wlan；DHCP= 接受 yes/no/ipv4/ipv6。
+[Match]
+Type=wlan
+
+[Network]
+DHCP=yes

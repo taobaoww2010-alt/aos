@@ -1,0 +1,444 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: AOS Build Engineering <aos@local>
+Date: Wed, 10 Dec 2026 00:00:00 +0800
+Subject: [PATCH] drm/i915/dsi: preserve firmware display state on Huawei MateBook E 2023 (v6.18.67 port)
+
+Line-by-line port of muyuawa's Linux 7.2 patch to the AOS self-built
+6.18.67 kernel. Upstream only ships patches/v7.2/; no 6.x version exists.
+
+Porting differences relative to v7.2:
+- 16 of 17 hunks applied with line offsets only, no body edits.
+  Offsets: icl_dsi.c +1/+2/+2/+2/-5/-5/-5/-5/-5/-5/-3/+3/+3,
+  intel_display.c -53, intel_dpll_mgr.c -16, intel_vdsc.c -69,
+  intel_dsi_dcs_backlight.c 0.
+- ONE semantic adaptation (3 occurrences, all in intel_vdsc.c):
+  v7.2 `crtc_state->dsc.slice_config.streams_per_pipe` does not exist in
+  6.18.67. The equivalent field there is `crtc_state->dsc.num_streams`
+  (defined in intel_display_types.h:1275, set to 2 by gen11_dsi_dsc_
+  compute_config() when slice_count > 1). Replaced all three uses in
+  intel_dsc_dsi_pps_write(). This was found by compilation, not by
+  context matching -- the original hunk applied cleanly but failed to
+  build with "has no member named 'slice_config'".
+- 6.18.67 already provides the struct intel_display abstraction the
+  patch relies on (to_intel_display(), display->platform.alderlake_p,
+  intel_de_rmw()) with identical names/signatures: no adaptation needed.
+- Audited the three insertion points that declare a local `display`:
+  gen11_dsi_enable(), gen11_dsi_initial_fastset_check() and
+  intel_dsc_dsi_pps_write() have no such local in 6.18.67, so no
+  redeclaration conflict.
+- Audited symbols unchanged in 6.18.67: DSI_CMD_FRMCTL(port),
+  DSI_PERIODIC_FRAME_UPDATE_ENABLE, JOINER_ENABLE,
+  configure_dual_link_mode(), dmi_match(),
+  mipi_dsi_dcs_set_display_on/off().
+- No hunk skipped: none of the five workarounds are implemented
+  natively in 6.18.67 (DPHY/T-INIT/timeout restore, inherited DSI
+  fastset, forced DPLL 1, DCS backlight adoption, per-link DSC PPS).
+- Net change: 5 files, +220/-14, identical in size to upstream.
+
+Original: https://github.com/muyuawa/matebook-e-2023-linux
+  patches/v7.2/0001-drm-i915-dsi-preserve-firmware-display-state-on-Huaw.patch
+Signed-off-by: AOS Build Engineering <aos@local>
+
+---
+--- a/drivers/gpu/drm/i915/display/icl_dsi.c
++++ b/drivers/gpu/drm/i915/display/icl_dsi.c
+@@ -243,6 +243,13 @@
+ 	else
+ 		return;
+ 
++	if (mode_flags & I915_MODE_FLAG_DSI_PERIODIC_CMD_MODE) {
++		intel_de_rmw(display, DSI_CMD_FRMCTL(port),
++			     DSI_FRAME_UPDATE_REQUEST,
++			     DSI_PERIODIC_FRAME_UPDATE_ENABLE);
++		return;
++	}
++
+ 	intel_de_rmw(display, DSI_CMD_FRMCTL(port), 0,
+ 		     DSI_FRAME_UPDATE_REQUEST);
+ }
+@@ -543,6 +550,23 @@
+ 	}
+ }
+ 
++static bool
++huawei_drr_wxx_firmware_phy_quirk(struct intel_encoder *encoder,
++                                  const struct intel_crtc_state *crtc_state)
++{
++	struct intel_display *display = to_intel_display(encoder);
++	struct intel_dsi *intel_dsi = enc_to_intel_dsi(encoder);
++	const struct drm_display_mode *mode =
++		&crtc_state->hw.adjusted_mode;
++
++	return display->platform.alderlake_p &&
++		intel_dsi->dual_link &&
++		is_cmd_mode(intel_dsi) &&
++		crtc_state->dsc.compression_enable &&
++		mode->crtc_hdisplay == 2560 &&
++		mode->crtc_vdisplay == 1600;
++}
++
+ static void
+ gen11_dsi_setup_dphy_timings(struct intel_encoder *encoder,
+ 			     const struct intel_crtc_state *crtc_state)
+@@ -551,11 +575,14 @@
+ 	struct intel_dsi *intel_dsi = enc_to_intel_dsi(encoder);
+ 	enum port port;
+ 	enum phy phy;
++	u32 dphy_clk_timing =
++		huawei_drr_wxx_firmware_phy_quirk(encoder, crtc_state) ?
++		0xc8608500 : intel_dsi->dphy_reg;
+ 
+ 	/* Program DPHY clock lanes timings */
+ 	for_each_dsi_port(port, intel_dsi->ports)
+ 		intel_de_write(display, DPHY_CLK_TIMING_PARAM(port),
+-			       intel_dsi->dphy_reg);
++			       dphy_clk_timing);
+ 
+ 	/* Program DPHY data lanes timings */
+ 	for_each_dsi_port(port, intel_dsi->ports)
+@@ -591,16 +618,22 @@
+ 	struct intel_display *display = to_intel_display(encoder);
+ 	struct intel_dsi *intel_dsi = enc_to_intel_dsi(encoder);
+ 	enum port port;
++	u32 dphy_clk_timing =
++		huawei_drr_wxx_firmware_phy_quirk(encoder, crtc_state) ?
++		0xc8608500 : intel_dsi->dphy_reg;
++	u32 t_init =
++		huawei_drr_wxx_firmware_phy_quirk(encoder, crtc_state) ?
++		0x00000fa0 : intel_dsi->init_count;
+ 
+ 	/* Program T-INIT master registers */
+ 	for_each_dsi_port(port, intel_dsi->ports)
+ 		intel_de_rmw(display, ICL_DSI_T_INIT_MASTER(port),
+-			     DSI_T_INIT_MASTER_MASK, intel_dsi->init_count);
++			     DSI_T_INIT_MASTER_MASK, t_init);
+ 
+ 	/* shadow register inside display core */
+ 	for_each_dsi_port(port, intel_dsi->ports)
+ 		intel_de_write(display, DSI_CLK_TIMING_PARAM(port),
+-			       intel_dsi->dphy_reg);
++			       dphy_clk_timing);
+ 
+ 	/* shadow register inside display core */
+ 	for_each_dsi_port(port, intel_dsi->ports)
+@@ -881,6 +914,11 @@
+ 	/* vertical timings */
+ 	u16 vtotal, vactive, vsync_start, vsync_end, vsync_shift;
+ 	int mul = 1, div = 1;
++	bool huawei_drr_wxx =
++		display->platform.alderlake_p &&
++		intel_dsi->dual_link == DSI_DUAL_LINK_FRONT_BACK &&
++		adjusted_mode->crtc_hdisplay == 2560 &&
++		adjusted_mode->crtc_vdisplay == 1600;
+ 
+ 	/*
+ 	 * Adjust horizontal timings (htotal, hsync_start, hsync_end) to account
+@@ -900,7 +938,9 @@
+ 	if (is_vid_mode(intel_dsi))
+ 		htotal = DIV_ROUND_UP(adjusted_mode->crtc_htotal * mul, div);
+ 	else
+-		htotal = DIV_ROUND_UP((hactive + 160) * mul, div);
++		htotal = DIV_ROUND_UP((hactive +
++				       (huawei_drr_wxx ? 320 : 160)) *
++				      mul, div);
+ 
+ 	hsync_start = DIV_ROUND_UP(adjusted_mode->crtc_hsync_start * mul, div);
+ 	hsync_end = DIV_ROUND_UP(adjusted_mode->crtc_hsync_end * mul, div);
+@@ -922,7 +962,16 @@
+ 		byte_clk_period_ns = 1000000 / afe_clk(encoder, crtc_state);
+ 		line_time_us = (htotal * (bpp / 8) * byte_clk_period_ns) / (1000 * intel_dsi->lane_count);
+ 		vtotal = vactive + DIV_ROUND_UP(400, line_time_us);
++
++		if (huawei_drr_wxx)
++			vtotal = 1666;
+ 	}
++
++	if (huawei_drr_wxx)
++		drm_info(display->drm,
++			 "Huawei DRR-WXX: restoring firmware DSI timings HTOTAL=%u VTOTAL=%u\n",
++			 htotal, vtotal);
++
+ 	vsync_start = adjusted_mode->crtc_vsync_start;
+ 	vsync_end = adjusted_mode->crtc_vsync_end;
+ 	vsync_shift = hsync_start - htotal / 2;
+@@ -1078,6 +1127,16 @@
+ 	lp_rx_timeout = DIV_ROUND_UP(intel_dsi->lp_rx_timeout * mul, divisor);
+ 	ta_timeout = DIV_ROUND_UP(intel_dsi->turn_arnd_val * mul, divisor);
+ 
++	if (huawei_drr_wxx_firmware_phy_quirk(encoder, crtc_state)) {
++		hs_tx_timeout = 0xffff;
++		lp_rx_timeout = 0x02bb;
++		ta_timeout = 0x000f;
++
++		drm_info(display->drm,
++			 "Huawei DRR-WXX: restoring firmware DPHY clk=0xc8608500 t-init=0x0fa0 timeouts=%04x/%04x/%04x\n",
++			 hs_tx_timeout, lp_rx_timeout, ta_timeout);
++	}
++
+ 	for_each_dsi_port(port, intel_dsi->ports) {
+ 		dsi_trans = dsi_port_to_transcoder(port);
+ 
+@@ -1279,8 +1338,19 @@
+ 			     const struct intel_crtc_state *crtc_state,
+ 			     const struct drm_connector_state *conn_state)
+ {
++	struct intel_display *display = to_intel_display(encoder);
+ 	struct intel_dsi *intel_dsi = enc_to_intel_dsi(encoder);
+ 	struct intel_crtc *crtc = to_intel_crtc(crtc_state->uapi.crtc);
++	struct mipi_dsi_device *dsi;
++	enum port port;
++	int ret;
++	bool huawei_drr_wxx =
++		display->platform.alderlake_p &&
++		intel_dsi->dual_link &&
++		is_cmd_mode(intel_dsi) &&
++		crtc_state->dsc.compression_enable &&
++		crtc_state->hw.adjusted_mode.crtc_hdisplay == 2560 &&
++		crtc_state->hw.adjusted_mode.crtc_vdisplay == 1600;
+ 
+ 	/* Wa_1409054076:icl,jsl,ehl */
+ 	icl_apply_kvmr_pipe_a_wa(encoder, crtc->pipe, true);
+@@ -1288,9 +1358,37 @@
+ 	/* Wa_16012360555:adl-p */
+ 	adlp_set_lp_hs_wakeup_gb(encoder);
+ 
++	/*
++	 * Restore the firmware dual-link DSC topology after
++	 * intel_dsc_enable() has overwritten DSS_CTL1/2.
++	 */
++	if (huawei_drr_wxx) {
++		configure_dual_link_mode(encoder, crtc_state);
++		intel_de_rmw(display, ICL_PIPE_DSS_CTL1(crtc->pipe),
++			     JOINER_ENABLE, 0);
++	}
++
+ 	/* step6d: enable dsi transcoder */
+ 	gen11_dsi_enable_transcoder(encoder);
+ 
++	if (huawei_drr_wxx) {
++		intel_de_rmw(display, DSI_CMD_FRMCTL(PORT_A),
++			     DSI_FRAME_UPDATE_REQUEST,
++			     DSI_PERIODIC_FRAME_UPDATE_ENABLE);
++		drm_info(display->drm,
++			 "Huawei DRR-WXX: restored DSI splitter and periodic command update\n");
++	}
++
++	if (huawei_drr_wxx) {
++		for_each_dsi_port(port, intel_dsi->ports) {
++			dsi = intel_dsi->dsi_hosts[port]->device;
++			ret = mipi_dsi_dcs_set_display_on(dsi);
++			drm_info(display->drm,
++				 "Huawei DRR-WXX: post-DSC Display On port %c ret=%d\n",
++				 port_name(port), ret);
++		}
++	}
++
+ 	intel_dsi_vbt_exec_sequence(intel_dsi, MIPI_SEQ_DISPLAY_ON);
+ 
+ 	/* step7: enable backlight */
+@@ -1541,16 +1639,15 @@
+ static bool gen11_dsi_is_periodic_cmd_mode(struct intel_dsi *intel_dsi)
+ {
+ 	struct intel_display *display = to_intel_display(&intel_dsi->base);
+-	enum transcoder dsi_trans;
+-	u32 val;
++	enum port port;
+ 
+ 	if (intel_dsi->ports == BIT(PORT_B))
+-		dsi_trans = TRANSCODER_DSI_1;
++		port = PORT_B;
+ 	else
+-		dsi_trans = TRANSCODER_DSI_0;
++		port = PORT_A;
+ 
+-	val = intel_de_read(display, DSI_TRANS_FUNC_CONF(dsi_trans));
+-	return (val & DSI_PERIODIC_FRAME_UPDATE_ENABLE);
++	return intel_de_read(display, DSI_CMD_FRMCTL(port)) &
++		DSI_PERIODIC_FRAME_UPDATE_ENABLE;
+ }
+ 
+ static void gen11_dsi_get_cmd_mode_config(struct intel_dsi *intel_dsi,
+@@ -1710,6 +1807,18 @@
+ 	if (is_cmd_mode(intel_dsi))
+ 		gen11_dsi_get_cmd_mode_config(intel_dsi, pipe_config);
+ 
++	if (display->platform.alderlake_p &&
++	    intel_dsi->dual_link &&
++	    is_cmd_mode(intel_dsi) &&
++	    pipe_config->dsc.compression_enable &&
++	    adjusted_mode->crtc_hdisplay == 2560 &&
++	    adjusted_mode->crtc_vdisplay == 1600) {
++		pipe_config->mode_flags |=
++			I915_MODE_FLAG_DSI_PERIODIC_CMD_MODE;
++		drm_info(display->drm,
++			 "Huawei DRR-WXX: forcing periodic command mode\n");
++	}
++
+ 	return 0;
+ }
+ 
+@@ -1768,10 +1877,21 @@
+ static bool gen11_dsi_initial_fastset_check(struct intel_encoder *encoder,
+ 					    struct intel_crtc_state *crtc_state)
+ {
++	struct intel_display *display = to_intel_display(encoder);
++
++	if (crtc_state->dsc.compression_enable &&
++	    display->platform.alderlake_p &&
++	    crtc_state->hw.adjusted_mode.crtc_hdisplay == 2560 &&
++	    crtc_state->hw.adjusted_mode.crtc_vdisplay == 1600) {
++		drm_info(display->drm,
++			 "Huawei DRR-WXX: preserving firmware DSC state during initial commit\n");
++		return true;
++	}
++
+ 	if (crtc_state->dsc.compression_enable) {
+-		drm_dbg_kms(encoder->base.dev, "Forcing full modeset due to DSC being enabled\n");
++		drm_dbg_kms(encoder->base.dev,
++			    "Forcing full modeset due to DSC being enabled\n");
+ 		crtc_state->uapi.mode_changed = true;
+-
+ 		return false;
+ 	}
+ 
+--- a/drivers/gpu/drm/i915/display/intel_display.c
++++ b/drivers/gpu/drm/i915/display/intel_display.c
+@@ -5762,6 +5762,26 @@
+ 	struct intel_display *display = to_intel_display(new_crtc_state);
+ 	struct intel_crtc *crtc = to_intel_crtc(new_crtc_state->uapi.crtc);
+ 
++	/*
++	 * Huawei MateBook E 2023 firmware leaves a working dual-link DSC
++	 * command-mode DSI pipeline behind. The raw transcoder timing
++	 * representation differs from the mode recomputed by i915.
++	 *
++	 * Accept that difference only while adopting inherited firmware
++	 * state. Normal userspace modesets, DPMS and suspend/resume do not
++	 * carry the inherited flag and still use the normal checks.
++	 */
++	if ((old_crtc_state->inherited || new_crtc_state->inherited) &&
++	    display->platform.alderlake_p &&
++	    intel_crtc_has_type(new_crtc_state, INTEL_OUTPUT_DSI) &&
++	    new_crtc_state->hw.adjusted_mode.crtc_hdisplay == 2560 &&
++	    new_crtc_state->hw.adjusted_mode.crtc_vdisplay == 1600) {
++		drm_info(display->drm,
++			 "Huawei DRR-WXX: accepting inherited DSI pipe state\n");
++		new_crtc_state->uapi.mode_changed = false;
++		return;
++	}
++
+ 	/* only allow LRR when the timings stay within the VRR range */
+ 	if (old_crtc_state->vrr.in_range != new_crtc_state->vrr.in_range)
+ 		new_crtc_state->update_lrr = false;
+--- a/drivers/gpu/drm/i915/display/intel_dpll_mgr.c
++++ b/drivers/gpu/drm/i915/display/intel_dpll_mgr.c
+@@ -3393,6 +3393,19 @@
+ 		dpll_mask = BIT(DPLL_ID_ICL_DPLL1) | BIT(DPLL_ID_ICL_DPLL0);
+ 	}
+ 
++	/*
++	 * Huawei MateBook E 2023 firmware uses DPLL 1 for its dual-link
++	 * command-mode DSI panel. Preserve that assignment after DPMS.
++	 */
++	if (display->platform.alderlake_p &&
++	    intel_crtc_has_type(crtc_state, INTEL_OUTPUT_DSI) &&
++	    crtc_state->hw.adjusted_mode.crtc_hdisplay == 2560 &&
++	    crtc_state->hw.adjusted_mode.crtc_vdisplay == 1600) {
++		dpll_mask = BIT(DPLL_ID_ICL_DPLL1);
++		drm_info(display->drm,
++			 "Huawei DRR-WXX: forcing firmware DPLL 1\n");
++	}
++
+ 	/* Eliminate DPLLs from consideration if reserved by HTI */
+ 	dpll_mask &= ~intel_hti_dpll_mask(display);
+ 
+--- a/drivers/gpu/drm/i915/display/intel_dsi_dcs_backlight.c
++++ b/drivers/gpu/drm/i915/display/intel_dsi_dcs_backlight.c
+@@ -23,6 +23,8 @@
+  * Author: Deepak M <m.deepak at intel.com>
+  */
+ 
++#include <linux/dmi.h>
++
+ #include <drm/drm_mipi_dsi.h>
+ #include <drm/drm_print.h>
+ #include <video/mipi_display.h>
+@@ -173,6 +175,20 @@
+ 
+ 	panel->backlight.level = panel->backlight.max;
+ 
++	/*
++	 * Huawei MateBook E 2023 boots with the DSI OLED and its DCS
++	 * backlight already enabled by firmware.  The inherited fastset
++	 * keeps that state, so the regular encoder enable hook is skipped.
++	 * Adopt the firmware state without running a panel power sequence.
++	 */
++	if (dmi_match(DMI_SYS_VENDOR, "HUAWEI") &&
++	    (dmi_match(DMI_PRODUCT_NAME, "DRR-WXX") ||
++	     dmi_match(DMI_BOARD_NAME, "DRR-WXX"))) {
++		panel->backlight.enabled = true;
++		drm_info(display->drm,
++			 "Huawei DRR-WXX: adopting firmware DCS backlight state\n");
++	}
++
+ 	drm_dbg_kms(display->drm,
+ 		    "[CONNECTOR:%d:%s] Using DCS for backlight control\n",
+ 		    connector->base.base.id, connector->base.name);
+--- a/drivers/gpu/drm/i915/display/intel_vdsc.c
++++ b/drivers/gpu/drm/i915/display/intel_vdsc.c
+@@ -711,16 +711,53 @@
+ void intel_dsc_dsi_pps_write(struct intel_encoder *encoder,
+ 			     const struct intel_crtc_state *crtc_state)
+ {
+-	const struct drm_dsc_config *vdsc_cfg = &crtc_state->dsc.config;
++	struct intel_display *display = to_intel_display(encoder);
++	struct drm_dsc_config panel_cfg = crtc_state->dsc.config;
+ 	struct intel_dsi *intel_dsi = enc_to_intel_dsi(encoder);
+ 	struct mipi_dsi_device *dsi;
+ 	struct drm_dsc_picture_parameter_set pps;
+ 	enum port port;
++	int ret;
+ 
+ 	if (!crtc_state->dsc.compression_enable)
+ 		return;
+ 
+-	drm_dsc_pps_payload_pack(&pps, vdsc_cfg);
++	/*
++	 * The two source DSC engines process the full 2560-pixel image, but
++	 * each DSI link and panel half receives one 1280-pixel DSC stream.
++	 */
++	if (display->platform.alderlake_p &&
++	    intel_dsi->dual_link &&
++	    crtc_state->dsc.num_streams == 2 &&
++	    panel_cfg.pic_width == 2560 &&
++	    panel_cfg.pic_height == 1600) {
++		panel_cfg.pic_width /=
++			crtc_state->dsc.num_streams;
++
++		drm_info(display->drm,
++			 "Huawei DRR-WXX: sending per-link DSC PPS width=%u slice=%u\n",
++			 panel_cfg.pic_width, panel_cfg.slice_width);
++	}
++
++	/*
++	 * INIT_OTP contains DCS Display On (0x29). Put the panel back into
++	 * Display Off before changing its DSC PPS and compression mode.
++	 */
++	if (display->platform.alderlake_p &&
++	    intel_dsi->dual_link &&
++	    crtc_state->dsc.num_streams == 2 &&
++	    panel_cfg.pic_width == 1280 &&
++	    panel_cfg.pic_height == 1600) {
++		for_each_dsi_port(port, intel_dsi->ports) {
++			dsi = intel_dsi->dsi_hosts[port]->device;
++			ret = mipi_dsi_dcs_set_display_off(dsi);
++			drm_info(display->drm,
++				 "Huawei DRR-WXX: pre-PPS Display Off port %c ret=%d\n",
++				 port_name(port), ret);
++		}
++	}
++
++	drm_dsc_pps_payload_pack(&pps, &panel_cfg);
+ 
+ 	for_each_dsi_port(port, intel_dsi->ports) {
+ 		dsi = intel_dsi->dsi_hosts[port]->device;

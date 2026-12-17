@@ -1,0 +1,341 @@
+Making install in include
+make[1]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/include'
+make[2]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/include'
+make[2]: Nothing to be done for 'install-exec-am'.
+ /usr/bin/mkdir -p '/glibc-lab/sysroot-p6/usr/include/libnl3'
+ /usr/bin/mkdir -p '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink/route/act'
+ /usr/bin/install -c -m 644  netlink/route/act/mirred.h '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink/route/act'
+ /usr/bin/mkdir -p '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink/route'
+ /usr/bin/install -c -m 644  netlink/route/action.h netlink/route/addr.h netlink/route/class.h netlink/route/classifier.h netlink/route/link.h netlink/route/neighbour.h netlink/route/neightbl.h netlink/route/nexthop.h netlink/route/pktloc.h netlink/route/qdisc.h netlink/route/route.h netlink/route/rtnl.h netlink/route/rule.h netlink/route/tc.h netlink/route/tc-api.h '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink/route'
+ /usr/bin/mkdir -p '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink'
+ /usr/bin/install -c -m 644  netlink/addr.h netlink/attr.h netlink/cache.h netlink/data.h netlink/errno.h netlink/handlers.h netlink/hash.h netlink/hashtable.h netlink/list.h netlink/msg.h netlink/netlink-compat.h netlink/netlink-kernel.h netlink/netlink.h netlink/object.h netlink/socket.h netlink/types.h netlink/utils.h netlink/version.h netlink/cache-api.h netlink/object-api.h '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink'
+ /usr/bin/mkdir -p '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink/route/cls'
+ /usr/bin/install -c -m 644  netlink/route/cls/basic.h netlink/route/cls/cgroup.h netlink/route/cls/ematch.h netlink/route/cls/fw.h netlink/route/cls/police.h netlink/route/cls/u32.h '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink/route/cls'
+ /usr/bin/mkdir -p '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink/route/cls/ematch'
+ /usr/bin/install -c -m 644  netlink/route/cls/ematch/cmp.h netlink/route/cls/ematch/meta.h netlink/route/cls/ematch/nbyte.h netlink/route/cls/ematch/text.h '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink/route/cls/ematch'
+ /usr/bin/mkdir -p '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink/route/qdisc'
+ /usr/bin/install -c -m 644  netlink/route/qdisc/cbq.h netlink/route/qdisc/dsmark.h netlink/route/qdisc/fifo.h netlink/route/qdisc/htb.h netlink/route/qdisc/netem.h netlink/route/qdisc/prio.h netlink/route/qdisc/red.h netlink/route/qdisc/sfq.h netlink/route/qdisc/tbf.h netlink/route/qdisc/plug.h netlink/route/qdisc/fq_codel.h '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink/route/qdisc'
+ /usr/bin/mkdir -p '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink/fib_lookup'
+ /usr/bin/install -c -m 644  netlink/fib_lookup/lookup.h netlink/fib_lookup/request.h '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink/fib_lookup'
+ /usr/bin/mkdir -p '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink/cli'
+ /usr/bin/install -c -m 644  netlink/cli/addr.h netlink/cli/class.h netlink/cli/cls.h netlink/cli/ct.h netlink/cli/exp.h netlink/cli/link.h netlink/cli/neigh.h netlink/cli/qdisc.h netlink/cli/route.h netlink/cli/rule.h netlink/cli/tc.h netlink/cli/utils.h '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink/cli'
+ /usr/bin/mkdir -p '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink/idiag'
+ /usr/bin/install -c -m 644  netlink/idiag/idiagnl.h netlink/idiag/meminfo.h netlink/idiag/msg.h netlink/idiag/req.h netlink/idiag/vegasinfo.h '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink/idiag'
+ /usr/bin/mkdir -p '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink/route/link'
+ /usr/bin/install -c -m 644  netlink/route/link/api.h netlink/route/link/bonding.h netlink/route/link/bridge.h netlink/route/link/can.h netlink/route/link/inet.h netlink/route/link/info-api.h netlink/route/link/macvlan.h netlink/route/link/vlan.h netlink/route/link/vxlan.h netlink/route/link/veth.h netlink/route/link/ip6tnl.h netlink/route/link/ipgre.h netlink/route/link/ipip.h netlink/route/link/ipvti.h netlink/route/link/sit.h '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink/route/link'
+ /usr/bin/mkdir -p '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink/genl'
+ /usr/bin/install -c -m 644  netlink/genl/ctrl.h netlink/genl/family.h netlink/genl/genl.h netlink/genl/mngt.h '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink/genl'
+ /usr/bin/mkdir -p '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink/netfilter'
+ /usr/bin/install -c -m 644  netlink/netfilter/ct.h netlink/netfilter/exp.h netlink/netfilter/log.h netlink/netfilter/log_msg.h netlink/netfilter/netfilter.h netlink/netfilter/nfnl.h netlink/netfilter/queue.h netlink/netfilter/queue_msg.h '/glibc-lab/sysroot-p6/usr/include/libnl3/netlink/netfilter'
+make[2]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/include'
+make[1]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/include'
+Making install in lib
+make[1]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/lib'
+make  install-am
+make[2]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/lib'
+make[3]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/lib'
+ /usr/bin/mkdir -p '/glibc-lab/sysroot-p6/usr/lib'
+ /bin/bash ../libtool   --mode=install /usr/bin/install -c   libnl-3.la libnl-genl-3.la libnl-route-3.la libnl-nf-3.la libnl-idiag-3.la '/glibc-lab/sysroot-p6/usr/lib'
+libtool: install: /usr/bin/install -c .libs/libnl-3.so.200.20.0 /glibc-lab/sysroot-p6/usr/lib/libnl-3.so.200.20.0
+libtool: install: (cd /glibc-lab/sysroot-p6/usr/lib && { ln -s -f libnl-3.so.200.20.0 libnl-3.so.200 || { rm -f libnl-3.so.200 && ln -s libnl-3.so.200.20.0 libnl-3.so.200; }; })
+libtool: install: (cd /glibc-lab/sysroot-p6/usr/lib && { ln -s -f libnl-3.so.200.20.0 libnl-3.so || { rm -f libnl-3.so && ln -s libnl-3.so.200.20.0 libnl-3.so; }; })
+libtool: install: /usr/bin/install -c .libs/libnl-3.lai /glibc-lab/sysroot-p6/usr/lib/libnl-3.la
+libtool: install: warning: relinking `libnl-genl-3.la'
+libtool: install: (cd /glibc-lab/src/libnl-3.2.25/lib; /bin/bash /glibc-lab/src/libnl-3.2.25/libtool  --silent --tag CC --mode=relink /glibc-lab/work/p6-wpa/host-tools/aos-gcc -O2 -std=gnu17 -DNLA_S8=NLA_U8 -ffile-prefix-map=/glibc-lab=/aos-strict -version-info 220:0:20 -Wl,--version-script=../libnl.sym -Wl,-rpath-link,/glibc-lab/sysroot-p6/usr/lib -o libnl-genl-3.la -rpath /usr/lib genl/ctrl.lo genl/family.lo genl/genl.lo genl/mngt.lo libnl-3.la -lpthread -lm -inst-prefix-dir /glibc-lab/sysroot-p6)
+libtool: install: /usr/bin/install -c .libs/libnl-genl-3.so.200.20.0T /glibc-lab/sysroot-p6/usr/lib/libnl-genl-3.so.200.20.0
+libtool: install: (cd /glibc-lab/sysroot-p6/usr/lib && { ln -s -f libnl-genl-3.so.200.20.0 libnl-genl-3.so.200 || { rm -f libnl-genl-3.so.200 && ln -s libnl-genl-3.so.200.20.0 libnl-genl-3.so.200; }; })
+libtool: install: (cd /glibc-lab/sysroot-p6/usr/lib && { ln -s -f libnl-genl-3.so.200.20.0 libnl-genl-3.so || { rm -f libnl-genl-3.so && ln -s libnl-genl-3.so.200.20.0 libnl-genl-3.so; }; })
+libtool: install: /usr/bin/install -c .libs/libnl-genl-3.lai /glibc-lab/sysroot-p6/usr/lib/libnl-genl-3.la
+libtool: install: warning: relinking `libnl-route-3.la'
+libtool: install: (cd /glibc-lab/src/libnl-3.2.25/lib; /bin/bash /glibc-lab/src/libnl-3.2.25/libtool  --silent --tag CC --mode=relink /glibc-lab/work/p6-wpa/host-tools/aos-gcc -O2 -std=gnu17 -DNLA_S8=NLA_U8 -ffile-prefix-map=/glibc-lab=/aos-strict -version-info 220:0:20 -Wl,--version-script=../libnl.sym -Wl,-rpath-link,/glibc-lab/sysroot-p6/usr/lib -o libnl-route-3.la -rpath /usr/lib route/addr.lo route/class.lo route/cls.lo route/act.lo route/link.lo route/neigh.lo route/neightbl.lo route/nexthop.lo route/qdisc.lo route/route.lo route/route_obj.lo route/route_utils.lo route/rtnl.lo route/rule.lo route/tc.lo route/classid.lo route/cls/fw.lo route/cls/police.lo route/cls/u32.lo route/cls/basic.lo route/cls/cgroup.lo route/act/mirred.lo route/cls/ematch.lo route/cls/ematch/container.lo route/cls/ematch/cmp.lo route/cls/ematch/nbyte.lo route/cls/ematch/text.lo route/cls/ematch/meta.lo route/link/api.lo route/link/vlan.lo route/link/dummy.lo route/link/bridge.lo route/link/inet6.lo route/link/inet.lo route/link/bonding.lo route/link/can.lo route/link/macvlan.lo route/link/vxlan.lo route/link/veth.lo route/link/ipip.lo route/link/ipgre.lo route/link/sit.lo route/link/ipvti.lo route/link/ip6tnl.lo route/qdisc/blackhole.lo route/qdisc/cbq.lo route/qdisc/dsmark.lo route/qdisc/fifo.lo route/qdisc/htb.lo route/qdisc/netem.lo route/qdisc/prio.lo route/qdisc/red.lo route/qdisc/sfq.lo route/qdisc/tbf.lo route/qdisc/plug.lo route/qdisc/ingress.lo route/qdisc/fq_codel.lo fib_lookup/lookup.lo fib_lookup/request.lo route/pktloc.lo route/pktloc_syntax.lo route/pktloc_grammar.lo route/cls/ematch_syntax.lo route/cls/ematch_grammar.lo libnl-3.la -lpthread -lm -inst-prefix-dir /glibc-lab/sysroot-p6)
+libtool: install: /usr/bin/install -c .libs/libnl-route-3.so.200.20.0T /glibc-lab/sysroot-p6/usr/lib/libnl-route-3.so.200.20.0
+libtool: install: (cd /glibc-lab/sysroot-p6/usr/lib && { ln -s -f libnl-route-3.so.200.20.0 libnl-route-3.so.200 || { rm -f libnl-route-3.so.200 && ln -s libnl-route-3.so.200.20.0 libnl-route-3.so.200; }; })
+libtool: install: (cd /glibc-lab/sysroot-p6/usr/lib && { ln -s -f libnl-route-3.so.200.20.0 libnl-route-3.so || { rm -f libnl-route-3.so && ln -s libnl-route-3.so.200.20.0 libnl-route-3.so; }; })
+libtool: install: /usr/bin/install -c .libs/libnl-route-3.lai /glibc-lab/sysroot-p6/usr/lib/libnl-route-3.la
+libtool: install: warning: relinking `libnl-nf-3.la'
+libtool: install: (cd /glibc-lab/src/libnl-3.2.25/lib; /bin/bash /glibc-lab/src/libnl-3.2.25/libtool  --silent --tag CC --mode=relink /glibc-lab/work/p6-wpa/host-tools/aos-gcc -O2 -std=gnu17 -DNLA_S8=NLA_U8 -ffile-prefix-map=/glibc-lab=/aos-strict -version-info 220:0:20 -Wl,--version-script=../libnl.sym -Wl,-rpath-link,/glibc-lab/sysroot-p6/usr/lib -o libnl-nf-3.la -rpath /usr/lib netfilter/ct.lo netfilter/ct_obj.lo netfilter/log.lo netfilter/log_msg.lo netfilter/log_msg_obj.lo netfilter/log_obj.lo netfilter/netfilter.lo netfilter/nfnl.lo netfilter/queue.lo netfilter/queue_msg.lo netfilter/queue_msg_obj.lo netfilter/queue_obj.lo netfilter/exp.lo netfilter/exp_obj.lo libnl-route-3.la -lpthread -lm -inst-prefix-dir /glibc-lab/sysroot-p6)
+libtool: install: /usr/bin/install -c .libs/libnl-nf-3.so.200.20.0T /glibc-lab/sysroot-p6/usr/lib/libnl-nf-3.so.200.20.0
+libtool: install: (cd /glibc-lab/sysroot-p6/usr/lib && { ln -s -f libnl-nf-3.so.200.20.0 libnl-nf-3.so.200 || { rm -f libnl-nf-3.so.200 && ln -s libnl-nf-3.so.200.20.0 libnl-nf-3.so.200; }; })
+libtool: install: (cd /glibc-lab/sysroot-p6/usr/lib && { ln -s -f libnl-nf-3.so.200.20.0 libnl-nf-3.so || { rm -f libnl-nf-3.so && ln -s libnl-nf-3.so.200.20.0 libnl-nf-3.so; }; })
+libtool: install: /usr/bin/install -c .libs/libnl-nf-3.lai /glibc-lab/sysroot-p6/usr/lib/libnl-nf-3.la
+libtool: install: warning: relinking `libnl-idiag-3.la'
+libtool: install: (cd /glibc-lab/src/libnl-3.2.25/lib; /bin/bash /glibc-lab/src/libnl-3.2.25/libtool  --silent --tag CC --mode=relink /glibc-lab/work/p6-wpa/host-tools/aos-gcc -O2 -std=gnu17 -DNLA_S8=NLA_U8 -ffile-prefix-map=/glibc-lab=/aos-strict -version-info 220:0:20 -Wl,--version-script=../libnl.sym -Wl,-rpath-link,/glibc-lab/sysroot-p6/usr/lib -o libnl-idiag-3.la -rpath /usr/lib idiag/idiag_meminfo_obj.lo idiag/idiag_vegasinfo_obj.lo idiag/idiag_msg_obj.lo idiag/idiag_req_obj.lo idiag/idiag.lo libnl-3.la -lpthread -lm -inst-prefix-dir /glibc-lab/sysroot-p6)
+libtool: install: /usr/bin/install -c .libs/libnl-idiag-3.so.200.20.0T /glibc-lab/sysroot-p6/usr/lib/libnl-idiag-3.so.200.20.0
+libtool: install: (cd /glibc-lab/sysroot-p6/usr/lib && { ln -s -f libnl-idiag-3.so.200.20.0 libnl-idiag-3.so.200 || { rm -f libnl-idiag-3.so.200 && ln -s libnl-idiag-3.so.200.20.0 libnl-idiag-3.so.200; }; })
+libtool: install: (cd /glibc-lab/sysroot-p6/usr/lib && { ln -s -f libnl-idiag-3.so.200.20.0 libnl-idiag-3.so || { rm -f libnl-idiag-3.so && ln -s libnl-idiag-3.so.200.20.0 libnl-idiag-3.so; }; })
+libtool: install: /usr/bin/install -c .libs/libnl-idiag-3.lai /glibc-lab/sysroot-p6/usr/lib/libnl-idiag-3.la
+libtool: install: warning: remember to run `libtool --finish /usr/lib'
+ /usr/bin/mkdir -p '/glibc-lab/sysroot-p6/usr/lib/libnl'
+ /usr/bin/mkdir -p '/glibc-lab/sysroot-p6/usr/lib/libnl/cli/qdisc'
+ /bin/bash ../libtool   --mode=install /usr/bin/install -c  cli/qdisc/htb.la cli/qdisc/blackhole.la cli/qdisc/pfifo.la cli/qdisc/plug.la cli/qdisc/bfifo.la cli/qdisc/ingress.la cli/qdisc/fq_codel.la '/glibc-lab/sysroot-p6/usr/lib/libnl/cli/qdisc'
+libtool: install: /usr/bin/install -c cli/qdisc/.libs/htb.so /glibc-lab/sysroot-p6/usr/lib/libnl/cli/qdisc/htb.so
+libtool: install: /usr/bin/install -c cli/qdisc/.libs/htb.lai /glibc-lab/sysroot-p6/usr/lib/libnl/cli/qdisc/htb.la
+libtool: install: /usr/bin/install -c cli/qdisc/.libs/blackhole.so /glibc-lab/sysroot-p6/usr/lib/libnl/cli/qdisc/blackhole.so
+libtool: install: /usr/bin/install -c cli/qdisc/.libs/blackhole.lai /glibc-lab/sysroot-p6/usr/lib/libnl/cli/qdisc/blackhole.la
+libtool: install: /usr/bin/install -c cli/qdisc/.libs/pfifo.so /glibc-lab/sysroot-p6/usr/lib/libnl/cli/qdisc/pfifo.so
+libtool: install: /usr/bin/install -c cli/qdisc/.libs/pfifo.lai /glibc-lab/sysroot-p6/usr/lib/libnl/cli/qdisc/pfifo.la
+libtool: install: /usr/bin/install -c cli/qdisc/.libs/plug.so /glibc-lab/sysroot-p6/usr/lib/libnl/cli/qdisc/plug.so
+libtool: install: /usr/bin/install -c cli/qdisc/.libs/plug.lai /glibc-lab/sysroot-p6/usr/lib/libnl/cli/qdisc/plug.la
+libtool: install: /usr/bin/install -c cli/qdisc/.libs/bfifo.so /glibc-lab/sysroot-p6/usr/lib/libnl/cli/qdisc/bfifo.so
+libtool: install: /usr/bin/install -c cli/qdisc/.libs/bfifo.lai /glibc-lab/sysroot-p6/usr/lib/libnl/cli/qdisc/bfifo.la
+libtool: install: /usr/bin/install -c cli/qdisc/.libs/ingress.so /glibc-lab/sysroot-p6/usr/lib/libnl/cli/qdisc/ingress.so
+libtool: install: /usr/bin/install -c cli/qdisc/.libs/ingress.lai /glibc-lab/sysroot-p6/usr/lib/libnl/cli/qdisc/ingress.la
+libtool: install: /usr/bin/install -c cli/qdisc/.libs/fq_codel.so /glibc-lab/sysroot-p6/usr/lib/libnl/cli/qdisc/fq_codel.so
+libtool: install: /usr/bin/install -c cli/qdisc/.libs/fq_codel.lai /glibc-lab/sysroot-p6/usr/lib/libnl/cli/qdisc/fq_codel.la
+libtool: install: warning: remember to run `libtool --finish /usr/lib/libnl/cli/qdisc'
+ /usr/bin/mkdir -p '/glibc-lab/sysroot-p6/usr/lib/libnl/cli/cls'
+ /bin/bash ../libtool   --mode=install /usr/bin/install -c  cli/cls/basic.la cli/cls/cgroup.la '/glibc-lab/sysroot-p6/usr/lib/libnl/cli/cls'
+libtool: install: /usr/bin/install -c cli/cls/.libs/basic.so /glibc-lab/sysroot-p6/usr/lib/libnl/cli/cls/basic.so
+libtool: install: /usr/bin/install -c cli/cls/.libs/basic.lai /glibc-lab/sysroot-p6/usr/lib/libnl/cli/cls/basic.la
+libtool: install: /usr/bin/install -c cli/cls/.libs/cgroup.so /glibc-lab/sysroot-p6/usr/lib/libnl/cli/cls/cgroup.so
+libtool: install: /usr/bin/install -c cli/cls/.libs/cgroup.lai /glibc-lab/sysroot-p6/usr/lib/libnl/cli/cls/cgroup.la
+libtool: install: warning: remember to run `libtool --finish /usr/lib/libnl/cli/cls'
+make[3]: Nothing to be done for 'install-data-am'.
+make[3]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/lib'
+make[2]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/lib'
+make[1]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/lib'
+Making install in man
+make[1]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/man'
+make[2]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/man'
+make[2]: Nothing to be done for 'install-exec-am'.
+ /usr/bin/mkdir -p '/glibc-lab/sysroot-p6/usr/share/man/man8'
+ /usr/bin/install -c -m 644 nl-classid-lookup.8 nl-pktloc-lookup.8 nl-qdisc-add.8 nl-qdisc-delete.8 nl-qdisc-list.8 genl-ctrl-list.8 '/glibc-lab/sysroot-p6/usr/share/man/man8'
+make[2]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/man'
+make[1]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/man'
+Making install in python
+make[1]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python'
+Making install in doc
+make[2]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/doc'
+make[3]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/doc'
+make[3]: Nothing to be done for 'install-exec-am'.
+make[3]: Nothing to be done for 'install-data-am'.
+make[3]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/doc'
+make[2]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/doc'
+Making install in examples
+make[2]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/examples'
+make[3]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/examples'
+make[3]: Nothing to be done for 'install-exec-am'.
+make[3]: Nothing to be done for 'install-data-am'.
+make[3]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/examples'
+make[2]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/examples'
+Making install in netlink
+make[2]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/netlink'
+Making install in route
+make[3]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/netlink/route'
+make[4]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/netlink/route'
+make[4]: Nothing to be done for 'install-exec-am'.
+make[4]: Nothing to be done for 'install-data-am'.
+make[4]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/netlink/route'
+make[3]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/netlink/route'
+Making install in genl
+make[3]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/netlink/genl'
+make[4]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/netlink/genl'
+make[4]: Nothing to be done for 'install-exec-am'.
+make[4]: Nothing to be done for 'install-data-am'.
+make[4]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/netlink/genl'
+make[3]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/netlink/genl'
+make[3]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/netlink'
+make[4]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/netlink'
+make[4]: Nothing to be done for 'install-exec-am'.
+make[4]: Nothing to be done for 'install-data-am'.
+make[4]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/netlink'
+make[3]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/netlink'
+make[2]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/netlink'
+Making install in tests
+make[2]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/tests'
+make[3]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/tests'
+make[3]: Nothing to be done for 'install-exec-am'.
+make[3]: Nothing to be done for 'install-data-am'.
+make[3]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/tests'
+make[2]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python/tests'
+make[2]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python'
+make[3]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python'
+make[3]: Nothing to be done for 'install-exec-am'.
+make[3]: Nothing to be done for 'install-data-am'.
+make[3]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python'
+make[2]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python'
+make[1]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/python'
+Making install in tests
+make[1]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/tests'
+make[2]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/tests'
+make[2]: Nothing to be done for 'install-exec-am'.
+make[2]: Nothing to be done for 'install-data-am'.
+make[2]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/tests'
+make[1]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/tests'
+Making install in src
+make[1]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/src'
+Making install in lib
+make[2]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/src/lib'
+make[3]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/src/lib'
+ /usr/bin/mkdir -p '/glibc-lab/sysroot-p6/usr/lib'
+ /bin/bash ../../libtool   --mode=install /usr/bin/install -c   libnl-cli-3.la '/glibc-lab/sysroot-p6/usr/lib'
+libtool: install: warning: relinking `libnl-cli-3.la'
+libtool: install: (cd /glibc-lab/src/libnl-3.2.25/src/lib; /bin/bash /glibc-lab/src/libnl-3.2.25/libtool  --silent --tag CC --mode=relink /glibc-lab/work/p6-wpa/host-tools/aos-gcc -Wall -O2 -std=gnu17 -DNLA_S8=NLA_U8 -ffile-prefix-map=/glibc-lab=/aos-strict -version-info 220:0:20 -Wl,-rpath-link,/glibc-lab/sysroot-p6/usr/lib -o libnl-cli-3.la -rpath /usr/lib utils.lo addr.lo ct.lo link.lo neigh.lo rule.lo route.lo tc.lo qdisc.lo class.lo cls.lo exp.lo ../../lib/libnl-3.la ../../lib/libnl-route-3.la ../../lib/libnl-nf-3.la ../../lib/libnl-genl-3.la -L../../lib -ldl -lpthread -lm -inst-prefix-dir /glibc-lab/sysroot-p6)
+libtool: install: /usr/bin/install -c .libs/libnl-cli-3.so.200.20.0T /glibc-lab/sysroot-p6/usr/lib/libnl-cli-3.so.200.20.0
+libtool: install: (cd /glibc-lab/sysroot-p6/usr/lib && { ln -s -f libnl-cli-3.so.200.20.0 libnl-cli-3.so.200 || { rm -f libnl-cli-3.so.200 && ln -s libnl-cli-3.so.200.20.0 libnl-cli-3.so.200; }; })
+libtool: install: (cd /glibc-lab/sysroot-p6/usr/lib && { ln -s -f libnl-cli-3.so.200.20.0 libnl-cli-3.so || { rm -f libnl-cli-3.so && ln -s libnl-cli-3.so.200.20.0 libnl-cli-3.so; }; })
+libtool: install: /usr/bin/install -c .libs/libnl-cli-3.lai /glibc-lab/sysroot-p6/usr/lib/libnl-cli-3.la
+libtool: install: warning: remember to run `libtool --finish /usr/lib'
+make[3]: Nothing to be done for 'install-data-am'.
+make[3]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/src/lib'
+make[2]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/src/lib'
+make[2]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/src'
+make[3]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/src'
+ /usr/bin/mkdir -p '/glibc-lab/sysroot-p6/usr/sbin'
+  /bin/bash ../libtool   --mode=install /usr/bin/install -c genl-ctrl-list nl-qdisc-add nl-qdisc-list nl-qdisc-delete nl-class-add nl-class-list nl-class-delete nl-cls-add nl-cls-list nl-cls-delete nl-classid-lookup nl-pktloc-lookup nl-link-list '/glibc-lab/sysroot-p6/usr/sbin'
+libtool: install: warning: `../src/lib/libnl-cli-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-idiag-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: /usr/bin/install -c .libs/genl-ctrl-list /glibc-lab/sysroot-p6/usr/sbin/genl-ctrl-list
+libtool: install: warning: `../src/lib/libnl-cli-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-idiag-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: /usr/bin/install -c .libs/nl-qdisc-add /glibc-lab/sysroot-p6/usr/sbin/nl-qdisc-add
+libtool: install: warning: `../src/lib/libnl-cli-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-idiag-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: /usr/bin/install -c .libs/nl-qdisc-list /glibc-lab/sysroot-p6/usr/sbin/nl-qdisc-list
+libtool: install: warning: `../src/lib/libnl-cli-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-idiag-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: /usr/bin/install -c .libs/nl-qdisc-delete /glibc-lab/sysroot-p6/usr/sbin/nl-qdisc-delete
+libtool: install: warning: `../src/lib/libnl-cli-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-idiag-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: /usr/bin/install -c .libs/nl-class-add /glibc-lab/sysroot-p6/usr/sbin/nl-class-add
+libtool: install: warning: `../src/lib/libnl-cli-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-idiag-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: /usr/bin/install -c .libs/nl-class-list /glibc-lab/sysroot-p6/usr/sbin/nl-class-list
+libtool: install: warning: `../src/lib/libnl-cli-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-idiag-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: /usr/bin/install -c .libs/nl-class-delete /glibc-lab/sysroot-p6/usr/sbin/nl-class-delete
+libtool: install: warning: `../src/lib/libnl-cli-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-idiag-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: /usr/bin/install -c .libs/nl-cls-add /glibc-lab/sysroot-p6/usr/sbin/nl-cls-add
+libtool: install: warning: `../src/lib/libnl-cli-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-idiag-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: /usr/bin/install -c .libs/nl-cls-list /glibc-lab/sysroot-p6/usr/sbin/nl-cls-list
+libtool: install: warning: `../src/lib/libnl-cli-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-idiag-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: /usr/bin/install -c .libs/nl-cls-delete /glibc-lab/sysroot-p6/usr/sbin/nl-cls-delete
+libtool: install: warning: `../src/lib/libnl-cli-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-idiag-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: /usr/bin/install -c .libs/nl-classid-lookup /glibc-lab/sysroot-p6/usr/sbin/nl-classid-lookup
+libtool: install: warning: `../src/lib/libnl-cli-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-idiag-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: /usr/bin/install -c .libs/nl-pktloc-lookup /glibc-lab/sysroot-p6/usr/sbin/nl-pktloc-lookup
+libtool: install: warning: `../src/lib/libnl-cli-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-nf-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-genl-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-route-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `../lib/libnl-idiag-3.la' has not been installed in `/usr/lib'
+libtool: install: warning: `/glibc-lab/src/libnl-3.2.25/lib/libnl-3.la' has not been installed in `/usr/lib'
+libtool: install: /usr/bin/install -c .libs/nl-link-list /glibc-lab/sysroot-p6/usr/sbin/nl-link-list
+make[3]: Nothing to be done for 'install-data-am'.
+make[3]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/src'
+make[2]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/src'
+make[1]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25/src'
+make[1]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25'
+make[2]: Entering directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25'
+make[2]: Nothing to be done for 'install-exec-am'.
+ /usr/bin/mkdir -p '/glibc-lab/sysroot-p6/usr/lib/pkgconfig'
+ /usr/bin/install -c -m 644 libnl-3.0.pc libnl-route-3.0.pc libnl-genl-3.0.pc libnl-nf-3.0.pc libnl-cli-3.0.pc '/glibc-lab/sysroot-p6/usr/lib/pkgconfig'
+ /usr/bin/mkdir -p '/glibc-lab/sysroot-p6/usr/etc/libnl'
+ /usr/bin/install -c -m 644 etc/pktloc etc/classid '/glibc-lab/sysroot-p6/usr/etc/libnl'
+make[2]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25'
+make[1]: Leaving directory '/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/libnl-3.2.25'
