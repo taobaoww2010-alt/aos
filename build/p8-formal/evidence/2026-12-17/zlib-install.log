@@ -1,0 +1,12 @@
+rm -f /glibc-lab/p8-formal/prefix/lib/libz.a
+cp libz.a /glibc-lab/p8-formal/prefix/lib
+chmod 644 /glibc-lab/p8-formal/prefix/lib/libz.a
+rm -f /glibc-lab/p8-formal/prefix/share/man/man3/zlib.3
+cp zlib.3 /glibc-lab/p8-formal/prefix/share/man/man3
+chmod 644 /glibc-lab/p8-formal/prefix/share/man/man3/zlib.3
+rm -f /glibc-lab/p8-formal/prefix/lib/pkgconfig/zlib.pc
+cp zlib.pc /glibc-lab/p8-formal/prefix/lib/pkgconfig
+chmod 644 /glibc-lab/p8-formal/prefix/lib/pkgconfig/zlib.pc
+rm -f /glibc-lab/p8-formal/prefix/include/zlib.h /glibc-lab/p8-formal/prefix/include/zconf.h
+cp zlib.h zconf.h /glibc-lab/p8-formal/prefix/include
+chmod 644 /glibc-lab/p8-formal/prefix/include/zlib.h /glibc-lab/p8-formal/prefix/include/zconf.h
