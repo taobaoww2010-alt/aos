@@ -1,14 +1,23 @@
 # AOS 变更日志
 
 本文件记录 AOS 的版本变更。版本号语义：`主版本.次版本.修订号`；
-次版本 increments 表示新增里程碑阶段，主版本保留给地基级重写完成。
+次版本号递增表示新增里程碑阶段，主版本号保留给地基级重写完成。
 
 ---
 
 ## [2.1.0] — 2026-12-17
 
-**分支**：`p8/strict-chain-bootstrap`（从 `main` @ `10ccdaa` 切出，独立于此前开发）
 **主题**：P8 严格自举链开局 —— 内核 BPF 能力配方 + D1/D3 双链可行性摸底 + 可复现的源码摄入到 spike 验证链。
+
+**发布信息**
+
+| 项 | 值 |
+|---|---|
+| 仓库 | https://github.com/taobaoww2010-alt/aos |
+| 分支 | `p8/strict-chain-bootstrap`（从 `main` @ `10ccdaa` 切出，独立于此前开发） |
+| 发布 commit | `39b12c7` |
+| 版本 tag | `v2.1.0`（annotated，指向 `39b12c7`） |
+| PR（未创建，按需） | https://github.com/taobaoww2010-alt/aos/pull/new/p8/strict-chain-bootstrap |
 
 ### 新增
 
