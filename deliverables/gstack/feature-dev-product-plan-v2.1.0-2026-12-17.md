@@ -14,6 +14,11 @@
 - **下一步**：老道给构建机地址 + 拍板 S0 → 按固定顺序 `sync → fetch → apply-pins → LLVM 验签 → preflight → 两个 spike` 推到成本实测。
 - **产品侧分水岭**：L3「OS 即 Agent」（知识跨模型持久、关模型身份仍在）是相对 Omarchy 的真正差异点，不能做成聊天副驾。
 
+> **⚠️ 代号消歧（读全文前必看）**：两份成员产出都用了 `S0–S4/S9`，但**同名不同义**——
+> **产品阶段**（产品方案 §8，按版本节奏）：S0 地基收口 2.1.0 / S1 神经优先 2.2 / S2 可塑 2.3 / S3 器官 2.4 / S4 多终端 3.0；
+> **工程工作包**（开发计划 §2，与仓库 `p8-s1-pin-*` / `S2_SPIKE_READY` 同源）：S0 决策门 / S1 pin 落库 / S2 spike / S3 共享工具链 / S4 内核 BPF 重编 / S5 EDK2+systemd-boot / S6 A-B / S7 网络 / S8 真机准入 / S9 多终端。
+> 唯一映射见开发计划 §1.1（已落盘）。本汇编中「阻塞项 S1」等指工程代号；「产品 S1 神经优先」指产品代号。两套代号**不合并、不互指**。
+
 ---
 
 ## 🎯 核心结论卡片
@@ -85,7 +90,7 @@
 ## 📚 成员产出索引
 
 - **gstack-product-reviewer（产品评审员）**：`deliverables/gstack/product-design-v2.1.0-2026-12-17.md`（374 行，11 节：定位 / 三层目标 / 用户画像 / A-B-C 功能矩阵 / OS-as-Agent 体验 / 冲突矩阵 / 多终端 / 版本节奏 / 范围冻结 / 待拍板 / 结论 + 一手资料索引）。一手抓取 Omarchy 官网、Doctrine 十条、AI 手册、4.6 发布说明。
-- **gstack-investigator（调查员）**：`deliverables/gstack/development-plan-v2.1.0-2026-12-17.md`（299 行，12 节：一手核验 V1–V3 / P1–P8 三态基线 / S0–S9 阶段分解 / 任务表 / 共享工具链层 / 成本估算 / 多终端路径 / 瓶颈 / 验收口径 / 风险 R1–R12 / 未验项 U1–U14 / 下一步 / 资料索引）。一手复核 LLVM、systemd、Espressif 三条。
+- **gstack-investigator（调查员）**：`deliverables/gstack/development-plan-v2.1.0-2026-12-17.md`（320 行，13 节：一手核验 V1–V3 / P1–P8 三态基线 / **§1.1 阶段代号消歧与范围冻结对齐** / S0–S9 阶段分解 / 任务表 / 共享工具链层 / 成本估算 / 多终端路径 / 瓶颈 / 验收口径 / 风险 R1–R12 / 未验项 U1–U14 / 下一步 / 资料索引）。一手复核 LLVM、systemd、Espressif 三条。§1.1 声明：v2.1.0 本版只做地基收口 + 网络四层 + D1/D3 低成本 spike；S3/S5/S6/S8/S9 为条件性工作包，**不构成 2.1.0 完成态**。
 - **汇编收口（本文件）**：`deliverables/gstack/feature-dev-product-plan-v2.1.0-2026-12-17.md`。
 
 ---
