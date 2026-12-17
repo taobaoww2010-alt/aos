@@ -2,6 +2,10 @@
 [2/3] merge config.min
 Using .config as base
 Merging /home/ubuntu/kernel-build/pkg/config.min
+Value of CONFIG_BPF_SYSCALL is redefined by fragment /home/ubuntu/kernel-build/pkg/config.min:
+Previous value: # CONFIG_BPF_SYSCALL is not set
+New value: CONFIG_BPF_SYSCALL=y
+
 Value of CONFIG_MAC80211 is redefined by fragment /home/ubuntu/kernel-build/pkg/config.min:
 Previous value: CONFIG_MAC80211=y
 New value: CONFIG_MAC80211=m
@@ -46,4 +50,4 @@ New value: CONFIG_EROFS_FS=y
 # merged configuration written to .config (needs make)
 #
 [3/3] make olddefconfig
-已生成 ./.config（1789 个 CONFIG_ 行）
+已生成 ./.config（1798 个 CONFIG_ 行）

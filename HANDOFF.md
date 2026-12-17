@@ -38,13 +38,13 @@ git pull origin p8/strict-chain-bootstrap
 | P1 信任根 / P2 glibc / P3 systemd / P5 地基归一 | ✅ 已完成 | hex0→gcc 全链、glibc pass1/2、systemd 255 已自编验收 |
 | P4 安装器 / P6 网络 / P7 Agent 核心 / P8 | 🔄 进行中 | 代码/配方落地，但真机、运行时、完整产物未闭环 |
 | P7 可移植性门 CI | ✅ 已上线 | GitHub Actions 每次 push 自动跑 host 门（nm 白名单 + 协议向量 + 账本迁移）；**CI 绿 ≠ 严格链绿** |
-| P8 内核 BPF | ⚠️ 仅配方 | `config.min` 已加 BPF 配置，但**冻结 bundle 未重编、未验证** |
+| P8 内核 BPF | ✅ 构建机重编 + QEMU 门已过 | 新内核 `.config`/IKCONFIG 含 BPF 配置；3/3 冷启无回归，guest 内 bpffs/cgroup2 可挂载；**BTF 未开、systemd bpf-framework 未验** |
 | P8 S1 摄入与预检 | ✅ 构建机已过 | `FETCH_SOURCES=YES`（10/10）、LLVM 验签 GPG Good signature、`PIN_APPLY_OK`、`S2_SPIKE_READY=YES` |
 | spike-A（clang BPF PoC） | ✅ 构建机已过 | `CLANG_BPF_POC_PASS`：严格链 GCC 15.2 编出 clang 23.1.8 并支持 `-target bpf`；**PoC 产物未进 sysroot3** |
 | spike-B（CPython/NASM/iasl） | ✅ 构建机已过 | `SPIKE_B_OK`：三件均由 cross2 GCC 15.2 编出，`.comment` 已验证；build python 仅作生成器 |
 | 证据 | ✅ 已落库 | `build/p8-spike/evidence/2026-12-17/`（日志 + `RESULTS.md` + `SHA256SUMS`） |
 
-**关键纪律：配方 ≠ 产物 ≠ 运行时。** 改了配置不等于内核支持，写了脚本不等于编译成功。spike 过的是**可行性 PoC**，不是严格链交付物；运行时 BPF、固件、A/B、真机仍不得写成 PASS。
+**关键纪律：配方 ≠ 产物 ≠ 运行时。** 改了配置不等于内核支持，写了脚本不等于编译成功。spike 过的是**可行性 PoC**，不是严格链交付物；内核 BPF 已推进到产物 + QEMU 运行时（bpffs/cgroup2），但 systemd bpf-framework、BTF、固件、A/B、真机仍不得写成 PASS。
 
 ---
 
@@ -58,6 +58,7 @@ git pull origin p8/strict-chain-bootstrap
 | **开发计划**（阶段分解、成本、风险、未验项） | `deliverables/gstack/development-plan-v2.1.0-2026-12-17.md` |
 | 上面两份的汇编摘要 | `deliverables/gstack/feature-dev-product-plan-v2.1.0-2026-12-17.md` |
 | spike 工具链怎么跑 | `build/p8-spike/README.md` |
+| 内核 BPF 产物与 QEMU 门证据（含边界与失败纠正） | `build/minimal-vm/evidence/2026-12-17/RESULTS.md` |
 | P8 四线（BPF/UEFI/A-B/真机）规划 | `deliverables/research/p8-plan-2026-12-16.md` |
 
 > ⚠️ 旧文档 `deliverables/software-company/aos-product-design-plan-2026-12-09.md`、`aos-engineering-plan-2026-12-09.md` 是 bootc 旧地基 + 旧目标下的产物，**只作背景，不要沿用其结论**。
@@ -121,7 +122,7 @@ sync-to-builder.sh → fetch-sources.sh → apply-pins.sh → LLVM 验签
 现在该做的不是重跑 spike，而是把 PoC 结论推进到正式链：
 - D1=B：用已验证的 build python（spike-B 产物）+ CMake 严格链中链做正式 clang 自举，替换 PoC 的 `-- -DCMAKE_USE_OPENSSL=OFF` 临时开关。
 - D3=B：把 CPython/NASM/iasl 作为 BaseTools 前置接入 EDK2/OVMF 全链；iasl 的 frozen marshal 残留按需做二阶段重建。
-- 内核 BPF bundle 重编与运行时验证、systemd-boot、A/B QEMU 门、真机与固件仍属后续阶段，不得用 spike PASS 顶替。
+- 内核 BPF bundle 重编与 QEMU 运行时门**已完成**（`build/minimal-vm/evidence/2026-12-17/RESULTS.md`：3/3 冷启 + `BPF_RUNTIME_PASS`）。接下来是 systemd bpf-framework、BTF（需严格链 `pahole` + 重编内核）、systemd-boot、A/B QEMU 门、真机与固件，不得用 spike PASS 顶替。
 
 ---
 
@@ -139,4 +140,4 @@ sync-to-builder.sh → fetch-sources.sh → apply-pins.sh → LLVM 验签
 
 ## 7. 一句话总结给接手人
 
-> 从公开仓库 clone → checkout `p8/strict-chain-bootstrap`（不是 main）→ 读 `CHANGELOG.md` 和上面第 3 节的产品/开发计划 → 向项目负责人要构建机 REMOTE 和 S0 决策 → 按 `build/p8-spike/README.md` 的固定顺序跑 spike 校准成本。当前一切实编都还没做过，别把配方和脚本当成已完成的产物。
+> 从公开仓库 clone → checkout `p8/strict-chain-bootstrap`（不是 main）→ 读 `CHANGELOG.md` 和上面第 3 节的产品/开发计划 → 向项目负责人要构建机 REMOTE → 按 `build/p8-spike/README.md` 的固定顺序跑 spike 校准成本。S0 决策已签批、两个 spike 与内核 BPF 的 QEMU 门均已实跑通过；下一步是正式链（D1 clang 自举 / D3 EDK2）而非重跑 spike。
