@@ -1,4 +1,4 @@
-# D1 正式链阶段结果（2026-12-17，进行中）
+# D1 正式链阶段结果（2026-12-17，正式链产物通过）
 
 ## 已确认
 
@@ -36,7 +36,14 @@
 6. `cmake --install` 组件名核实：clang 主程序组件为 `clang`
    （`AddClang.cmake: COMPONENT ${name}`）；`llvm-strip` 是 `llvm-objcopy`
    的符号链接目标，有独立 `llvm-strip` 组件（`AddLLVM.cmake: llvm_add_tool_symlink`）。
-7. LLVM configure 注入的宿主头是 **`-isystem /usr/include`**，不是 `-I`；
+8. 交付组件名三个坑（均从 pinned LLVM 源码一手核实后修正）：
+   - 内置头 stddef.h/stdarg.h 属 `clang-resource-headers`，**不是** `clang-headers`
+     （后者是 libclang 开发头）。只装 clang 会得到缺头 clang，systemd 编 BPF 程序会失败。
+   - `llvm-strip` 是 `llvm-objcopy` 的符号链接（`llvm/tools/llvm-objcopy/CMakeLists.txt`），
+     必须同时装 `llvm-objcopy` 组件，否则只有断链（第一次 verify 就栽在这里）。
+   - SHA256SUMS 生成时 prefix 里 CMake 帮助文档含空格文件名
+     （`Visual Studio 12 2013.rst`），`find|xargs` 必须 NUL 分隔（`-print0`/`sort -z`/`xargs -0`）。
+9. LLVM configure 注入的宿主头是 **`-isystem /usr/include`**，不是 `-I`；
    只清 `-I` 不够（第二次重跑因此仍报 `L_tmpnam`）。从 `compile_commands.json`
    读到真实编译命令后定位；现在同时清理 `-I` 与 `-isystem` 两种形式，并在
    configure/cache 层把 `CMAKE_C{,_XX}_IMPLICIT_INCLUDE_DIRECTORIES` 对齐到
@@ -51,7 +58,11 @@
 
 ## 边界（不得写成 PASS）
 
-- `D1_DEPS_OK` / `D1_CMAKE_OK` / `D1_LLVM_OK` 只是阶段产物；只有
-  `D1_FORMAL_PASS` + `SHA256SUMS` 全绿才算 D1 正式链产物就绪。
-- 产物在验收通过前不进 `sysroot3`，不冒充严格链交付物。
-- systemd bpf-framework、libbpf/bpftool、BTF/CO-RE、A/B、UEFI、真机均未验证。
+- `D1_FORMAL_PASS` 只代表 clang/llvm-strip/cmake/openssl 这一组工具在独立 prefix
+  内自洽，**不代表**已进 `sysroot3`、不代表 systemd 已能用它编出 BPF 程序。
+- 产物仍在 `/glibc-lab/p8-formal/prefix`，未并入 sysroot3；并入需另行评审并在
+  provenance 中把 boundary 从 `prefix only` 改掉。
+- systemd bpf-framework、libbpf/bpftool（`d1-bpf-tools.sh`）、BTF/CO-RE、A/B、UEFI、
+  真机均未验证。
+- 构建脚本曾被在运行中途改动，bash 尾部解析报 syntax error（`D1_LLVM_OK` 已先打印，
+  产物未受影响）；教训是运行中不得改脚本，后续阶段改动都在编译结束后同步。

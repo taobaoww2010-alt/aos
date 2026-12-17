@@ -1,0 +1,16 @@
+=== 前置：严格链工具、Python 与源码 pin ===
+Python 3.11.18
+  ok    zlib-1.4.tar.gz SHA256 pin 一致
+  ok    openssl-3.5.10.tar.gz SHA256 pin 一致
+  ok    cmake-3.31.12.tar.gz SHA256 pin 一致
+  ok    llvm-project-23.1.8.src.tar.xz SHA256 pin 一致
+=== 验收：版本 / BPF 后端 / 纯度 / loader ===
+clang version 23.1.8
+Target: unknown
+Thread model: posix
+InstalledDir: /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/p8-formal/prefix/bin
+llvm-strip, compatible with GNU strip
+cmake version 3.31.12
+OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
+  ok    clang 内置头就位: /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/p8-formal/prefix/lib/clang/23/include
+D1_FORMAL_PASS
