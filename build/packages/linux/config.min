@@ -17,6 +17,25 @@
 # --- headless agent 依赖 ---
 CONFIG_UNIX=y
 
+# --- BPF 内核基础设施（P8-T1；无论 systemd 用户态链选 A/B 都必需的内核侧）---
+# 一手依据（Linux v6.18 官方 Kconfig，2026-12-17 查证）：
+#   kernel/bpf/Kconfig: config BPF_SYSCALL bool "Enable bpf() system call"
+#     select BPF / IRQ_WORK / NEED_TASKS_RCU / TASKS_TRACE_RCU / BINARY_PRINTF
+#     select NET_SOCK_MSG if NET / NET_XGRESS if NET / PAGE_POOL if NET
+#   init/Kconfig:       config CGROUP_BPF depends on BPF_SYSCALL; select SOCK_CGROUP_DATA
+#   —— 依赖链全在内核树内，不引入树外源码，不破坏严格链。
+#   P8 决策 D1=B（连 systemd bpf-framework 一起上）的用户态链尚无自举前置摸底结论，
+#   本段只落实内核侧两项；用户态能力边界与"CGROUP_DEVICE=y != 设备沙箱"见
+#   deliverables/research/p8-bpf-capability-decision.md。
+CONFIG_BPF_SYSCALL=y
+CONFIG_CGROUP_BPF=y
+# BPF_JIT 保持关闭：解释器足以承载 cgroup attach，避开架构相关 JIT 风险。
+#   BPF_JIT_DEFAULT_ON = def_bool(ARCH_WANT_DEFAULT_BPF_JIT || BPF_JIT_ALWAYS_ON)
+#   depends on BPF_JIT —— BPF_JIT=n 时该默认不生效（kernel/bpf/Kconfig 一手）。
+# CONFIG_BPF_JIT is not set
+# 非特权 BPF 默认关闭（BPF_SYSCALL=y 时 default y），显式写出以自证安全默认。
+CONFIG_BPF_UNPRIV_DEFAULT_OFF=y
+
 # --- 网络优先：最小网络栈内建，无线驱动作为可热插拔模块 ---
 # 一手依据：Linux v6.18 iwlwifi/Kconfig 写明
 #   config IWLWIFI: depends on PCI && HAS_IOMEM && CFG80211; select FW_LOADER
