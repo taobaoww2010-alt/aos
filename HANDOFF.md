@@ -39,9 +39,12 @@ git pull origin p8/strict-chain-bootstrap
 | P4 安装器 / P6 网络 / P7 Agent 核心 / P8 | 🔄 进行中 | 代码/配方落地，但真机、运行时、完整产物未闭环 |
 | P7 可移植性门 CI | ✅ 已上线 | GitHub Actions 每次 push 自动跑 host 门（nm 白名单 + 协议向量 + 账本迁移）；**CI 绿 ≠ 严格链绿** |
 | P8 内核 BPF | ⚠️ 仅配方 | `config.min` 已加 BPF 配置，但**冻结 bundle 未重编、未验证** |
-| 两个 spike（clang-poc / build-tools） | ⚠️ 仅本机 fail-closed 验证 | **从未实编**，真实编译待构建机 |
+| P8 S1 摄入与预检 | ✅ 构建机已过 | `FETCH_SOURCES=YES`（10/10）、LLVM 验签 GPG Good signature、`PIN_APPLY_OK`、`S2_SPIKE_READY=YES` |
+| spike-A（clang BPF PoC） | ✅ 构建机已过 | `CLANG_BPF_POC_PASS`：严格链 GCC 15.2 编出 clang 23.1.8 并支持 `-target bpf`；**PoC 产物未进 sysroot3** |
+| spike-B（CPython/NASM/iasl） | ✅ 构建机已过 | `SPIKE_B_OK`：三件均由 cross2 GCC 15.2 编出，`.comment` 已验证；build python 仅作生成器 |
+| 证据 | ✅ 已落库 | `build/p8-spike/evidence/2026-12-17/`（日志 + `RESULTS.md` + `SHA256SUMS`） |
 
-**关键纪律：配方 ≠ 产物 ≠ 运行时。** 改了配置不等于内核支持，写了脚本不等于编译成功。文档里所有【推断】【未证实】项都不要对外说成"已完成"。
+**关键纪律：配方 ≠ 产物 ≠ 运行时。** 改了配置不等于内核支持，写了脚本不等于编译成功。spike 过的是**可行性 PoC**，不是严格链交付物；运行时 BPF、固件、A/B、真机仍不得写成 PASS。
 
 ---
 
@@ -101,22 +104,24 @@ ssh aos-builder 'hostname; ls -d /glibc-lab/sysroot3 /glibc-lab/cross2/bin; \
 
 ## 5. 下一步该做什么（按顺序，不可跳步）
 
-拿代码的人，在**先解决两个门**之后，才有实质开发可做：
+两个门都已在 2026-12-17 解除：
 
-1. **决策门 S0**（需项目负责人拍板，仍未签）：是否接受 CPython + CMake + LLVM 三棵大树进入严格链；确认 D1=B / D3=B / D2=A / D4=A 四个技术决策不变。
-2. **构建机门**：历史构建 VM 已于 2026-12-17 实测可达，pass3 sysroot、cross2、distfiles、磁盘空间均就位；接手人仍需从项目负责人处拿到专用 SSH 别名（`REMOTE=aos-builder`），按 §4.2 用新目录同步。不要再把"构建机不存在"当成阻塞理由，也不要在没确认别名的情况下直接同步。
+1. **决策门 S0**：用户回「授权」= 写 SSH 别名 + S0 签批；接受 CPython + CMake + LLVM 进入严格链，D1=B / D3=B / D2=A / D4=A 维持。
+2. **构建机门**：`aos-builder` 可用，pass3 sysroot、cross2、distfiles、磁盘空间均就位；因原 15 GiB VM 在 LLVM 编译中崩溃，现以 **6 GiB / 8 vCPU** 运行，后续构建请把 `JOBS` 降到 3–4。
 
-两个门确认后，按固定顺序执行（详见 `build/p8-spike/README.md`）：
+已完成的固定顺序（详见 `build/p8-spike/evidence/2026-12-17/RESULTS.md`）：
 ```
-sync-to-builder.sh
-  → fetch-sources.sh       # 下载 10 个 tarball，逐个 SHA256 校验
-  → apply-pins.sh          # 把 pin 落库到 sources.lock
-  → LLVM 验签              # attestation/GPG
-  → preflight.sh           # 须输出 S2_SPIKE_READY=YES
-  → clang-poc.sh           # spike-A：严格链能否编出带 BPF 后端的 clang
-  → build-tools.sh         # spike-B：能否自编 CPython/NASM/iasl
+sync-to-builder.sh → fetch-sources.sh → apply-pins.sh → LLVM 验签
+  → preflight.sh（S2_SPIKE_READY=YES）
+  → clang-poc.sh（CLANG_BPF_POC_PASS）
+  → build-tools.sh（SPIKE_B_OK）
 ```
-两个 spike 是成本校准（D1 估 12–25 人天、D3 估 12–18 人天，均为推断）。**过不了就如实上报成本上修，绝不默默退回"省事方案"，也不把未验证项写成 PASS。**
+**注意**：`sync-to-builder.sh` 带 `--delete`，会把远端 `sources.lock` 覆盖回本地 45 行版本；**最后一次同步之后必须重跑 `apply-pins.sh`**，否则预检会假 FAIL。
+
+现在该做的不是重跑 spike，而是把 PoC 结论推进到正式链：
+- D1=B：用已验证的 build python（spike-B 产物）+ CMake 严格链中链做正式 clang 自举，替换 PoC 的 `-- -DCMAKE_USE_OPENSSL=OFF` 临时开关。
+- D3=B：把 CPython/NASM/iasl 作为 BaseTools 前置接入 EDK2/OVMF 全链；iasl 的 frozen marshal 残留按需做二阶段重建。
+- 内核 BPF bundle 重编与运行时验证、systemd-boot、A/B QEMU 门、真机与固件仍属后续阶段，不得用 spike PASS 顶替。
 
 ---
 

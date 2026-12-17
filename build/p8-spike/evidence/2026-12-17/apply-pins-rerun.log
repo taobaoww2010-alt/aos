@@ -1,0 +1,33 @@
+
+=== 1/3 从 PINS-TO-APPLY.md 解析 pin（单一真相源） ===
+  ok    解析到 10 条 pin
+
+=== 2/3 只读预检：冲突检测 + 摄入件哈希（不改 lock） ===
+  ok    摄入件哈希一致: Python-3.11.18.tar.xz
+  ok    摄入件哈希一致: nasm-2.16.03.tar.xz
+  ok    摄入件哈希一致: acpica-unix-20260930.tar.gz
+  ok    摄入件哈希一致: pyelftools-0.33.tar.gz
+  ok    摄入件哈希一致: zlib-1.4.tar.gz
+  ok    摄入件哈希一致: elfutils-0.197.tar.bz2
+  ok    摄入件哈希一致: openssl-3.5.7.tar.gz
+  ok    摄入件哈希一致: openssl-3.5.10.tar.gz
+  ok    摄入件哈希一致: llvm-project-23.1.8.src.tar.xz
+  ok    摄入件哈希一致: cmake-3.31.12.tar.gz
+
+=== 3/3 备份并追加（仅当有缺项） ===
+  ok    已备份 lock → /home/ubuntu/aos-p8/build/p8-spike/../strict-base/pins/sources.lock.bak.20261217081139
+  ok    追加: 9120e0a653868f6e3698d36cdd99e5a58903ec9469e448f21d98f7b16d8fa290  Python-3.11.18.tar.xz  upstream
+  ok    追加: 1412a1c760bbd05db026b6c0d1657affd6631cd0a63cddb6f73cc6d4aa616148  nasm-2.16.03.tar.xz  upstream
+  ok    追加: aa18901b92e30749be0edc3081c8d550c61fce4fa37546fc6a65d367a4ae71a5  acpica-unix-20260930.tar.gz  upstream
+  ok    追加: 660d82dcbeb8e83d1702bd97f223f761625da06111c0cc988eac6b8ab0c1b61f  pyelftools-0.33.tar.gz  upstream
+  ok    追加: 02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584  zlib-1.4.tar.gz  upstream
+  ok    追加: 1fdf525f22dcf796d99a99ba3ea00a1f7b1ae5421bc62e8443a708920b99b904  elfutils-0.197.tar.bz2  upstream
+  ok    追加: a8c0d28a529ca480f9f36cf5792e2cd21984552a3c8e4aa11a24aa31aeac98e8  openssl-3.5.7.tar.gz  upstream
+  ok    追加: 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03  openssl-3.5.10.tar.gz  upstream
+  ok    追加: 3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433  llvm-project-23.1.8.src.tar.xz  upstream
+  ok    追加: 5f3fd5a54dfa65602bdbed64f981a72673cc19f2d304cc2955cf0dfa0cfd8272  cmake-3.31.12.tar.gz  upstream
+
+=== 完成 ===
+PIN_APPLY_OK
+新增 10 条；备份：/home/ubuntu/aos-p8/build/p8-spike/../strict-base/pins/sources.lock.bak.20261217081139
+下一步：摄入这 10 个 tarball 到 distfiles，然后跑 preflight.sh。

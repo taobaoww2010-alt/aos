@@ -5,6 +5,22 @@
 
 ---
 
+## [未发布] — 2026-12-17（2.1.0 之后，分支 `p8/strict-chain-bootstrap`）
+
+**主题**：S0 签批后在 Linux 构建机完成 S1 摄入、预检门与两个 spike 的**实编校准**。
+
+- 构建机：`aos-builder`（新 SSH 别名），代码同步到远端 `aos-p8`，未覆盖旧 `aos`。
+- 摄入门：`FETCH_SOURCES=YES`（10/10 SHA256 一致）；OpenSSL 3.5.10 补齐；LLVM `.jsonl`/`.sig` 验签通过（GPG Good signature + attestation subject digest 匹配）；`PIN_APPLY_OK`（`sources.lock` 45→55 行）；`S2_SPIKE_READY=YES`。
+- **spike-A：`CLANG_BPF_POC_PASS`**。严格链 GCC 15.2 自编 CMake 3.31.12 + clang 23.1.8，并验证 `-target bpf`。耗时 2h10m59s（`JOBS=3`，VM 6 GiB / 8 vCPU）。PoC 产物留在 `/glibc-lab/work`，**未进 sysroot3**。
+- **spike-B：`SPIKE_B_OK`**。CPython 3.11.18 + NASM 2.16.03 + iasl 20260930 全部由 cross2 GCC 15.2 编出，`.comment` 验证通过；build python 仅作生成器。耗时 6m15s。
+- 实编修复并推送：`f023925`（loader/rpath、头文件注入、OpenSSL、IPv6、安装根与 smoke）、`4cb481c`（CMake/LLVM 路径）。
+- 证据入库：`build/p8-spike/evidence/2026-12-17/`（日志、`RESULTS.md`、`SHA256SUMS`）。
+- 环境记录：原 15 GiB VM 在 LLVM 编译中崩溃，已以 6 GiB / 8 vCPU 重启；`sync-to-builder.sh --delete` 会覆盖远端 `sources.lock`，最终同步后必须重跑 `apply-pins.sh`。
+
+**边界**：PoC 不是严格链交付物；内核 BPF bundle 未重编；运行时 BPF、UEFI 冷启、A/B 回滚、真机、ESP32 runtime 均未验证。`CI 绿 ≠ 严格链绿 ≠ 真机绿`。
+
+---
+
 ## [2.1.0] — 2026-12-17
 
 **主题**：P8 严格自举链开局 —— 内核 BPF 能力配方 + D1/D3 双链可行性摸底 + 可复现的源码摄入到 spike 验证链。
