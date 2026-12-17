@@ -1,0 +1,16 @@
+=== 0/4 前置：宿主 C/C++ 编译器与 C++ 标准库 ===
+  ok    宿主 C=x86_64-unknown-linux-gnu-gcc  C++=x86_64-unknown-linux-gnu-g++ 通过 C++17 探测（须为严格链 GCC 15.2 或明确记录的等价物）
+  ok    LLVM/CMake 源码 SHA256 与 S1 pin 逐字节一致
+=== 1/4 bootstrap CMake 3.31.12（CC/CXX=严格链 GCC，生成器 Unix Makefiles） ===
+  ok    已移除 bootstrap 注入的宿主 -I/usr/include（保留 cross2 隐式头路径）
+cmake version 3.31.12
+CMAKE_POC_OK
+=== 2/4 配置 LLVM 23.1.8（仅 clang + BPF target + Release，压体积） ===
+=== 3/4 编译 clang（3 并行，Release） ===
+=== 4/4 验收 BPF 后端 ===
+clang version 23.1.8
+=== 结论 ===
+CLANG_BPF_POC_PASS
+  clang: /glibc-lab/work/p8-spike-clang/llvm-project-23.1.8.src/build/bin/clang
+  BPF 后端探测: clang version 23.1.8
+  说明：这是 PoC 产物（在 /glibc-lab/work/p8-spike-clang），未进 sysroot3；正式自举仍需 Python+CMake 严格链中链。
