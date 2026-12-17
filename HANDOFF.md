@@ -37,6 +37,7 @@ git pull origin p8/strict-chain-bootstrap
 |---|---|---|
 | P1 信任根 / P2 glibc / P3 systemd / P5 地基归一 | ✅ 已完成 | hex0→gcc 全链、glibc pass1/2、systemd 255 已自编验收 |
 | P4 安装器 / P6 网络 / P7 Agent 核心 / P8 | 🔄 进行中 | 代码/配方落地，但真机、运行时、完整产物未闭环 |
+| P7 可移植性门 CI | ✅ 已上线 | GitHub Actions 每次 push 自动跑 host 门（nm 白名单 + 协议向量 + 账本迁移）；**CI 绿 ≠ 严格链绿** |
 | P8 内核 BPF | ⚠️ 仅配方 | `config.min` 已加 BPF 配置，但**冻结 bundle 未重编、未验证** |
 | 两个 spike（clang-poc / build-tools） | ⚠️ 仅本机 fail-closed 验证 | **从未实编**，真实编译待构建机 |
 
@@ -101,7 +102,7 @@ sync-to-builder.sh
 ## 6. 铁律（违反会让结果作废）
 
 1. **完全开源可控 + 自主完整编译发布**是地基，最高优先级；任何"用现成二进制拼装"的方案都违背项目根本目标。
-2. **配方 ≠ 产物 ≠ 运行时**，三者不能互相替代宣称完成。
+2. **配方 ≠ 产物 ≠ 运行时**，三者不能互相替代宣称完成。**CI 绿 ≠ 严格链绿 ≠ 真机绿**：`.github/workflows/agent-core-ci.yml` 只跑 host mock 门，strict 门必须在 Linux 构建机手工 `./build.sh strict`。
 3. **hash pin 必须来自官方**，不估算、不猜；缺精确来源就写"待获取"，不塞进 lock 充数。
 4. **fail-closed**：预检不过就停，不强行开跑，不用宿主件冒充严格链产物。
 5. **多终端是"同一主体，不同身体"**：核心用可移植 C；x86/ARM 跑 Linux 全量，ESP32 跑最小身体。**不要**试图给 ESP32 刷同一镜像、跑 systemd。
