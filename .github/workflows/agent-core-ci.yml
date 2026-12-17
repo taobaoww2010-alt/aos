@@ -1,0 +1,80 @@
+# AOS P7 可移植 Agent 核心 —— 持续集成门
+#
+# 一手依据（访问 2026-12-17）：
+#   GitHub 官方 Python 教程 https://docs.github.com/zh/actions/tutorials/build-and-test-code/python
+#   示例使用 actions/checkout@v6、actions/setup-python@v5、actions/upload-artifact@v4。
+#
+# 边界（重要，别误读）：
+#   本 CI 只跑 host mock target —— 验证「同一份 aos_core.c 的可移植性门」：
+#     - nm -u 白名单（8 符号；宿主 Mach-O/ELF 平台桩单独记录，不得混入严格链）
+#     - 协议向量 rel/abs 双时钟（同一 proto_v1.txt）
+#     - 账本校验 + 自导出/自导入迁移
+#   它 **不** 跑 strict target：GitHub-hosted runner 没有 pass3 sysroot / cross2 /
+#   GCC 15.2.0，纪律禁止用宿主件冒充严格链产物。strict 门必须在 Linux 构建机
+#   手工执行 ./build.sh strict（见 build/agent-core/README.md）。
+#   CI 绿 != 严格链绿，更 != 真机绿。
+name: agent-core portability gates
+
+on:
+  push:
+    branches: [main, p8/strict-chain-bootstrap]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-portability:
+    name: host mock — nm whitelist + proto vectors + ledger migration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: 'x64'
+
+      - name: Toolchain versions
+        run: |
+          python3 -V
+          clang --version | head -1
+          nm --version | head -1
+
+      - name: Build + verify host mock target
+        # build.sh host 输出 HOST_TARGET_PASS，内部每个门失败都会非零退出：
+        # nm 白名单、rel/abs 双时钟 CONFORMANCE_PASS、LEDGER_VERIFY_PASS、
+        # EXPORT/IMPORT_PASS。任一失败即整步失败（fail-closed）。
+        working-directory: build/agent-core
+        env:
+          CC: clang
+        run: ./build.sh host
+
+      - name: Assert declared gates appeared in build output
+        # 二次断言：即使 build.sh 某步意外吞掉失败，缺任何一个 PASS 标记也判失败。
+        # 证据由 build.sh 写到 evidence/<date>/host/，这里只检查进程输出落盘的日志。
+        working-directory: build/agent-core
+        run: |
+          set -euo pipefail
+          # 每次 CI 都是全新 checkout，evidence/ 只含本次 run 的产物，无需按时间过滤
+          # （GNU 专有 find -newermt 在其它平台不可用，且有时钟边界误判风险）。
+          ev=$(find evidence -type f -path '*/host/*.log' | sort)
+          [ -n "$ev" ] || { echo "no evidence logs" >&2; exit 1; }
+          grep -Rqs 'CONFORMANCE_PASS vectors=12' $ev || { echo "missing rel/abs conformance PASS" >&2; exit 1; }
+          grep -Rqs 'LEDGER_VERIFY_PASS' $ev || { echo "missing ledger verify PASS" >&2; exit 1; }
+          grep -Rqs 'EXPORT_PASS' $ev || { echo "missing export PASS" >&2; exit 1; }
+          grep -Rqs 'IMPORT_PASS' $ev || { echo "missing import PASS" >&2; exit 1; }
+          nmreport=$(find evidence -type f -name 'nm-aos-core.txt' | head -1)
+          [ -n "$nmreport" ] || { echo "missing nm report" >&2; exit 1; }
+          grep -q 'NM_WHITELIST_PASS' "$nmreport" || { cat "$nmreport" >&2; exit 1; }
+          echo "ALL_DECLARED_GATES_PRESENT"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-core-host-evidence-${{ github.sha }}
+          path: build/agent-core/evidence/
+          if-no-files-found: warn
