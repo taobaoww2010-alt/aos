@@ -234,8 +234,17 @@ stage_llvm() {
         || { tail -80 "$WORK/llvm-make.log"; die "clang/llvm-strip 编译失败"; }
     cmake --install . --component clang > "$WORK/llvm-install-clang.log" 2>&1 \
         || { tail -40 "$WORK/llvm-install-clang.log"; die "clang 安装失败"; }
+    # llvm-strip 是 llvm-objcopy 的符号链接；必须同时装 llvm-objcopy 组件，
+    # 否则得到一个断链。见 llvm/tools/llvm-objcopy/CMakeLists.txt: add_llvm_tool_symlink(llvm-strip llvm-objcopy)。
+    cmake --install . --component llvm-objcopy > "$WORK/llvm-install-objcopy.log" 2>&1 \
+        || { tail -40 "$WORK/llvm-install-objcopy.log"; die "llvm-objcopy 安装失败"; }
     cmake --install . --component llvm-strip > "$WORK/llvm-install-strip.log" 2>&1 \
         || { tail -40 "$WORK/llvm-install-strip.log"; die "llvm-strip 安装失败（尝试手工复制前先上报）"; }
+    [ -x "$PREFIX/bin/llvm-objcopy" ] || die "llvm-objcopy 二进制缺失，llvm-strip 会是断链"
+    # 内置头（stddef.h/stdarg.h 等）在 clang-resource-headers 组件（clang/lib/Headers/CMakeLists.txt 一手）；
+    # clang-headers 装的是 libclang 开发头，不是内置头。缺了它 systemd 编 BPF 程序会找不到内置头。
+    cmake --install . --component clang-resource-headers > "$WORK/llvm-install-resource-headers.log" 2>&1 \
+        || { tail -40 "$WORK/llvm-install-resource-headers.log"; die "clang 内置头安装失败"; }
     echo "D1_LLVM_OK"
 }
 
@@ -251,9 +260,15 @@ stage_verify() {
     "$PREFIX/bin/llvm-strip" --version | head -1
     "$PREFIX/bin/cmake" --version | head -1
     "$PREFIX/bin/openssl" version
-    printf 'int f(void){return 0;}\n' > "$WORK/d1-probe.c"
+    # 内置头必须随 clang 交付：systemd BPF 程序 include <stddef.h> 等。
+    resource_dir=$("$PREFIX/bin/clang" -target bpf -print-resource-dir 2>/dev/null || true)
+    [ -n "$resource_dir" ] && [ -d "$resource_dir/include" ] \
+        || die "clang resource dir 缺失——只装了 clang 而未装 clang-headers"
+    [ -f "$resource_dir/include/stddef.h" ] || die "内置头 stddef.h 缺失，BPF 程序无法编译"
+    ok "clang 内置头就位: $resource_dir/include"
+    printf '#include <stddef.h>\nint f(void){return sizeof(void*) > 0;}\n' > "$WORK/d1-probe.c"
     "$PREFIX/bin/clang" -target bpf -O2 -c "$WORK/d1-probe.c" -o "$WORK/d1-probe.bpf.o" \
-        || die "clang -target bpf 无法编译最小 BPF 程序"
+        || die "clang -target bpf 无法编译含内置头的 BPF 程序"
     [ -s "$WORK/d1-probe.bpf.o" ] || die "BPF 目标文件为空"
     cat > "$PREFIX/PROVENANCE.txt" <<EOF
 AOS_D1_FORMAL_PREFIX=1
@@ -267,8 +282,10 @@ llvm=$LLVM_VER sha256=$LLVM_SHA (clang + llvm-strip, BPF target)
 strict_loader=$STRICT_LD
 boundary=prefix only; not installed into sysroot3 until reviewed
 EOF
-    (cd "$PREFIX" && find . -type f ! -name SHA256SUMS -print | LC_ALL=C sort \
-        | xargs sha256sum > SHA256SUMS)
+    # CMake 帮助文档含空格文件名（如 "Visual Studio 12 2013.rst"），必须用 NUL 分隔，
+    # 否则 xargs 会把一个文件名拆成多个参数，清单生成失败。
+    (cd "$PREFIX" && find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z \
+        | xargs -0 sha256sum > SHA256SUMS)
     (cd "$PREFIX" && sha256sum -c SHA256SUMS >/dev/null) || die "prefix 清单校验失败"
     echo "D1_FORMAL_PASS"
 }

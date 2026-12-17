@@ -1,0 +1,10 @@
+AOS_D1_FORMAL_PREFIX=1
+created_utc=2026-12-17T14:14:01Z
+compiler=x86_64-unknown-linux-gnu-gcc / x86_64-unknown-linux-gnu-g++ (GCC 15.2.0 strict bootstrap chain)
+build_python=/glibc-lab/tools3/build-python-3.11/bin/python3.11 (build-time only, not shipped)
+zlib=1.4 sha256=02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584
+openssl=3.5.10 sha256=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
+cmake=3.31.12 sha256=5f3fd5a54dfa65602bdbed64f981a72673cc19f2d304cc2955cf0dfa0cfd8272 (CMAKE_USE_OPENSSL=ON)
+llvm=23.1.8 sha256=3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433 (clang + llvm-strip, BPF target)
+strict_loader=/glibc-lab/sysroot3/usr/lib/ld-linux-x86-64.so.2
+boundary=prefix only; not installed into sysroot3 until reviewed

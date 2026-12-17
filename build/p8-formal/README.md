@@ -58,7 +58,12 @@ AOS_GLIBC_LAB=/glibc-lab JOBS=3 ./build/p8-formal/d1-bootstrap.sh verify
    LLVM configure 注入的宿主头是 `-isystem /usr/include`（不是 `-I`），
    必须同时清理两种形式；从 `compile_commands.json` 才能看到真实命令。
 6. `llvm-strip` 在 LLVM 23 中是 `llvm-objcopy` 的符号链接目标，有独立的
-   `llvm-strip` 构建目标与安装组件（`AddLLVM.cmake: llvm_add_tool_symlink`）。
+   `llvm-strip` 安装组件；但必须**同时**装 `llvm-objcopy` 组件，否则只有断链。
+7. 内置头（stddef.h/stdarg.h）属 `clang-resource-headers`（一手：
+   `clang/lib/Headers/CMakeLists.txt: COMPONENT clang-resource-headers`），
+   `clang-headers` 是 libclang 开发头，不能替代。
+8. prefix 里的 CMake 帮助文档含空格文件名，生成 SHA256SUMS 必须用
+   `-print0 | sort -z | xargs -0`，否则文件名被拆词。
 
 ## 明确不宣称
 
