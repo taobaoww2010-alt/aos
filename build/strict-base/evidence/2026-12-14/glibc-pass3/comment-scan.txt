@@ -1,0 +1,6 @@
+ELF files scanned: 303
+   301  .comment: (GNU) 15.2.0
+     2  .comment: no .comment section (assembly-only object)
+
+allowlist (no .comment by construction): crti.o, crtn.o
+every other ELF carries GCC: (GNU) 15.2.0

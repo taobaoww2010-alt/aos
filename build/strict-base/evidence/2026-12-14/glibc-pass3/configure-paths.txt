@@ -1,0 +1,6 @@
+prefix = /usr
+libdir = /usr/lib
+bindir = ${exec_prefix}/bin
+slibdir = /usr/lib
+rtlddir = /usr/lib
+sysconfdir = /etc

@@ -1,0 +1,86 @@
+#!/bin/sh
+# BusyBox DHCPv4-only networking, matching build/network/networkd policy.
+set -u
+PATH=/bin:/sbin:/usr/bin:/usr/sbin
+export PATH
+iface=${1:-eth0}
+
+if ! command -v udhcpc >/dev/null 2>&1; then
+    printf 'AOS_NET_ERROR=udhcpc applet unavailable\n' >&2
+    exit 1
+fi
+cat > /run/udhcpc-aos.script <<'EOF'
+#!/bin/sh
+write_resolv_conf() {
+    : > /etc/resolv.conf || return 1
+    saved_ifs=$IFS
+    IFS=' '
+    for dns_server in $dns; do
+        [ -n "$dns_server" ] || continue
+        printf 'nameserver %s\n' "$dns_server" >> /etc/resolv.conf
+    done
+    IFS=$saved_ifs
+}
+case $1 in
+    bound|renew)
+        write_resolv_conf
+        if command -v ip >/dev/null 2>&1; then
+            ip link set dev "$interface" up
+            ip addr add "$ip/$mask" dev "$interface" 2>/dev/null || true
+            ip route add default via "$router" dev "$interface" 2>/dev/null || true
+        else
+            ifconfig "$interface" "$ip" netmask "$mask" up
+            route add default gw "$router" "$interface"
+        fi
+        printf 'AOS_DHCP=%s ip=%s router=%s\n' "$interface" "$ip" "${router:-none}"
+        ;;
+    deconfig)
+        if command -v ip >/dev/null 2>&1; then
+            ip addr flush dev "$interface" 2>/dev/null || true
+            ip route flush dev "$interface" 2>/dev/null || true
+        else
+            ifconfig "$interface" 0.0.0.0 2>/dev/null || true
+        fi
+        ;;
+esac
+exit 0
+EOF
+chmod 755 /run/udhcpc-aos.script
+if [ ! -d "/sys/class/net/$iface" ]; then
+    printf 'AOS_NET_ERROR=interface missing: %s\n' "$iface" >&2
+    exit 1
+fi
+# Make recovery reruns deterministic: stop the prior lease daemon before
+# requesting a fresh lease, rather than colliding with its pidfile.
+pidfile="/run/udhcpc-$iface.pid"
+if [ -r "$pidfile" ]; then
+    old_pid=$(cat "$pidfile")
+    case $old_pid in
+        ''|*[!0-9]*) ;;
+        *)
+            kill "$old_pid" 2>/dev/null || true
+            attempts=0
+            while kill -0 "$old_pid" 2>/dev/null && [ "$attempts" -lt 10 ]; do
+                sleep 1
+                attempts=$((attempts + 1))
+            done
+            if kill -0 "$old_pid" 2>/dev/null; then
+                kill -9 "$old_pid" 2>/dev/null || true
+            fi
+            ;;
+    esac
+    rm -f "$pidfile"
+fi
+if command -v ip >/dev/null 2>&1; then
+    ip link set dev "$iface" up
+else
+    ifconfig "$iface" up
+fi
+printf 'AOS_NET_BEGIN=%s\n' "$iface"
+udhcpc -i "$iface" -b -p "$pidfile" -s /run/udhcpc-aos.script -t 5 -T 2
+status=$?
+if [ "$status" -ne 0 ]; then
+    printf 'AOS_NET_ERROR=DHCP failed rc=%s iface=%s\n' "$status" "$iface" >&2
+    exit "$status"
+fi
+printf 'AOS_NET_END=%s\n' "$iface"

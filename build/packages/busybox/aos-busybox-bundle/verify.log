@@ -1,0 +1,49 @@
+===== VERIFY 2026-12-14T03:45:38Z =====
+--- 1. file ---
+busybox: ELF 64-bit LSB executable, x86-64, version 1 (GNU/Linux), statically linked, for GNU/Linux 3.2.0, stripped
+--- 2. readelf -p .comment (strict-chain evidence) ---
+readelf: Warning: Section '.comment' was not dumped because it does not exist
+--- host gcc contamination count (Ubuntu/11.4.0) ---
+11.4.0 count: readelf: Warning: Section '.comment' was not dumped because it does not exist
+0
+Ubuntu count: readelf: Warning: Section '.comment' was not dumped because it does not exist
+0
+GCC 15.2.0 count: readelf: Warning: Section '.comment' was not dumped because it does not exist
+0
+--- 3. ldd ---
+	not a dynamic executable
+--- 4. readelf -l INTERP (should be none) ---
+NO INTERP (static)
+--- 5. readelf -d dynamic section ---
+
+There is no dynamic section in this file.
+--- 6. applet list checks ---
+392 /tmp/bb_applets.txt
+APPLET sh: PASS
+APPLET ash: PASS
+APPLET ls: PASS
+APPLET cat: PASS
+APPLET mkdir: PASS
+APPLET rm: PASS
+APPLET cp: PASS
+APPLET mv: PASS
+APPLET echo: PASS
+APPLET pwd: PASS
+APPLET mount: PASS
+APPLET umount: PASS
+APPLET sleep: PASS
+APPLET init: PASS
+--- 7. runtime shell test ---
+OUTPUT=[AOS_BUSYBOX_OK] RC=0
+--- 8. runtime extra tests ---
+ASH_OK
+ASH_RC=0
+BB_ECHO_OK
+ECHO_RC=0
+arithmetic=3
+ARITH_RC=0
+--- 9. sha256 ---
+9bdb5f9067bfe9c7b1d61932bef69a3d6f781764e84b0d1094cebda9d3c195ac  busybox
+--- 10. glibc version strings (sample) ---
+--- 11. size ---
+2270536 bytes

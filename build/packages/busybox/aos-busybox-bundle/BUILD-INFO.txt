@@ -1,0 +1,51 @@
+AOS P5 -- strict-chain static busybox
+=====================================
+Built: 2026-12-14T03:45:29Z (make RC=0)
+Host VM: Ubuntu 22.04 x86_64 (KVM @ 192.0.2.164:2222)
+
+Toolchain (strict chain, hex0-derived):
+  CC  = /glibc-lab/cross2/bin/x86_64-unknown-linux-gnu-gcc  (GCC 15.2.0)
+  LD  = /glibc-lab/cross2/bin/x86_64-unknown-linux-gnu-ld   (binutils 2.41)
+  STRIP = /glibc-lab/cross2/bin/x86_64-unknown-linux-gnu-strip
+  sysroot = /glibc-lab/prefix1  (bootstrap glibc 2.40: libc.a, crt1.o, include/)
+  CC driver ELF: i386 musl, PT_INTERP=/lib/ld-musl-i386.so.1 (P3 symlink in place)
+
+Source:
+  busybox-1.36.1.tar.bz2 from https://busybox.net/downloads/
+  sha256 = b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314
+  (cross-checked against MSYS2 busybox 1.36.1 package commit 727e0aa)
+
+Key make invocation:
+  make -j8 CROSS_COMPILE=/glibc-lab/cross2/bin/x86_64-unknown-linux-gnu-
+
+.config highlights:
+  CONFIG_STATIC=y
+  CONFIG_SYSROOT="/glibc-lab/prefix1"
+  CONFIG_EXTRA_CFLAGS="-B/glibc-lab/cross2/bin/"
+  CONFIG_EXTRA_LDFLAGS="-B/glibc-lab/cross2/bin/ -L/home/ubuntu/aos-busybox-build/fixedlib"
+  CONFIG_CROSS_COMPILER_PREFIX="/glibc-lab/cross2/bin/x86_64-unknown-linux-gnu-"
+
+Post-build step (preserve genuine compiler .comment evidence):
+  busybox Makefile strips with: strip -s --remove-section=.note --remove-section=.comment
+  Therefore final binary was produced as:
+    cp busybox_unstripped busybox
+    /glibc-lab/cross2/bin/x86_64-unknown-linux-gnu-strip --strip-debug busybox
+    chmod a+x busybox
+  The .comment "GCC: (GNU) 15.2.0" is the genuine compiler-emitted string.
+
+Blockers fixed (see build.log / build2.log):
+  1) collect2: cannot find 'ld'  -> -B/glibc-lab/cross2/bin/ in EXTRA_CFLAGS/LDFLAGS
+  2) mtd/mtd-user.h + TCA_CBQ_MAX (upstream busybox bug 15934, kernel>=6.8)
+     -> disabled non-core applets: nandwrite/nanddump/ubi*/tc/feature_tc_ingress
+  3) glibc libm.a GROUP script absolute paths mis-relocated under --sysroot
+     -> local fixedlib/ symlinks to strict-chain libm-2.40.a & libmvec.a;
+        -L/home/ubuntu/aos-busybox-build/fixedlib in CONFIG_EXTRA_LDFLAGS
+
+Final binary:
+  file  = ELF 64-bit LSB x86-64, statically linked
+  .comment = "GCC: (GNU) 15.2.0"; 11.4.0 count = 0; Ubuntu count = 0
+  ldd   = not a dynamic executable ; no PT_INTERP ; no dynamic section
+  applets = 392, includes sh ash ls cat mkdir rm cp mv echo pwd mount umount sleep init
+  runtime = ./busybox sh -c 'echo AOS_BUSYBOX_OK' -> AOS_BUSYBOX_OK, RC=0
+  sha256  = 892e0c5e90691988cb7bcfd1bf4f7367a33be4f7f8012b31b5e998ee685d9d05
+  size    = 2544744 bytes

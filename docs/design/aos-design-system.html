@@ -1,0 +1,661 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AOS // DESIGN SYSTEM — 令牌化视觉契约 · 活样板</title>
+<style>
+  /* ═══════════════════════════════════════════════════════════
+     :root 是本页面唯一颜色/字体/尺寸来源。
+     颜色对应 compositor/crates/aos-shell-kit/ui/theme.slint 默认色板
+     （deep-field 回落值）；派生 alpha 变量等价于 Slint 的
+     Theme.x.with-alpha(a)，不是新颜色。
+     ═══════════════════════════════════════════════════════════ */
+  :root {
+    /* ── Theme 颜色令牌（Slint 属性名 → CSS 变量） ── */
+    --bg: #05080b;
+    --panel: #0a1015;
+    --panel-raised: #101a21;
+    --fg: #d7e3e9;
+    --muted: #6b808d;
+    --faint: #182229;
+    --border: #202e36;
+    --accent: #ffa028;
+    --accent-strong: #ffc07a;
+    --accent-dim: #4a3316;
+    --grid: #0f171d;
+    --inverse: #05080b;
+    --danger: #ff4d3d;
+    --success: #3fd2c7;
+    --warning: #ffb648;
+    --accent-alt: #3fd2c7;
+    --signal: #ffa028;          /* out 属性：不随主题变化 */
+    --signal-quiet: #4a3316;    /* out 属性：不随主题变化 */
+    --data-cyan: #3fd2c7;       /* out 属性：不随主题变化 */
+    --ghost: #3d4f5a;
+    --line-hot: #6b4a1f;
+    --hull: #0a1015;
+
+    /* ── 派生透明度（只用于 HTML 样板；Slint 用 with-alpha()） ── */
+    --transparent: transparent;
+    --accent-a04: rgba(255, 160, 40, .04);
+    --accent-a06: rgba(255, 160, 40, .06);
+    --accent-a08: rgba(255, 160, 40, .08);
+    --accent-a10: rgba(255, 160, 40, .10);
+    --accent-a22: rgba(255, 160, 40, .22);
+    --accent-a42: rgba(255, 160, 40, .42);
+    --accent-a52: rgba(255, 160, 40, .52);
+    --cyan-a06: rgba(63, 210, 199, .06);
+    --cyan-a10: rgba(63, 210, 199, .10);
+    --cyan-a42: rgba(63, 210, 199, .42);
+    --danger-a08: rgba(255, 77, 61, .08);
+    --danger-a35: rgba(255, 77, 61, .35);
+    --warning-a08: rgba(255, 182, 72, .08);
+    --warning-a42: rgba(255, 182, 72, .42);
+    --fg-a05: rgba(215, 227, 233, .05);
+    --bg-a72: rgba(5, 8, 11, .72);
+    --panel-a86: rgba(10, 16, 21, .86);
+
+    /* ── 字体令牌 ── */
+    --mono: "IBM Plex Mono", "DejaVu Sans Mono", ui-monospace, monospace;
+    --ui: "Noto Sans CJK SC", "PingFang SC", sans-serif;
+    --display: "Noto Sans CJK SC", "PingFang SC", sans-serif;
+
+    /* ── 尺寸令牌（theme.slint） ── */
+    --bar-height: 44px;
+    --padding: 12px;
+    --hairline: 1px;
+    --radius: 0px;
+    --bracket-arm: 12px;
+    --grid-cell: 40px;
+    --gap: 8px;
+    --chip-width: 24px;
+    --chip-height: 20px;
+    --font-size: 12px;
+    --text-display: 16px;
+    --text-title: 13px;
+    --text-body: 10px;
+    --text-meta: 7px;
+    --notice-width: 320px;
+    --notice-margin: 20px;
+    --notice-spacing: 8px;
+    --notice-pad: 10px;
+
+    /* ── 4px 间距基数（由 padding/gap 派生，不引入新尺度） ── */
+    --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px;
+    --s6: 24px; --s8: 32px; --s10: 40px; --s12: 48px;
+
+    /* ── 画布与页面结构（spec 页专用，组件尺寸仍走上方令牌） ── */
+    --canvas-w: 2560px;
+    --canvas-h: 1600px;
+    --spine-h: 96px;
+    --foot-h: 80px;
+    --col-a: 700px;
+    --col-b: 780px;
+    --column-gap: 24px;
+    --section-title: 18px;
+    --body-text: 14px;
+    --small-text: 12px;
+
+    /* ── 状态语义别名（六态编码，全部指向 Theme 令牌） ── */
+    --state-idle: var(--data-cyan);
+    --state-observe: var(--signal);
+    --state-busy: var(--signal);
+    --state-waiting: var(--warning);
+    --state-paused: var(--muted);
+    --state-manual: var(--fg);
+    --state-error: var(--danger);
+
+    /* ── 组件演示比例（仅 API 示意，非产品数据） ── */
+    --demo-meter: 60%;
+    --demo-levels: 12;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); overflow: hidden; }
+  body { font-family: var(--ui); -webkit-font-smoothing: antialiased; }
+  .viewport { position: fixed; inset: 0; overflow: hidden; }
+
+  .deck {
+    position: absolute; left: 50%; top: 50%;
+    width: var(--canvas-w); height: var(--canvas-h);
+    overflow: hidden; isolation: isolate; color: var(--fg);
+    transform-origin: center center;
+    background:
+      radial-gradient(110% 70% at 46% -12%, var(--cyan-a06), var(--transparent) 62%),
+      radial-gradient(70% 60% at 94% 108%, var(--accent-a06), var(--transparent) 64%),
+      linear-gradient(180deg, var(--panel), var(--bg) 55%, var(--inverse));
+  }
+  /* 环境层：DECK-02 的网格 / 扫描线 / 角标（Slint 降级见 §09） */
+  .ambient { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+  .ambient .grid {
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(var(--border) var(--hairline), var(--transparent) var(--hairline)),
+      linear-gradient(90deg, var(--border) var(--hairline), var(--transparent) var(--hairline));
+    background-size: 72px 72px; opacity: .22;
+  }
+  .ambient .scan {
+    position: absolute; inset: 0;
+    background: repeating-linear-gradient(180deg, var(--fg-a05) 0 var(--hairline), var(--transparent) var(--hairline) 4px);
+  }
+  .ambient .vignette { position: absolute; inset: 0; box-shadow: inset 0 0 300px 90px var(--bg); }
+  .ambient .corner { position: absolute; width: 96px; height: 96px; border: var(--hairline) solid var(--accent-a22); }
+  .ambient .corner.tl { top: var(--s6); left: var(--s6); border-right: 0; border-bottom: 0; }
+  .ambient .corner.tr { top: var(--s6); right: var(--s6); border-left: 0; border-bottom: 0; }
+  .ambient .corner.bl { bottom: var(--s6); left: var(--s6); border-right: 0; border-top: 0; }
+  .ambient .corner.br { bottom: var(--s6); right: var(--s6); border-left: 0; border-top: 0; }
+
+  /* ── 顶栏 ── */
+  .spine {
+    position: absolute; top: 0; left: 0; right: 0; height: var(--spine-h); z-index: 20;
+    display: grid; grid-template-columns: 940px 1fr 700px; align-items: center;
+    padding: 0 var(--s10);
+    background: var(--panel-a86); border-bottom: var(--hairline) solid var(--border);
+  }
+  .spine::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: calc(var(--hairline) * -1); height: var(--hairline);
+    background: linear-gradient(90deg, var(--transparent), var(--accent-a52) 24%, var(--cyan-a42) 66%, var(--transparent));
+  }
+  .brand { display: flex; align-items: center; gap: var(--s5); }
+  .sigil {
+    width: 52px; height: 52px; display: grid; place-items: center;
+    border: var(--hairline) solid var(--accent); color: var(--accent);
+    font-family: var(--mono); font-size: var(--text-title); letter-spacing: .08em;
+    clip-path: polygon(0 10px, 10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
+  }
+  .brand h1 { font-family: var(--display); font-size: 28px; font-weight: 700; letter-spacing: .16em; line-height: 1; }
+  .brand h1 em { font-style: normal; color: var(--accent); font-family: var(--mono); font-size: 22px; }
+  .brand .sub { margin-top: var(--s1); font-family: var(--mono); font-size: var(--small-text); letter-spacing: .22em; color: var(--muted); }
+  .spine .center { text-align: center; font-family: var(--mono); font-size: var(--small-text); letter-spacing: .2em; color: var(--muted); }
+  .spine .center b { color: var(--signal); font-weight: 400; }
+  .spine .right { display: flex; justify-content: flex-end; align-items: center; gap: var(--s4); }
+  .meta-chip {
+    padding: var(--s2) var(--s3); border: var(--hairline) solid var(--border);
+    font-family: var(--mono); font-size: var(--small-text); letter-spacing: .14em; color: var(--muted);
+  }
+  .meta-chip b { color: var(--data-cyan); font-weight: 400; }
+  .led { width: 7px; height: 7px; display: inline-block; background: var(--signal); }
+
+  /* ── 主体三栏 ── */
+  .main {
+    position: absolute; top: var(--spine-h); bottom: var(--foot-h); left: 0; right: 0; z-index: 10;
+    display: grid; grid-template-columns: var(--col-a) var(--col-b) 1fr;
+    gap: var(--column-gap); padding: var(--s8) var(--s10) var(--s6);
+  }
+  .col { display: flex; flex-direction: column; gap: var(--s5); min-height: 0; }
+
+  .sec { border: var(--hairline) solid var(--border); background: var(--panel-a86); position: relative; }
+  .sec > h2 {
+    display: flex; align-items: center; gap: var(--s3);
+    padding: var(--s3) var(--s4); border-bottom: var(--hairline) solid var(--border);
+    font-family: var(--mono); font-size: var(--section-title); font-weight: 500; letter-spacing: .1em; color: var(--fg);
+  }
+  .sec > h2 .num { color: var(--signal); font-size: 13px; letter-spacing: .14em; }
+  .sec > h2 .en { margin-left: auto; font-size: var(--small-text); letter-spacing: .26em; color: var(--ghost); }
+  .sec .body { padding: var(--s4); }
+
+  /* 表格 */
+  table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: var(--body-text); }
+  th {
+    text-align: left; padding: var(--s1) var(--s2); border-bottom: var(--hairline) solid var(--border);
+    font-size: var(--small-text); font-weight: 400; letter-spacing: .16em; color: var(--muted);
+  }
+  td { padding: 5px var(--s2); border-bottom: var(--hairline) solid var(--faint); color: var(--fg); vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  td.k { color: var(--muted); }
+  td.v { color: var(--data-cyan); }
+  td.n { color: var(--ghost); }
+  /* 左栏为高密度令牌表：仅压缩行距，不删减任何令牌 */
+  .left-tokens table { font-size: 13px; }
+  .left-tokens th { padding: 2px var(--s2); font-size: 11px; }
+  .left-tokens td { padding: 2px var(--s2); }
+  .left-tokens .sw { width: 34px; height: 10px; }
+  .left-tokens .conflict { padding: var(--s3); }
+  .left-tokens .conflict p { font-size: 13px; line-height: 1.45; }
+  .left-tokens .note { padding: var(--s2) var(--s4); font-size: 11px; }
+  .sw { display: inline-block; width: 42px; height: 12px; margin-right: var(--s2); border: var(--hairline) solid var(--border); vertical-align: -2px; }
+  .fixed { color: var(--signal); font-size: var(--small-text); margin-left: var(--s2); }
+
+  /* 色彩分工提示块 */
+  .conflict {
+    margin: var(--s4); padding: var(--s4);
+    border: var(--hairline) solid var(--accent-a42);
+    background: linear-gradient(180deg, var(--accent-a08), var(--transparent));
+    position: relative;
+  }
+  .conflict::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--signal); }
+  .conflict h3 { font-family: var(--mono); font-size: 14px; letter-spacing: .14em; color: var(--signal); margin-bottom: var(--s2); }
+  .conflict p { font-size: var(--body-text); line-height: 1.6; color: var(--fg); }
+  .conflict p + p { margin-top: var(--s2); color: var(--muted); }
+  .conflict code, .note code { font-family: var(--mono); color: var(--data-cyan); }
+  .note { padding: var(--s3) var(--s4); font-size: var(--small-text); line-height: 1.6; color: var(--muted); border-top: var(--hairline) solid var(--border); }
+  .note b { color: var(--warning); font-weight: 400; }
+
+  /* ── 组件通用 ── */
+  .panel-frame {
+    position: relative; border: var(--hairline) solid var(--border);
+    background: linear-gradient(180deg, var(--panel-raised), var(--panel));
+    padding: var(--s4);
+  }
+  .panel-frame.active { border-color: var(--accent-a42); }
+  .brackets span { position: absolute; width: var(--bracket-arm); height: var(--bracket-arm); border: 0 solid var(--accent); }
+  .brackets .tl { top: calc(var(--hairline) * -1); left: calc(var(--hairline) * -1); border-top-width: var(--hairline); border-left-width: var(--hairline); }
+  .brackets .tr { top: calc(var(--hairline) * -1); right: calc(var(--hairline) * -1); border-top-width: var(--hairline); border-right-width: var(--hairline); }
+  .brackets .bl { bottom: calc(var(--hairline) * -1); left: calc(var(--hairline) * -1); border-bottom-width: var(--hairline); border-left-width: var(--hairline); }
+  .brackets .br { bottom: calc(var(--hairline) * -1); right: calc(var(--hairline) * -1); border-bottom-width: var(--hairline); border-right-width: var(--hairline); }
+  .panel-header { display: flex; align-items: center; height: 18px; border-bottom: var(--hairline) solid var(--border); font-family: var(--mono); }
+  .panel-header .section { font-size: var(--text-body); letter-spacing: .3em; color: var(--muted); }
+  .panel-header .title { margin-left: auto; font-size: var(--text-body); letter-spacing: .2em; color: var(--fg); }
+  .comp-label { font-family: var(--mono); font-size: var(--small-text); letter-spacing: .16em; color: var(--muted); margin-bottom: var(--s2); }
+  .comp-label b { font-weight: 400; color: var(--signal); }
+  .demo-tag {
+    margin-left: var(--s2); padding: 1px var(--s1); border: var(--hairline) solid var(--accent-a42);
+    font-size: 10px; color: var(--accent); letter-spacing: .1em;
+  }
+  .grid-demo {
+    position: relative; height: 92px; overflow: hidden;
+    background-image:
+      linear-gradient(var(--grid) var(--hairline), var(--transparent) var(--hairline)),
+      linear-gradient(90deg, var(--grid) var(--hairline), var(--transparent) var(--hairline));
+    background-size: var(--grid-cell) var(--grid-cell);
+  }
+  .grid-demo .caption { position: absolute; left: var(--s2); bottom: var(--s2); font-family: var(--mono); font-size: var(--small-text); color: var(--ghost); }
+  .meter { height: 4px; background: var(--faint); }
+  .meter > i { display: block; height: 100%; width: var(--demo-meter); background: var(--accent); }
+  .levelbar { display: flex; height: 20px; gap: 2px; padding: 3px; border: var(--hairline) solid var(--border); background: var(--bg-a72); }
+  .levelbar i { flex: 1; background: var(--faint); }
+  .levelbar i.on { background: var(--accent); }
+  .sparkline { display: flex; align-items: flex-end; gap: 2px; height: 40px; }
+  .sparkline i { flex: 1; background: var(--data-cyan); opacity: .7; }
+  .sparkline i:nth-child(1) { height: 22%; } .sparkline i:nth-child(2) { height: 48%; }
+  .sparkline i:nth-child(3) { height: 34%; } .sparkline i:nth-child(4) { height: 76%; }
+  .sparkline i:nth-child(5) { height: 52%; } .sparkline i:nth-child(6) { height: 92%; }
+  .sparkline i:nth-child(7) { height: 64%; } .sparkline i:nth-child(8) { height: 38%; }
+  .sparkline i:nth-child(9) { height: 58%; } .sparkline i:nth-child(10) { height: 30%; }
+  .sparkline i:nth-child(11) { height: 70%; } .sparkline i:nth-child(12) { height: 46%; }
+  .btn-row { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; }
+  .btn {
+    padding: var(--s2) var(--s4); border: var(--hairline) solid var(--border); background: var(--transparent);
+    color: var(--muted); font-family: var(--mono); font-size: var(--small-text); letter-spacing: .12em;
+    clip-path: polygon(0 6px, 6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%);
+  }
+  .btn.primary { color: var(--bg); background: var(--accent); border-color: var(--accent); }
+  .btn.ghost { color: var(--muted); }
+  .btn.danger { color: var(--danger); border-color: var(--danger-a35); background: var(--danger-a08); }
+  .key {
+    display: inline-flex; align-items: center; gap: var(--s1);
+    padding: 3px var(--s2); border: var(--hairline) solid var(--border);
+    font-family: var(--mono); font-size: var(--small-text); color: var(--muted);
+  }
+  .key b { color: var(--signal); font-weight: 400; }
+  .component-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s4); }
+  .component-grid .wide { grid-column: 1 / -1; }
+
+  /* ── 任务卡 / 设置 / 通知 ── */
+  .task-card { border: var(--hairline) solid var(--border); border-left: 2px solid var(--state-waiting); padding: var(--s3) var(--s4); background: var(--bg-a72); }
+  .task-card .t1 { display: flex; align-items: center; gap: var(--s3); }
+  .task-card .id { margin-left: auto; font-family: var(--mono); font-size: var(--small-text); color: var(--ghost); }
+  .task-card .title { margin: var(--s2) 0; font-family: var(--ui); font-size: 16px; color: var(--fg); }
+  .task-card .fields { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); margin-bottom: var(--s3); }
+  .field { padding: var(--s2); border: var(--hairline) solid var(--faint); font-family: var(--mono); font-size: var(--small-text); color: var(--muted); }
+  .field b { display: block; color: var(--ghost); font-weight: 400; letter-spacing: .14em; margin-bottom: 2px; }
+  .field span { color: var(--fg); }
+  .settings { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s3); }
+  .setting { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3); border: var(--hairline) solid var(--border); }
+  .setting .k { width: 110px; font-family: var(--mono); font-size: var(--small-text); letter-spacing: .12em; color: var(--muted); }
+  .setting .v { font-family: var(--mono); font-size: var(--small-text); color: var(--fg); }
+  .chip {
+    display: inline-flex; align-items: center; gap: var(--s1); padding: 2px var(--s2);
+    border: var(--hairline) solid var(--border); font-family: var(--mono); font-size: var(--small-text); letter-spacing: .08em;
+    color: var(--muted); white-space: nowrap;
+  }
+  .chip.waiting { color: var(--state-waiting); border-color: var(--warning-a42); background: var(--warning-a08); }
+  .chip.readonly { color: var(--data-cyan); border-color: var(--cyan-a42); background: var(--cyan-a06); }
+  .chip.deny { color: var(--danger); border-color: var(--danger-a35); background: var(--danger-a08); }
+  .chip.on { color: var(--signal); border-color: var(--accent-a42); background: var(--accent-a08); }
+  .chip.off { color: var(--muted); }
+  .chip.manual { color: var(--state-manual); border-color: var(--fg); }
+  .chip.error { color: var(--danger); border-color: var(--danger-a35); }
+  .chip.paused { color: var(--state-paused); }
+  .chip.idle { color: var(--state-idle); border-color: var(--cyan-a42); }
+  .chip.observe, .chip.busy { color: var(--signal); border-color: var(--accent-a42); }
+  .notice {
+    position: relative; margin-top: var(--s3); padding: var(--s3) var(--s4) var(--s3) 14px;
+    border: var(--hairline) solid var(--border); background: var(--panel-raised);
+  }
+  .notice::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }
+  .notice.batch::before { background: var(--warning); }
+  .notice .r1 { display: flex; align-items: center; gap: var(--s2); font-family: var(--mono); font-size: var(--small-text); color: var(--muted); }
+  .notice .r1 .count { margin-left: auto; color: var(--warning); }
+  .notice h4 { margin-top: var(--s2); font-family: var(--ui); font-size: 15px; color: var(--fg); }
+  .notice p { margin-top: var(--s1); font-size: var(--small-text); color: var(--muted); line-height: 1.5; }
+  .notice .acts { display: flex; gap: var(--s2); margin-top: var(--s3); }
+
+  /* ── Agent 六态 ── */
+  .state-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); padding: var(--s4); }
+  .state-cell { border: var(--hairline) solid var(--border); padding: var(--s2) var(--s3); }
+  .state-cell .g { font-family: var(--mono); font-size: 18px; line-height: 1; }
+  .state-cell .l { margin-top: var(--s1); font-size: var(--small-text); color: var(--fg); }
+  .state-cell .e { font-family: var(--mono); font-size: 10px; letter-spacing: .14em; color: var(--ghost); }
+  .trace { padding: 0 var(--s4) var(--s4); }
+  .trace .tr { display: grid; grid-template-columns: 96px 1fr auto; gap: var(--s2); padding: var(--s2) 0; border-bottom: var(--hairline) solid var(--faint); font-family: var(--mono); font-size: var(--small-text); color: var(--muted); }
+  .trace .tr:last-child { border-bottom: 0; }
+  .trace .tr b { color: var(--data-cyan); font-weight: 400; }
+  .trace .tr .actor { color: var(--ghost); }
+
+  /* ── 危险确认 ── */
+  .danger-card { margin: var(--s4); padding: var(--s4); position: relative; border: var(--hairline) solid var(--danger-a35); background: linear-gradient(180deg, var(--danger-a08), var(--transparent)); }
+  .danger-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--danger); }
+  .danger-card .dh { font-family: var(--mono); font-size: 15px; letter-spacing: .16em; color: var(--danger); }
+  .danger-card .dt { margin-top: var(--s2); font-family: var(--ui); font-size: 16px; color: var(--fg); }
+  .danger-card .dd { margin-top: var(--s1); font-size: var(--small-text); color: var(--muted); line-height: 1.6; }
+  .danger-card .da { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s3); }
+  .danger-card .da .spacer { flex: 1; }
+  .rules { padding: 0 var(--s4) var(--s4); font-size: var(--small-text); line-height: 1.7; color: var(--muted); }
+  .rules li { list-style: none; padding-left: var(--s4); position: relative; }
+  .rules li::before { content: "-"; position: absolute; left: 0; color: var(--danger); }
+  .rules b { color: var(--fg); font-weight: 400; }
+
+  /* ── 真实数据 / 空态 ── */
+  .data-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); padding: var(--s4); }
+  .data-box { border: var(--hairline) solid var(--border); padding: var(--s3); min-height: 112px; }
+  .data-box h4 { font-family: var(--mono); font-size: var(--small-text); letter-spacing: .16em; color: var(--muted); margin-bottom: var(--s2); }
+  .data-box .line { display: flex; justify-content: space-between; padding: var(--s1) 0; border-bottom: var(--hairline) solid var(--faint); font-family: var(--mono); font-size: var(--small-text); }
+  .data-box .line span:last-child { color: var(--data-cyan); }
+  .data-box.empty .line { color: var(--ghost); border-bottom: 0; padding-top: var(--s5); }
+  .data-box.empty .line span:last-child { color: var(--ghost); }
+  .no-render { margin: 0 var(--s4) var(--s4); padding: var(--s3); border: var(--hairline) dashed var(--border); font-size: var(--small-text); color: var(--ghost); line-height: 1.6; }
+  .no-render b { color: var(--warning); font-weight: 400; }
+
+  /* ── 降级映射 ── */
+  .fallback td:first-child { color: var(--muted); width: 34%; }
+  .fallback td:nth-child(2) { color: var(--fg); }
+  .fallback td:last-child { color: var(--data-cyan); }
+  .fallback .pill { color: var(--signal); }
+
+  /* ── 底栏：键位常驻 ── */
+  .foot {
+    position: absolute; left: 0; right: 0; bottom: 0; height: var(--foot-h); z-index: 20;
+    display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--s8);
+    padding: 0 var(--s10); border-top: var(--hairline) solid var(--border); background: var(--panel-a86);
+    font-family: var(--mono); font-size: var(--small-text); letter-spacing: .12em; color: var(--muted);
+  }
+  .foot .keys { display: flex; align-items: center; gap: var(--s4); }
+  .foot .center { color: var(--ghost); }
+  .foot .right { text-align: right; }
+  .foot .right b { color: var(--signal); font-weight: 400; }
+
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="viewport">
+<div class="deck" id="deck">
+  <div class="ambient">
+    <div class="grid"></div><div class="scan"></div><div class="vignette"></div>
+    <div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div>
+  </div>
+
+  <!-- 顶栏 -->
+  <header class="spine">
+    <div class="brand">
+      <div class="sigil">AOS</div>
+      <div>
+        <h1>AOS <em>//</em> DESIGN SYSTEM</h1>
+        <div class="sub">令牌化视觉契约 · 单一来源 theme.slint · 1.2</div>
+      </div>
+    </div>
+    <div class="center">DECK-02 LIVE SPECIMEN &nbsp;·&nbsp; <b>SIGNAL</b> = 品牌信号色（不随主题变化） &nbsp;·&nbsp; 零硬编码色值</div>
+    <div class="right">
+      <span class="meta-chip">CANVAS <b>2560×1600</b></span>
+      <span class="meta-chip">CHECK <b>1366×768</b></span>
+      <span class="meta-chip"><i class="led"></i> LIVE</span>
+    </div>
+  </header>
+
+  <!-- 三栏主体 -->
+  <main class="main">
+
+    <!-- ═══ 左栏：令牌 ═══ -->
+    <div class="col left-tokens">
+      <section class="sec">
+        <h2><span class="num">01</span> 色彩令牌 <span class="en">COLOR TOKENS</span></h2>
+        <div class="body">
+          <table>
+            <thead><tr><th>令牌 / SLINT</th><th>CSS 变量</th><th>值</th><th>用途</th></tr></thead>
+            <tbody>
+              <tr><td class="k">Theme.bg</td><td class="v">--bg</td><td><i class="sw" style="background:var(--bg)"></i>#05080b</td><td class="n">画布底色</td></tr>
+              <tr><td class="k">Theme.panel</td><td class="v">--panel</td><td><i class="sw" style="background:var(--panel)"></i>#0a1015</td><td class="n">面板底</td></tr>
+              <tr><td class="k">Theme.panel-raised</td><td class="v">--panel-raised</td><td><i class="sw" style="background:var(--panel-raised)"></i>#101a21</td><td class="n">抬升面</td></tr>
+              <tr><td class="k">Theme.fg</td><td class="v">--fg</td><td><i class="sw" style="background:var(--fg)"></i>#d7e3e9</td><td class="n">主文字</td></tr>
+              <tr><td class="k">Theme.muted</td><td class="v">--muted</td><td><i class="sw" style="background:var(--muted)"></i>#6b808d</td><td class="n">次要文字</td></tr>
+              <tr><td class="k">Theme.faint</td><td class="v">--faint</td><td><i class="sw" style="background:var(--faint)"></i>#182229</td><td class="n">内框 / 空槽</td></tr>
+              <tr><td class="k">Theme.border</td><td class="v">--border</td><td><i class="sw" style="background:var(--border)"></i>#202e36</td><td class="n">1px 描边</td></tr>
+              <tr><td class="k">Theme.accent</td><td class="v">--accent</td><td><i class="sw" style="background:var(--accent)"></i>#ffa028</td><td class="n">主题强调（可变）</td></tr>
+              <tr><td class="k">Theme.accent-strong</td><td class="v">--accent-strong</td><td><i class="sw" style="background:var(--accent-strong)"></i>#ffc07a</td><td class="n">强强调</td></tr>
+              <tr><td class="k">Theme.accent-dim</td><td class="v">--accent-dim</td><td><i class="sw" style="background:var(--accent-dim)"></i>#4a3316</td><td class="n">弱强调</td></tr>
+              <tr><td class="k">Theme.grid</td><td class="v">--grid</td><td><i class="sw" style="background:var(--grid)"></i>#0f171d</td><td class="n">网格线</td></tr>
+              <tr><td class="k">Theme.inverse</td><td class="v">--inverse</td><td><i class="sw" style="background:var(--inverse)"></i>#05080b</td><td class="n">反相底</td></tr>
+              <tr><td class="k">Theme.danger</td><td class="v">--danger</td><td><i class="sw" style="background:var(--danger)"></i>#ff4d3d</td><td class="n">危险 / 拒绝</td></tr>
+              <tr><td class="k">Theme.success</td><td class="v">--success</td><td><i class="sw" style="background:var(--success)"></i>#3fd2c7</td><td class="n">成功（可变）</td></tr>
+              <tr><td class="k">Theme.warning</td><td class="v">--warning</td><td><i class="sw" style="background:var(--warning)"></i>#ffb648</td><td class="n">等待 / 警告</td></tr>
+              <tr><td class="k">Theme.accent-alt</td><td class="v">--accent-alt</td><td><i class="sw" style="background:var(--accent-alt)"></i>#3fd2c7</td><td class="n">第二强调</td></tr>
+              <tr><td class="k">Theme.signal <span class="fixed">FIXED</span></td><td class="v">--signal</td><td><i class="sw" style="background:var(--signal)"></i>#ffa028</td><td class="n">Agent 活动唯一主强调</td></tr>
+              <tr><td class="k">Theme.signal-quiet <span class="fixed">FIXED</span></td><td class="v">--signal-quiet</td><td><i class="sw" style="background:var(--signal-quiet)"></i>#4a3316</td><td class="n">信号弱态</td></tr>
+              <tr><td class="k">Theme.data-cyan <span class="fixed">FIXED</span></td><td class="v">--data-cyan</td><td><i class="sw" style="background:var(--data-cyan)"></i>#3fd2c7</td><td class="n">跨主题数据色</td></tr>
+              <tr><td class="k">Theme.ghost</td><td class="v">--ghost</td><td><i class="sw" style="background:var(--ghost)"></i>#3d4f5a</td><td class="n">极弱文字</td></tr>
+              <tr><td class="k">Theme.line-hot</td><td class="v">--line-hot</td><td><i class="sw" style="background:var(--line-hot)"></i>#6b4a1f</td><td class="n">悬停描边</td></tr>
+              <tr><td class="k">Theme.hull</td><td class="v">--hull</td><td><i class="sw" style="background:var(--hull)"></i>#0a1015</td><td class="n">结构底</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="sec">
+        <h2><span class="num">02</span> 色彩分工 <span class="en">BRAND SIGNAL vs THEME ACCENT</span></h2>
+        <div class="conflict">
+          <h3>冲突消解 · SIGNAL ≠ ACCENT</h3>
+          <p><code>Theme.signal = #ffa028</code> 是 <b>out 属性</b>，不随主题广播变化；它只表示「Agent 正在活动」，是品牌信号色。<code>Theme.accent</code> 是 <b>in-out 属性</b>，由主题包注入：deep-field 回落为 <code>#ffa028</code>，tokyo-night 默认包为 <code>#7dcfff</code>。</p>
+          <p>DECK-01/02 稿里的琥珀是 <b>signal</b> 语义，不是 accent。规则：Agent 状态、键位角标、活动指示 → <code>signal</code>；主题化选中态、按钮、主题个性 → <code>accent</code>。两者不可互换，换主题时 Agent 编码保持可扫读。</p>
+        </div>
+      </section>
+
+      <section class="sec">
+        <h2><span class="num">03</span> 字体与尺寸 <span class="en">TYPE & METRICS</span></h2>
+        <div class="body">
+          <table>
+            <thead><tr><th>SLINT 属性</th><th>CSS 变量</th><th>值</th><th>规则</th></tr></thead>
+            <tbody>
+              <tr><td class="k">Theme.mono / data</td><td class="v">--mono</td><td>IBM Plex Mono</td><td class="n">数据 / 英文 / 标签</td></tr>
+              <tr><td class="k">Theme.ui / display</td><td class="v">--ui / --display</td><td>Noto Sans CJK SC</td><td class="n">中文界面 / 标题</td></tr>
+              <tr><td class="k">Theme.bar-height</td><td class="v">--bar-height</td><td>44px</td><td class="n">顶栏 / 底栏</td></tr>
+              <tr><td class="k">Theme.padding</td><td class="v">--padding</td><td>12px</td><td class="n">面板内边距基数</td></tr>
+              <tr><td class="k">Theme.hairline</td><td class="v">--hairline</td><td>1px</td><td class="n">所有分割线</td></tr>
+              <tr><td class="k">Theme.radius</td><td class="v">--radius</td><td>0px</td><td class="n">零圆角 / 切角</td></tr>
+              <tr><td class="k">Theme.bracket-arm</td><td class="v">--bracket-arm</td><td>12px</td><td class="n">角标臂长</td></tr>
+              <tr><td class="k">Theme.grid-cell</td><td class="v">--grid-cell</td><td>40px</td><td class="n">网格单元</td></tr>
+              <tr><td class="k">Theme.gap</td><td class="v">--gap</td><td>8px</td><td class="n">间距基数</td></tr>
+              <tr><td class="k">Theme.text-display/title/body/meta</td><td class="v">--text-*</td><td>16 / 13 / 10 / 7px</td><td class="n">字号阶梯</td></tr>
+              <tr><td class="k">Theme.notice-width</td><td class="v">--notice-width</td><td>320px</td><td class="n">通知卡片宽</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="note">画布采用 2560×1600 固定坐标 + <code>transform: scale()</code> 自适应；1366×768 时 scale≈0.48。产品界面的尺寸一律由 <code>root.width / root.height</code> 比例推导，不用演示稿的绝对像素。</div>
+      </section>
+    </div>
+
+    <!-- ═══ 中栏：组件库 ═══ -->
+    <div class="col">
+      <section class="sec">
+        <h2><span class="num">04</span> 基础组件 <span class="en">CORE COMPONENTS</span></h2>
+        <div class="body component-grid">
+          <div class="wide">
+            <div class="comp-label">PanelFrame + CornerBrackets <span class="demo-tag">活动面板</span></div>
+            <div class="panel-frame active brackets" style="padding:var(--s6) var(--s4) var(--s4)">
+              <span class="tl"></span><span class="tr"></span><span class="bl"></span><span class="br"></span>
+              <div class="panel-header"><span class="section">PANEL</span><span class="title">SYSTEM / 系统台</span></div>
+              <div style="margin-top:var(--s3);font-family:var(--mono);font-size:var(--small-text);color:var(--muted)">零圆角 · 1px 描边 · 四角 L 形角标（arm = Theme.bracket-arm）</div>
+            </div>
+          </div>
+          <div>
+            <div class="comp-label">Meter <span class="demo-tag">value: float 0..1 · 示意</span></div>
+            <div class="meter"><i></i></div>
+            <div style="font-family:var(--mono);font-size:10px;color:var(--ghost);margin-top:var(--s1)">fill = Theme.accent；空槽 = Theme.faint</div>
+          </div>
+          <div>
+            <div class="comp-label">Sparkline <span class="demo-tag">values: [float] · 示意</span></div>
+            <div class="sparkline"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <div>
+            <div class="comp-label">LevelBar <span class="demo-tag">20 格 · 示意</span></div>
+            <div class="levelbar"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <div>
+            <div class="comp-label">Scanlines <span class="demo-tag">strength 0.05</span></div>
+            <div class="grid-demo" style="background-image:repeating-linear-gradient(180deg,var(--accent-a10) 0 var(--hairline),var(--transparent) var(--hairline) 4px)"><span class="caption">CRT 质感 · 极淡</span></div>
+          </div>
+          <div class="wide">
+            <div class="comp-label">GridBackdrop <span class="demo-tag">cell = Theme.grid-cell</span></div>
+            <div class="grid-demo"><span class="caption">淡线网格 · 不做径向遮罩（Slint 降级）</span></div>
+          </div>
+          <div class="wide">
+            <div class="comp-label">按钮 / 键位角标 <span class="demo-tag">角标常驻</span></div>
+            <div class="btn-row">
+              <span class="btn primary">主操作</span><span class="btn">次操作</span><span class="btn ghost">幽灵</span><span class="btn danger">危险</span>
+              <span class="key"><b>↑↓</b> 选择</span><span class="key"><b>↵</b> 执行</span><span class="key"><b>ESC</b> 关闭</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="sec">
+        <h2><span class="num">05</span> 任务卡与通知 <span class="en">TASK / SETTINGS / NOTICE</span></h2>
+        <div class="body">
+          <div class="comp-label">任务卡 <span class="demo-tag">字段形态 · 值为 :: 表示未取到</span></div>
+          <div class="task-card">
+            <div class="t1"><span class="chip waiting">△ 待授权 / APPROVAL</span><span class="id">task.id ::</span></div>
+            <div class="title">task.title ::</div>
+            <div class="fields">
+              <div class="field"><b>BUDGET</b><span>:: /天</span></div>
+              <div class="field"><b>PERMISSIONS</b><span>::</span></div>
+              <div class="field"><b>OBSERVE</b><span>::</span></div>
+            </div>
+            <div class="btn-row"><span class="btn">暂停</span><span class="btn danger">我来（接管）</span><span class="btn">交还 / 回滚</span></div>
+          </div>
+          <div class="settings">
+            <div class="setting"><span class="k">PERMISSIONS</span><span class="chip waiting">ask · 待授权</span><span class="chip readonly">read-only · 只读</span><span class="chip deny">deny · 拒绝</span></div>
+            <div class="setting"><span class="k">OBSERVE</span><span class="chip on">◎ 开 · signal</span><span class="chip off">○ 关 · muted</span><span class="k" style="width:auto;margin-left:auto">budget=0 → 不限</span></div>
+          </div>
+          <div class="comp-label" style="margin-top:var(--s4)">通知卡片 <span class="demo-tag">notice-width = 320px</span></div>
+          <div class="notice">
+            <div class="r1"><span>◇</span><span>APP ::</span><span class="count">×N</span><span>:: 时间</span><span>×</span></div>
+            <h4>通知标题 ::</h4>
+            <p>通知正文 :: 折行显示；无数据字段不渲染。</p>
+            <div class="acts"><span class="btn primary">主动作</span><span class="btn">次动作</span></div>
+          </div>
+          <div class="notice batch">
+            <div class="r1"><span>◇</span><span>APP ::</span><span class="count">×N &gt; 1 · 无动作</span></div>
+            <h4>批量通知 ::</h4>
+            <p>actions 为空且 count &gt; 1 时，左侧强调条切换为 Theme.warning。</p>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ═══ 右栏：状态 / 可控 / 数据 / 降级 ═══ -->
+    <div class="col">
+      <section class="sec">
+        <h2><span class="num">06</span> Agent 六态 <span class="en">STATE ENCODING</span></h2>
+        <div class="state-strip">
+          <div class="state-cell"><div class="g" style="color:var(--state-idle)">○</div><div class="l">空闲 · 无任务</div><div class="e">idle / IDLE</div></div>
+          <div class="state-cell"><div class="g" style="color:var(--state-observe)">◎</div><div class="l">观察 · 上下文开启</div><div class="e">observe / OBSERVE</div></div>
+          <div class="state-cell"><div class="g" style="color:var(--state-busy)">▶</div><div class="l">执行中 · 会话忙</div><div class="e">busy / RUNNING</div></div>
+          <div class="state-cell"><div class="g" style="color:var(--state-waiting)">△</div><div class="l">待授权 · approval</div><div class="e">waiting / APPROVAL</div></div>
+          <div class="state-cell"><div class="g" style="color:var(--state-paused)">‖</div><div class="l">已暂停 · abort</div><div class="e">paused / PAUSED</div></div>
+          <div class="state-cell"><div class="g" style="color:var(--state-manual)">■</div><div class="l">你接管 · manual</div><div class="e">manual / MANUAL</div></div>
+        </div>
+        <div class="trace">
+          <div class="tr"><span>ts ::</span><span><b>idle → observe</b> · copilot-state</span><span class="actor">actor ::</span></div>
+          <div class="tr"><span>ts ::</span><span><b>observe → busy</b> · task ::</span><span class="actor">actor ::</span></div>
+          <div class="tr"><span>ts ::</span><span><b>busy → waiting</b> · permission ::</span><span class="actor">actor ::</span></div>
+        </div>
+        <div class="note">色 + 图标 + 文案三重编码；<code>error</code> 为第七异常态，统一用 <code>danger</code>，文案固定「错误 / ERROR」。状态变化须写入可追溯轨迹；无轨迹时渲染 <code>:: 暂无记录</code>。</div>
+      </section>
+
+      <section class="sec">
+        <h2><span class="num">07</span> 可控性可视 <span class="en">CONTROL & CONFIRM</span></h2>
+        <div class="danger-card">
+          <div class="dh">! 危险项二次确认 / CONFIRM</div>
+          <div class="dt">接管 Agent？将中止当前任务</div>
+          <div class="dd">action :: takeover &nbsp;·&nbsp; target :: task.id<br />后果：中止执行并转 manual；预算影响 ::</div>
+          <div class="da"><span class="key"><b>↵</b> 确认</span><span class="key"><b>ESC</b> 取消</span><span class="spacer"></span><span class="btn">取消</span><span class="btn danger">确认接管</span></div>
+        </div>
+        <ul class="rules">
+          <li>授权 / 暂停 / 接管 / 回滚（交还）均有固定界面锚点，任务卡内常驻。</li>
+          <li>危险项必须二次确认：回显 <b>动作 · 目标 · 后果 · 预算影响</b>，ESC 默认取消。</li>
+          <li><code>danger</code> 全局只表达危险 / 拒绝 / 异常，不用于普通状态；<code>waiting</code> 用 warning。</li>
+        </ul>
+      </section>
+
+      <section class="sec">
+        <h2><span class="num">08</span> 真实数据 / 空态 <span class="en">DATA & EMPTY</span></h2>
+        <div class="data-pair">
+          <div class="data-box">
+            <h4>有数据 · 字段形态</h4>
+            <div class="line"><span>metric.key ::</span><span>metric.value ::</span></div>
+            <div class="line"><span>task.state ::</span><span>task.id ::</span></div>
+            <div class="line"><span>usage.tokens ::</span><span>usage.cost ::</span></div>
+          </div>
+          <div class="data-box empty">
+            <h4>无数据 · 空态</h4>
+            <div class="line"><span>RECENT / 最近</span><span>:: 暂无记录</span></div>
+          </div>
+        </div>
+        <div class="no-render"><b>规则：</b>拿不到值 → 不渲染该行 / 整块，或显示 <code>:: 暂无记录</code>；禁止写死 M13、CASA-5G、212 GB 等演示值。字段缺失时显示 <code>N/A</code>，不得用相邻真实值顶替。</div>
+      </section>
+
+      <section class="sec">
+        <h2><span class="num">09</span> Slint 降级映射 <span class="en">DECK → SLINT 1.18</span></h2>
+        <div class="body">
+          <table class="fallback">
+            <thead><tr><th>设计稿效果</th><th>Slint 实现</th><th>令牌</th></tr></thead>
+            <tbody>
+              <tr><td>clip-path 切角面板</td><td>方角 + CornerBrackets</td><td>border / accent</td></tr>
+              <tr><td>conic-gradient 音量环</td><td>双描边同心圆 + 底部 Meter</td><td>border / accent</td></tr>
+              <tr><td>::before/::after 角标</td><td>CornerBrackets 组件</td><td>hairline / accent</td></tr>
+              <tr><td>mask-image 网格渐隐</td><td>GridBackdrop（淡线，无遮罩）</td><td>grid</td></tr>
+              <tr><td>背景压暗假桌面</td><td>真实桌面 + 半透明遮罩</td><td>bg.with-alpha(.72~.86)</td></tr>
+            </tbody>
+          </table>
+          <div class="note">全部替代方案 <b>不引入新颜色</b>；中文用 <code>Theme.ui</code>，数据 / 英文用 <code>Theme.mono</code>。详见 <code>AOS-DESIGN-SYSTEM.md</code>。</div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="foot">
+    <div class="keys"><span class="key"><b>↑↓</b> 选择</span><span class="key"><b>↵</b> 进入</span><span class="key"><b>ESC</b> 关闭</span><span class="key"><b>⇥</b> 切换</span></div>
+    <div class="center">AOS DESIGN SYSTEM · SINGLE SOURCE OF TRUTH · DECK-02 SPECIMEN</div>
+    <div class="right">自适应缩放 <b id="scale-readout">--</b> · 双分辨率验收 2560×1600 / 1366×768</div>
+  </footer>
+</div>
+</div>
+<script>
+(function () {
+  var deck = document.getElementById('deck');
+  var out = document.getElementById('scale-readout');
+  var root = getComputedStyle(document.documentElement);
+  var w = parseFloat(root.getPropertyValue('--canvas-w'));
+  var h = parseFloat(root.getPropertyValue('--canvas-h'));
+  function fit() {
+    var s = Math.min(window.innerWidth / w, window.innerHeight / h);
+    deck.style.transform = 'translate(-50%, -50%) scale(' + s + ')';
+    out.textContent = (s * 100).toFixed(1) + '%';
+  }
+  window.addEventListener('resize', fit);
+  fit();
+})();
+</script>
+</body>
+</html>

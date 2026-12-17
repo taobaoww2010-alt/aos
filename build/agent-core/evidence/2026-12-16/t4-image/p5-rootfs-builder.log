@@ -1,0 +1,10 @@
+staging rootfs at /home/ubuntu/aos/strict-agent-rootfs.staging
+BusyBox installed with 62 applets
+/usr/bin/login = BusyBox 1.36.1 shadow-path applet (no PAM, statically linked)
+installed 24 kernel modules for 6.18.67 and ran depmod
+merged-usr links: /bin->usr/bin, /sbin->usr/sbin, /lib->usr/lib, /lib64->usr/lib64
+/sbin/init is a hardlink to /usr/lib/systemd/systemd (regular file, not a symlink)
+collecting provenance for 460 ELF files
+rootfs manifest covers 3167 files
+/var/lib/aos present: root:root mode 0750
+rootfs published: /home/ubuntu/aos/strict-agent-rootfs

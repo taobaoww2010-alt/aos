@@ -1,0 +1,13 @@
+# AOS P6: the single Ethernet link is managed by systemd-networkd, not by
+# BusyBox udhcpc.  Type=ether matches the virtio-net device on ttyS0 QEMU runs.
+[Match]
+Type=ether
+Name=eth0
+
+[Network]
+DHCP=ipv4
+IPv6AcceptRA=no
+
+[DHCP]
+UseDNS=true
+UseDomains=false

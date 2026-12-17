@@ -1,0 +1,27 @@
+{
+  "created_utc": "2026-12-15T07:02:15.450533+00:00",
+  "sysroot": "/glibc-lab/sysroot-p6",
+  "networkd": "systemd 255.7 rebuilt with -Dnetworkd=true; resolve=false",
+  "wpa_supplicant": "2.12.2, CONFIG_TLS=internal, CONFIG_WPA_CLI_EDIT=y",
+  "libnl": "3.2.25, -DNLA_S8=NLA_U8 compile-time alias, source untouched",
+  "dns_helper_provider": "BusyBox 1.36.1 static applets; /usr/bin/aos-resolvconf is body-layer only",
+  "dhcp": "systemd-networkd DHCP=ipv4 (no BusyBox udhcpc)",
+  "config_sha256": {
+    "etc/systemd/network/10-eth-dhcp.network": "6dec75f2b5dd29cde2e43406f6b93c3d4b29c1d2878a9de10843bd7c00645978",
+    "etc/wpa_supplicant/wpa_supplicant.conf": "7f063653be99e8337360350712230206697f6ba54f2cb9efc57c05e526e95cd8",
+    "usr/lib/systemd/system/wpa_supplicant@.service": "9c491f639b2d3c9368a8c3d78bb1a395d09e735407c0a1ee72f0ef55e3f92137",
+    "usr/bin/aos-resolvconf": "36cd48c99311d87588d0b1c7a47e772ec5201dae32fc4236ea4bf7dacff59e5f",
+    "usr/lib/systemd/system/aos-resolvconf.service": "ce52e2e09724d7cb15c35808c750649524c2986e5d501fec18686f78464caa79",
+    "usr/lib/systemd/system/aos-resolvconf.path": "89d83d130429d42a75b90ef52494bdb29dc6dc14c5f79427cec979c9fc79a125",
+    "usr/bin/ip": "symlink:busybox",
+    "usr/bin/ping": "symlink:busybox",
+    "usr/bin/ping6": "symlink:busybox",
+    "etc/systemd/system/multi-user.target.wants/systemd-networkd.service": "symlink:/usr/lib/systemd/system/systemd-networkd.service",
+    "etc/systemd/system/multi-user.target.wants/systemd-networkd.socket": "symlink:/usr/lib/systemd/system/systemd-networkd.socket",
+    "etc/systemd/system/multi-user.target.wants/aos-resolvconf.service": "symlink:/usr/lib/systemd/system/aos-resolvconf.service",
+    "etc/systemd/system/multi-user.target.wants/aos-resolvconf.path": "symlink:/usr/lib/systemd/system/aos-resolvconf.path",
+    "etc/resolv.conf": "0a8e1d8fe569a6a36ccf25cd8478f5fe3ee276bae303c74f45e2f4c04bc40377"
+  },
+  "bpf": "DEFERRED / UNVERIFIED; unchanged from P5",
+  "host_binaries": "none"
+}

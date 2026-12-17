@@ -1,0 +1,5 @@
+/usr/sbin/agetty: libc.so.6 
+/usr/sbin/sulogin: libc.so.6 libcrypt.so.2 
+/usr/bin/mount: libblkid.so.1 libc.so.6 libmount.so.1 
+/usr/bin/umount: libblkid.so.1 libc.so.6 libmount.so.1 
+/usr/bin/findmnt: libblkid.so.1 libc.so.6 libmount.so.1 libsmartcols.so.1 

@@ -1,0 +1,13 @@
+=== smoke test: bison + flex -> C -> run ===
+AOS_BISON_FLEX_RESULT=6
+BISON_FLEX_PIPELINE_OK
+# m4 / bison / flex built by the strict chain (T02, P2)
+m4: m4 (GNU M4) 1.4.19
+  installed: /glibc-lab/tools3/usr/bin/m4 sha256=428cbb443b658af5345030fecd8a8c064846767cfb906f454b4a9dd81e4af588
+bison: bison (GNU Bison) 3.8.2
+  installed: /glibc-lab/tools3/usr/bin/bison sha256=641b5f21f362eae884af6d88194fb708c807170ef11a565087ea3e371e84f024
+flex: flex 2.6.4
+  installed: /glibc-lab/tools3/usr/bin/flex sha256=a4c64e01a5479c2ad8011194bc382d597bf99cb2f5ae2c018ac1a58f704fb943
+# wrappers invoke /glibc-lab/sysroot3/usr/lib/ld-linux-x86-64.so.2 --library-path /glibc-lab/sysroot3/usr/lib
+# host bison/flex/m4 were never used: PATH only contained /glibc-lab/tools3/wrap
+=== T02 m4/bison/flex DONE (tools live in /glibc-lab/tools3, nothing installed into sysroot3) ===

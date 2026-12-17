@@ -1,0 +1,350 @@
+{
+  "run": 2,
+  "started_utc": "2026-12-15T07:06:04.048356+00:00",
+  "passed": true,
+  "gates": [
+    {
+      "gate": "G7",
+      "name": "agetty auto-login banner",
+      "passed": true,
+      "expected": "login: root (automatic login)",
+      "actual": "aos-base login: root (automatic login)",
+      "output": ""
+    },
+    {
+      "gate": "G7",
+      "name": "login shell identity",
+      "passed": true,
+      "expected": "root",
+      "actual": "root",
+      "output": "root"
+    },
+    {
+      "gate": "G0",
+      "name": "PID 1 is systemd",
+      "passed": true,
+      "expected": "comm=systemd with init path",
+      "actual": "systemd /usr/sbin/init",
+      "output": "systemd /usr/sbin/init"
+    },
+    {
+      "gate": "G1",
+      "name": "no lab paths in the root filesystem",
+      "passed": true,
+      "expected": "empty output",
+      "actual": "<empty>",
+      "output": ""
+    },
+    {
+      "gate": "G1",
+      "name": "merged-usr links",
+      "passed": true,
+      "expected": "/usr/bin,/usr/sbin,/usr/lib,/usr/lib64",
+      "actual": "['/usr/bin', '/usr/sbin', '/usr/lib', '/usr/lib64']",
+      "output": "/usr/bin\n/usr/sbin\n/usr/lib\n/usr/lib64"
+    },
+    {
+      "gate": "G2",
+      "name": "no unmerged-usr taint",
+      "passed": true,
+      "expected": "rc=0 and no unmerged-usr",
+      "actual": "<empty>",
+      "output": ""
+    },
+    {
+      "gate": "G2",
+      "name": "taint substitution",
+      "passed": true,
+      "expected": "recorded",
+      "actual": "255.7 lacks 'systemd-analyze taint'; used systemctl show -P Tainted",
+      "output": ""
+    },
+    {
+      "gate": "G3",
+      "name": "system manager is running",
+      "passed": true,
+      "expected": "running (degraded is NOT a pass)",
+      "actual": "running",
+      "output": "running"
+    },
+    {
+      "gate": "G3",
+      "name": "no failed units",
+      "passed": true,
+      "expected": "empty",
+      "actual": "<empty>",
+      "output": ""
+    },
+    {
+      "gate": "G4",
+      "name": "journald active",
+      "passed": true,
+      "expected": "active",
+      "actual": "active",
+      "output": "active"
+    },
+    {
+      "gate": "G4",
+      "name": "journal has content",
+      "passed": true,
+      "expected": ">= 50",
+      "actual": "520",
+      "output": "520"
+    },
+    {
+      "gate": "G5",
+      "name": "udev knows the root disk",
+      "passed": true,
+      "expected": "/devices/...",
+      "actual": "/devices/pci0000:00/0000:00:03.0/virtio1/block/vda",
+      "output": "/devices/pci0000:00/0000:00:03.0/virtio1/block/vda"
+    },
+    {
+      "gate": "G5",
+      "name": "kernel release",
+      "passed": true,
+      "expected": "6.18.67",
+      "actual": "6.18.67",
+      "output": "6.18.67"
+    },
+    {
+      "gate": "G5",
+      "name": "kmod resolves i915",
+      "passed": true,
+      "expected": "rc=0 and /lib/modules/6.18.67/",
+      "actual": "rc=0",
+      "output": "insmod /lib/modules/6.18.67/drivers/gpu/drm/drm_panel_orientation_quirks.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/drm.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/drm_kms_helper.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/display/drm_display_helper.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/ttm/ttm.ko \ninsmod /lib/modules/6.18.67/drivers/i2c/algos/i2c-algo-bit.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/drm_buddy.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/i915/i915.ko"
+    },
+    {
+      "gate": "N1",
+      "name": "systemd-networkd is active",
+      "passed": true,
+      "expected": "active",
+      "actual": "active",
+      "output": "active"
+    },
+    {
+      "gate": "N1",
+      "name": "networkd journal",
+      "passed": true,
+      "expected": "recorded",
+      "actual": "Dec 15 07:06:16 aos-base systemd[1]: Starting Network Configuration...\nDec 15 07:06:18 aos-base systemd-networkd[142]: lo: Link UP\nDec 15 07:06:18 aos-base systemd-networkd[142]: lo: Gained carrier\nDec 15 07:06:19 aos-base systemd-networkd[142]: Enumeration completed\nDec 15 07:06:19 aos-base systemd[1]: Started Network Configuration.\nDec 15 07:06:19 aos-base systemd-networkd[142]: eth0: found matching network '/etc/systemd/network/10-eth-dhcp.network', based on potentially unpredictable interface name.\nDec 15 07:06:19 aos-base systemd-networkd[142]: eth0: Configuring with /etc/systemd/network/10-eth-dhcp.network.\nDec 15 07:06:20 aos-base systemd-networkd[142]: eth0: Link UP\nDec 15 07:06:20 aos-base systemd-networkd[142]: eth0: Gained carrier\nDec 15 07:06:20 aos-base systemd-networkd[142]: eth0: found matching network '/etc/systemd/network/10-eth-dhcp.network', based on potentially unpredictable interface name.\nDec 15 07:06:20 aos-base systemd-networkd[142]: eth0: DHCPv4 address 10.0.2.15/24, gateway 10.0.2.2 acquired from 10.0.2.2\nDec 15 07:06:21 aos-base systemd-networkd[142]: eth0: Gained IPv6LL",
+      "output": "Dec 15 07:06:16 aos-base systemd[1]: Starting Network Configuration...\nDec 15 07:06:18 aos-base systemd-networkd[142]: lo: Link UP\nDec 15 07:06:18 aos-base systemd-networkd[142]: lo: Gained carrier\nDec 15 07:06:19 aos-base systemd-networkd[142]: Enumeration completed\nDec 15 07:06:19 aos-base systemd[1]: Started Network Configuration.\nDec 15 07:06:19 aos-base systemd-networkd[142]: eth0: found matching network '/etc/systemd/network/10-eth-dhcp.network', based on potentially unpredictable interface name.\nDec 15 07:06:19 aos-base systemd-networkd[142]: eth0: Configuring with /etc/systemd/network/10-eth-dhcp.network.\nDec 15 07:06:20 aos-base systemd-networkd[142]: eth0: Link UP\nDec 15 07:06:20 aos-base systemd-networkd[142]: eth0: Gained carrier\nDec 15 07:06:20 aos-base systemd-networkd[142]: eth0: found matching network '/etc/systemd/network/10-eth-dhcp.network', based on potentially unpredictable interface name.\nDec 15 07:06:20 aos-base systemd-networkd[142]: eth0: DHCPv4 address 10.0.2.15/24, gateway 10.0.2.2 acquired from 10.0.2.2\nDec 15 07:06:21 aos-base systemd-networkd[142]: eth0: Gained IPv6LL"
+    },
+    {
+      "gate": "N1",
+      "name": "networkctl availability",
+      "passed": true,
+      "expected": "recorded",
+      "actual": "system bus disabled by the P5 meson matrix; using networkd's own /run/systemd/netif/links state",
+      "output": "Failed to connect to system bus: No such file or directory"
+    },
+    {
+      "gate": "N1",
+      "name": "networkd netif link files",
+      "passed": true,
+      "expected": "recorded",
+      "actual": "total 12\n-rw-r--r--    1 systemd- systemd-       165 Dec 15 07:06 1\n-rw-r--r--    1 systemd- systemd-       500 Dec 15 07:06 2\n-rw-r--r--    1 systemd- systemd-       157 Dec 15 07:06 3\n==/run/systemd/netif/links/1\n# This is private data. Do not parse.\nADMIN_STATE=unmanaged\nOPER_STATE=carrier\nCARRIER_STATE=carrier\nADDRESS_STATE=off\nIPV4_ADDRESS_STATE=off\nIPV6_ADDRESS_STATE=off\n==/run/systemd/netif/links/2\n# This is private data. Do not parse.\nADMIN_STATE=configured\nOPER_STATE=routable\nCARRIER_STATE=carrier\nADDRESS_STATE=routable\nIPV4_ADDRESS_STATE=routable\nIPV6_ADDRESS_STATE=degraded\nONLINE_STATE=online\nREQUIRED_FOR_ONLINE=yes\nREQUIRED_OPER_STATE_FOR_ONLINE=degraded\nREQUIRED_FAMILY_FOR_ONLINE=any\nACTIVATION_POLICY=up\nNETWORK_FILE=/etc/systemd/network/10-eth-dhcp.network\nNETWORK_FILE_DROPINS=\"\"\nDNS=10.0.2.3\nNTP=\nSIP=\nDOMAINS=\nROUTE_DOMAINS=\nLLMNR=yes\nMDNS=no\nDHCP_LEASE=/run/systemd/netif/leases/2\n==/run/systemd/netif/links/3\n# This is private data. Do not parse.\nADMIN_STATE=unmanaged\nOPER_STATE=off\nCARRIER_STATE=off\nADDRESS_STATE=off\nIPV4_ADDRESS_STATE=off\nIPV6_ADDRESS_STATE=off",
+      "output": "total 12\n-rw-r--r--    1 systemd- systemd-       165 Dec 15 07:06 1\n-rw-r--r--    1 systemd- systemd-       500 Dec 15 07:06 2\n-rw-r--r--    1 systemd- systemd-       157 Dec 15 07:06 3\n==/run/systemd/netif/links/1\n# This is private data. Do not parse.\nADMIN_STATE=unmanaged\nOPER_STATE=carrier\nCARRIER_STATE=carrier\nADDRESS_STATE=off\nIPV4_ADDRESS_STATE=off\nIPV6_ADDRESS_STATE=off\n==/run/systemd/netif/links/2\n# This is private data. Do not parse.\nADMIN_STATE=configured\nOPER_STATE=routable\nCARRIER_STATE=carrier\nADDRESS_STATE=routable\nIPV4_ADDRESS_STATE=routable\nIPV6_ADDRESS_STATE=degraded\nONLINE_STATE=online\nREQUIRED_FOR_ONLINE=yes\nREQUIRED_OPER_STATE_FOR_ONLINE=degraded\nREQUIRED_FAMILY_FOR_ONLINE=any\nACTIVATION_POLICY=up\nNETWORK_FILE=/etc/systemd/network/10-eth-dhcp.network\nNETWORK_FILE_DROPINS=\"\"\nDNS=10.0.2.3\nNTP=\nSIP=\nDOMAINS=\nROUTE_DOMAINS=\nLLMNR=yes\nMDNS=no\nDHCP_LEASE=/run/systemd/netif/leases/2\n==/run/systemd/netif/links/3\n# This is private data. Do not parse.\nADMIN_STATE=unmanaged\nOPER_STATE=off\nCARRIER_STATE=off\nADDRESS_STATE=off\nIPV4_ADDRESS_STATE=off\nIPV6_ADDRESS_STATE=off"
+    },
+    {
+      "gate": "N1",
+      "name": "networkd reports eth0 routable (equivalent field)",
+      "passed": true,
+      "expected": "STATE=routable / OPER_STATE=routable / IPV4_ADDRESS_STATE=routable",
+      "actual": "OPER_STATE=routable\nIPV4_ADDRESS_STATE=routable",
+      "output": "OPER_STATE=routable\nIPV4_ADDRESS_STATE=routable"
+    },
+    {
+      "gate": "N1",
+      "name": "eth0 has the QEMU DHCP address",
+      "passed": true,
+      "expected": "10.0.2.15",
+      "actual": "2: eth0    inet 10.0.2.15/24 brd 10.0.2.255 scope global dynamic eth0\\       valid_lft 86396sec preferred_lft 86396sec",
+      "output": "2: eth0    inet 10.0.2.15/24 brd 10.0.2.255 scope global dynamic eth0\\       valid_lft 86396sec preferred_lft 86396sec"
+    },
+    {
+      "gate": "N2",
+      "name": "/etc/resolv.conf carries the lease DNS",
+      "passed": true,
+      "expected": "nameserver 10.0.2.3",
+      "actual": "nameserver 10.0.2.3",
+      "output": "nameserver 10.0.2.3"
+    },
+    {
+      "gate": "N2",
+      "name": "networkd lease contains the same DNS",
+      "passed": true,
+      "expected": "DNS=...10.0.2.3",
+      "actual": "# This is private data. Do not parse.\nADDRESS=10.0.2.15\nNETMASK=255.255.255.0\nROUTER=10.0.2.2\nSERVER_ADDRESS=10.0.2.2\nNEXT_SERVER=10.0.2.2\nT1=12h\nT2=21h\nLIFETIME=1d\nDNS=10.0.2.3\nCLIENTID=ff5cbbeb5e00020000ab117e8cd950514a1253",
+      "output": "# This is private data. Do not parse.\nADDRESS=10.0.2.15\nNETMASK=255.255.255.0\nROUTER=10.0.2.2\nSERVER_ADDRESS=10.0.2.2\nNEXT_SERVER=10.0.2.2\nT1=12h\nT2=21h\nLIFETIME=1d\nDNS=10.0.2.3\nCLIENTID=ff5cbbeb5e00020000ab117e8cd950514a1253"
+    },
+    {
+      "gate": "N2",
+      "name": "DNS provider",
+      "passed": true,
+      "expected": "recorded",
+      "actual": "networkd lease -> /usr/bin/aos-resolvconf (BusyBox applets); no resolved",
+      "output": ""
+    },
+    {
+      "gate": "N3",
+      "name": "gateway ping before link loss",
+      "passed": true,
+      "expected": "rc=0",
+      "actual": "rc=0",
+      "output": "PING 10.0.2.2 (10.0.2.2): 56 data bytes\n64 bytes from 10.0.2.2: seq=0 ttl=255 time=9.300 ms\n--- 10.0.2.2 ping statistics ---\n1 packets transmitted, 1 packets received, 0% packet loss\nround-trip min/avg/max = 9.300/9.300/9.300 ms\nAOS_PING_RC=0"
+    },
+    {
+      "gate": "N3",
+      "name": "gateway ping fails with QMP link off",
+      "passed": true,
+      "expected": "non-zero",
+      "actual": "rc=1",
+      "output": "PING 10.0.2.2 (10.0.2.2): 56 data bytes\nping: sendto: Network is unreachable\nAOS_PING_RC=1"
+    },
+    {
+      "gate": "N3",
+      "name": "serial console still executes commands while link is off",
+      "passed": true,
+      "expected": "root",
+      "actual": "root",
+      "output": "root"
+    },
+    {
+      "gate": "N3",
+      "name": "eth0 returns to routable after link restore",
+      "passed": true,
+      "expected": "networkd routable field",
+      "actual": "OPER_STATE=routable\nIPV4_ADDRESS_STATE=routable",
+      "output": "OPER_STATE=routable\nIPV4_ADDRESS_STATE=routable"
+    },
+    {
+      "gate": "N3",
+      "name": "gateway ping after link restore",
+      "passed": true,
+      "expected": "rc=0",
+      "actual": "rc=0",
+      "output": "PING 10.0.2.2 (10.0.2.2): 56 data bytes\n64 bytes from 10.0.2.2: seq=0 ttl=255 time=0.936 ms\n--- 10.0.2.2 ping statistics ---\n1 packets transmitted, 1 packets received, 0% packet loss\nround-trip min/avg/max = 0.936/0.936/0.936 ms\nAOS_PING_RC=0"
+    },
+    {
+      "gate": "N3",
+      "name": "ping rc sequence",
+      "passed": true,
+      "expected": "[0, 1, 0]",
+      "actual": "[0, 1, 0]",
+      "output": ""
+    },
+    {
+      "gate": "N4",
+      "name": "wpa_cli version",
+      "passed": true,
+      "expected": "2.12.2",
+      "actual": "wpa_cli v2.12.2\nCopyright (c) 2004-2026, Jouni Malinen <j@w1.fi> and contributors",
+      "output": "wpa_cli v2.12.2\nCopyright (c) 2004-2026, Jouni Malinen <j@w1.fi> and contributors"
+    },
+    {
+      "gate": "N4",
+      "name": "wpa_supplicant .comment",
+      "passed": true,
+      "expected": "GCC 15.2.0",
+      "actual": "found",
+      "output": "\nString dump of section '.comment':\n  [     0]  GCC: (GNU) 15.2.0\n\n"
+    },
+    {
+      "gate": "N4",
+      "name": "wpa_supplicant NEEDED libnl",
+      "passed": true,
+      "expected": "libnl-3.so.200",
+      "actual": "['libnl-genl-3.so.200', 'libnl-3.so.200']",
+      "output": "\nDynamic section at offset 0xd7dd8 contains 27 entries:\n  Tag        Type                         Name/Value\n 0x0000000000000001 (NEEDED)             Shared library: [libnl-genl-3.so.200]\n 0x0000000000000001 (NEEDED)             Shared library: [libnl-3.so.200]\n 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]\n 0x000000000000000c (INIT)               0x404000\n 0x000000000000000d (FINI)               0x48fba8\n 0x0000000000000019 (INIT_ARRAY)         0x4d8dc8\n 0x000000000000001b (INIT_ARRAYSZ)       8 (bytes)\n 0x000000000000001a (FINI_ARRAY)         0x4d8dd0\n 0x000000000000001c (FINI_ARRAYSZ)       8 (bytes)\n 0x0000000000000004 (HASH)               0x400398\n 0x000000006ffffef5 (GNU_HASH)           0x400858\n 0x0000000000000005 (STRTAB)             0x401890\n 0x0000000000000006 (SYMTAB)             0x400888\n 0x000000000000000a (STRSZ)              1798 (bytes)\n 0x000000000000000b (SYMENT)             24 (bytes)\n 0x0000000000000015 (DEBUG)              0x0\n 0x0000000000000003 (PLTGOT)             0x4d8fe8\n 0x0000000000000002 (PLTRELSZ)           3984 (bytes)\n 0x0000000000000014 (PLTREL)             RELA\n 0x0000000000000017 (JMPREL)             0x402210\n 0x0000000000000007 (RELA)               0x4021b0\n 0x0000000000000008 (RELASZ)             96 (bytes)\n 0x0000000000000009 (RELAENT)            24 (bytes)\n 0x000000006ffffffe (VERNEED)            0x4020f0\n 0x000000006fffffff (VERNEEDNUM)         3\n 0x000000006ffffff0 (VERSYM)             0x401f96\n 0x0000000000000000 (NULL)               0x0\n"
+    },
+    {
+      "gate": "N4",
+      "name": "libnl-genl-3.so.200 resolves under /usr/lib",
+      "passed": true,
+      "expected": "/home/ubuntu/aos/strict-network-rootfs/usr/lib/libnl-genl-3.so.200",
+      "actual": "found",
+      "output": ""
+    },
+    {
+      "gate": "N4",
+      "name": "libnl-3.so.200 resolves under /usr/lib",
+      "passed": true,
+      "expected": "/home/ubuntu/aos/strict-network-rootfs/usr/lib/libnl-3.so.200",
+      "actual": "found",
+      "output": ""
+    },
+    {
+      "gate": "N5",
+      "name": "/tmp is tmpfs",
+      "passed": true,
+      "expected": "tmpfs",
+      "actual": "tmpfs",
+      "output": "tmpfs"
+    },
+    {
+      "gate": "N5",
+      "name": "QEMU exit status",
+      "passed": true,
+      "expected": "0",
+      "actual": "0",
+      "output": ""
+    },
+    {
+      "gate": "N5",
+      "name": "shutdown stage shutdown.target",
+      "passed": true,
+      "expected": "Reached target System Shutdown.",
+      "actual": "found",
+      "output": ""
+    },
+    {
+      "gate": "N5",
+      "name": "shutdown stage final.target",
+      "passed": true,
+      "expected": "Reached target Late Shutdown Services.",
+      "actual": "found",
+      "output": ""
+    },
+    {
+      "gate": "N5",
+      "name": "shutdown stage poweroff.target",
+      "passed": true,
+      "expected": "Reached target System Power Off.",
+      "actual": "found",
+      "output": ""
+    },
+    {
+      "gate": "N5",
+      "name": "shutdown stage systemd-shutdown",
+      "passed": true,
+      "expected": "systemd-shutdown[1]: Powering off.",
+      "actual": "found",
+      "output": ""
+    },
+    {
+      "gate": "N5",
+      "name": "shutdown stages are ordered",
+      "passed": true,
+      "expected": "monotonically increasing",
+      "actual": "[60739, 60835, 60925, 62269]",
+      "output": ""
+    },
+    {
+      "gate": "N5",
+      "name": "kernel power down",
+      "passed": true,
+      "expected": "reboot: Power down",
+      "actual": "found",
+      "output": ""
+    }
+  ],
+  "ping_rc_sequence": [
+    0,
+    1,
+    0
+  ],
+  "serial_log": "/home/ubuntu/aos/build/network-strict/evidence/2026-12-15/network-smoke/run-02.serial.log",
+  "qmp_log": "/home/ubuntu/aos/build/network-strict/evidence/2026-12-15/network-smoke/run-02.qmp.log"
+}

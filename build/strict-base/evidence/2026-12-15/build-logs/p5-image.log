@@ -1,0 +1,6 @@
+SUPERSEDED: 此日志对应早期镜像 56bd4954d8a63856b872f08480d86013b7295e24bfe972e31edd4d1d98344847 与旧版 harness；最终发布镜像为 262b739928f5fafc74675e8d82107abca07ea6c606b8e57670ec6b1c830e89ab（UUID 34f8734f…，重建于 02:14:59Z），以 strict-base-smoke/ 下证据为准。
+root filesystem UUID from /etc/fstab: b5c8f1b1-9cd8-48b2-b3c0-de6c9ae2e8ca
+Prepared strict-base ext4 image: /home/ubuntu/aos/strict-base.raw
+root UUID: b5c8f1b1-9cd8-48b2-b3c0-de6c9ae2e8ca
+kernel release: 6.18.67
+base image SHA-256: 56bd4954d8a63856b872f08480d86013b7295e24bfe972e31edd4d1d98344847

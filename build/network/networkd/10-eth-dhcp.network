@@ -1,0 +1,7 @@
+# 有线/VM virtio 网卡：只跑 DHCPv4，避免无 IPv6 网络时等待超时。
+# 一手依据：systemd.network(5) —— DHCP=ipv4 合法；Type=ether 匹配以太设备。
+[Match]
+Type=ether
+
+[Network]
+DHCP=ipv4

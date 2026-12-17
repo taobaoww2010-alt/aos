@@ -1,0 +1,5 @@
+root filesystem UUID from /etc/fstab: 87cdbdc0-24c3-4a8a-ba42-424ffea7f2f3
+Prepared strict-base ext4 image: /home/ubuntu/aos/strict-network.raw
+root UUID: 87cdbdc0-24c3-4a8a-ba42-424ffea7f2f3
+kernel release: 6.18.67
+base image SHA-256: 793f4ca232155e36ed0c11cd4839d3fc900c80c1373278b976e3057f0882c0bb

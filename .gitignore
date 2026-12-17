@@ -27,3 +27,33 @@ __pycache__/
 .screenshots/
 
 .DS_Store
+
+# ---------- 严格链构建产物（可从源码重建，不入库；文本证据/报告/SHA256SUMS 保留） ----------
+# 误创建的空文件
+/64M
+
+# 内核 bundle 里的二进制（保留 config/SHA256SUMS/BUILD-INFO.txt/patch/verify-config.sh/logs）
+build/packages/linux/aos-kernel-bundle-strict/bzImage
+build/packages/linux/aos-kernel-bundle-strict/vmlinux.xz
+build/packages/linux/aos-kernel-bundle-strict/System.map
+build/packages/linux/aos-kernel-bundle-strict/modules/
+build/packages/linux/aos-kernel-bundle-strict.tar.xz
+
+# busybox bundle 里的二进制与源码包（保留 .config/报告/SHA256SUMS/logs）
+build/packages/busybox/aos-busybox-bundle/busybox
+build/packages/busybox/aos-busybox-bundle/busybox_unstripped
+build/packages/busybox/aos-busybox-bundle/*.a
+build/packages/busybox/aos-busybox-bundle/**/*.a
+build/packages/busybox/aos-busybox-bundle/*.tar.bz2
+
+# 可重建的二进制/中间产物（全局）
+*.ko
+*.o
+*.pyc
+*.pyo
+*.xz
+*.bz2
+*.tar.xz
+
+# 编译/测试中间目录（含临时 state 与可执行文件，证据目录 evidence/ 不受影响）
+build/agent-core/work/

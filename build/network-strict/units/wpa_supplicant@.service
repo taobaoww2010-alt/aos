@@ -1,0 +1,16 @@
+[Unit]
+Description=WPA supplicant on %i (strict chain)
+Documentation=man:wpa_supplicant(8)
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/wpa_supplicant -i %i -c /etc/wpa_supplicant/wpa_supplicant.conf -D nl80211
+RuntimeDirectory=wpa_supplicant
+RuntimeDirectoryMode=0755
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

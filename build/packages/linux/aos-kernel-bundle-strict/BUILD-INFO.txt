@@ -1,0 +1,11 @@
+AOS strict-bootstrap kernel bundle
+Version: linux-6.18.67
+Compiler: x86_64-unknown-linux-gnu-gcc (GCC) 15.2.0 (strict bootstrap chain, cross2)
+Target binutils: GNU ld/as 2.41 (strict bootstrap chain)
+HostCC: /usr/bin/gcc 11.4.0 (official kbuild host programs only)
+Config generate: CROSS_COMPILE=cross2 prefix KCFLAGS=-Bcross2/bin/ gen-config.sh
+Build: make -j8 bzImage modules (rc=0, 816s)
+Patch: i915 DSI v6.18 sha256 7a20633b2a032a2ae80cf3d110f6705c0e03da2d9adc811d6534a0bbd0cc13c0 (already applied, reverse dry-run rc=0)
+vmlinux .comment: GCC: (GNU) 15.2.0
+i915 anchor Huawei DRR-WXX = 11
+Boundary: no kexec/flash; VM compile only

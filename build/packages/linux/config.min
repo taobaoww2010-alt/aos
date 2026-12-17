@@ -7,23 +7,48 @@
 # - headless agent 的 IPC 全靠 Unix domain socket，必须内建而非模块
 #   （compositor/crates/aos-ipc/src/server.rs 使用 std::os::unix::net::UnixListener）；
 # - 地基硬约束「完整开源可控」：不内嵌任何固件 blob；
-# - 不依赖 initramfs 启动：virtio-blk 与根文件系统必须内建；
+# - 启动介质双支持：VM（virtio-blk + ext4）与真机 MateBook E（NVMe + btrfs + initramfs）
+#   都必须能挂载根；内核需内建 NVMe 与 btrfs，并允许 initramfs（ostree 根靠它搭建）；
 # - DRM/i915 走模块（可选层），进 /lib/modules 而非内核镜像；
 # - 目标机 Huawei MateBook E（GPU 8086:46aa）必须用 i915，xe 会抢占同一 PCI ID
 #   导致 GPU 无人绑定（证据：build/i915/blacklist-xe.conf:1-5），故内核态关闭 XE。
+# - 网络优先于图形界面：最小 TCP/IP 栈内建，无线驱动与 i915 同属可热插拔模块层。
 
 # --- headless agent 依赖 ---
 CONFIG_UNIX=y
 
-# --- 无固件 blob（地基硬约束）---
+# --- 网络优先：最小网络栈内建，无线驱动作为可热插拔模块 ---
+# 一手依据：Linux v6.18 iwlwifi/Kconfig 写明
+#   config IWLWIFI: depends on PCI && HAS_IOMEM && CFG80211; select FW_LOADER
+#   config IWLMVM:  depends on MAC80211；无 MVM/DVM/MLD 时 iwlwifi useless。
+CONFIG_NET=y
+CONFIG_INET=y
+CONFIG_PACKET=y
+CONFIG_NETDEVICES=y
+CONFIG_WIRELESS=y
+CONFIG_CFG80211=y
+CONFIG_MAC80211=m
+CONFIG_RFKILL=y
+CONFIG_IWLWIFI=m
+CONFIG_IWLMVM=m
+# 老卡 DVM 固件不在 AOS 目标硬件范围
+# CONFIG_IWLDVM is not set
+
+# firmware_class：iwlwifi 必须；固件文件运行时从 /lib/firmware 加载
+CONFIG_FW_LOADER=y
+
+# --- 不内嵌固件 blob（地基硬约束）---
+# 固件是可热插拔的硬件信任根层，不进内核镜像；与上面的运行时 FW_LOADER 不矛盾。
 CONFIG_EXTRA_FIRMWARE=""
 
 # --- 配置可自证：允许从 vmlinuz / /proc/config.gz 反查，供镜像验证链使用 ---
 CONFIG_IKCONFIG=y
 CONFIG_IKCONFIG_PROC=y
 
-# --- 不靠 initramfs 启动 ---
-# CONFIG_BLK_DEV_INITRD is not set
+# --- initramfs 支持：真机 ostree/composefs 根必须靠 initramfs 搭建 ---
+# 一手依据：真机 findmnt 根为 btrfs 子卷 + overlay(composefs)，内核命令行带 ostree=...；
+# bootc/ostree 的 initramfs（dracut ostree 模块）负责定位并挂载该根。VM 仍可无 initrd 直接起。
+CONFIG_BLK_DEV_INITRD=y
 
 # --- 模块支持：DRM/i915 作为可选层 ---
 CONFIG_MODULES=y
@@ -32,13 +57,32 @@ CONFIG_DRM_I915=m
 # MateBook E 的 8086:46aa 必须由 i915 绑定；xe 争用会导致只剩 simpledrm
 # CONFIG_DRM_XE is not set
 
-# --- VM 可启动性：virtio 内建，根文件系统内建 ---
+# --- 启动介质：VM 与真机都内建，避免根设备/文件系统模块加载顺序问题 ---
 CONFIG_PCI=y
+# VM（virtio-blk + ext4）
 CONFIG_VIRTIO=y
 CONFIG_VIRTIO_PCI=y
 CONFIG_VIRTIO_BLK=y
-CONFIG_VIRTIO_NET=m
+CONFIG_VIRTIO_NET=y
 CONFIG_EXT4_FS=y
+# 真机 MateBook E：NVMe 盘 + btrfs 根。Kconfig 一手：
+#   BLK_DEV_NVME tristate, depends on PCI && BLOCK, select NVME_CORE（PCI 已在上方）
+#   BTRFS_FS tristate, depends on PAGE_SIZE_LESS_THAN_256KB, select CRC32/CRYPTO/RAID6_PQ/...
+# 均设 y 内建，确保 initramfs 之前就能识别根设备与文件系统。
+CONFIG_BLK_DEV_NVME=y
+CONFIG_BTRFS_FS=y
+# 真机根是 composefs（mount 类型 overlay，选项 redirect_dir,metacopy；
+# metadata tree 为 EROFS；content 用 fs-verity 校验）。composefs README 一手：
+#   composefs = overlayfs + EROFS + (optional) fs-verity。
+# 本机的根挂载启用了 metacopy => 必须 fs-verity。全部 y 内建。
+#   OVERLAY_FS depends on ...; OVERLAY_FS_REDIRECT_DIR / _METACOPY 是子开关
+#   FS_VERITY (fs/verity/Kconfig)
+#   EROFS_FS tristate, depends on BLOCK, select CRC32/FS_IOMAP
+CONFIG_OVERLAY_FS=y
+CONFIG_OVERLAY_FS_REDIRECT_DIR=y
+CONFIG_OVERLAY_FS_METACOPY=y
+CONFIG_FS_VERITY=y
+CONFIG_EROFS_FS=y
 
 # --- 基本用户空间挂载点 ---
 CONFIG_DEVTMPFS=y

@@ -1,0 +1,36 @@
+# T01/T03: meson cross file for the *third* glibc pass.
+#
+# The only difference from meson-cross.txt (the pass1 cross file) is the
+# sysroot: everything is compiled and linked against /glibc-lab/sysroot3,
+# whose glibc was configured --prefix=/usr --libdir=/usr/lib --slibdir=/usr/lib.
+# As a result the produced binaries carry PT_INTERP /lib64/ld-linux-x86-64.so.2
+# (the x86-64 default from gcc's own specs) and the loader resolves their
+# NEEDED entries from /usr/lib, with no /glibc-lab path anywhere.
+#
+# pkg-config is the *host* Ubuntu binary on purpose: it is a build tool, it is
+# never linked into or shipped inside the rootfs, and it only reads .pc files
+# from the strict sysroot directories listed below.
+[binaries]
+c = '/glibc-lab/cross2/bin/x86_64-unknown-linux-gnu-gcc'
+cpp = '/glibc-lab/cross2/bin/x86_64-unknown-linux-gnu-g++'
+ar = '/glibc-lab/cross2/bin/x86_64-unknown-linux-gnu-ar'
+strip = '/glibc-lab/cross2/bin/x86_64-unknown-linux-gnu-strip'
+ld = '/glibc-lab/cross2/bin/x86_64-unknown-linux-gnu-ld'
+pkgconfig = '/usr/bin/pkg-config'
+
+[built-in options]
+c_args = ['--sysroot=/glibc-lab/sysroot3', '-I/glibc-lab/sysroot3/usr/include']
+c_link_args = ['--sysroot=/glibc-lab/sysroot3', '-Wl,-rpath-link,/glibc-lab/sysroot3/usr/lib']
+cpp_args = ['--sysroot=/glibc-lab/sysroot3', '-I/glibc-lab/sysroot3/usr/include']
+cpp_link_args = ['--sysroot=/glibc-lab/sysroot3', '-Wl,-rpath-link,/glibc-lab/sysroot3/usr/lib']
+
+[properties]
+sys_root = '/glibc-lab/sysroot3'
+pkg_config_libdir = ['/glibc-lab/sysroot3/usr/lib/pkgconfig', '/glibc-lab/sysroot3/usr/share/pkgconfig']
+skip_sanity_check = true
+
+[host_machine]
+system = 'linux'
+cpu_family = 'x86_64'
+cpu = 'x86_64'
+endian = 'little'

@@ -1,0 +1,46 @@
+=== QA base sha BEFORE ===
+793f4ca232155e36ed0c11cd4839d3fc900c80c1373278b976e3057f0882c0bb  /home/ubuntu/aos/strict-network.raw
+=== independent smoke 1 cold boot ===
+base image SHA-256 before: 793f4ca232155e36ed0c11cd4839d3fc900c80c1373278b976e3057f0882c0bb
+run 1: qemu-system-x86_64 -machine q35 -accel tcg -m 1024 -nographic -monitor none -no-reboot -qmp unix:/home/ubuntu/aos/build/network-strict/evidence/2026-12-15/qa-independent/run-01.qmp.sock,server=on,wait=off -nic user,id=aosnet,model=virtio-net-pci -drive file=/home/ubuntu/aos/strict-network.raw,format=raw,if=virtio,snapshot=on -kernel /home/ubuntu/aos-minimal-bundle-v4/bzImage -initrd /home/ubuntu/aos-minimal-bundle-v4/initramfs.cpio -append console=ttyS0 root=/dev/vda rw panic=-1 net.ifnames=0 biosdevname=0
+  [PASS] G7 agetty auto-login banner: expected 'login: root (automatic login)', got 'aos-base login: root (automatic login)'
+  [PASS] G7 login shell identity: expected 'root', got 'root'
+  [PASS] G0 PID 1 is systemd: expected 'comm=systemd with init path', got 'systemd /usr/sbin/init'
+  [PASS] G1 no lab paths in the root filesystem: expected 'empty output', got '<empty>'
+  [PASS] G1 merged-usr links: expected '/usr/bin,/usr/sbin,/usr/lib,/usr/lib64', got "['/usr/bin', '/usr/sbin', '/usr/lib', '/usr/lib64']"
+  [PASS] G2 no unmerged-usr taint: expected 'rc=0 and no unmerged-usr', got '<empty>'
+  [PASS] G3 system manager is running: expected 'running (degraded is NOT a pass)', got 'running'
+  [PASS] G3 no failed units: expected 'empty', got '<empty>'
+  [PASS] G4 journald active: expected 'active', got 'active'
+  [PASS] G4 journal has content: expected '>= 50', got '525'
+  [PASS] G5 udev knows the root disk: expected '/devices/...', got '/devices/pci0000:00/0000:00:03.0/virtio1/block/vda'
+  [PASS] G5 kernel release: expected '6.18.67', got '6.18.67'
+  [PASS] G5 kmod resolves i915: expected 'rc=0 and /lib/modules/6.18.67/', got 'rc=0'
+  [PASS] N1 systemd-networkd is active: expected 'active', got 'active'
+  [PASS] N1 networkd reports eth0 routable (equivalent field): expected 'STATE=routable / OPER_STATE=routable / IPV4_ADDRESS_STATE=routable', got 'OPER_STATE=routable\nIPV4_ADDRESS_STATE=routable'
+  [PASS] N1 eth0 has the QEMU DHCP address: expected '10.0.2.15', got '2: eth0    inet 10.0.2.15/24 brd 10.0.2.255 scope global dynamic eth0\\       valid_lft 86340sec preferred_lft 86340sec'
+  [PASS] N2 /etc/resolv.conf carries the lease DNS: expected 'nameserver 10.0.2.3', got 'nameserver 10.0.2.3'
+  [PASS] N2 networkd lease contains the same DNS: expected 'DNS=...10.0.2.3', got '# This is private data. Do not parse.\nADDRESS=10.0.2.15\nNETMASK=255.255.255.0\nROUTER=10.0.2.2\nSERVER_ADDRESS=10.0.2.2\nNEXT_SERVER=10.0.2.2\nT1=12h\nT2=21h\nLIFETIME=1d\nDNS=10.0.2.3\nCLIENTID=ff5cbbeb5e00020000ab117e8cd950514a1253'
+  [PASS] N3 gateway ping before link loss: expected 'rc=0', got 'rc=0'
+  [PASS] N3 gateway ping fails with QMP link off: expected 'non-zero', got 'rc=1'
+  [PASS] N3 serial console still executes commands while link is off: expected 'root', got 'root'
+  [PASS] N3 eth0 returns to routable after link restore: expected 'networkd routable field', got 'OPER_STATE=routable\nIPV4_ADDRESS_STATE=routable'
+  [PASS] N3 gateway ping after link restore: expected 'rc=0', got 'rc=0'
+  [PASS] N3 ping rc sequence: expected '[0, 1, 0]', got '[0, 1, 0]'
+  [PASS] N4 wpa_cli version: expected '2.12.2', got 'wpa_cli v2.12.2\nCopyright (c) 2004-2026, Jouni Malinen <j@w1.fi> and contributors'
+  [PASS] N4 wpa_supplicant .comment: expected 'GCC 15.2.0', got 'found'
+  [PASS] N4 wpa_supplicant NEEDED libnl: expected 'libnl-3.so.200', got "['libnl-genl-3.so.200', 'libnl-3.so.200']"
+  [PASS] N4 libnl-genl-3.so.200 resolves under /usr/lib: expected '/home/ubuntu/aos/strict-network-rootfs/usr/lib/libnl-genl-3.so.200', got 'found'
+  [PASS] N4 libnl-3.so.200 resolves under /usr/lib: expected '/home/ubuntu/aos/strict-network-rootfs/usr/lib/libnl-3.so.200', got 'found'
+  [PASS] N5 /tmp is tmpfs: expected 'tmpfs', got 'tmpfs'
+  [PASS] N5 QEMU exit status: expected '0', got '0'
+  [PASS] N5 shutdown stage shutdown.target: expected 'Reached target System Shutdown.', got 'found'
+  [PASS] N5 shutdown stage final.target: expected 'Reached target Late Shutdown Services.', got 'found'
+  [PASS] N5 shutdown stage poweroff.target: expected 'Reached target System Power Off.', got 'found'
+  [PASS] N5 shutdown stage systemd-shutdown: expected 'systemd-shutdown[1]: Powering off.', got 'found'
+  [PASS] N5 shutdown stages are ordered: expected 'monotonically increasing', got '[68834, 68930, 69020, 70364]'
+  [PASS] N5 kernel power down: expected 'reboot: Power down', got 'found'
+AOS_P6_SMOKE_RESULT=PASS (1/1 runs, base image unchanged: True, evidence files 6)
+QA_SMOKE_RC=0
+=== QA base sha AFTER ===
+793f4ca232155e36ed0c11cd4839d3fc900c80c1373278b976e3057f0882c0bb  /home/ubuntu/aos/strict-network.raw

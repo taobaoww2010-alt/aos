@@ -1,0 +1,42 @@
+[Unit]
+# Serial console for the AOS strict base.
+#
+# This mirrors getty@.service (the settings below are the ones systemd's own
+# template uses for a TTY-bound getty) but pins the device to ttyS0 and uses
+# --autologin root.  Two consequences worth being explicit about:
+#   * the console runs the *real* util-linux agetty, which execs /usr/bin/login
+#     -- the pinned, statically linked BusyBox 1.36.1 shadow-path login applet.
+#     util-linux 2.38.1 cannot build a PAM-free login (it requires
+#     security/pam_appl.h), so BusyBox is the strict-chain provider here.
+#     Nothing in this unit is a shell wrapper pretending to be a login.
+#   * serial-getty@ttyS0.service is masked (see units/masks.txt) so exactly one
+#     process owns /dev/ttyS0.  Two readers on one serial line make an
+#     automated acceptance test flaky for reasons that have nothing to do with
+#     the system being wrong.
+Description=AOS strict base serial console on ttyS0
+Documentation=file:/etc/os-release
+After=systemd-user-sessions.service
+IgnoreOnIsolate=yes
+Conflicts=rescue.service
+Before=rescue.service
+
+[Service]
+Type=idle
+Environment=TERM=linux
+ExecStart=-/usr/sbin/agetty --autologin root --noclear --keep-baud ttyS0 115200,38400,9600 linux
+Restart=always
+RestartSec=1
+UtmpIdentifier=ttyS0
+UtmpMode=user
+TTYPath=/dev/ttyS0
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=no
+KillMode=process
+SendSIGHUP=yes
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+
+[Install]
+WantedBy=multi-user.target

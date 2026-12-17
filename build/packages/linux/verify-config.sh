@@ -5,7 +5,7 @@
 #   verify-config.sh <.config 路径>
 #   verify-config.sh --ikconfig <vmlinuz 路径>   # 需在源码树内执行，用 scripts/extract-ikconfig
 #
-# 断言项与 config.min 一一对应，覆盖 headless agent 的硬约束。
+# 断言项与 config.min 一一对应，覆盖 headless agent 的硬约束与"网络优先"基线。
 set -eu
 
 usage() {
@@ -76,6 +76,20 @@ expect_any() {
 expect CONFIG_UNIX y
 expect CONFIG_EXTRA_FIRMWARE '""'
 expect CONFIG_MODULES y
+
+# --- 网络优先：最小栈内建，无线驱动可热插拔 ---
+expect CONFIG_NET y
+expect CONFIG_INET y
+expect CONFIG_PACKET y
+expect CONFIG_NETDEVICES y
+expect CONFIG_WIRELESS y
+expect CONFIG_CFG80211 y
+expect CONFIG_MAC80211 m
+expect CONFIG_RFKILL y
+expect CONFIG_FW_LOADER y
+expect CONFIG_IWLWIFI m
+expect CONFIG_IWLMVM m
+expect_unset CONFIG_IWLDVM
 # 配置可自证：否则 scripts/extract-ikconfig 无法从 vmlinuz 反查
 expect CONFIG_IKCONFIG y
 expect CONFIG_IKCONFIG_PROC y
@@ -89,11 +103,21 @@ expect_unset CONFIG_DRM_XE
 expect CONFIG_VIRTIO y
 expect CONFIG_VIRTIO_PCI y
 expect CONFIG_VIRTIO_BLK y
-expect_any CONFIG_VIRTIO_NET
+expect CONFIG_VIRTIO_NET y
 expect CONFIG_EXT4_FS y
 
-# --- 无 initramfs 启动 + 基本挂载 ---
-expect_unset CONFIG_BLK_DEV_INITRD
+# --- 启动介质 + 基本挂载 ---
+# 真机 ostree/composefs 根必须靠 initramfs 搭建，故 INITRD 必须开启。
+expect CONFIG_BLK_DEV_INITRD y
+# 真机 MateBook E：NVMe 盘 + btrfs 根，须内建以免挂根前模块缺失。
+expect CONFIG_BLK_DEV_NVME y
+expect CONFIG_BTRFS_FS y
+# 真机根是 composefs = overlayfs + EROFS + fs-verity（metacopy 校验）。
+expect CONFIG_OVERLAY_FS y
+expect CONFIG_OVERLAY_FS_REDIRECT_DIR y
+expect CONFIG_OVERLAY_FS_METACOPY y
+expect CONFIG_FS_VERITY y
+expect CONFIG_EROFS_FS y
 expect CONFIG_DEVTMPFS y
 expect CONFIG_DEVTMPFS_MOUNT y
 expect CONFIG_TMPFS y

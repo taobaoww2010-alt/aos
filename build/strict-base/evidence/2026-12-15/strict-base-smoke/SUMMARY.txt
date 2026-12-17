@@ -1,0 +1,116 @@
+AOS_STRICT_BASE_SMOKE_STARTED=2026-12-15T02:33:52.737403+00:00
+AOS_STRICT_BASE_KERNEL=6.18.67
+AOS_STRICT_BASE_DISK=/home/ubuntu/aos/strict-base.raw
+AOS_STRICT_BASE_DISK_SHA256_BEFORE=262b739928f5fafc74675e8d82107abca07ea6c606b8e57670ec6b1c830e89ab
+AOS_STRICT_BASE_DISK_SHA256_AFTER=262b739928f5fafc74675e8d82107abca07ea6c606b8e57670ec6b1c830e89ab
+AOS_STRICT_BASE_DISK_UNCHANGED=yes
+AOS_STRICT_BASE_RUNS=3
+AOS_STRICT_BASE_RUNS_PASSED=3
+AOS_STRICT_BASE_PASSWORD_LOGIN=UNVERIFIED / P7 (not a P5 gate)
+AOS_STRICT_BASE_G_BPF=DEFERRED / UNVERIFIED (kernel lacks CONFIG_BPF_SYSCALL/CGROUP_BPF; systemd built with -Dbpf-framework=disabled)
+run01 G7 PASS agetty auto-login banner on serial console: expected="'login: root (automatic login)'" actual='aos-base login: root (automatic login)'
+run01 G7 PASS login shell identity (id -un): expected='root' actual='root'
+run01 G0 PASS PID 1 is systemd: expected='comm=systemd and /proc/1/exe is the regular init file' actual='systemd /usr/sbin/init'
+run01 G0 PASS cgroup v2 is mounted: expected='1' actual='1'
+run01 G1 PASS find / -xdev -name '*glibc-lab*' is empty: expected='empty output' actual='<empty>'
+run01 G1 PASS glibc-lab path count: expected='0' actual='0'
+run01 G1 PASS readlink -f /bin /sbin /lib /lib64: expected="['/usr/bin', '/usr/sbin', '/usr/lib', '/usr/lib64']" actual="['/usr/bin', '/usr/sbin', '/usr/lib', '/usr/lib64']"
+run01 G1 PASS top-level symlinks point at usr/*: expected='all four -> usr/<name>' actual="{'bin': 'usr/bin', 'sbin': 'usr/sbin', 'lib': 'usr/lib', 'lib64': 'usr/lib64'}"
+run01 G2 PASS systemd-analyze taint verb availability: expected='recorded' actual="absent in systemd 255.7; using 'systemctl show -P Tainted'"
+run01 G2 PASS manager Tainted property is readable: expected='rc=0' actual='rc=0'
+run01 G2 PASS taint has no 'unmerged-usr': expected='no unmerged-usr' actual='<empty>'
+run01 G2 PASS taint verbatim: expected='recorded' actual='<empty>'
+run01 G3 PASS systemctl is-system-running: expected='running (degraded is NOT a pass)' actual='running'
+run01 G3 PASS systemctl --failed is empty: expected='no failed units' actual='<empty>'
+run01 G3 PASS multi-user.target is active: expected='active' actual='active'
+run01 G3 PASS aos-console.service is active: expected='active' actual='active'
+run01 G4 PASS systemd-journald is active: expected='active' actual='active'
+run01 G4 PASS journalctl -b line count >= 50: expected='>= 50' actual='497'
+run01 G4 PASS journal tail: expected='non-empty' actual="hed Record Runlevel Change in UTMP.\nDec 15 02:34:09 aos-base systemd[1]: Startup finished in 3.377s (kernel) + 13.576s (userspace) = 16.953s.\nDec 15 02:34:09 aos-base login[161]: root login on 'ttyS0'"
+run01 G5 PASS uname -r: expected='6.18.67' actual='6.18.67'
+run01 G5 PASS udevadm info -q path /dev/vda: expected='/devices/...' actual='/devices/pci0000:00/0000:00:03.0/virtio1/block/vda'
+run01 G5 PASS modprobe -n -v i915 rc: expected='rc=0' actual='rc=0'
+run01 G5 PASS modprobe reports a /lib/modules path: expected='insmod /lib/modules/6.18.67/...' actual='insmod /lib/modules/6.18.67/drivers/gpu/drm/drm_panel_orientation_quirks.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/drm.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/drm_kms_helper.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/display/drm_display_helper.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/ttm/ttm.ko \ninsmod /lib/modules/6.18.67/drivers/i2c/algos/i2c-algo-bit.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/drm_buddy.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/i915/i915.ko'
+run01 G5 PASS modinfo -n i915 path: expected='/lib/modules/6.18.67/.../i915.ko' actual='/lib/modules/6.18.67/drivers/gpu/drm/i915/i915.ko'
+run01 G6 PASS findmnt -no FSTYPE /tmp: expected='tmpfs' actual='tmpfs'
+run01 G6 PASS tmp mount detail: expected='recorded' actual='/tmp   tmpfs  tmpfs'
+run01 G6 PASS QEMU exit status after poweroff: expected='0' actual='0'
+run01 G6 PASS shutdown stage 1 shutdown.target: expected='Reached target System Shutdown.' actual='found'
+run01 G6 PASS shutdown stage 2 final.target: expected='Reached target Late Shutdown Services.' actual='found'
+run01 G6 PASS shutdown stage 3 poweroff.target: expected='Reached target System Power Off.' actual='found'
+run01 G6 PASS shutdown stage 4 systemd-shutdown: expected='systemd-shutdown[1]: Powering off.' actual='found'
+run01 G6 PASS shutdown stages are ordered: expected='monotonically increasing offsets' actual='[52968, 53064, 53154, 54498]'
+run01 G6 PASS kernel reports power down: expected='reboot: Power down' actual='found'
+run01 G6 PASS no forced poweroff was used: expected='no force' actual='none'
+run01 G-PASSWD UNVERIFIED password-based /etc/shadow login (deferred to P7): agetty uses --autologin root in P5, so the password path is bypassed; no password authentication is claimed by this gate
+run02 G7 PASS agetty auto-login banner on serial console: expected="'login: root (automatic login)'" actual='aos-base login: root (automatic login)'
+run02 G7 PASS login shell identity (id -un): expected='root' actual='root'
+run02 G0 PASS PID 1 is systemd: expected='comm=systemd and /proc/1/exe is the regular init file' actual='systemd /usr/sbin/init'
+run02 G0 PASS cgroup v2 is mounted: expected='1' actual='1'
+run02 G1 PASS find / -xdev -name '*glibc-lab*' is empty: expected='empty output' actual='<empty>'
+run02 G1 PASS glibc-lab path count: expected='0' actual='0'
+run02 G1 PASS readlink -f /bin /sbin /lib /lib64: expected="['/usr/bin', '/usr/sbin', '/usr/lib', '/usr/lib64']" actual="['/usr/bin', '/usr/sbin', '/usr/lib', '/usr/lib64']"
+run02 G1 PASS top-level symlinks point at usr/*: expected='all four -> usr/<name>' actual="{'bin': 'usr/bin', 'sbin': 'usr/sbin', 'lib': 'usr/lib', 'lib64': 'usr/lib64'}"
+run02 G2 PASS systemd-analyze taint verb availability: expected='recorded' actual="absent in systemd 255.7; using 'systemctl show -P Tainted'"
+run02 G2 PASS manager Tainted property is readable: expected='rc=0' actual='rc=0'
+run02 G2 PASS taint has no 'unmerged-usr': expected='no unmerged-usr' actual='<empty>'
+run02 G2 PASS taint verbatim: expected='recorded' actual='<empty>'
+run02 G3 PASS systemctl is-system-running: expected='running (degraded is NOT a pass)' actual='running'
+run02 G3 PASS systemctl --failed is empty: expected='no failed units' actual='<empty>'
+run02 G3 PASS multi-user.target is active: expected='active' actual='active'
+run02 G3 PASS aos-console.service is active: expected='active' actual='active'
+run02 G4 PASS systemd-journald is active: expected='active' actual='active'
+run02 G4 PASS journalctl -b line count >= 50: expected='>= 50' actual='496'
+run02 G4 PASS journal tail: expected='non-empty' actual="hed Record Runlevel Change in UTMP.\nDec 15 02:34:33 aos-base systemd[1]: Startup finished in 3.367s (kernel) + 13.020s (userspace) = 16.388s.\nDec 15 02:34:33 aos-base login[161]: root login on 'ttyS0'"
+run02 G5 PASS uname -r: expected='6.18.67' actual='6.18.67'
+run02 G5 PASS udevadm info -q path /dev/vda: expected='/devices/...' actual='/devices/pci0000:00/0000:00:03.0/virtio1/block/vda'
+run02 G5 PASS modprobe -n -v i915 rc: expected='rc=0' actual='rc=0'
+run02 G5 PASS modprobe reports a /lib/modules path: expected='insmod /lib/modules/6.18.67/...' actual='insmod /lib/modules/6.18.67/drivers/gpu/drm/drm_panel_orientation_quirks.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/drm.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/drm_kms_helper.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/display/drm_display_helper.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/ttm/ttm.ko \ninsmod /lib/modules/6.18.67/drivers/i2c/algos/i2c-algo-bit.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/drm_buddy.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/i915/i915.ko'
+run02 G5 PASS modinfo -n i915 path: expected='/lib/modules/6.18.67/.../i915.ko' actual='/lib/modules/6.18.67/drivers/gpu/drm/i915/i915.ko'
+run02 G6 PASS findmnt -no FSTYPE /tmp: expected='tmpfs' actual='tmpfs'
+run02 G6 PASS tmp mount detail: expected='recorded' actual='/tmp   tmpfs  tmpfs'
+run02 G6 PASS QEMU exit status after poweroff: expected='0' actual='0'
+run02 G6 PASS shutdown stage 1 shutdown.target: expected='Reached target System Shutdown.' actual='found'
+run02 G6 PASS shutdown stage 2 final.target: expected='Reached target Late Shutdown Services.' actual='found'
+run02 G6 PASS shutdown stage 3 poweroff.target: expected='Reached target System Power Off.' actual='found'
+run02 G6 PASS shutdown stage 4 systemd-shutdown: expected='systemd-shutdown[1]: Powering off.' actual='found'
+run02 G6 PASS shutdown stages are ordered: expected='monotonically increasing offsets' actual='[53284, 53380, 53470, 54814]'
+run02 G6 PASS kernel reports power down: expected='reboot: Power down' actual='found'
+run02 G6 PASS no forced poweroff was used: expected='no force' actual='none'
+run02 G-PASSWD UNVERIFIED password-based /etc/shadow login (deferred to P7): agetty uses --autologin root in P5, so the password path is bypassed; no password authentication is claimed by this gate
+run03 G7 PASS agetty auto-login banner on serial console: expected="'login: root (automatic login)'" actual='aos-base login: root (automatic login)'
+run03 G7 PASS login shell identity (id -un): expected='root' actual='root'
+run03 G0 PASS PID 1 is systemd: expected='comm=systemd and /proc/1/exe is the regular init file' actual='systemd /usr/sbin/init'
+run03 G0 PASS cgroup v2 is mounted: expected='1' actual='1'
+run03 G1 PASS find / -xdev -name '*glibc-lab*' is empty: expected='empty output' actual='<empty>'
+run03 G1 PASS glibc-lab path count: expected='0' actual='0'
+run03 G1 PASS readlink -f /bin /sbin /lib /lib64: expected="['/usr/bin', '/usr/sbin', '/usr/lib', '/usr/lib64']" actual="['/usr/bin', '/usr/sbin', '/usr/lib', '/usr/lib64']"
+run03 G1 PASS top-level symlinks point at usr/*: expected='all four -> usr/<name>' actual="{'bin': 'usr/bin', 'sbin': 'usr/sbin', 'lib': 'usr/lib', 'lib64': 'usr/lib64'}"
+run03 G2 PASS systemd-analyze taint verb availability: expected='recorded' actual="absent in systemd 255.7; using 'systemctl show -P Tainted'"
+run03 G2 PASS manager Tainted property is readable: expected='rc=0' actual='rc=0'
+run03 G2 PASS taint has no 'unmerged-usr': expected='no unmerged-usr' actual='<empty>'
+run03 G2 PASS taint verbatim: expected='recorded' actual='<empty>'
+run03 G3 PASS systemctl is-system-running: expected='running (degraded is NOT a pass)' actual='running'
+run03 G3 PASS systemctl --failed is empty: expected='no failed units' actual='<empty>'
+run03 G3 PASS multi-user.target is active: expected='active' actual='active'
+run03 G3 PASS aos-console.service is active: expected='active' actual='active'
+run03 G4 PASS systemd-journald is active: expected='active' actual='active'
+run03 G4 PASS journalctl -b line count >= 50: expected='>= 50' actual='497'
+run03 G4 PASS journal tail: expected='non-empty' actual="hed Record Runlevel Change in UTMP.\nDec 15 02:34:56 aos-base systemd[1]: Startup finished in 3.343s (kernel) + 12.821s (userspace) = 16.164s.\nDec 15 02:34:56 aos-base login[160]: root login on 'ttyS0'"
+run03 G5 PASS uname -r: expected='6.18.67' actual='6.18.67'
+run03 G5 PASS udevadm info -q path /dev/vda: expected='/devices/...' actual='/devices/pci0000:00/0000:00:03.0/virtio1/block/vda'
+run03 G5 PASS modprobe -n -v i915 rc: expected='rc=0' actual='rc=0'
+run03 G5 PASS modprobe reports a /lib/modules path: expected='insmod /lib/modules/6.18.67/...' actual='insmod /lib/modules/6.18.67/drivers/gpu/drm/drm_panel_orientation_quirks.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/drm.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/drm_kms_helper.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/display/drm_display_helper.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/ttm/ttm.ko \ninsmod /lib/modules/6.18.67/drivers/i2c/algos/i2c-algo-bit.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/drm_buddy.ko \ninsmod /lib/modules/6.18.67/drivers/gpu/drm/i915/i915.ko'
+run03 G5 PASS modinfo -n i915 path: expected='/lib/modules/6.18.67/.../i915.ko' actual='/lib/modules/6.18.67/drivers/gpu/drm/i915/i915.ko'
+run03 G6 PASS findmnt -no FSTYPE /tmp: expected='tmpfs' actual='tmpfs'
+run03 G6 PASS tmp mount detail: expected='recorded' actual='/tmp   tmpfs  tmpfs'
+run03 G6 PASS QEMU exit status after poweroff: expected='0' actual='0'
+run03 G6 PASS shutdown stage 1 shutdown.target: expected='Reached target System Shutdown.' actual='found'
+run03 G6 PASS shutdown stage 2 final.target: expected='Reached target Late Shutdown Services.' actual='found'
+run03 G6 PASS shutdown stage 3 poweroff.target: expected='Reached target System Power Off.' actual='found'
+run03 G6 PASS shutdown stage 4 systemd-shutdown: expected='systemd-shutdown[1]: Powering off.' actual='found'
+run03 G6 PASS shutdown stages are ordered: expected='monotonically increasing offsets' actual='[53165, 53261, 53351, 54695]'
+run03 G6 PASS kernel reports power down: expected='reboot: Power down' actual='found'
+run03 G6 PASS no forced poweroff was used: expected='no force' actual='none'
+run03 G-PASSWD UNVERIFIED password-based /etc/shadow login (deferred to P7): agetty uses --autologin root in P5, so the password path is bypassed; no password authentication is claimed by this gate
+AOS_STRICT_BASE_SMOKE_RESULT=PASS

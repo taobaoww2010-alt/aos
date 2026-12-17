@@ -1,0 +1,14 @@
+=== meson setup kmod 34.4 (cross, sysroot3) ===
+MESON_SETUP_OK
+=== ninja -j7 ===
+NINJA_OK
+=== install kmod into sysroot3 ===
+INSTALL_OK
+ls: cannot access '/glibc-lab/sysroot3/usr/sbin/kmod': No such file or directory
+lrwxrwxrwx 1 ubuntu ubuntu 11 Dec 15 01:08 /glibc-lab/sysroot3/usr/sbin/depmod -> ../bin/kmod
+lrwxrwxrwx 1 ubuntu ubuntu 11 Dec 15 01:08 /glibc-lab/sysroot3/usr/sbin/insmod -> ../bin/kmod
+lrwxrwxrwx 1 ubuntu ubuntu 11 Dec 15 01:08 /glibc-lab/sysroot3/usr/sbin/lsmod -> ../bin/kmod
+lrwxrwxrwx 1 ubuntu ubuntu 11 Dec 15 01:08 /glibc-lab/sysroot3/usr/sbin/modinfo -> ../bin/kmod
+lrwxrwxrwx 1 ubuntu ubuntu 11 Dec 15 01:08 /glibc-lab/sysroot3/usr/sbin/modprobe -> ../bin/kmod
+lrwxrwxrwx 1 ubuntu ubuntu 11 Dec 15 01:08 /glibc-lab/sysroot3/usr/sbin/rmmod -> ../bin/kmod
+RC=2

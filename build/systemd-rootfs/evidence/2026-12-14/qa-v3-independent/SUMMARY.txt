@@ -1,0 +1,4 @@
+AOS_SYSTEMD_SMOKE_STARTED=2026-12-14T06:18:34.631520+00:00
+AOS_SYSTEMD_IDENTITY=strict-chain systemd 255 diagnostic aos.target (NOT BusyBox, NOT full system)
+run 1: PASS (systemd PID1, cgroup2, identity, interactive, graceful poweroff)
+AOS_SYSTEMD_SMOKE_RESULT=PASS runs=1

@@ -1,0 +1,579 @@
+ninja: Entering directory `/glibc-lab/work/p6-systemd/build'
+[1/167] Generating version.h with a custom command
+[1/2] Installing files.
+Installing subdir /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/factory/etc to /glibc-lab/sysroot-p6/usr/share/factory/etc
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/factory/etc/nsswitch.conf to /glibc-lab/sysroot-p6/usr/share/factory/etc
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/factory/etc/issue to /glibc-lab/sysroot-p6/usr/share/factory/etc
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/factory/etc/pam.d/system-auth to /glibc-lab/sysroot-p6/usr/share/factory/etc/pam.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/factory/etc/pam.d/other to /glibc-lab/sysroot-p6/usr/share/factory/etc/pam.d
+Installing subdir /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/LICENSES to /glibc-lab/sysroot-p6/usr/share/doc/systemd/LICENSES
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/LICENSES/murmurhash2-public-domain.txt to /glibc-lab/sysroot-p6/usr/share/doc/systemd/LICENSES
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/LICENSES/BSD-2-Clause.txt to /glibc-lab/sysroot-p6/usr/share/doc/systemd/LICENSES
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/LICENSES/MIT-0.txt to /glibc-lab/sysroot-p6/usr/share/doc/systemd/LICENSES
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/LICENSES/README.md to /glibc-lab/sysroot-p6/usr/share/doc/systemd/LICENSES
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/LICENSES/lookup3-public-domain.txt to /glibc-lab/sysroot-p6/usr/share/doc/systemd/LICENSES
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/LICENSES/OFL-1.1.txt to /glibc-lab/sysroot-p6/usr/share/doc/systemd/LICENSES
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/LICENSES/BSD-3-Clause.txt to /glibc-lab/sysroot-p6/usr/share/doc/systemd/LICENSES
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/LICENSES/Linux-syscall-note.txt to /glibc-lab/sysroot-p6/usr/share/doc/systemd/LICENSES
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/LICENSES/CC0-1.0.txt to /glibc-lab/sysroot-p6/usr/share/doc/systemd/LICENSES
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/LICENSES/LGPL-2.0-or-later.txt to /glibc-lab/sysroot-p6/usr/share/doc/systemd/LICENSES
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/LICENSES/MIT.txt to /glibc-lab/sysroot-p6/usr/share/doc/systemd/LICENSES
+Installing catalog/systemd.be.catalog to /glibc-lab/sysroot-p6/usr/lib/systemd/catalog
+Installing catalog/systemd.be@latin.catalog to /glibc-lab/sysroot-p6/usr/lib/systemd/catalog
+Installing catalog/systemd.bg.catalog to /glibc-lab/sysroot-p6/usr/lib/systemd/catalog
+Installing catalog/systemd.catalog to /glibc-lab/sysroot-p6/usr/lib/systemd/catalog
+Installing catalog/systemd.da.catalog to /glibc-lab/sysroot-p6/usr/lib/systemd/catalog
+Installing catalog/systemd.de.catalog to /glibc-lab/sysroot-p6/usr/lib/systemd/catalog
+Installing catalog/systemd.fr.catalog to /glibc-lab/sysroot-p6/usr/lib/systemd/catalog
+Installing catalog/systemd.hr.catalog to /glibc-lab/sysroot-p6/usr/lib/systemd/catalog
+Installing catalog/systemd.hu.catalog to /glibc-lab/sysroot-p6/usr/lib/systemd/catalog
+Installing catalog/systemd.it.catalog to /glibc-lab/sysroot-p6/usr/lib/systemd/catalog
+Installing catalog/systemd.ko.catalog to /glibc-lab/sysroot-p6/usr/lib/systemd/catalog
+Installing catalog/systemd.pl.catalog to /glibc-lab/sysroot-p6/usr/lib/systemd/catalog
+Installing catalog/systemd.pt_BR.catalog to /glibc-lab/sysroot-p6/usr/lib/systemd/catalog
+Installing catalog/systemd.ru.catalog to /glibc-lab/sysroot-p6/usr/lib/systemd/catalog
+Installing catalog/systemd.sr.catalog to /glibc-lab/sysroot-p6/usr/lib/systemd/catalog
+Installing catalog/systemd.zh_CN.catalog to /glibc-lab/sysroot-p6/usr/lib/systemd/catalog
+Installing catalog/systemd.zh_TW.catalog to /glibc-lab/sysroot-p6/usr/lib/systemd/catalog
+Installing src/libsystemd/libsystemd.pc to /glibc-lab/sysroot-p6/usr/lib/pkgconfig
+Installing src/shared/libsystemd-shared-255.so to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing src/libudev/libudev.pc to /glibc-lab/sysroot-p6/usr/lib/pkgconfig
+Installing libsystemd.so.0.38.0 to /glibc-lab/sysroot-p6/usr/lib
+Installing symlink pointing to libsystemd.so.0.38.0 to /glibc-lab/sysroot-p6/usr/lib/libsystemd.so.0
+Installing symlink pointing to libsystemd.so.0 to /glibc-lab/sysroot-p6/usr/lib/libsystemd.so
+Installing libudev.so.1.7.8 to /glibc-lab/sysroot-p6/usr/lib
+Installing symlink pointing to libudev.so.1.7.8 to /glibc-lab/sysroot-p6/usr/lib/libudev.so.1
+Installing symlink pointing to libudev.so.1 to /glibc-lab/sysroot-p6/usr/lib/libudev.so
+Installing src/core/libsystemd-core-255.so to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing src/core/system.conf to /glibc-lab/sysroot-p6/etc/systemd
+Installing src/core/user.conf to /glibc-lab/sysroot-p6/etc/systemd
+Installing src/core/org.freedesktop.systemd1.policy to /glibc-lab/sysroot-p6/usr/share/polkit-1/actions
+Installing src/core/systemd.pc to /glibc-lab/sysroot-p6/usr/share/pkgconfig
+Installing src/udev/udev.pc to /glibc-lab/sysroot-p6/usr/share/pkgconfig
+Installing src/rpm/macros.systemd to /glibc-lab/sysroot-p6/usr/lib/rpm/macros.d
+Installing src/rpm/systemd-update-helper to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd-executor to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing udevadm to /glibc-lab/sysroot-p6/usr/bin
+Installing ata_id to /glibc-lab/sysroot-p6/usr/lib/udev
+Installing cdrom_id to /glibc-lab/sysroot-p6/usr/lib/udev
+Installing dmi_memory_id to /glibc-lab/sysroot-p6/usr/lib/udev
+Installing fido_id to /glibc-lab/sysroot-p6/usr/lib/udev
+Installing iocost to /glibc-lab/sysroot-p6/usr/lib/udev
+Installing mtd_probe to /glibc-lab/sysroot-p6/usr/lib/udev
+Installing scsi_id to /glibc-lab/sysroot-p6/usr/lib/udev
+Installing v4l_id to /glibc-lab/sysroot-p6/usr/lib/udev
+Installing systemd-ac-power to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-analyze to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-ask-password to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-battery-check to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd-binfmt to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing bootctl to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-boot-check-no-failures to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing busctl to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-cgls to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-cgroups-agent to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd-cgtop to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-creds to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-debug-generator to /glibc-lab/sysroot-p6/usr/lib/systemd/system-generators
+Installing systemd-delta to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-detect-virt to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-dissect to /glibc-lab/sysroot-p6/usr/bin
+Installing 30-systemd-environment-d-generator to /glibc-lab/sysroot-p6/usr/lib/systemd/user-environment-generators
+Installing systemd-escape to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-fsck to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd-fstab-generator to /glibc-lab/sysroot-p6/usr/lib/systemd/system-generators
+Installing systemd-getty-generator to /glibc-lab/sysroot-p6/usr/lib/systemd/system-generators
+Installing systemd-gpt-auto-generator to /glibc-lab/sysroot-p6/usr/lib/systemd/system-generators
+Installing systemd-id128 to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-initctl to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd-journald to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd-cat to /glibc-lab/sysroot-p6/usr/bin
+Installing journalctl to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-machine-id-setup to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-modules-load to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd-mount to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-networkd to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd-networkd-wait-online to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing networkctl to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-network-generator to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd-notify to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-nspawn to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-growfs to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd-makefs to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd-path to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-quotacheck to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd-random-seed to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd-rc-local-generator to /glibc-lab/sysroot-p6/usr/lib/systemd/system-generators
+Installing systemd-remount-fs to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd-reply-password to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd-run to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-run-generator to /glibc-lab/sysroot-p6/usr/lib/systemd/system-generators
+Installing systemd-shutdown to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd-sleep to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd-socket-activate to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-socket-proxyd to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd-stdio-bridge to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-sulogin-shell to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd-sysctl to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd-system-update-generator to /glibc-lab/sysroot-p6/usr/lib/systemd/system-generators
+Installing systemctl to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-sysusers to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-sysv-generator to /glibc-lab/sysroot-p6/usr/lib/systemd/system-generators
+Installing systemd-tmpfiles to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-tty-ask-password-agent to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-update-done to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd-update-utmp to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing varlinkctl to /glibc-lab/sysroot-p6/usr/bin
+Installing systemd-volatile-root to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing systemd-xdg-autostart-generator to /glibc-lab/sysroot-p6/usr/lib/systemd/user-generators
+Installing systemd-xdg-autostart-condition to /glibc-lab/sysroot-p6/usr/lib/systemd
+Installing rules.d/50-udev-default.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing rules.d/60-persistent-storage.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing rules.d/64-btrfs.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing rules.d/99-systemd.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing docs/sysvinit/README to /glibc-lab/sysroot-p6/etc/init.d
+Installing shell-completion/bash/systemctl to /glibc-lab/sysroot-p6/usr/share/bash-completion/completions
+Installing shell-completion/zsh/_systemctl to /glibc-lab/sysroot-p6/usr/share/zsh/site-functions
+Installing sysusers.d/basic.conf to /glibc-lab/sysroot-p6/usr/lib/sysusers.d
+Installing sysusers.d/systemd-journal.conf to /glibc-lab/sysroot-p6/usr/lib/sysusers.d
+Installing sysusers.d/systemd-network.conf to /glibc-lab/sysroot-p6/usr/lib/sysusers.d
+Installing tmpfiles.d/etc.conf to /glibc-lab/sysroot-p6/usr/lib/tmpfiles.d
+Installing tmpfiles.d/legacy.conf to /glibc-lab/sysroot-p6/usr/lib/tmpfiles.d
+Installing tmpfiles.d/static-nodes-permissions.conf to /glibc-lab/sysroot-p6/usr/lib/tmpfiles.d
+Installing tmpfiles.d/systemd.conf to /glibc-lab/sysroot-p6/usr/lib/tmpfiles.d
+Installing tmpfiles.d/var.conf to /glibc-lab/sysroot-p6/usr/lib/tmpfiles.d
+Installing units/console-getty.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/container-getty@.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/debug-shell.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/emergency.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/getty@.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-battery-check.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/initrd-parse-etc.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/kmod-static-nodes.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/quotaon.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/rc-local.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/rescue.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/serial-getty@.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-binfmt.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-boot-check-no-failures.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-fsck-root.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-fsck@.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-growfs-root.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-growfs@.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-initctl.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-journald.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-journald@.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-modules-load.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-network-generator.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-networkd-wait-online.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-networkd-wait-online@.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-networkd.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-nspawn@.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-quotacheck.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-random-seed.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-remount-fs.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-suspend.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-sysctl.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-udevd.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-update-done.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-update-utmp-runlevel.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-update-utmp.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/systemd-volatile-root.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/user-runtime-dir@.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing units/user@.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing factory/templates/locale.conf to /glibc-lab/sysroot-p6/usr/share/factory/etc
+Installing factory/templates/vconsole.conf to /glibc-lab/sysroot-p6/usr/share/factory/etc
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/libudev/libudev.h to /glibc-lab/sysroot-p6/usr/include
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/systemd/sd-bus.h to /glibc-lab/sysroot-p6/usr/include/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/systemd/sd-bus-protocol.h to /glibc-lab/sysroot-p6/usr/include/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/systemd/sd-bus-vtable.h to /glibc-lab/sysroot-p6/usr/include/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/systemd/sd-daemon.h to /glibc-lab/sysroot-p6/usr/include/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/systemd/sd-device.h to /glibc-lab/sysroot-p6/usr/include/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/systemd/sd-event.h to /glibc-lab/sysroot-p6/usr/include/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/systemd/sd-gpt.h to /glibc-lab/sysroot-p6/usr/include/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/systemd/sd-hwdb.h to /glibc-lab/sysroot-p6/usr/include/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/systemd/sd-id128.h to /glibc-lab/sysroot-p6/usr/include/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/systemd/sd-journal.h to /glibc-lab/sysroot-p6/usr/include/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/systemd/sd-login.h to /glibc-lab/sysroot-p6/usr/include/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/systemd/sd-messages.h to /glibc-lab/sysroot-p6/usr/include/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/systemd/sd-path.h to /glibc-lab/sysroot-p6/usr/include/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/systemd/_sd-common.h to /glibc-lab/sysroot-p6/usr/include/systemd
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system-shutdown
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system-sleep
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system-generators
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/user-generators
+Installing new directory /glibc-lab/sysroot-p6/etc/systemd/system
+Installing new directory /glibc-lab/sysroot-p6/etc/systemd/user
+Installing new directory /glibc-lab/sysroot-p6/etc/xdg/systemd
+Installing new directory /glibc-lab/sysroot-p6/usr/bin
+Installing new directory /glibc-lab/sysroot-p6/etc/udev/rules.d
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/binfmt.d
+Installing new directory /glibc-lab/sysroot-p6/etc/binfmt.d
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/credstore
+Installing new directory /glibc-lab/sysroot-p6/etc/credstore
+Installing new directory /glibc-lab/sysroot-p6/etc/credstore.encrypted
+Installing new directory /glibc-lab/sysroot-p6/usr/bin
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/environment.d
+Installing new directory /glibc-lab/sysroot-p6/var/log/journal
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/modules-load.d
+Installing new directory /glibc-lab/sysroot-p6/etc/modules-load.d
+Installing new directory /glibc-lab/sysroot-p6/usr/bin
+Installing new directory /glibc-lab/sysroot-p6/usr/bin
+Installing new directory /glibc-lab/sysroot-p6/usr/bin
+Installing new directory /glibc-lab/sysroot-p6/usr/bin
+Installing new directory /glibc-lab/sysroot-p6/usr/bin
+Installing new directory /glibc-lab/sysroot-p6/usr/bin
+Installing new directory /glibc-lab/sysroot-p6/etc/systemd/network
+Installing new directory /glibc-lab/sysroot-p6/etc/sysctl.d
+Installing new directory /glibc-lab/sysroot-p6/etc/tmpfiles.d
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/multi-user.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/initrd.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/multi-user.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sockets.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sockets.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sockets.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/timers.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sockets.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sockets.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/multi-user.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/graphical.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/rescue.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/sysinit.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/local-fs.target.wants/
+Installing new directory /glibc-lab/sysroot-p6/usr/share/dbus-1/services
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/runlevel1.target.wants
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/runlevel2.target.wants
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/runlevel3.target.wants
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/runlevel4.target.wants
+Installing new directory /glibc-lab/sysroot-p6/usr/lib/systemd/system/runlevel5.target.wants
+Installing new directory /glibc-lab/sysroot-p6/var/lib/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/core/org.freedesktop.systemd1.conf to /glibc-lab/sysroot-p6/usr/share/dbus-1/system.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/core/org.freedesktop.systemd1.service to /glibc-lab/sysroot-p6/usr/share/dbus-1/system-services
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/udev/udev.conf to /glibc-lab/sysroot-p6/etc/udev
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/udev/iocost/iocost.conf to /glibc-lab/sysroot-p6/etc/udev
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/journal/journald.conf to /glibc-lab/sysroot-p6/etc/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/network/org.freedesktop.network1.conf to /glibc-lab/sysroot-p6/usr/share/dbus-1/system.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/network/org.freedesktop.network1.service to /glibc-lab/sysroot-p6/usr/share/dbus-1/system-services
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/network/org.freedesktop.network1.policy to /glibc-lab/sysroot-p6/usr/share/polkit-1/actions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/network/networkd.conf to /glibc-lab/sysroot-p6/etc/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/src/sleep/sleep.conf to /glibc-lab/sysroot-p6/etc/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/README to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/60-autosuspend.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/60-block.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/60-cdrom_id.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/60-dmi-id.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/60-drm.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/60-evdev.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/60-fido-id.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/60-infiniband.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/60-input-id.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/60-persistent-alsa.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/60-persistent-input.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/60-persistent-storage-mtd.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/60-persistent-storage-tape.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/60-persistent-v4l.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/60-sensor.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/60-serial.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/70-camera.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/70-joystick.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/70-mouse.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/70-touchpad.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/75-net-description.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/75-probe_mtd.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/78-sound-card.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/80-net-setup-link.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/81-net-dhcp.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/90-iocost.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/80-drivers.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/rules.d/70-memory.rules to /glibc-lab/sysroot-p6/usr/lib/udev/rules.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/docs/var-log/README.logs to /glibc-lab/sysroot-p6/usr/share/doc/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/modprobe.d/README to /glibc-lab/sysroot-p6/usr/lib/modprobe.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/modprobe.d/systemd.conf to /glibc-lab/sysroot-p6/usr/lib/modprobe.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/network/80-6rd-tunnel.network to /glibc-lab/sysroot-p6/usr/lib/systemd/network
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/network/80-container-host0.network to /glibc-lab/sysroot-p6/usr/lib/systemd/network
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/network/80-container-vb.network to /glibc-lab/sysroot-p6/usr/lib/systemd/network
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/network/80-container-ve.network to /glibc-lab/sysroot-p6/usr/lib/systemd/network
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/network/80-container-vz.network to /glibc-lab/sysroot-p6/usr/lib/systemd/network
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/network/80-vm-vt.network to /glibc-lab/sysroot-p6/usr/lib/systemd/network
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/network/80-wifi-adhoc.network to /glibc-lab/sysroot-p6/usr/lib/systemd/network
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/network/80-auto-link-local.network.example to /glibc-lab/sysroot-p6/usr/lib/systemd/network
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/network/89-ethernet.network.example to /glibc-lab/sysroot-p6/usr/lib/systemd/network
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/network/80-wifi-ap.network.example to /glibc-lab/sysroot-p6/usr/lib/systemd/network
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/network/80-wifi-station.network.example to /glibc-lab/sysroot-p6/usr/lib/systemd/network
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/network/99-default.link to /glibc-lab/sysroot-p6/usr/lib/systemd/network
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/presets/90-systemd.preset to /glibc-lab/sysroot-p6/usr/lib/systemd/system-preset
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/presets/user/90-systemd.preset to /glibc-lab/sysroot-p6/usr/lib/systemd/user-preset
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/bash/busctl to /glibc-lab/sysroot-p6/usr/share/bash-completion/completions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/bash/journalctl to /glibc-lab/sysroot-p6/usr/share/bash-completion/completions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/bash/systemd-analyze to /glibc-lab/sysroot-p6/usr/share/bash-completion/completions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/bash/systemd-cat to /glibc-lab/sysroot-p6/usr/share/bash-completion/completions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/bash/systemd-cgls to /glibc-lab/sysroot-p6/usr/share/bash-completion/completions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/bash/systemd-cgtop to /glibc-lab/sysroot-p6/usr/share/bash-completion/completions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/bash/systemd-delta to /glibc-lab/sysroot-p6/usr/share/bash-completion/completions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/bash/systemd-detect-virt to /glibc-lab/sysroot-p6/usr/share/bash-completion/completions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/bash/systemd-id128 to /glibc-lab/sysroot-p6/usr/share/bash-completion/completions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/bash/systemd-nspawn to /glibc-lab/sysroot-p6/usr/share/bash-completion/completions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/bash/systemd-path to /glibc-lab/sysroot-p6/usr/share/bash-completion/completions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/bash/systemd-run to /glibc-lab/sysroot-p6/usr/share/bash-completion/completions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/bash/udevadm to /glibc-lab/sysroot-p6/usr/share/bash-completion/completions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/bash/bootctl to /glibc-lab/sysroot-p6/usr/share/bash-completion/completions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/bash/networkctl to /glibc-lab/sysroot-p6/usr/share/bash-completion/completions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/bash/systemd-dissect to /glibc-lab/sysroot-p6/usr/share/bash-completion/completions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/zsh/_busctl to /glibc-lab/sysroot-p6/usr/share/zsh/site-functions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/zsh/_journalctl to /glibc-lab/sysroot-p6/usr/share/zsh/site-functions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/zsh/_systemd-analyze to /glibc-lab/sysroot-p6/usr/share/zsh/site-functions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/zsh/_systemd-delta to /glibc-lab/sysroot-p6/usr/share/zsh/site-functions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/zsh/_systemd-nspawn to /glibc-lab/sysroot-p6/usr/share/zsh/site-functions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/zsh/_systemd to /glibc-lab/sysroot-p6/usr/share/zsh/site-functions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/zsh/_systemd-path to /glibc-lab/sysroot-p6/usr/share/zsh/site-functions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/zsh/_systemd-run to /glibc-lab/sysroot-p6/usr/share/zsh/site-functions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/zsh/_udevadm to /glibc-lab/sysroot-p6/usr/share/zsh/site-functions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/zsh/_sd_hosts_or_user_at_host to /glibc-lab/sysroot-p6/usr/share/zsh/site-functions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/zsh/_sd_outputmodes to /glibc-lab/sysroot-p6/usr/share/zsh/site-functions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/zsh/_sd_unit_files to /glibc-lab/sysroot-p6/usr/share/zsh/site-functions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/zsh/_sd_machines to /glibc-lab/sysroot-p6/usr/share/zsh/site-functions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/zsh/_bootctl to /glibc-lab/sysroot-p6/usr/share/zsh/site-functions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/zsh/_networkctl to /glibc-lab/sysroot-p6/usr/share/zsh/site-functions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/shell-completion/zsh/_systemd-tmpfiles to /glibc-lab/sysroot-p6/usr/share/zsh/site-functions
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/sysctl.d/README to /glibc-lab/sysroot-p6/usr/lib/sysctl.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/sysctl.d/50-default.conf to /glibc-lab/sysroot-p6/usr/lib/sysctl.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/sysctl.d/50-pid-max.conf to /glibc-lab/sysroot-p6/usr/lib/sysctl.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/sysusers.d/README to /glibc-lab/sysroot-p6/usr/lib/sysusers.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/tmpfiles.d/README to /glibc-lab/sysroot-p6/usr/lib/tmpfiles.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/tmpfiles.d/home.conf to /glibc-lab/sysroot-p6/usr/lib/tmpfiles.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/tmpfiles.d/journal-nocow.conf to /glibc-lab/sysroot-p6/usr/lib/tmpfiles.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/tmpfiles.d/systemd-network.conf to /glibc-lab/sysroot-p6/usr/lib/tmpfiles.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/tmpfiles.d/systemd-tmp.conf to /glibc-lab/sysroot-p6/usr/lib/tmpfiles.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/tmpfiles.d/tmp.conf to /glibc-lab/sysroot-p6/usr/lib/tmpfiles.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/tmpfiles.d/x11.conf to /glibc-lab/sysroot-p6/usr/lib/tmpfiles.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/tmpfiles.d/provision.conf to /glibc-lab/sysroot-p6/usr/lib/tmpfiles.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/tmpfiles.d/credstore.conf to /glibc-lab/sysroot-p6/usr/lib/tmpfiles.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/basic.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/blockdev@.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/bluetooth.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/boot-complete.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/dev-hugepages.mount to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/dev-mqueue.mount to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/emergency.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/exit.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/factory-reset.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/final.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/first-boot-complete.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/getty-pre.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/getty.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/graphical.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/halt.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/initrd-cleanup.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/initrd-fs.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/initrd-root-device.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/initrd-root-fs.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/initrd-switch-root.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/initrd-switch-root.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/initrd-udevadm-cleanup-db.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/initrd-usr-fs.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/initrd.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/kexec.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/ldconfig.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/local-fs-pre.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/local-fs.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/modprobe@.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/multi-user.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/network-online.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/network-pre.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/network.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/nss-lookup.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/nss-user-lookup.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/paths.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/poweroff.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/printer.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/proc-sys-fs-binfmt_misc.automount to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/proc-sys-fs-binfmt_misc.mount to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/reboot.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/remote-fs-pre.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/remote-fs.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/rescue.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/rpcbind.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/shutdown.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/sigpwr.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/sleep.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/slices.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/smartcard.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/sockets.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/soft-reboot.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/sound.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/suspend.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/swap.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/sys-fs-fuse-connections.mount to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/sys-kernel-config.mount to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/sys-kernel-debug.mount to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/sys-kernel-tracing.mount to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/sysinit.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/syslog.socket to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/system-update-cleanup.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/system-update-pre.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/system-update.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-ask-password-console.path to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-ask-password-console.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-ask-password-wall.path to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-ask-password-wall.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-exit.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-halt.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-initctl.socket to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-journal-catalog-update.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-journal-flush.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-journald-audit.socket to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-journald-dev-log.socket to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-journald-varlink@.socket to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-journald.socket to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-journald@.socket to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-kexec.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-machine-id-commit.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-networkd.socket to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-poweroff.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-reboot.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-soft-reboot.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-sysusers.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-tmpfiles-clean.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-tmpfiles-clean.timer to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-tmpfiles-setup-dev-early.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-tmpfiles-setup-dev.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-tmpfiles-setup.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-udev-settle.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-udev-trigger.service to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-udevd-control.socket to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/systemd-udevd-kernel.socket to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/time-set.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/time-sync.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/timers.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/tmp.mount to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/umount.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/usb-gadget.target to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user.slice to /glibc-lab/sysroot-p6/usr/lib/systemd/system
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user-.slice.d/10-defaults.conf to /glibc-lab/sysroot-p6/usr/lib/systemd/system/user-.slice.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user@.service.d/10-login-barrier.conf to /glibc-lab/sysroot-p6/usr/lib/systemd/system/user@.service.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user@0.service.d/10-login-barrier.conf to /glibc-lab/sysroot-p6/usr/lib/systemd/system/user@0.service.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user/app.slice to /glibc-lab/sysroot-p6/usr/lib/systemd/user
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user/background.slice to /glibc-lab/sysroot-p6/usr/lib/systemd/user
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user/basic.target to /glibc-lab/sysroot-p6/usr/lib/systemd/user
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user/bluetooth.target to /glibc-lab/sysroot-p6/usr/lib/systemd/user
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user/default.target to /glibc-lab/sysroot-p6/usr/lib/systemd/user
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user/exit.target to /glibc-lab/sysroot-p6/usr/lib/systemd/user
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user/graphical-session-pre.target to /glibc-lab/sysroot-p6/usr/lib/systemd/user
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user/graphical-session.target to /glibc-lab/sysroot-p6/usr/lib/systemd/user
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user/paths.target to /glibc-lab/sysroot-p6/usr/lib/systemd/user
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user/printer.target to /glibc-lab/sysroot-p6/usr/lib/systemd/user
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user/session.slice to /glibc-lab/sysroot-p6/usr/lib/systemd/user
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user/shutdown.target to /glibc-lab/sysroot-p6/usr/lib/systemd/user
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user/smartcard.target to /glibc-lab/sysroot-p6/usr/lib/systemd/user
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user/sockets.target to /glibc-lab/sysroot-p6/usr/lib/systemd/user
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user/sound.target to /glibc-lab/sysroot-p6/usr/lib/systemd/user
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user/systemd-exit.service to /glibc-lab/sysroot-p6/usr/lib/systemd/user
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user/systemd-tmpfiles-clean.service to /glibc-lab/sysroot-p6/usr/lib/systemd/user
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user/systemd-tmpfiles-clean.timer to /glibc-lab/sysroot-p6/usr/lib/systemd/user
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user/systemd-tmpfiles-setup.service to /glibc-lab/sysroot-p6/usr/lib/systemd/user
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user/timers.target to /glibc-lab/sysroot-p6/usr/lib/systemd/user
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/units/user/xdg-desktop-autostart.target to /glibc-lab/sysroot-p6/usr/lib/systemd/user
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/xorg/50-systemd-user.sh to /glibc-lab/sysroot-p6/etc/X11/xinit/xinitrc.d
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/LICENSE.GPL2 to /glibc-lab/sysroot-p6/usr/share/doc/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/LICENSE.LGPL2.1 to /glibc-lab/sysroot-p6/usr/share/doc/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/NEWS to /glibc-lab/sysroot-p6/usr/share/doc/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/README to /glibc-lab/sysroot-p6/usr/share/doc/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/docs/CODING_STYLE.md to /glibc-lab/sysroot-p6/usr/share/doc/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/docs/DISTRO_PORTING.md to /glibc-lab/sysroot-p6/usr/share/doc/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/docs/ENVIRONMENT.md to /glibc-lab/sysroot-p6/usr/share/doc/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/docs/HACKING.md to /glibc-lab/sysroot-p6/usr/share/doc/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/docs/TRANSIENT-SETTINGS.md to /glibc-lab/sysroot-p6/usr/share/doc/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/docs/TRANSLATORS.md to /glibc-lab/sysroot-p6/usr/share/doc/systemd
+Installing /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7/docs/UIDS-GIDS.md to /glibc-lab/sysroot-p6/usr/share/doc/systemd
+Running custom install script '/usr/bin/sh -c test -n "$DESTDIR" || /usr/bin/journalctl --update-catalog'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/etc/systemd/user" "${DESTDIR:-}/etc/xdg/systemd/user"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/systemd" "${DESTDIR:-}/usr/bin/init"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/bin/udevadm" "${DESTDIR:-}/usr/lib/systemd/systemd-udevd"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/bin/systemd-dissect" "${DESTDIR:-}/usr/bin/mount.ddi"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/etc/environment" "${DESTDIR:-}/usr/lib/environment.d/99-environment.conf"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system-generators/systemd-fstab-generator" "${DESTDIR:-}/usr/lib/systemd/systemd-sysroot-fstab-check"'
+Running custom install script '/usr/bin/sh -c setfacl -nm g:adm:rx,d:g:adm:rx $DESTDIR/var/log/journal || :'
+Running custom install script '/usr/bin/sh -c setfacl -nm g:wheel:rx,d:g:wheel:rx $DESTDIR/var/log/journal || :'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/bin/systemd-mount" "${DESTDIR:-}/usr/bin/systemd-umount"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/bin/systemctl" "${DESTDIR:-}/usr/bin/halt"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/bin/systemctl" "${DESTDIR:-}/usr/bin/poweroff"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/bin/systemctl" "${DESTDIR:-}/usr/bin/reboot"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/bin/systemctl" "${DESTDIR:-}/usr/bin/shutdown"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/bin/systemctl" "${DESTDIR:-}/usr/bin/runlevel"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/bin/systemctl" "${DESTDIR:-}/usr/bin/telinit"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/dev-hugepages.mount" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/dev-hugepages.mount"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/dev-mqueue.mount" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/dev-mqueue.mount"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/getty.target" "${DESTDIR:-}/usr/lib/systemd/system/multi-user.target.wants/getty.target"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/getty@.service" "${DESTDIR:-}/usr/lib/systemd/system/autovt@.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/graphical.target" "${DESTDIR:-}/usr/lib/systemd/system/default.target"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/graphical.target" "${DESTDIR:-}/usr/lib/systemd/system/runlevel5.target"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-battery-check.service" "${DESTDIR:-}/usr/lib/systemd/system/initrd.target.wants/systemd-battery-check.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/kmod-static-nodes.service" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/kmod-static-nodes.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/ldconfig.service" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/ldconfig.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/multi-user.target" "${DESTDIR:-}/usr/lib/systemd/system/runlevel2.target"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/multi-user.target" "${DESTDIR:-}/usr/lib/systemd/system/runlevel3.target"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/multi-user.target" "${DESTDIR:-}/usr/lib/systemd/system/runlevel4.target"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/poweroff.target" "${DESTDIR:-}/usr/lib/systemd/system/runlevel0.target"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/proc-sys-fs-binfmt_misc.automount" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/proc-sys-fs-binfmt_misc.automount"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/reboot.target" "${DESTDIR:-}/usr/lib/systemd/system/ctrl-alt-del.target"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/reboot.target" "${DESTDIR:-}/usr/lib/systemd/system/runlevel6.target"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/rescue.target" "${DESTDIR:-}/usr/lib/systemd/system/runlevel1.target"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/sys-fs-fuse-connections.mount" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/sys-fs-fuse-connections.mount"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/sys-kernel-config.mount" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/sys-kernel-config.mount"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/sys-kernel-debug.mount" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/sys-kernel-debug.mount"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/sys-kernel-tracing.mount" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/sys-kernel-tracing.mount"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-ask-password-console.path" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/systemd-ask-password-console.path"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-ask-password-wall.path" "${DESTDIR:-}/usr/lib/systemd/system/multi-user.target.wants/systemd-ask-password-wall.path"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-binfmt.service" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/systemd-binfmt.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-initctl.socket" "${DESTDIR:-}/usr/lib/systemd/system/sockets.target.wants/systemd-initctl.socket"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-journal-catalog-update.service" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/systemd-journal-catalog-update.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-journal-flush.service" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/systemd-journal-flush.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-journald-dev-log.socket" "${DESTDIR:-}/usr/lib/systemd/system/sockets.target.wants/systemd-journald-dev-log.socket"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-journald.service" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/systemd-journald.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-journald.socket" "${DESTDIR:-}/usr/lib/systemd/system/sockets.target.wants/systemd-journald.socket"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-machine-id-commit.service" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/systemd-machine-id-commit.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-modules-load.service" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/systemd-modules-load.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-random-seed.service" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/systemd-random-seed.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-sysctl.service" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/systemd-sysctl.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-sysusers.service" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/systemd-sysusers.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-tmpfiles-clean.timer" "${DESTDIR:-}/usr/lib/systemd/system/timers.target.wants/systemd-tmpfiles-clean.timer"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-tmpfiles-setup-dev-early.service" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/systemd-tmpfiles-setup-dev-early.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-tmpfiles-setup-dev.service" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/systemd-tmpfiles-setup-dev.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-tmpfiles-setup.service" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/systemd-tmpfiles-setup.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-udev-trigger.service" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/systemd-udev-trigger.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-udevd-control.socket" "${DESTDIR:-}/usr/lib/systemd/system/sockets.target.wants/systemd-udevd-control.socket"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-udevd-kernel.socket" "${DESTDIR:-}/usr/lib/systemd/system/sockets.target.wants/systemd-udevd-kernel.socket"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-udevd.service" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/systemd-udevd.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-update-done.service" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/systemd-update-done.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-update-utmp-runlevel.service" "${DESTDIR:-}/usr/lib/systemd/system/multi-user.target.wants/systemd-update-utmp-runlevel.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-update-utmp-runlevel.service" "${DESTDIR:-}/usr/lib/systemd/system/graphical.target.wants/systemd-update-utmp-runlevel.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-update-utmp-runlevel.service" "${DESTDIR:-}/usr/lib/systemd/system/rescue.target.wants/systemd-update-utmp-runlevel.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/systemd-update-utmp.service" "${DESTDIR:-}/usr/lib/systemd/system/sysinit.target.wants/systemd-update-utmp.service"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/lib/systemd/system/tmp.mount" "${DESTDIR:-}/usr/lib/systemd/system/local-fs.target.wants/tmp.mount"'
+Running custom install script '/usr/bin/sh -c /usr/bin/ln -frsT -- "${DESTDIR:-}/usr/share/dbus-1/system-services/org.freedesktop.systemd1.service" "${DESTDIR:-}/usr/share/dbus-1/services/org.freedesktop.systemd1.service"'

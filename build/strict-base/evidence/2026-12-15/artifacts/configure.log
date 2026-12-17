@@ -1,0 +1,472 @@
+checking for x86_64-unknown-linux-gnu-gcc... x86_64-unknown-linux-gnu-gcc
+checking whether the C compiler works... yes
+checking for C compiler default output file name... a.out
+checking for suffix of executables... 
+checking whether we are cross compiling... yes
+checking for suffix of object files... o
+checking whether the compiler supports GNU C... yes
+checking whether x86_64-unknown-linux-gnu-gcc accepts -g... yes
+checking for x86_64-unknown-linux-gnu-gcc option to enable C11 features... none needed
+checking whether x86_64-unknown-linux-gnu-gcc understands -c and -o together... yes
+checking for stdio.h... yes
+checking for stdlib.h... yes
+checking for string.h... yes
+checking for inttypes.h... yes
+checking for stdint.h... yes
+checking for strings.h... yes
+checking for sys/stat.h... yes
+checking for sys/types.h... yes
+checking for unistd.h... yes
+checking for wchar.h... yes
+checking for minix/config.h... no
+checking whether it is safe to define __EXTENSIONS__... yes
+checking whether _XOPEN_SOURCE should be defined... no
+checking for a BSD-compatible install... /usr/bin/install -c
+checking whether build environment is sane... yes
+checking for x86_64-unknown-linux-gnu-strip... x86_64-unknown-linux-gnu-strip
+checking for a race-free mkdir -p... /usr/bin/mkdir -p
+checking for gawk... gawk
+checking whether make sets $(MAKE)... yes
+checking whether make supports the include directive... yes (GNU style)
+checking whether make supports nested variables... yes
+checking how to create a pax tar archive... gnutar
+checking dependency style of x86_64-unknown-linux-gnu-gcc... gcc3
+checking whether make supports nested variables... (cached) yes
+checking for x86_64-unknown-linux-gnu-ar... x86_64-unknown-linux-gnu-ar
+checking the archiver (x86_64-unknown-linux-gnu-ar) interface... ar
+configure: Default --exec-prefix detected.
+configure: Default --prefix detected.
+configure:   --runstatedir defaults to /run
+checking for x86_64-unknown-linux-gnu-gcc... (cached) x86_64-unknown-linux-gnu-gcc
+checking whether the compiler supports GNU C... (cached) yes
+checking whether x86_64-unknown-linux-gnu-gcc accepts -g... (cached) yes
+checking for x86_64-unknown-linux-gnu-gcc option to enable C11 features... (cached) none needed
+checking whether x86_64-unknown-linux-gnu-gcc understands -c and -o together... (cached) yes
+checking for bison... bison -y
+checking build system type... i686-unknown-linux-musl
+checking host system type... x86_64-unknown-linux-gnu
+checking for an ANSI C-conforming const... yes
+checking for working volatile... yes
+checking whether byte ordering is bigendian... no
+checking how to run the C preprocessor... x86_64-unknown-linux-gnu-gcc -E
+checking whether compiler handles -fno-common... yes
+checking whether compiler handles -Wall... yes
+checking whether compiler handles -Wextra... yes
+checking whether compiler handles -Waddress-of-packed-member... yes
+checking whether compiler handles -Wdiscarded-qualifiers... yes
+checking whether compiler handles -Wembedded-directive... no
+checking whether compiler handles -Wextra-semi... no
+checking whether compiler handles -Wformat-security... no
+checking whether compiler handles -Wimplicit-function-declaration... yes
+checking whether compiler handles -Wmissing-declarations... yes
+checking whether compiler handles -Wmissing-parameter-type... yes
+checking whether compiler handles -Wmissing-prototypes... yes
+checking whether compiler handles -Wnested-externs... yes
+checking whether compiler handles -Wno-missing-field-initializers... yes
+checking whether compiler handles -Wpointer-arith... yes
+checking whether compiler handles -Wredundant-decls... yes
+checking whether compiler handles -Wsign-compare... yes
+checking whether compiler handles -Wstrict-prototypes... yes
+checking whether compiler handles -Wtype-limits... yes
+checking whether compiler handles -Wuninitialized... yes
+checking whether compiler handles -Wunused-but-set-parameter... yes
+checking whether compiler handles -Wunused-but-set-variable... yes
+checking whether compiler handles -Wunused-parameter... yes
+checking whether compiler handles -Wunused-result... yes
+checking whether compiler handles -Wunused-variable... yes
+checking whether compiler handles -Werror=sequence-point... yes
+checking whether compiler handles -Wno-clobbered... yes
+checking whether compiler handles -Wno-cast-function-type... yes
+checking whether compiler handles -Wno-unused-parameter... yes
+checking for x86_64-unknown-linux-gnu-g++... x86_64-unknown-linux-gnu-g++
+checking whether the compiler supports GNU C++... yes
+checking whether x86_64-unknown-linux-gnu-g++ accepts -g... yes
+checking for x86_64-unknown-linux-gnu-g++ option to enable C++11 features... none needed
+checking dependency style of x86_64-unknown-linux-gnu-g++... gcc3
+checking how to print strings... printf
+checking for a sed that does not truncate output... /usr/bin/sed
+checking for grep that handles long lines and -e... /usr/bin/grep
+checking for egrep... /usr/bin/grep -E
+checking for fgrep... /usr/bin/grep -F
+checking for ld used by x86_64-unknown-linux-gnu-gcc... /glibc-lab/cross2/bin/ld
+checking if the linker (/glibc-lab/cross2/bin/ld) is GNU ld... yes
+checking for BSD- or MS-compatible name lister (nm)... /glibc-lab/cross2/bin/x86_64-unknown-linux-gnu-nm -B
+checking the name lister (/glibc-lab/cross2/bin/x86_64-unknown-linux-gnu-nm -B) interface... BSD nm
+checking whether ln -s works... yes
+checking the maximum length of command line arguments... 1572864
+checking how to convert i686-unknown-linux-musl file names to x86_64-unknown-linux-gnu format... func_convert_file_noop
+checking how to convert i686-unknown-linux-musl file names to toolchain format... func_convert_file_noop
+checking for /glibc-lab/cross2/bin/ld option to reload object files... -r
+checking for x86_64-unknown-linux-gnu-file... no
+checking for file... file
+configure: WARNING: using cross tools not prefixed with host triplet
+checking for x86_64-unknown-linux-gnu-objdump... x86_64-unknown-linux-gnu-objdump
+checking how to recognize dependent libraries... pass_all
+checking for x86_64-unknown-linux-gnu-dlltool... no
+checking for dlltool... no
+checking how to associate runtime and link libraries... printf %s\n
+checking for x86_64-unknown-linux-gnu-ar... (cached) x86_64-unknown-linux-gnu-ar
+checking for archiver @FILE support... @
+checking for x86_64-unknown-linux-gnu-strip... (cached) x86_64-unknown-linux-gnu-strip
+checking for x86_64-unknown-linux-gnu-ranlib... x86_64-unknown-linux-gnu-ranlib
+checking command to parse /glibc-lab/cross2/bin/x86_64-unknown-linux-gnu-nm -B output from x86_64-unknown-linux-gnu-gcc object... ok
+checking for sysroot... no
+checking for a working dd... /usr/bin/dd
+checking how to truncate binary pipes... /usr/bin/dd bs=4096 count=1
+checking for x86_64-unknown-linux-gnu-mt... no
+checking for mt... mt
+checking if mt is a manifest tool... no
+checking for dlfcn.h... yes
+checking for objdir... .libs
+checking if x86_64-unknown-linux-gnu-gcc supports -fno-rtti -fno-exceptions... no
+checking for x86_64-unknown-linux-gnu-gcc option to produce PIC... -fPIC -DPIC
+checking if x86_64-unknown-linux-gnu-gcc PIC flag -fPIC -DPIC works... yes
+checking if x86_64-unknown-linux-gnu-gcc static flag -static works... yes
+checking if x86_64-unknown-linux-gnu-gcc supports -c -o file.o... yes
+checking if x86_64-unknown-linux-gnu-gcc supports -c -o file.o... (cached) yes
+checking whether the x86_64-unknown-linux-gnu-gcc linker (/glibc-lab/cross2/bin/ld -m elf_x86_64) supports shared libraries... yes
+checking whether -lc should be explicitly linked in... no
+checking dynamic linker characteristics... GNU/Linux ld.so
+checking how to hardcode library paths into programs... immediate
+checking whether stripping libraries is possible... yes
+checking if libtool supports shared libraries... yes
+checking whether to build shared libraries... yes
+checking whether to build static libraries... yes
+checking how to run the C++ preprocessor... x86_64-unknown-linux-gnu-g++ -E
+checking for ld used by x86_64-unknown-linux-gnu-g++... /glibc-lab/cross2/bin/ld -m elf_x86_64
+checking if the linker (/glibc-lab/cross2/bin/ld -m elf_x86_64) is GNU ld... yes
+checking whether the x86_64-unknown-linux-gnu-g++ linker (/glibc-lab/cross2/bin/ld -m elf_x86_64) supports shared libraries... yes
+checking for x86_64-unknown-linux-gnu-g++ option to produce PIC... -fPIC -DPIC
+checking if x86_64-unknown-linux-gnu-g++ PIC flag -fPIC -DPIC works... yes
+checking if x86_64-unknown-linux-gnu-g++ static flag -static works... yes
+checking if x86_64-unknown-linux-gnu-g++ supports -c -o file.o... yes
+checking if x86_64-unknown-linux-gnu-g++ supports -c -o file.o... (cached) yes
+checking whether the x86_64-unknown-linux-gnu-g++ linker (/glibc-lab/cross2/bin/ld -m elf_x86_64) supports shared libraries... yes
+checking dynamic linker characteristics... (cached) GNU/Linux ld.so
+checking how to hardcode library paths into programs... immediate
+checking linker version script flag... --version-script
+checking if version scripts can use complex wildcards... yes
+checking for x86_64-unknown-linux-gnu-pkg-config... no
+checking for pkg-config... /usr/bin/pkg-config
+checking pkg-config is at least version 0.9.0... yes
+checking whether to build gtk-doc documentation... no
+checking for gtkdoc-check... no
+checking for xsltproc... no
+checking for special C compiler options needed for large files... no
+checking for _FILE_OFFSET_BITS value needed for large files... no
+checking whether to enable assertions... yes
+checking whether struct tm is in sys/time.h or time.h... time.h
+checking for x86_64-unknown-linux-gnu-gcc options needed to detect all undeclared functions... none needed
+checking for struct tm.tm_zone... yes
+checking whether NLS is requested... no
+checking for msgfmt... no
+checking for gmsgfmt... :
+checking for xgettext... no
+checking for msgmerge... no
+checking for ld used by x86_64-unknown-linux-gnu-gcc... /glibc-lab/cross2/bin/ld -m elf_x86_64
+checking if the linker (/glibc-lab/cross2/bin/ld -m elf_x86_64) is GNU ld... yes
+checking for shared library run path origin... done
+checking for CFPreferencesCopyAppValue... no
+checking for CFLocaleCopyCurrent... no
+checking whether to use NLS... no
+checking for linux/compiler.h... no
+checking for linux/blkpg.h... yes
+checking for linux/major.h... yes
+checking for asm/io.h... no
+checking for byteswap.h... yes
+checking for endian.h... yes
+checking for err.h... yes
+checking for errno.h... yes
+checking for fcntl.h... yes
+checking for getopt.h... yes
+checking for inttypes.h... (cached) yes
+checking for lastlog.h... yes
+checking for libutil.h... no
+checking for linux/blkzoned.h... yes
+checking for linux/btrfs.h... yes
+checking for linux/capability.h... yes
+checking for linux/cdrom.h... yes
+checking for linux/falloc.h... yes
+checking for linux/fd.h... yes
+checking for linux/fiemap.h... yes
+checking for linux/kcmp.h... yes
+checking for linux/net_namespace.h... yes
+checking for linux/nsfs.h... yes
+checking for linux/raw.h... no
+checking for linux/securebits.h... yes
+checking for linux/tiocl.h... yes
+checking for linux/version.h... yes
+checking for linux/watchdog.h... yes
+checking for linux/if_alg.h... yes
+checking for locale.h... yes
+checking for mntent.h... yes
+checking for net/if_dl.h... no
+checking for net/if.h... yes
+checking for netinet/in.h... yes
+checking for paths.h... yes
+checking for pty.h... yes
+checking for security/pam_appl.h... no
+checking for shadow.h... yes
+checking for stdint.h... (cached) yes
+checking for stdio_ext.h... yes
+checking for stdlib.h... (cached) yes
+checking for sys/disk.h... no
+checking for sys/disklabel.h... no
+checking for sys/endian.h... no
+checking for sys/file.h... yes
+checking for sys/ioccom.h... no
+checking for sys/ioctl.h... yes
+checking for sys/io.h... yes
+checking for sys/mkdev.h... no
+checking for sys/mount.h... yes
+checking for sys/param.h... yes
+checking for sys/prctl.h... yes
+checking for sys/resource.h... yes
+checking for sys/sendfile.h... yes
+checking for sys/signalfd.h... yes
+checking for sys/socket.h... yes
+checking for sys/sockio.h... no
+checking for sys/stat.h... (cached) yes
+checking for sys/swap.h... yes
+checking for sys/syscall.h... yes
+checking for sys/sysmacros.h... yes
+checking for sys/time.h... yes
+checking for sys/timex.h... yes
+checking for sys/ttydefaults.h... yes
+checking for sys/types.h... (cached) yes
+checking for sys/ucred.h... no
+checking for sys/un.h... yes
+checking for sys/xattr.h... yes
+checking for unistd.h... (cached) yes
+checking for utmp.h... yes
+checking for utmpx.h... yes
+checking for linux/fs.h... yes
+checking for linux/gsmmux.h... yes
+checking for security/pam_misc.h... no
+checking whether BLK_ZONE_REP_CAPACITY is declared... yes
+checking for security/openpam.h... no
+checking for langinfo.h... yes
+checking whether langinfo.h defines ALTMON_x constants... yes
+checking whether langinfo.h defines _NL_ABALTMON_x constants... yes
+checking for struct termios.c_line... yes
+checking for struct stat.st_mtim.tv_nsec... yes
+checking whether _NL_TIME_WEEK_1STDAY is declared... yes
+checking whether environ is declared... yes
+checking whether strsignal is declared... yes
+checking whether TIOCGLCKTRMIOS is declared... yes
+checking whether SOCK_CLOEXEC is declared... yes
+checking whether SOCK_NONBLOCK is declared... yes
+checking whether SO_PASSCRED is declared... yes
+checking for clearenv... yes
+checking for close_range... yes
+checking for eaccess... yes
+checking for err... yes
+checking for errx... yes
+checking for explicit_bzero... yes
+checking for __fpending... yes
+checking for __fpurge... yes
+checking for fpurge... no
+checking for fsync... yes
+checking for getdomainname... yes
+checking for getdtablesize... yes
+checking for getexecname... no
+checking for getmntinfo... no
+checking for getrandom... yes
+checking for getrlimit... yes
+checking for getsgnam... yes
+checking for getttynam... yes
+checking for inotify_init... yes
+checking for jrand48... yes
+checking for lchown... yes
+checking for lgetxattr... yes
+checking for llistxattr... yes
+checking for llseek... no
+checking for newlocale... yes
+checking for mempcpy... yes
+checking for mkostemp... yes
+checking for nanosleep... yes
+checking for ntp_gettime... yes
+checking for personality... yes
+checking for pidfd_open... (cached) no
+checking for pidfd_send_signal... (cached) no
+checking for posix_fadvise... yes
+checking for prctl... yes
+checking for qsort_r... yes
+checking for rpmatch... yes
+checking for scandirat... yes
+checking for sched_setattr... no
+checking for sched_setscheduler... yes
+checking for __secure_getenv... no
+checking for secure_getenv... yes
+checking for sendfile... yes
+checking for setprogname... no
+checking for setresgid... yes
+checking for setresuid... yes
+checking for sigqueue... yes
+checking for srandom... yes
+checking for strnchr... no
+checking for strndup... yes
+checking for strnlen... yes
+checking for strtod_l... yes
+checking for sysconf... yes
+checking for sysinfo... yes
+checking for timegm... yes
+checking for usleep... yes
+checking for uselocale... yes
+checking for utimensat... yes
+checking for vwarnx... yes
+checking for warn... yes
+checking for warnx... yes
+checking for _LARGEFILE_SOURCE value needed for large files... no
+checking for futimens... yes
+checking for getusershell... yes
+checking for inotify_init1... yes
+checking for ioperm... yes
+checking for iopl... yes
+checking for openat... yes
+checking for fstatat... yes
+checking for unlinkat... yes
+checking for open_memstream... yes
+checking for reboot... yes
+checking for updwtmpx... yes
+checking for updwtmpx... (cached) yes
+checking for syscall setns... SYS_setns
+checking for syscall pidfd_open... SYS_pidfd_open
+checking for syscall pidfd_send_signal... SYS_pidfd_send_signal
+checking for syscall close_range... SYS_close_range
+checking for isnan... yes
+checking for clock_gettime... yes
+checking for timer_create... yes
+checking for rtas_get_sysparm in -lrtas... no
+checking for struct sockaddr.sa_len... no
+checking for library containing socket... none required
+checking for dirfd... yes
+checking whether program_invocation_short_name is defined... yes
+checking whether __progname is defined... yes
+configure: re-use already generated man-pages.
+checking whether the target supports thread-local storage... yes
+checking for openpty in -lutil... yes
+checking for union semun... no
+checking for loff_t... yes
+checking wchar_t support... yes
+checking for cpu_set_t... yes
+checking for sighandler_t... yes
+checking whether CPU_ALLOC is declared... yes
+checking for crypt.h... yes
+checking for udev_new in -ludev... no
+checking for x86_64-unknown-linux-gnu-ncursesw6-config... no
+checking for ncursesw6-config... ncursesw6-config
+checking for ncursesw/ncurses.h... no
+checking for ncursesw/term.h... no
+checking for ncurses.h... no
+checking for term.h... no
+checking for readline in -lreadline... no
+configure: WARNING: ncursesw, ncurses or slang library not found; not building cfdisk
+checking for syscall fallocate... SYS_fallocate
+checking for valid fallocate() function... yes
+checking for valid posix_fallocate() function... yes
+checking for syscall unshare... SYS_unshare
+checking for valid unshare() function... yes
+checking for valid setns() function... yes
+checking for capng_apply in -lcap-ng... no
+configure: WARNING: libcap-ng library not found; not building setpriv
+checking for crc32 in -lz... no
+checking for magic_open in -lmagic... no
+configure: WARNING: z library not found; not building cramfs
+checking for syscall swapon... SYS_swapon
+checking for syscall swapoff... SYS_swapoff
+checking for swapon... yes
+checking for swapoff... yes
+checking for syscall prlimit64... SYS_prlimit64
+checking for valid prlimit() function... yes
+checking for syscall pivot_root... SYS_pivot_root
+configure: WARNING: ncursesw, ncurses or slang library not found; not building irqtop
+configure: WARNING: raw.h header file not found; not building raw
+checking for LIBUSER... no
+configure: WARNING: PAM header file not found; not building chfn_chsh
+configure: WARNING: PAM header file not found; not building login
+configure: WARNING: PAM header file not found; not building su
+configure: WARNING: PAM header file not found; not building runuser
+configure: WARNING: ncursesw or ncurses libraries not found; not building ul
+configure: WARNING: ncursesw or ncurses libraries not found; not building more
+configure: WARNING: ncursesw or ncurses library not found; not building setterm
+checking for syscall ioprio_set... SYS_ioprio_set
+checking for syscall ioprio_get... SYS_ioprio_get
+checking for syscall sched_getaffinity... SYS_sched_getaffinity
+checking for syscall sched_setattr... SYS_sched_setattr
+checking for syscall sched_setattr... (cached) SYS_sched_setattr
+checking for ECONF... no
+checking that generated files are newer than configure... done
+configure: creating ./config.status
+config.status: creating Makefile
+config.status: creating libblkid/docs/Makefile
+config.status: creating libblkid/docs/version.xml
+config.status: creating libblkid/src/blkid.h
+config.status: creating libfdisk/docs/Makefile
+config.status: creating libfdisk/docs/version.xml
+config.status: creating libfdisk/src/libfdisk.h
+config.status: creating libmount/docs/Makefile
+config.status: creating libmount/docs/version.xml
+config.status: creating libmount/src/libmount.h
+config.status: creating libsmartcols/docs/Makefile
+config.status: creating libsmartcols/docs/version.xml
+config.status: creating libsmartcols/src/libsmartcols.h
+config.status: creating po/Makefile.in
+config.status: creating po-man/Makefile
+config.status: creating config.h
+config.status: executing depfiles commands
+config.status: executing libtool commands
+config.status: executing po-directories commands
+config.status: creating po/POTFILES
+config.status: setting ALL_LINGUAS in configure.in is obsolete
+config.status: creating po/Makefile
+
+        util-linux  2.38.1
+
+        prefix:                    /usr
+        exec prefix:               ${prefix}
+
+        bindir:                    /usr/bin
+        sbindir:                   /usr/sbin
+        libdir:                    /usr/lib
+        usrbin_execdir:            ${exec_prefix}/bin
+        usrsbin_execdir:           ${exec_prefix}/sbin
+        usrlib_execdir:            /usr/lib
+
+        localstatedir:             /var
+        runstatedir:               /run
+        includedir:                ${prefix}/include
+        sysconfdir:                /etc
+        sysconfstaticdir:          ${prefix}/lib
+
+        vendordir:                 
+
+        Python:                    
+        Python version:            
+        Python libs:               
+
+        Bash completions:          ${datarootdir}/bash-completion/completions
+        Systemd support:           no
+        Systemd unitdir:           no
+        libeconf support:          no
+        Btrfs support:             yes
+        Wide-char support:         yes
+        libcryptsetup support:     
+
+        Manual pages:              no
+        Manual pages translated:   no
+
+        compiler:                  x86_64-unknown-linux-gnu-gcc / x86_64-unknown-linux-gnu-g++
+        suid cflags:               
+        ldflags:                   --sysroot=/glibc-lab/sysroot3
+        suid ldflags:              
+        ASAN enabled:              no
+
+        cflags:                    -O2 --sysroot=/glibc-lab/sysroot3 -I/glibc-lab/sysroot3/usr/include -ffile-prefix-map=/glibc-lab=/aos-strict
+
+        warnings:
+
+ -fno-common -Wall -Wextra -Waddress-of-packed-member -Wdiscarded-qualifiers -Wimplicit-function-declaration -Wmissing-declarations -Wmissing-parameter-type -Wmissing-prototypes -Wnested-externs -Wno-missing-field-initializers -Wpointer-arith -Wredundant-decls -Wsign-compare -Wstrict-prototypes -Wtype-limits -Wuninitialized -Wunused-but-set-parameter -Wunused-but-set-variable -Wunused-parameter -Wunused-result -Wunused-variable -Werror=sequence-point
+
+ Type 'make' or 'make <utilname>' to compile.
+

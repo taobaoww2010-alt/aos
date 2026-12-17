@@ -1,0 +1,90 @@
+# Embedded path strings that are NOT referenced by any dynamic tag.
+# meson relinks at install time; the superseded build-tree RPATH remains
+# as an unused .dynstr entry.  glibc ldconfig/sln additionally carry P1
+# libgcc compile paths.  None of these affect the loader: RPATH/RUNPATH,
+# NEEDED and PT_INTERP are asserted separately above.
+elf_files_checked=399
+unused_embedded_path_count=82
+
+unused-embedded-path: usr/bin/bootctl
+unused-embedded-path: usr/bin/busctl
+unused-embedded-path: usr/bin/journalctl
+unused-embedded-path: usr/bin/systemctl
+unused-embedded-path: usr/bin/systemd-ac-power
+unused-embedded-path: usr/bin/systemd-analyze
+unused-embedded-path: usr/bin/systemd-ask-password
+unused-embedded-path: usr/bin/systemd-cat
+unused-embedded-path: usr/bin/systemd-cgls
+unused-embedded-path: usr/bin/systemd-cgtop
+unused-embedded-path: usr/bin/systemd-creds
+unused-embedded-path: usr/bin/systemd-delta
+unused-embedded-path: usr/bin/systemd-detect-virt
+unused-embedded-path: usr/bin/systemd-dissect
+unused-embedded-path: usr/bin/systemd-escape
+unused-embedded-path: usr/bin/systemd-id128
+unused-embedded-path: usr/bin/systemd-machine-id-setup
+unused-embedded-path: usr/bin/systemd-mount
+unused-embedded-path: usr/bin/systemd-notify
+unused-embedded-path: usr/bin/systemd-nspawn
+unused-embedded-path: usr/bin/systemd-path
+unused-embedded-path: usr/bin/systemd-run
+unused-embedded-path: usr/bin/systemd-socket-activate
+unused-embedded-path: usr/bin/systemd-stdio-bridge
+unused-embedded-path: usr/bin/systemd-sysusers
+unused-embedded-path: usr/bin/systemd-tmpfiles
+unused-embedded-path: usr/bin/systemd-tty-ask-password-agent
+unused-embedded-path: usr/bin/udevadm
+unused-embedded-path: usr/bin/varlinkctl
+unused-embedded-path: usr/lib/libc.so.6
+unused-embedded-path: usr/lib/libcrypt.so.2.0.0
+unused-embedded-path: usr/lib/libm.so.6
+unused-embedded-path: usr/lib/libsystemd.so.0.38.0
+unused-embedded-path: usr/lib/libudev.so.1.7.8
+unused-embedded-path: usr/lib/systemd/libsystemd-core-255.so
+unused-embedded-path: usr/lib/systemd/libsystemd-shared-255.so
+unused-embedded-path: usr/lib/systemd/system-generators/systemd-debug-generator
+unused-embedded-path: usr/lib/systemd/system-generators/systemd-fstab-generator
+unused-embedded-path: usr/lib/systemd/system-generators/systemd-getty-generator
+unused-embedded-path: usr/lib/systemd/system-generators/systemd-gpt-auto-generator
+unused-embedded-path: usr/lib/systemd/system-generators/systemd-rc-local-generator
+unused-embedded-path: usr/lib/systemd/system-generators/systemd-run-generator
+unused-embedded-path: usr/lib/systemd/system-generators/systemd-system-update-generator
+unused-embedded-path: usr/lib/systemd/system-generators/systemd-sysv-generator
+unused-embedded-path: usr/lib/systemd/systemd
+unused-embedded-path: usr/lib/systemd/systemd-battery-check
+unused-embedded-path: usr/lib/systemd/systemd-binfmt
+unused-embedded-path: usr/lib/systemd/systemd-boot-check-no-failures
+unused-embedded-path: usr/lib/systemd/systemd-cgroups-agent
+unused-embedded-path: usr/lib/systemd/systemd-executor
+unused-embedded-path: usr/lib/systemd/systemd-fsck
+unused-embedded-path: usr/lib/systemd/systemd-growfs
+unused-embedded-path: usr/lib/systemd/systemd-initctl
+unused-embedded-path: usr/lib/systemd/systemd-journald
+unused-embedded-path: usr/lib/systemd/systemd-makefs
+unused-embedded-path: usr/lib/systemd/systemd-modules-load
+unused-embedded-path: usr/lib/systemd/systemd-network-generator
+unused-embedded-path: usr/lib/systemd/systemd-quotacheck
+unused-embedded-path: usr/lib/systemd/systemd-random-seed
+unused-embedded-path: usr/lib/systemd/systemd-remount-fs
+unused-embedded-path: usr/lib/systemd/systemd-reply-password
+unused-embedded-path: usr/lib/systemd/systemd-shutdown
+unused-embedded-path: usr/lib/systemd/systemd-sleep
+unused-embedded-path: usr/lib/systemd/systemd-socket-proxyd
+unused-embedded-path: usr/lib/systemd/systemd-sulogin-shell
+unused-embedded-path: usr/lib/systemd/systemd-sysctl
+unused-embedded-path: usr/lib/systemd/systemd-update-done
+unused-embedded-path: usr/lib/systemd/systemd-update-utmp
+unused-embedded-path: usr/lib/systemd/systemd-volatile-root
+unused-embedded-path: usr/lib/systemd/systemd-xdg-autostart-condition
+unused-embedded-path: usr/lib/systemd/user-environment-generators/30-systemd-environment-d-generator
+unused-embedded-path: usr/lib/systemd/user-generators/systemd-xdg-autostart-generator
+unused-embedded-path: usr/lib/udev/ata_id
+unused-embedded-path: usr/lib/udev/cdrom_id
+unused-embedded-path: usr/lib/udev/dmi_memory_id
+unused-embedded-path: usr/lib/udev/fido_id
+unused-embedded-path: usr/lib/udev/iocost
+unused-embedded-path: usr/lib/udev/mtd_probe
+unused-embedded-path: usr/lib/udev/scsi_id
+unused-embedded-path: usr/lib/udev/v4l_id
+unused-embedded-path: usr/sbin/ldconfig
+unused-embedded-path: usr/sbin/sln

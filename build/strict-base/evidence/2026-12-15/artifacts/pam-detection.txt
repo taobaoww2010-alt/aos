@@ -1,0 +1,8 @@
+# util-linux has no --without-pam switch; it keys PAM support off headers.
+have_security_pam_appl_h=
+have_security_pam_misc_h=
+have_security_openpam_h=
+# BUILD_LOGIN / BUILD_AGETTY / BUILD_MOUNT / BUILD_FSCK / BUILD_SWAPON
+# login is provided by the statically linked BusyBox 1.36.1 shadow-path applet.
+login_provider=busybox-1.36.1-applet:/usr/bin/login
+util_linux_login_build=no (BUILD_LOGIN_TRUE is commented out without PAM headers)

@@ -1,0 +1,2 @@
+run 1: PASS (systemd PID1, cgroup2, identity, interactive, graceful poweroff)
+AOS_SYSTEMD_SMOKE_RESULT=PASS runs=1

@@ -1,0 +1,15 @@
+[Unit]
+# AOS strict base target (P5 "地基归一").
+#
+# This is NOT the boot default any more.  /etc/systemd/system/default.target
+# points at the real multi-user.target, so the boot goes through the genuine
+# sysinit.target -> basic.target -> multi-user.target chain.  aos.target exists
+# as an explicit, isolatable "AOS base is up" marker for later milestones
+# (P6/P7) that want to `systemctl isolate aos.target` without inventing a
+# parallel dependency tree.
+Description=AOS strict base (multi-user agent host)
+Documentation=file:/etc/os-release
+Requires=multi-user.target
+After=multi-user.target
+Wants=aos-console.service
+AllowIsolate=yes

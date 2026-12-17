@@ -1,0 +1,15 @@
+[Unit]
+Description=AOS WPA supplicant on %i
+Documentation=https://w1.fi/wpa_supplicant/
+After=network.target
+Before=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/bin/wpa_supplicant -D nl80211 -i %i -c /etc/wpa_supplicant/wpa_supplicant.conf
+Restart=on-failure
+RestartSec=1s
+
+[Install]
+WantedBy=multi-user.target

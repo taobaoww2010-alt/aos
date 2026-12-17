@@ -1,0 +1,50 @@
+===== BEFORE =====
+==STATE
+ADMIN_STATE=configured
+OPER_STATE=routable
+CARRIER_STATE=carrier
+ADDRESS_STATE=routable
+IPV4_ADDRESS_STATE=routable
+ONLINE_STATE=online
+==STAT
+size=500 mtime=2026-12-16 02:43:50.397140279 +0000
+===== OFF[0] =====
+==STATE
+ADMIN_STATE=configured
+OPER_STATE=no-carrier
+CARRIER_STATE=no-carrier
+ADDRESS_STATE=degraded
+IPV4_ADDRESS_STATE=off
+ONLINE_STATE=offline
+==STAT
+size=454 mtime=2026-12-16 02:43:57.264140355 +0000
+===== OFF[1] =====
+==STATE
+ADMIN_STATE=configured
+OPER_STATE=no-carrier
+CARRIER_STATE=no-carrier
+ADDRESS_STATE=degraded
+IPV4_ADDRESS_STATE=off
+ONLINE_STATE=offline
+==STAT
+size=454 mtime=2026-12-16 02:43:57.264140355 +0000
+===== OFF[2] =====
+==STATE
+ADMIN_STATE=configured
+OPER_STATE=no-carrier
+CARRIER_STATE=no-carrier
+ADDRESS_STATE=degraded
+IPV4_ADDRESS_STATE=off
+ONLINE_STATE=offline
+==STAT
+size=454 mtime=2026-12-16 02:43:57.264140355 +0000
+===== ON =====
+==STATE
+ADMIN_STATE=configured
+OPER_STATE=routable
+CARRIER_STATE=carrier
+ADDRESS_STATE=routable
+IPV4_ADDRESS_STATE=routable
+ONLINE_STATE=online
+==STAT
+size=500 mtime=2026-12-16 02:44:09.751667174 +0000

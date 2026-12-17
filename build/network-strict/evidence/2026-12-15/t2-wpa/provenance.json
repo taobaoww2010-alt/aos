@@ -1,0 +1,56 @@
+{
+  "format": "AOS_P6_WPA_FORMAT=1",
+  "created_utc": "2026-12-15T06:51:52.756860+00:00",
+  "phase": "P6 \u7f51\u7edc\u95ed\u73af / T2 wpa_supplicant",
+  "sources": {
+    "libnl-3.2.25.tar.gz": "8beb7590674957b931de6b7f81c530b85dc7c1ad8fbda015398bc1e8d1ce8ec5",
+    "wpa_supplicant-2.12.2.tar.gz": "69355cba5418b1beefbb0ab1dee8516ad863b19abab942b22535b6cd113012c5"
+  },
+  "source_modified": false,
+  "libnl_nla_s8_alias": "-DNLA_S8=NLA_U8 -Dnla_get_s8=nla_get_u8 -Dnla_put_s8=nla_put_u8 (compile-time only; source files untouched)",
+  "wpa_options": [
+    "CONFIG_DRIVER_NL80211=y",
+    "CONFIG_LIBNL32=y",
+    "CONFIG_TLS=internal",
+    "CONFIG_INTERNAL_LIBTOMMATH=y",
+    "CONFIG_WPA_CLI_EDIT=y",
+    "no D-Bus control interface",
+    "minimal config, not defconfig: SAE/DPP/enterprise EAP and Linux MACsec are disabled because internal LibTomMath/libnl 3.2.25 do not provide their required primitives"
+  ],
+  "build_tools": {
+    "m4": "428cbb443b658af5345030fecd8a8c064846767cfb906f454b4a9dd81e4af588",
+    "bison": "641b5f21f362eae884af6d88194fb708c807170ef11a565087ea3e371e84f024",
+    "flex": "a4c64e01a5479c2ad8011194bc382d597bf99cb2f5ae2c018ac1a58f704fb943",
+    "provider": "P5 strict-chain tool build at /glibc-lab/tools3/usr/bin",
+    "invocation": "wrappers exec the pass3 loader with --library-path; host PATH does not supply m4/bison/flex"
+  },
+  "compiler": "GCC 15.2.0 cross toolchain from the strict chain",
+  "sysroot": "/glibc-lab/sysroot-p6",
+  "artefacts": [
+    {
+      "path": "/usr/sbin/wpa_supplicant",
+      "sha256": "640e4a6af7e6416b4af560314eb6e4a4cfc294b9514c804cecde49086f9e071e",
+      "interpreter": "/lib64/ld-linux-x86-64.so.2",
+      "runpath": [],
+      "needed": [
+        "libnl-genl-3.so.200",
+        "libnl-3.so.200",
+        "libc.so.6"
+      ],
+      "compiler": "[     0]  GCC: (GNU) 15.2.0"
+    },
+    {
+      "path": "/usr/bin/wpa_cli",
+      "sha256": "f4cfb5d87d05a3b261bb43c948727a0f78eccd8232cf08beab1945c26fb8f84a",
+      "interpreter": "/lib64/ld-linux-x86-64.so.2",
+      "runpath": [],
+      "needed": [
+        "libnl-genl-3.so.200",
+        "libnl-3.so.200",
+        "libc.so.6"
+      ],
+      "compiler": "[     0]  GCC: (GNU) 15.2.0"
+    }
+  ],
+  "host_binaries_in_image": "none"
+}

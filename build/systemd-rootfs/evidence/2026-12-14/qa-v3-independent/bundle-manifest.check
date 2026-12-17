@@ -1,0 +1,4 @@
+bzImage: OK
+initramfs.cpio: OK
+config: OK
+provenance.txt: OK

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aos.local/schema/will-v2.schema.json",
+  "title": "AOS P7 will ledger row, schema v2",
+  "description": "Frozen by SCHEMA-v2.md. One compact JSON object per LF-terminated line in will.jsonl. v1 rows (no schema_version) are accepted on read for migration only.",
+  "type": "object",
+  "required": [
+    "schema_version", "generation", "ts", "ts_kind", "body_id",
+    "actor", "path", "old", "new", "reason", "prev_hash", "hash"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 2 },
+    "generation": { "type": "integer", "minimum": 1 },
+    "ts": { "type": "integer", "description": "epoch milliseconds when ts_kind=abs; exactly 0 when ts_kind=rel" },
+    "ts_kind": { "enum": ["abs", "rel"] },
+    "body_id": { "type": "string", "pattern": "^[0-9a-f]{1,64}$", "description": "lowercase hex of injected body_id() bytes" },
+    "actor": { "type": "string", "maxLength": 255 },
+    "path": { "type": "string", "maxLength": 255 },
+    "old": { "type": "string", "maxLength": 255 },
+    "new": { "type": "string", "minLength": 1, "maxLength": 255 },
+    "reason": { "type": "string", "minLength": 1, "maxLength": 256, "description": "AOS_PROFILE_REASON_MAX=256 (profile A); compile-time parameter" },
+    "prev_hash": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+    "hash": { "type": "string", "pattern": "^[0-9a-f]{16}$" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "ts_kind": { "const": "rel" } } },
+      "then": { "properties": { "ts": { "const": 0 } } }
+    },
+    {
+      "if": { "properties": { "ts_kind": { "const": "abs" } } },
+      "then": { "properties": { "ts": { "exclusiveMinimum": 0 } } }
+    }
+  ],
+  "x-aos-contract": {
+    "abi": 1,
+    "core_unresolved_symbols_allowlist": [
+      "memcpy", "memmove", "memset", "memcmp", "strlen", "strcmp", "strncmp", "vsnprintf"
+    ],
+    "profile_reason_max": 256,
+    "hash": "FNV-1a 64-bit over row text with the 16 hash hex chars zeroed, LF excluded",
+    "migration": "mock export/import verified; real ESP32 migration UNVERIFIED"
+  }
+}
