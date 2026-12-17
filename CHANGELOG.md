@@ -20,6 +20,9 @@
 - **QEMU 验收门**：用新内核 + P5 静态 busybox 重建最小 VM bundle，`smoke-test.py --mode direct-kernel --boots 3` 得 `SMOKE_PASS`（3/3 冷启，每轮 10 项断言全过，P5 无回归）。新增 `build/minimal-vm/bpf-runtime-check.py`，guest 内实测 `unprivileged_bpf_disabled=2`（`BPF_UNPRIV_DEFAULT_OFF=y` 的官方默认值）、bpffs 与 cgroup2 均可挂载，得 `BPF_RUNTIME_PASS`。证据入库 `build/minimal-vm/evidence/2026-12-17/`（含首次断言纠错日志、`RESULTS.md`、`SHA256SUMS`）。
 - 纠错：首次 BPF 门把 `unprivileged_bpf_disabled=2` 误判为失败、并把命令回显中的 `BTF_PRESENT` 子串误判为存在；查 kernel.org `sysctl/kernel.rst` 后按配置推导期望值，并改为独立行匹配。内核未开 `CONFIG_DEBUG_INFO_BTF`，BTF/CO-RE 明确记为 `NOT_CONFIGURED_NOT_COVERED`。
 
+- **D1 正式链产物通过**：`build/p8-formal/` 从 pinned 源码自编 zlib 1.4 + OpenSSL 3.5.10 + 带 TLS 的 CMake 3.31.12 + clang/llvm-strip 23.1.8（含 clang 内置头）+ elfutils 0.197 libelf + 内核树 libbpf/bpftool v7.7.0，全部由 cross2 GCC 15.2 编出、绑定 pass3 loader。`D1_FORMAL_PASS` + `D1_BPF_TOOLS_PASS`：clang 产出真 eBPF ELF，bpftool `.comment` 纯度与 `ldd` 无宿主库断言全过（首轮链接到宿主 libelf/libz 的结果已作废重编）。证据 `build/p8-formal/evidence/2026-12-17/`。提交 `606ee15`、`33ed4b1`。
+- D1 实编纠错：OpenSSL 双前缀、`lib64` 落点、`-isystem /usr/include` 注入、`clang-resource-headers`/`llvm-objcopy` 组件坑、elfutils demangler、m4 wrapper、`VMLINUX_BTF=`、SHA256SUMS 空格文件名；全部写回脚本并加 fail-closed 断言。
+
 **边界**：PoC 不是严格链交付物；BTF/CO-RE、systemd bpf-framework、单元级 BPF 沙箱未验证；UEFI 冷启、A/B 回滚、真机、ESP32 runtime 均未验证。`direct-kernel` 门绕过固件，`CI 绿 ≠ QEMU 绿 ≠ 严格链绿 ≠ 真机绿`。
 
 ---
