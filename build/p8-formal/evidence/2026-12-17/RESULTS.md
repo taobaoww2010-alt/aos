@@ -66,3 +66,34 @@
   真机均未验证。
 - 构建脚本曾被在运行中途改动，bash 尾部解析报 syntax error（`D1_LLVM_OK` 已先打印，
   产物未受影响）；教训是运行中不得改脚本，后续阶段改动都在编译结束后同步。
+
+
+## D1 后续：libelf / libbpf / bpftool（同日完成）
+
+| 门 | 结果 | 证据 |
+|---|---|---|
+| libelf | ✅ `D1_LIBELF_OK`。elfutils 0.197 pin 一致，libelf.a 由 cross2 GCC 15.2 编出 | 构建机日志 |
+| bpftool | ✅ `D1_BPF_TOOLS_PASS`。bpftool v7.7.0 / libbpf v1.7，btf 子命令可用 | `bpf-tools-verify.log` |
+| 宿主库污染 | ✅ 已消除：`ldd` 仅剩 `libc.so.6 => /glibc-lab/sysroot3/...` | `bpftool-ldd.txt` |
+
+### 这一段的实编纠错
+
+1. elfutils configure 探测 `__cxa_demangle` 失败 → 用官方 `--disable-demangler`
+   （对 libelf/libdw 核心功能非必需），不降级编译器。
+2. 注释插在 shell 环境变量赋值行与 `./configure` 之间，续行被吃掉导致
+   configure 用了宿主 gcc → 注释移到赋值之前。
+3. 在链 m4/flex/bison 的 ELF 解释器写死宿主 loader，直接调用报
+   `GLIBC_2.38 not found` → PATH 把 `tools3/wrap` 放在 `tools3/usr/bin` 之前，
+   用 spike-B 已验证的 wrapper 走 pass3 loader。
+4. bpftool 默认从内核树 vmlinux 找 `.BTF` 生成 vmlinux.h，但内核未开
+   `CONFIG_DEBUG_INFO_BTF` → 传 `VMLINUX_BTF=` 关掉 skeleton 生成（与 S4 边界一致）。
+5. **地基问题**：Makefile 硬编码 `LIBS=$(LIBBPF) -lelf -lcrypto -lz`，`-l` 命中宿主
+   `/lib/x86_64-linux-gnu` 的 libelf/libz（ldd 实证），违反"不拼装宿主二进制" →
+   命令行覆盖 `LIBS`/`LIBS_BOOTSTRAP` 为严格链静态库绝对路径，并把 ldd 宿主库断言
+   写进 verify 阶段（fail-closed）。首轮 `D1_BPF_TOOLS_PASS` 因此作废，重编后才算数。
+6. 纯静态链接后 `features:` 为空（skeletons 关闭），与 BTF 未开一致，属预期。
+
+### 仍未验证
+
+systemd 以这套 clang/bpftool 编 BPF 程序、bpf-framework 单元级沙箱、BTF/CO-RE、
+A/B、UEFI、真机 —— 均未验证。产物仍在独立 prefix，未并入 sysroot3。

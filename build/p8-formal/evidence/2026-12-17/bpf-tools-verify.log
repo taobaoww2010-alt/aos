@@ -1,0 +1,9 @@
+=== 前置：严格链工具、内核源码树与 pin ===
+  ok    elfutils 0.197 pin 一致
+  ok    严格链 libz/libcrypto 在位
+=== 3/3 验收：bpftool 版本与 .comment 纯度 ===
+  ok    bpftool 未链接宿主 libelf/libz/libcrypto
+bpftool v7.7.0
+using libbpf v1.7
+features:
+D1_BPF_TOOLS_PASS
