@@ -1,0 +1,115 @@
+# AOS 交接说明：如何拿到代码并继续开发
+
+> 面向接手本项目的工程师。最后更新：2026-12-17 · 版本 v2.1.0 · 分支 `p8/strict-chain-bootstrap`
+> 目标：让一个全新的人，**只凭本文档 + 仓库**，就能拿到正确的代码、知道现在到哪了、知道下一步做什么。
+
+---
+
+## 1. 拿到代码（3 步，最重要）
+
+### 1.1 克隆仓库
+```sh
+git clone https://github.com/taobaoww2010-alt/aos.git
+cd aos
+```
+仓库是**公开的**，不需要任何凭据即可 clone。
+
+### 1.2 切到正确的分支 —— 千万别停在 main
+```sh
+git checkout p8/strict-chain-bootstrap
+git pull origin p8/strict-chain-bootstrap
+```
+**为什么**：当前所有 P8 工作（BPF 配方、产品设计与开发计划、spike 工具链）都在这条新分支上。
+`main` 停在旧提交 `10ccdaa`，**没有本轮任何工作**。默认 clone 会落在 `main`——如果你在 main 上开发，等于从旧地基重新开始。
+核对：`git rev-parse --short HEAD` 应显示 `24c2d7e`（或后续新提交），不是 `10ccdaa`。
+
+### 1.3 版本基点
+- `VERSION` = `2.1.0`，tag `v2.1.0` 指向发布提交 `39b12c7`。
+- 当前分支 HEAD 在 `v2.1.0` 之后又有若干文档提交（产品计划、交接说明），属正常。
+
+---
+
+## 2. 现在项目到哪了（诚实状态，别当成都已跑通）
+
+工作区已清理干净：`git status` 无改动、无 stash、HEAD 与远程一致。被 `.gitignore` 忽略的构建产物（内核 bundle、busybox、target 缓存）是资产，不是垃圾，不要删。
+
+| 阶段 | 状态 | 一句话 |
+|---|---|---|
+| P1 信任根 / P2 glibc / P3 systemd / P5 地基归一 | ✅ 已完成 | hex0→gcc 全链、glibc pass1/2、systemd 255 已自编验收 |
+| P4 安装器 / P6 网络 / P7 Agent 核心 / P8 | 🔄 进行中 | 代码/配方落地，但真机、运行时、完整产物未闭环 |
+| P8 内核 BPF | ⚠️ 仅配方 | `config.min` 已加 BPF 配置，但**冻结 bundle 未重编、未验证** |
+| 两个 spike（clang-poc / build-tools） | ⚠️ 仅本机 fail-closed 验证 | **从未实编**，真实编译待构建机 |
+
+**关键纪律：配方 ≠ 产物 ≠ 运行时。** 改了配置不等于内核支持，写了脚本不等于编译成功。文档里所有【推断】【未证实】项都不要对外说成"已完成"。
+
+---
+
+## 3. 快速找到该读什么（按序）
+
+| 想了解 | 读这个文件 |
+|---|---|
+| 项目目标、地基约束、现状表 | `README.md` |
+| 版本变更历史 | `CHANGELOG.md` |
+| **产品设计方案**（三层目标、功能矩阵、冲突取舍） | `deliverables/gstack/product-design-v2.1.0-2026-12-17.md` |
+| **开发计划**（阶段分解、成本、风险、未验项） | `deliverables/gstack/development-plan-v2.1.0-2026-12-17.md` |
+| 上面两份的汇编摘要 | `deliverables/gstack/feature-dev-product-plan-v2.1.0-2026-12-17.md` |
+| spike 工具链怎么跑 | `build/p8-spike/README.md` |
+| P8 四线（BPF/UEFI/A-B/真机）规划 | `deliverables/research/p8-plan-2026-12-16.md` |
+
+> ⚠️ 旧文档 `deliverables/software-company/aos-product-design-plan-2026-12-09.md`、`aos-engineering-plan-2026-12-09.md` 是 bootc 旧地基 + 旧目标下的产物，**只作背景，不要沿用其结论**。
+
+---
+
+## 4. 开发环境：本机能做什么、不能做什么
+
+### 4.1 本机（macOS）只能做
+只读查证、脚本语法检查、fail-closed 行为验证。**不能**编译任何严格链产物——本机没有 pass3 sysroot（`/glibc-lab/sysroot3`）、cross2 工具链、docker、nasm、QEMU、内核源码树。
+纪律禁止用宿主 `/opt/homebrew` 的 gcc/iasl/python 冒充严格链产物。
+
+### 4.2 真正的编译在 Linux 构建机 —— 当前硬阻塞
+所有 spike 和内核重编**必须**在 Linux 构建机执行。构建机地址属于部署信息，**不入库**。
+```sh
+REMOTE=user@host DEST=aos ./build/sync-to-builder.sh
+```
+接手人需要向项目负责人索取 `REMOTE=user@host`。**没有它，一切实编都无法开始**（这是开发计划里标记为唯一硬阻塞的项）。
+
+**一个坑**：`sync-to-builder.sh` 会同步被 git 忽略的 `reference/` 目录（`--include reference/`），而 clone 下来的仓库**没有** `reference/`。如果工作依赖它，需从项目负责人处单独获取，或确认构建机上是否已有。
+
+---
+
+## 5. 下一步该做什么（按顺序，不可跳步）
+
+拿代码的人，在**先解决两个门**之后，才有实质开发可做：
+
+1. **决策门 S0**（需项目负责人拍板）：是否接受 CPython + CMake + LLVM 三棵大树进入严格链；确认 D1=B / D3=B / D2=A / D4=A 四个技术决策不变。
+2. **构建机门**：提供 `REMOTE=user@host`。
+
+两个门确认后，按固定顺序执行（详见 `build/p8-spike/README.md`）：
+```
+sync-to-builder.sh
+  → fetch-sources.sh       # 下载 10 个 tarball，逐个 SHA256 校验
+  → apply-pins.sh          # 把 pin 落库到 sources.lock
+  → LLVM 验签              # attestation/GPG
+  → preflight.sh           # 须输出 S2_SPIKE_READY=YES
+  → clang-poc.sh           # spike-A：严格链能否编出带 BPF 后端的 clang
+  → build-tools.sh         # spike-B：能否自编 CPython/NASM/iasl
+```
+两个 spike 是成本校准（D1 估 12–25 人天、D3 估 12–18 人天，均为推断）。**过不了就如实上报成本上修，绝不默默退回"省事方案"，也不把未验证项写成 PASS。**
+
+---
+
+## 6. 铁律（违反会让结果作废）
+
+1. **完全开源可控 + 自主完整编译发布**是地基，最高优先级；任何"用现成二进制拼装"的方案都违背项目根本目标。
+2. **配方 ≠ 产物 ≠ 运行时**，三者不能互相替代宣称完成。
+3. **hash pin 必须来自官方**，不估算、不猜；缺精确来源就写"待获取"，不塞进 lock 充数。
+4. **fail-closed**：预检不过就停，不强行开跑，不用宿主件冒充严格链产物。
+5. **多终端是"同一主体，不同身体"**：核心用可移植 C；x86/ARM 跑 Linux 全量，ESP32 跑最小身体。**不要**试图给 ESP32 刷同一镜像、跑 systemd。
+6. **网络 > 文本界面 > 图形桌面**：先把网络打通，GUI 不是验收前置。
+7. **LLM 只是逻辑单元**，不是 agent 本身；知识/状态/意志账本属于 OS 且跨模型持久。
+
+---
+
+## 7. 一句话总结给接手人
+
+> 从公开仓库 clone → checkout `p8/strict-chain-bootstrap`（不是 main）→ 读 `CHANGELOG.md` 和上面第 3 节的产品/开发计划 → 向项目负责人要构建机 REMOTE 和 S0 决策 → 按 `build/p8-spike/README.md` 的固定顺序跑 spike 校准成本。当前一切实编都还没做过，别把配方和脚本当成已完成的产物。
