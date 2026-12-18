@@ -322,3 +322,18 @@ QA 下一轮**按本文件回归**：逐条重跑 A1..A14 的"怎么测"命令�
 - **G3 QEMU 运行时门**：需构建机 QEMU 环境、串口日志、冷启实测。
 - **G4 真机门**：需目标真机硬件、IPMI/串口、A/B 回滚实测。
 - 本机可做的仅限：本规格静态自洽性检查、命令语法审阅、与既有证据（RESULTS.md / verify.log / PINS-TO-APPLY.md）的一致性比对。
+
+---
+
+## 6. G3 QEMU 冷启门实现（A10 的落地，2026-12-18 通过）
+
+**实现**：`build/p8-formal/d3-uefi-coldboot.sh`（单阶段，不构建）；证据 `build/p8-formal/evidence/2026-12-18/uefi-coldboot/`，标记 `D3_UEFI_COLDBOOT_OK`。
+
+**判据**（对应 §2 A10「direct-kernel 不得顶替 UEFI 冷启」）：固件必须从加电 SEC/PEI/DXE/BDS 冷启到 UEFI Shell 并执行 EFI 应用，串口须实证 `BdsDxe: loading/starting Boot` → `UEFI Interactive Shell` → FS0: 映射 → `startup.nsh` 的 AOS 标记，且无 CpuDeadLoop/ASSERT。载荷为严格链自编 `Shell.efi`（非宿主 GRUB/kernel），放 ESP `EFI/BOOT/BOOTX64.EFI`；CODE/VARS SHA 与 d3-ovmf 构建门清单对账。
+
+**冷启配置的一手依据**（写进脚本注释与 PROVENANCE，不猜）：
+- `-machine q35,smm=on`：`OvmfPkgX64.dsc` PlatformPei 要求 host bridge DID=0x29c0（Q35）+ TSEG/SMRAM；q35 默认 `smm=off` 会 `CpuDeadLoop`（`PlatformPei/Platform.c:245-258`）。
+- `-fw_cfg name=opt/org.tianocore/X-Cpuhp-Bugcheck-Override,string=yes`：`OvmfPkg/Library/PlatformInitLib/Platform.c:42,492-533` 的 `PlatformCpuCountBugCheck` 对 QEMU 6.2 CPU hotplug 拓扑（tianocore bug 4250）主动挂起，源码 `:492` 直接给出该官方绕过开关。**边界**：这是宿主 QEMU bug 绕过，不是固件缺陷；固件主动挂起是正确保护行为。
+- pflash 分离：`OVMF_CODE.fd`（unit0, ro）+ `OVMF_VARS.fd` 副本（unit1, rw），标准 OVMF 引导姿势，不写回原始 VARS。
+
+**排错实证**（RIP 采样 + 栈回溯 + addr2line + objdump，非猜）：RIP 锁死 `0x83d0d2` → `Ovmf.map` 落 PlatformPei（基址 `0x83c6c0`）→ objdump `a12: jmp a00` = `CpuDeadLoop` → 栈返回地址 `0x847706` → addr2line 命中 `PlatformInitLib/Platform.c:533 PlatformCpuCountBugCheck`。加官方 override 后一次通过。

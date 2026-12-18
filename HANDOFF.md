@@ -44,8 +44,9 @@ git pull origin p8/strict-chain-bootstrap
 | spike-B（CPython/NASM/iasl） | ✅ 构建机已过 | `SPIKE_B_OK`：三件均由 cross2 GCC 15.2 编出，`.comment` 已验证；build python 仅作生成器 |
 | D1 正式链（clang/bpftool） | ✅ 构建机已过 | `D1_FORMAL_PASS` + `D1_BPF_TOOLS_PASS`：CMake + clang 23.1.8 + libelf/libbpf/bpftool v7.7.0 全严格链；**产物未并入 sysroot3** |
 | D3 BaseTools 首件 | ✅ 构建机已过 | `D3_BASETOOLS_VERIFY_OK`：12 个 BaseTools C 工具 12/12 pass3 loader、`.comment`=15.2.0；libuuid 未进交付 ELF（仅正控验证）|
-| D3 OVMF 首编门 | ✅ 构建机已过（构建门） | `D3_OVMF_BUILD_OK` + `D3_OVMF_VERIFY_OK`：严格链首编 `OvmfPkgX64.dsc`，A2..A14 全过，1929 C `.obj` 纯度 + 55 NASM 豁免；**未并入 sysroot3、未做 UEFI 冷启** |
-| 证据 | ✅ 已落库 | `build/p8-spike/evidence/2026-12-17/`、`build/p8-formal/evidence/2026-12-17/`（D1）、`build/p8-formal/evidence/2026-12-18/`（BaseTools + `ovmf/` 首编门）|
+| D3 OVMF 首编门 | ✅ 构建机已过（构建门） | `D3_OVMF_BUILD_OK` + `D3_OVMF_VERIFY_OK`：严格链首编 `OvmfPkgX64.dsc`，A2..A14 全过，1929 C `.obj` 纯度 + 55 NASM 豁免；**未并入 sysroot3** |
+| D3 UEFI 冷启门（G3） | ✅ 构建机已过（QEMU 运行时门） | `D3_UEFI_COLDBOOT_OK`：QEMU 从加电冷启严格链 OVMF + 自编 Shell.efi 到 UEFI Shell，串口实证 BDS→Shell→FS0:→AOS 标记；**cpuhp override 绕过宿主 QEMU 6.2 bug；内核/systemd-boot/A-B/真机未验** |
+| 证据 | ✅ 已落库 | `build/p8-spike/evidence/2026-12-17/`、`build/p8-formal/evidence/2026-12-17/`（D1）、`build/p8-formal/evidence/2026-12-18/`（BaseTools + `ovmf/` 首编门 + `uefi-coldboot/` 冷启门）|
 
 **关键纪律：配方 ≠ 产物 ≠ 运行时。** 改了配置不等于内核支持，写了脚本不等于编译成功。spike 过的是**可行性 PoC**，不是严格链交付物；内核 BPF 已推进到产物 + QEMU 运行时（bpffs/cgroup2），但 systemd bpf-framework、BTF、固件、A/B、真机仍不得写成 PASS。
 
@@ -125,7 +126,9 @@ sync-to-builder.sh → fetch-sources.sh → apply-pins.sh → LLVM 验签
 现在该做的不是重跑 spike，而是把 PoC 结论推进到正式链：
 - ~~D1=B：正式 clang 自举~~ **已完成**：`build/p8-formal/d1-bootstrap.sh` 得 `D1_FORMAL_PASS`（带 TLS CMake + clang 23.1.8 + 内置头），`d1-bpf-tools.sh` 得 `D1_BPF_TOOLS_PASS`（libelf + libbpf + bpftool v7.7.0，无宿主库）。产物在 `/glibc-lab/p8-formal/prefix`，**未并入 sysroot3**。
 - ~~D3=B 首件~~ **已完成**：`build/p8-formal/d3-basetools.sh` 得 `D3_BASETOOLS_VERIFY_OK`——从 pinned edk2-stable202611 + brotli + util-linux 自编 12 个 BaseTools C 工具，12/12 PT_INTERP=pass3 loader、`.comment`=15.2.0、无宿主库、libuuid 正控实跑通过。证据 `build/p8-formal/evidence/2026-12-18/`，协作决议 `deliverables/gstack/feature-dev-d3-basetools-2026-12-18.md`。libuuid 未进交付 ELF（仅正控验证可用）。
-- ~~D3 OVMF 二阶段~~ **首编门已完成**：`build/p8-formal/d3-ovmf.sh` 得 `D3_OVMF_BUILD_OK` + `D3_OVMF_VERIFY_OK`（A2..A14 全过、RC=0）——严格链 cross2 GCC 15.2.0 + sysroot3 首编 `OvmfPkgX64.dsc`（`-t GCC`），1929 个 C `.obj` 的 `.comment`=15.2.0、55 个 NASM 汇编 `.obj` 按 GNUmakefile 规则豁免，6 个 dsc 真实宏显式 FALSE、无 iPXE/UefiPxeBcDxe/E1000 blob。证据 `build/p8-formal/evidence/2026-12-18/ovmf/`（含 `RESULTS.md` 与纠错记录），契约 `OVMF-GATE-SPEC.md`。脚本新增 `v` 阶段可对已有产物独立重跑 verify（免重编）。**这只是构建门结果，不是 D3=B 全链 PASS**：OVMF.fd 未并入 sysroot3、未做 UEFI 冷启（QEMU）、14 submodule 仅核 OpenSSL 一项、iasl/NASM 固件链/systemd-boot/A-B/真机/ESP32 均未验证。下一步按产品评审边界逐条清完：UEFI 冷启门 → systemd-boot → A/B → 真机。
+- ~~D3 OVMF 二阶段~~ **首编门已完成**：`build/p8-formal/d3-ovmf.sh` 得 `D3_OVMF_BUILD_OK` + `D3_OVMF_VERIFY_OK`（A2..A14 全过、RC=0）——严格链 cross2 GCC 15.2.0 + sysroot3 首编 `OvmfPkgX64.dsc`（`-t GCC`），1929 个 C `.obj` 的 `.comment`=15.2.0、55 个 NASM 汇编 `.obj` 按 GNUmakefile 规则豁免，6 个 dsc 真实宏显式 FALSE、无 iPXE/UefiPxeBcDxe/E1000 blob。证据 `build/p8-formal/evidence/2026-12-18/ovmf/`（含 `RESULTS.md` 与纠错记录），契约 `OVMF-GATE-SPEC.md`。脚本新增 `v` 阶段可对已有产物独立重跑 verify（免重编）。**这只是构建门结果，不是 D3=B 全链 PASS**：OVMF.fd 未并入 sysroot3、14 submodule 仅核 OpenSSL 一项、iasl/NASM 固件链/systemd-boot/A-B/真机/ESP32 均未验证。
+- ~~UEFI 冷启门~~ **已完成（用户拍板"先 A"）**：`build/p8-formal/d3-uefi-coldboot.sh` 得 `D3_UEFI_COLDBOOT_OK`——QEMU 6.2 TCG 把严格链 OVMF_CODE/VARS + 同链自编 Shell.efi（BOOTX64.EFI）从加电冷启到 UEFI Shell，串口实证 `BdsDxe loading/starting` → `UEFI Interactive Shell v2.2 / EDK II / UEFI v2.70` → `FS0:` → `startup.nsh` 输出 `AOS_UEFI_COLD_BOOT_SHELL_OK`，无 deadloop。排错用 RIP 采样+栈回溯+addr2line 定位到 `PlatformCpuCountBugCheck`（tianocore bug 4250，宿主 QEMU 6.2 拓扑触发，固件正确主动挂起），按源码官方开关加 `-fw_cfg ...X-Cpuhp-Bugcheck-Override,string=yes` + `q35,smm=on` + pflash 分离后通过。证据 `build/p8-formal/evidence/2026-12-18/uefi-coldboot/`。**边界**：cpuhp override 是宿主 bug 绕过；内核引导/systemd-boot/A-B/SecureBoot 运行时/真机均未验。
+- 用户已拍板冷启门后**转 B（网络闭环 / agent 主体闭环）**；systemd-boot → A/B → 真机为后续候选，非当前路径。
 - 内核 BPF bundle 重编与 QEMU 运行时门**已完成**（`build/minimal-vm/evidence/2026-12-17/RESULTS.md`：3/3 冷启 + `BPF_RUNTIME_PASS`）。接下来是 systemd bpf-framework、BTF（需严格链 `pahole` + 重编内核）、systemd-boot、A/B QEMU 门、真机与固件，不得用 spike PASS 顶替。
 
 ---
