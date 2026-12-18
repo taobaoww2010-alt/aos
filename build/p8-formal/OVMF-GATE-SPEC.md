@@ -255,16 +255,26 @@
 
 ### A14 · 关闭 E1000/PXE/SecureBoot，固件无 blob 痕迹
 
-- **断言内容**：固件配置显式关闭 E1000、PXE/ipxe、SecureBoot；OVMF.fd 二进制中不出现已知 blob 特征串（如 `E3522X2.EFI`、`Intel...E1000`、iPXE 特征）；provenance 声明未使用 `edk2-non-osi`。
+- **断言内容**：固件配置显式关闭 E1000、PXE/ipxe、SecureBoot、TLS/HTTP_BOOT；OVMF.fd 二进制中不出现已知 blob 特征串（如 `E3522X2.EFI`、`Intel...E1000`、iPXE 特征）；provenance 声明未使用 `edk2-non-osi`。
+- **一手依据（2026-12-18 构建机实测，勿再凭推理改）**：
+  - EDK2 的 `-D NAME=VALUE` 是**构建配置宏**，只参与 `.dsc/.fdf` 条件展开；它不会出现在 `build.log`，也不会进 AutoGen.h 或编译命令行。因此"从 build.log grep 宏名"是**错误证据源**（实测 8 个宏命中全 0），已废弃。
+  - 真实落点在 `$EDK2/Build/<Arch>/<Target>_<TC>/BuildOptions` 的 `gCommandLineDefines: {'KEY': 'VALUE', ...}` 一行；EDK2 会记录**所有**传入的 `-D`（包括 dsc 里不存在的无效名），所以"有记录"不等于"真生效"。
+  - pinned `OvmfPkgX64.dsc` L32/50-56 的真实宏名与默认值：`SECURE_BOOT_ENABLE=FALSE`、`NETWORK_TLS_ENABLE=FALSE`、`NETWORK_HTTP_BOOT_ENABLE=FALSE`、`NETWORK_IP6_ENABLE=FALSE`、`NETWORK_ISCSI_ENABLE=**TRUE**`、`NETWORK_PXE_BOOT_ENABLE=**TRUE**`。两个默认 TRUE 的必须显式置 FALSE；传 `NETWORK_PXE_ENABLE` / `TLS_ENABLE` / `HTTP_BOOT_ENABLE`（dsc 不存在）等于没关 = 假绿。
 - **怎么测**：
   ```sh
-  grep -qE 'SECURE_BOOT_ENABLE|NETWORK_IPE_UNSUPPORTED|E1000' "$WORK/build.log" || die "A14 无可关闭项配置证据"
+  bo="$EDK2/Build/OvmfX64/RELEASE_${TOOLCHAIN}/BuildOptions"
+  [ -f "$bo" ] || die "A14 缺 BuildOptions（无法证明关闭项配置）"
+  # 只校验 dsc 真实存在的宏；两个默认 TRUE 的必须显式 FALSE
+  for kv in SECURE_BOOT_ENABLE NETWORK_PXE_BOOT_ENABLE NETWORK_ISCSI_ENABLE NETWORK_TLS_ENABLE NETWORK_HTTP_BOOT_ENABLE NETWORK_IP6_ENABLE; do
+    grep -q "'$kv': 'FALSE'" "$bo" || die "A14 未显式关闭真实宏 $kv"
+  done
+  grep -qE 'Active Platform.*OvmfPkgX64\.dsc' "$BUILD_OUT/build.log" || die "A14 build.log 缺 Active Platform 证据"
   for sig in 'E3522X2.EFI' 'iPXE' 'PXE'; do
     strings "$FW/OVMF.fd" | grep -qi "$sig" && die "A14 固件含 blob 痕迹: $sig"
   done
-  grep -q 'edk2-non-osi' "$WORK/d3-ovmf-PROVENANCE.txt" && die "A14 不应使用 edk2-non-osi"
+  grep -q 'edk2-non-osi' "$EVID/d3-ovmf-PROVENANCE.txt" && die "A14 不应使用 edk2-non-osi"
   ```
-- **失败动作**：`die A14`；关掉对应 `.dsc` 选项重建；不得保留预编译 .efi 驱动。
+- **失败动作**：`die A14`；用 dsc **真实宏名**关掉对应选项重建；不得保留预编译 .efi 驱动；不得传入 dsc 不存在的宏名充数。
 
 ---
 
