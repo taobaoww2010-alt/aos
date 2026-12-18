@@ -1,0 +1,14 @@
+AOS_UEFI_COLDBOOT=1
+QEMU_VERSION=QEMU emulator version 6.2.0 (Debian 1:6.2+dfsg-2ubuntu6.32)
+QEMU_MACHINE=q35,smm=on
+QEMU_CPUHP_OVERRIDE=opt/org.tianocore/X-Cpuhp-Bugcheck-Override,string=yes
+CPUHP_OVERRIDE_REASON=tianocore bug 4250 / QEMU 6.2 CPU hotplug topology; host-bug workaround, not firmware defect
+BOOT_CODE=if=pflash,unit=0,readonly
+BOOT_VARS=if=pflash,unit=1,copy
+PAYLOAD=EFI/BOOT/BOOTX64.EFI (StrictChain Shell.efi)
+OVMF_CODE_SHA256=f833254a202ee0d05070a6f452c0f9e8f1cc6623ee4d1e56a4c4517568d2a910
+OVMF_VARS_SHA256=5d2ac383371b408398accee7ec27c8c09ea5b74a0de0ceea6513388b15be5d1e
+SHELL_EFI_SHA256=89ac1302e9e77c54152bee9fec509388e09d5c3be37090a387cab80694a7903d
+QEMU_RC=124
+BOOT_MARKER=AOS_UEFI_COLD_BOOT_SHELL_OK
+SCOPE=QEMU cold boot to UEFI Shell only; no kernel/systemd-boot/A-B/SecureBoot-runtime/real-hardware
