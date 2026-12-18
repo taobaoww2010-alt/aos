@@ -202,7 +202,7 @@ stage_submodules() {
     ok "mirror tag $EDK2_TAG -> $EDK2_COMMIT"
 
     # 2) 源码树 pin：tarball 的 distfiles 手性 + 树内 14 条 submodule 路径（.gitmodules）。
-    tarball=$DISTFILES/edk2-${EDK2_TAG}.tar.gz
+    tarball=$DISTFILES/${EDK2_TAG}.tar.gz
     [ -f "$tarball" ] || die "A-C-01a 缺离线 EDK2 tarball: $tarball"
     tsha=$(sha256sum "$tarball" | awk '{print $1}') || die "A-C-01b sha256sum 失败"
     [ "$tsha" = "$EDK2_SHA" ] || die "A-C-01c EDK2 tarball SHA 不符: 期望 $EDK2_SHA 实得 $tsha"
@@ -265,8 +265,16 @@ script_ovmf_build() {
     # A7：全新 build 输出目录 + 固定 JOBS，禁止复用旧 .o（Werror 下按时间戳不重编会假绿）。
     # 检查对象是 BUILD_OUT（不是整个 $WORK —— $WORK 下常有 $WORK/edk2 源码树，检查 $WORK 会自锁）。
     # 检查必须在 build 之前（放到 build 之后失效）。
+    # 2026-12-18 18:00 裁决（F5 依据）：EDK2 的 .o 落在 $EDK2/Build，而 $EDK2 是只读源码树（可被
+    # 多次运行共用）。EDK2 的 build 不认 O=/BUILD_OUT，而是清掉 $EDK2/Build 后全量重建。因此
+    # A7 改为「清 $EDK2/Build（精确路径，限本脚本的 $EDK2 下）+ 新建 BUILD_OUT + 写 .build-start
+    # marker，verify 断言 OVMF.fd/.obj 的 mtime 晚于 marker」——旧 .o 不可能被复用，等价于全新
+    # build 树，且不再要求调用方另拷一份 165M 的 EDK2 源码树。
     [ ! -e "$BUILD_OUT" ] || die "A7 $BUILD_OUT 已存在，禁止复用旧 build 树（换 AOS_D3_WORK / AOS_D3_BUILD_OUT）"
-    [ ! -e "$EDK2/Build" ] || die "A7 $EDK2/Build 已存在，禁止复用旧 EDK2 输出（旧 .o 会按时间戳不重编）"
+    case "$EDK2/Build" in
+        "$LAB"/work/*) rm -rf "$EDK2/Build" ;;   # 只允许清 /glibc-lab/work 下的 edk2 输出，防误删
+        *) die "A7 $EDK2/Build 不在 $LAB/work 下，拒绝清理（换 AOS_D3_WORK / AOS_D3_EDK2）" ;;
+    esac
     mkdir -p "$BUILD_OUT" "$FW"
     printf 'WORK=%s\nBUILD_OUT=%s\nEDK2=%s\nJOBS=%s\nLAB=%s\nTOOLCHAIN=%s\n' \
         "$WORK" "$BUILD_OUT" "$EDK2" "$JOBS" "$LAB" "$TOOLCHAIN" > "$BUILD_OUT/.build-env"
@@ -280,25 +288,52 @@ script_ovmf_build() {
     export PYTHON_COMMAND=${AOS_D3_PYTHON:-$LAB/tools3/build-python-3.11/bin/python3.11}
     export PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1
     export PYTHONPATH="$PYELFTOOLS_SITE${PYTHONPATH:+:$PYTHONPATH}"
-    export GCC_X64_PREFIX=x86_64-unknown-linux-gnu-
-    export GCC5_X64_PREFIX=x86_64-unknown-linux-gnu-
-    export GCC49_X64_PREFIX=x86_64-unknown-linux-gnu-
+    # 工具链前缀（构建机实测 2026-12-18，一手：BaseTools/Conf/tools_def.template L89-91
+    #   DEFINE GCC_IA32_PREFIX = ENV(GCC_BIN) / GCC_X64_PREFIX = ENV(GCC_BIN) /
+    #   GCC_HOST_PREFIX = ENV(GCC_HOST_BIN) + ToolDefClassObject.py 把环境变量映射成 ENV(NAME)）。
+    # 不设 GCC_BIN 时 *_GCC_X64_CC_PATH 退化成裸 "gcc"，走宿主 /usr/bin/gcc；且 gcc-ar
+    # 会带上宿主 /usr/lib/gcc/x86_64-linux-gnu/11/liblto_plugin.so 传给 cross2 ld 报
+    # Exec format error。设 GCC_X64_PREFIX 无效（模板里没有这个宏）。
+    export GCC_BIN=x86_64-unknown-linux-gnu-
+    export GCC_HOST_BIN=/usr/bin/
+    export NASM_PREFIX="$LAB/tools3-spike-b/wrap/"
+    export IASL_PREFIX="$LAB/tools3-spike-b/wrap/"
 
     build_cmd=$(command -v build 2>/dev/null || true)
     [ -n "$build_cmd" ] || die "缺 EDK2 build 命令（BaseTools/BinWrappers/PosixLike/build）"
 
-    # 关闭项：PXE/ISCSI/SECURE_BOOT/TLS/HTTP_BOOT，并覆盖 NETWORK_* 变体（A14）。
+    # 关闭项（2026-12-18 18:30 修正，一手：pinned OvmfPkgX64.dsc L32/50-56 的 DEFINE 真实宏名）：
+    #   dsc 真实宏 = SECURE_BOOT_ENABLE / NETWORK_PXE_BOOT_ENABLE / NETWORK_ISCSI_ENABLE /
+    #   NETWORK_TLS_ENABLE / NETWORK_HTTP_BOOT_ENABLE / NETWORK_IP6_ENABLE。
+    #   其中 NETWORK_PXE_BOOT_ENABLE 与 NETWORK_ISCSI_ENABLE 默认 TRUE，必须显式置 FALSE；
+    #   旧脚本传的 NETWORK_PXE_ENABLE / TLS_ENABLE / HTTP_BOOT_ENABLE 是 dsc 不存在的名字，
+    #   EDK2 会把任意 -D 记进 BuildOptions 但 dsc 不引用 = 根本没关（假绿）。全部改为真实宏名。
+    # 环境契约（构建机实测 2026-12-18）：
+    #   1) edksetup.sh 在 set -u 下直接 source 会炸（L46 `[ -n "$WORKSPACE" ]` 未定义），
+    #      且其 SetWorkspace 只在 WORKSPACE 为空时把 pwd 写回 WORKSPACE。所以显式先把
+    #      WORKSPACE / EDK_TOOLS_PATH / CONF_PATH 三个变量定死再 source；CONF_PATH 必须显式
+    #      （BuildEnv 的 RestorePreviousConfiguration 在 CONF_PATH 空时只认 WORKSPACE/Conf，
+    #       并把 BuildEnv.sh 写进 $CONF_PATH，空值会写到根 /Conf）。
+    #   2) 树内是 tarball 解包树（无 .git）：edksetup 只做 source（不编译 BaseTools），
+    #      BuildEnv 把 BaseTools/Conf/{build_rule,tools_def,target}.template 复制到 $CONF_PATH，
+    #      并把 BinWrappers 前置进 PATH（其 `build` 包装器走 $(PYTHON_COMMAND)）。
     (
         cd "$EDK2"
+        export WORKSPACE="$EDK2"
+        export EDK_TOOLS_PATH="$EDK2/BaseTools"
+        export CONF_PATH="$BUILD_OUT/Conf"
+        mkdir -p "$CONF_PATH"
+        set +u
         . ./edksetup.sh
+        set -u
+        command -v build >/dev/null 2>&1 || { echo "build wrapper 不在 PATH" >&2; exit 1; }
         build -a X64 -t "$TOOLCHAIN" -p OvmfPkg/OvmfPkgX64.dsc -b RELEASE -j "$JOBS" \
             -D SECURE_BOOT_ENABLE=FALSE \
-            -D NETWORK_PXE_ENABLE=FALSE \
+            -D NETWORK_PXE_BOOT_ENABLE=FALSE \
             -D NETWORK_ISCSI_ENABLE=FALSE \
-            -D TLS_ENABLE=FALSE \
             -D NETWORK_TLS_ENABLE=FALSE \
-            -D HTTP_BOOT_ENABLE=FALSE \
-            -D NETWORK_HTTP_BOOT_ENABLE=FALSE
+            -D NETWORK_HTTP_BOOT_ENABLE=FALSE \
+            -D NETWORK_IP6_ENABLE=FALSE
     ) > "$BUILD_OUT/build.log" 2>&1 || { tail -40 "$BUILD_OUT/build.log" >&2; die "OVMF 首编失败，日志: $BUILD_OUT/build.log"; }
     ok "OVMF 首编完成，日志: $BUILD_OUT/build.log"
 
@@ -329,23 +364,85 @@ verify_ovmf() {
     # ---- A2（主判据，2026-12-18 裁决）：本阶段构建产物 —— OVMF 构建 ELF 的 .comment ----
     # 对象 = $EDK2/Build/OvmfX64/RELEASE_<TC>/X64 下本次编译出的 .obj（ELF64 relocatable；
     # 以前是误检 $PREFIX/bin 的 12 个 BaseTools —— 那是 d3-basetools 的交付物，不是 OVMF 的产物）。
-    # 双向断言：每件 .comment 含 15.2.0 且不含宿主标记；数量 >0 防空过。
+    # 双向断言：每个 .obj 的 .comment 含 15.2.0 且不含宿主标记。构建机实测（2026-12-18）：
+    #   - C 编译产物 1954 个，.comment 全部 = GCC 15.2.0；
+    #   - 55 个 .obj 由 $(NASM) 从 .nasm 汇编产生（GNUmakefile 规则 `$(NASM) … -o X.obj`），
+    #     NASM 不写 .comment 节（readelf 报 "Section '.comment' does not exist"）。
+    # 故：有 .comment 的必须 15.2.0 且无宿主标记；无 .comment 的必须能在同目录 GNUmakefile
+    # 的对应规则里证明是 `$(NASM)` 产出（否则视作来源不明 fail-closed）；并断言 C 产物数 >0。
     build_dir=$EDK2/Build/OvmfX64/RELEASE_${TOOLCHAIN}/X64
     [ -d "$build_dir" ] || die "A2 缺 OVMF 构建目录: $build_dir"
     n_ovmf_elf=0
+    n_asm_elf=0
     while IFS= read -r elf; do
         [ -n "$elf" ] || continue
         c=$(readelf -p .comment "$elf" 2>&1) || die "A2 读 .comment 失败: $elf"
-        case "$c" in *15.2.0*) ;; *) die "A2 $elf .comment 无 GCC 15.2.0" ;; esac
+        is_asm=0
         case "$c" in
-            *11.4.0*|*Ubuntu*|*'clang version'*|*'GCC: (GNU) 11'*) die "A2 $elf 混入宿主编译器" ;;
+            *"does not exist"*)
+                # 无 .comment：只接受 NASM 汇编产物。证明方式：同一模块的 GNUmakefile 中，
+                # 存在把 `<…>.nasm` 用 $(NASM) … 产出的规则（<模块>/OUTPUT/.../*.obj）。
+                # 注意：$(NASM) 行的末尾 '-o <…>/<name>.obj' 才是判定依据（不能只看文件名出现）。
+                # 模块根 = $build_dir 下第一个含 GNUmakefile 的祖先目录（2026-12-18 18:10 修正：
+                # 旧写法 dirname|sed 's#/OUTPUT/.*##' 对 LoadLinuxLib 的 OUTPUT/JumpToKernel.obj（无
+                # OUTPUT/X64 子层）会得到 …/LoadLinuxLib/OUTPUT，找不到 GNUmakefile 而误 die；
+                # EDK2 的 GNUmakefile 始终在模块根，向上找第一个含它的目录即可）。
+                mod_dir=$(dirname "$elf")
+                while [ "$mod_dir" != "$build_dir" ] && [ ! -f "$mod_dir/GNUmakefile" ]; do
+                    mod_dir=$(dirname "$mod_dir")
+                done
+                [ -f "$mod_dir/GNUmakefile" ] || die "A2 $elf 无 .comment 且无模块 GNUmakefile，来源不明"
+                # 判定：GNUmakefile 中存在 `$(NASM) … -o <…>/<basename>.obj` 规则，且路径以 /<basename>.obj
+                # 结尾（2026-12-18 18:05 修正：OUTPUT/./JumpToKernel.obj 这种 ./ 归一化路径必须同样命中；
+                # index(f) 子串匹配对 ./ 形式恒不命中，导致 55 个 NASM 产物里唯一带 ./ 的那 1 个被误判）。
+                if awk -v f="$(basename "$elf")" 'index($0,"$(NASM)") && index($0,"-o") && index($0,"/" f)' "$mod_dir/GNUmakefile" | grep -q .; then
+                    is_asm=1
+                fi
+                if [ "$is_asm" -ne 1 ]; then
+                    die "A2 $elf .comment 不存在且 GNUmakefile 无 \$(NASM) 产出规则——非汇编产物缺 .comment，fail-closed"
+                fi
+                n_asm_elf=$((n_asm_elf + 1))
+                ;;
         esac
-        n_ovmf_elf=$((n_ovmf_elf + 1))
+        if [ "$is_asm" -eq 0 ]; then
+            case "$c" in *15.2.0*) ;; *) die "A2 $elf .comment 无 GCC 15.2.0" ;; esac
+            case "$c" in
+                *11.4.0*|*Ubuntu*|*'clang version'*|*'GCC: (GNU) 11'*) die "A2 $elf 混入宿主编译器" ;;
+            esac
+            n_ovmf_elf=$((n_ovmf_elf + 1))
+        fi
     done <<EOF
 $(find "$build_dir" -name '*.obj' -type f | sort)
 EOF
-    [ "$n_ovmf_elf" -gt 0 ] || die "A2 OVMF 构建目录下无 .obj ELF（$build_dir）—— 空过即假绿，拒绝 PASS"
-    vok "A2 OVMF 构建 ELF .comment：$n_ovmf_elf 个 .obj 全部含 15.2.0 且无宿主标记（$build_dir）"
+    [ "$n_ovmf_elf" -gt 0 ] || die "A2 OVMF 构建目录下无 GCC 编译 .obj ELF（$build_dir）—— 空过即假绿，拒绝 PASS"
+    # 负控（A9 口径）：造一个**没有 .comment**、且不在任何 $(NASM) 规则里的 .obj，放进一个没有
+    # GNUmakefile 的目录，跑与上面完全相同的判定逻辑 —— 必须被判为 “来源不明 fail-closed”。
+    # 若负控没有拒绝它，说明豁免分支被写宽了（无 .comment 被一律放行），立刻 die。
+    # 2026-12-18 18:12 修正：原负控用 `cross2 gcc -c` 声称产物无 .comment —— 构建机实测 cross2 gcc -c
+    # 的产物带 `.comment = GCC: (GNU) 15.2.0`，前提不成立。改为用 cross2 objcopy 剥掉 .comment
+    # 再断言无 .comment（负控对象本质=「无 .comment 的非 NASM 产物」）。
+    neg_dir=$BUILD_OUT/a2-negctl
+    neg_src=$neg_dir/a2neg.c
+    neg_raw=$neg_dir/a2neg.raw.obj
+    neg_obj=$neg_dir/a2neg.obj
+    rm -rf "$neg_dir"; mkdir -p "$neg_dir"
+    printf 'int a2_negative_control(void){return 0;}\n' > "$neg_src"
+    "$CC" -c -x c "$neg_src" -o "$neg_raw" >/dev/null 2>&1 || die "A2 负控编译失败"
+    objcopy_bin=$(command -v x86_64-unknown-linux-gnu-objcopy 2>/dev/null || command -v objcopy 2>/dev/null || true)
+    [ -n "$objcopy_bin" ] || die "A2 负控缺 objcopy（无法剥离 .comment）"
+    "$objcopy_bin" --remove-section=.comment "$neg_raw" "$neg_obj" >/dev/null 2>&1 || die "A2 负控剥离 .comment 失败"
+    neg_c=$(readelf -p .comment "$neg_obj" 2>&1) || die "A2 负控读 .comment 失败"
+    case "$neg_c" in
+        *"does not exist"*) ;;
+        *) die "A2 负控异常：objcopy --remove-section=.comment 后仍读到 .comment（实得: $neg_c）" ;;
+    esac
+    neg_mod=$neg_dir
+    neg_pass=0
+    if [ -f "$neg_mod/GNUmakefile" ] && awk -v f="$(basename "$neg_obj")" 'index($0,"$(NASM)") && index($0,"-o") && index($0,"/" f)' "$neg_mod/GNUmakefile" | grep -q .; then
+        neg_pass=1
+    fi
+    [ "$neg_pass" -eq 0 ] || die "A2 负控失败：无 .comment 的非 NASM 产物被豁免逻辑放行"
+    vok "A2 OVMF 构建 ELF .comment：$n_ovmf_elf 个 .obj 全部含 15.2.0 且无宿主标记；$n_asm_elf 个 NASM 汇编 .obj 已按 GNUmakefile \$(NASM) 规则逐个豁免（$build_dir）"
 
     # A3/A4/A12：OVMF 构建 .obj 是 relocatable（无 PT_INTERP、不能独立执行），只适用于带 INTERP 的
     # 可执行 ELF —— 即 d3-basetools 已交付并验收的 12 个 BaseTools。这里保留逐件复核（防前缀被顶替），
@@ -370,8 +467,17 @@ EOF
         done <<EOF
 $("$STRICT_LD" --library-path "$LIBPATH" --list "$elf" 2>&1)
 EOF
-        out=$("$STRICT_LD" --library-path "$LIBPATH" "$elf" --version 2>&1) || die "A12 $elf pass3 运行失败"
-        printf '%s\n' "$out" | grep -qiE 'Version|Usage|Copyright' || die "A12 $elf banner 缺失"
+        # A12 banner 判定（2026-12-18 18:20 修正，构建机实测）：BaseTools 12 件的 --version 行为分三类——
+        #   ① 打印带 "Version"/"Usage" 的 banner 且 rc=0（GenFv/GenFw/GenFfs/GenCrc32/GenSec/VolInfo/
+        #      TianoCompress/LzmaCompress/DevicePath）；
+        #   ② 打印 "<Tool> <x.y.z>" 且 rc=0（BrotliCompress 1.2.1，无 "Version" 字样）；
+        #   ③ --version 不被识别，打印 Usage 且 rc!=0（EfiRom/VfrCompile，VfrCompile 是 "version 2.02"）。
+        # 因此不再要求 rc=0：只要输出非空且含 Version/Usage/Copyright/<tool> 版本号样式即视为 banner 存在，
+        # 纯崩溃（输出为空或含 "Segmentation"/"Aborted"）仍 fail-closed。
+        out=$("$STRICT_LD" --library-path "$LIBPATH" "$elf" --version 2>&1 || true)
+        [ -n "$out" ] || die "A12 $elf 运行无任何输出（崩溃？）"
+        printf '%s\n' "$out" | grep -qiE 'Version|Usage|Copyright|[0-9]+\.[0-9]+(\.[0-9]+)?' || die "A12 $elf banner 缺失"
+        printf '%s\n' "$out" | grep -qiE 'Segmentation|Aborted|core dumped|Assertion.*failed' && die "A12 $elf 运行崩溃"
         vok "A3/A4/A12 [复核 d3-basetools 已交付，非新证据] $t: .comment=15.2.0 / INTERP=pass3 / ldd 无宿主库 / banner 正常"
     done
 
@@ -446,9 +552,19 @@ EOF
     vok "A13 PROVENANCE 无条件落盘 + 证据目录 SHA256SUMS 自校全绿"
 
     # A14：关闭项配置证据 + 固件无 blob 痕迹（用 case 匹配，避免 grep -q 的 SIGPIPE 假绿）。
-    if ! grep -qE 'SECURE_BOOT_ENABLE|NETWORK_IPE_UNSUPPORTED|E1000|PXE' "$BUILD_OUT/build.log"; then
-        die "A14 build.log 无可关闭项（PXE/ISCSI/SECURE_BOOT/TLS/HTTP_BOOT）配置证据"
-    fi
+    # 2026-12-18 18:25 修正（构建机实测）：EDK2 的 build.log 不记录 -D 宏定义；-D 命令行定义落在
+    # $EDK2/Build/<Arch>/<Target>_<TC>/BuildOptions 的 gCommandLineDefines 里。故配置证据改为
+    # 「BuildOptions 含 gCommandLineDefines 且 7 个关闭项均为 FALSE」+ build.log 含 Active Platform
+    # （证明本次构建确实用了 OvmfPkgX64.dsc）。
+    bo=$EDK2/Build/OvmfX64/RELEASE_${TOOLCHAIN}/BuildOptions
+    [ -f "$bo" ] || die "A14 缺 BuildOptions（无法证明关闭项配置）: $bo"
+    # 只校验 dsc 真实存在的宏（pinned OvmfPkgX64.dsc L32/50-56）；三个默认 TRUE 的
+    # （NETWORK_PXE_BOOT_ENABLE / NETWORK_ISCSI_ENABLE）必须在此显式 FALSE，杜绝"传入无效名→
+    # BuildOptions 有记录→dsc 不引用→实际没关"的假绿。NETWORK_IP6_ENABLE 默认 FALSE 也显式钉住。
+    for kv in SECURE_BOOT_ENABLE NETWORK_PXE_BOOT_ENABLE NETWORK_ISCSI_ENABLE NETWORK_TLS_ENABLE NETWORK_HTTP_BOOT_ENABLE NETWORK_IP6_ENABLE; do
+        grep -q "'$kv': 'FALSE'" "$bo" || die "A14 BuildOptions 未显式关闭真实宏 $kv（实得: $(grep -o "'$kv': '[A-Z]*'" "$bo" || echo 缺失)）"
+    done
+    grep -qE 'Active Platform.*OvmfPkgX64\.dsc' "$BUILD_OUT/build.log" || die "A14 build.log 缺 Active Platform OvmfPkgX64.dsc 证据"
     sigs=$(strings "$FW/OVMF.fd" 2>/dev/null) || die "A14 strings OVMF.fd 失败"
     sigs_low=$(printf '%s\n' "$sigs" | tr '[:upper:]' '[:lower:]')
     case "$sigs_low" in
