@@ -121,7 +121,7 @@ sync-to-builder.sh → fetch-sources.sh → apply-pins.sh → LLVM 验签
 
 现在该做的不是重跑 spike，而是把 PoC 结论推进到正式链：
 - ~~D1=B：正式 clang 自举~~ **已完成**：`build/p8-formal/d1-bootstrap.sh` 得 `D1_FORMAL_PASS`（带 TLS CMake + clang 23.1.8 + 内置头），`d1-bpf-tools.sh` 得 `D1_BPF_TOOLS_PASS`（libelf + libbpf + bpftool v7.7.0，无宿主库）。产物在 `/glibc-lab/p8-formal/prefix`，**未并入 sysroot3**。
-- D3=B：把 CPython/NASM/iasl 作为 BaseTools 前置接入 EDK2/OVMF 全链；iasl 的 frozen marshal 残留按需做二阶段重建。
+- ~~D3=B 首件~~ **已完成**：`build/p8-formal/d3-basetools.sh` 得 `D3_BASETOOLS_VERIFY_OK`——从 pinned edk2-stable202611 + brotli + util-linux 自编 12 个 BaseTools C 工具，12/12 PT_INTERP=pass3 loader、`.comment`=15.2.0、无宿主库、libuuid 正控实跑通过。证据 `build/p8-formal/evidence/2026-12-18/`，协作决议 `deliverables/gstack/feature-dev-d3-basetools-2026-12-18.md`。**这只是 BaseTools 首件，不是 D3=B 全链 PASS**：OVMF.fd、14 submodule（现仅 1/14）、iasl/NASM 固件链、systemd-boot、UEFI 冷启、真机均未验证；libuuid 未进交付 ELF（仅正控验证可用）。下一步按产品评审的 6 项边界逐条清完才进 OVMF 二阶段。
 - 内核 BPF bundle 重编与 QEMU 运行时门**已完成**（`build/minimal-vm/evidence/2026-12-17/RESULTS.md`：3/3 冷启 + `BPF_RUNTIME_PASS`）。接下来是 systemd bpf-framework、BTF（需严格链 `pahole` + 重编内核）、systemd-boot、A/B QEMU 门、真机与固件，不得用 spike PASS 顶替。
 
 ---
