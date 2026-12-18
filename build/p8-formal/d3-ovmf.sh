@@ -84,8 +84,8 @@ vok() { printf '  ok    %s\n' "$*" | tee -a "$VERIFY_LOG"; }
 
 STAGE=${1:-all}
 case $STAGE in
-    a|pyelftools|c|submodules|b|ovmf|all) ;;
-    *) die "usage: $0 [a|pyelftools|c|submodules|b|ovmf|all]  # 严格顺序 a→c→b" ;;
+    a|pyelftools|c|submodules|b|ovmf|v|verify|all) ;;
+    *) die "usage: $0 [a|pyelftools|c|submodules|b|ovmf|v|verify|all]  # 严格顺序 a→c→b；v=仅重跑 verify" ;;
 esac
 
 # ---- 公共前置（fail-closed：缺一即停，不用宿主件替代）------------------------
@@ -546,10 +546,10 @@ EOF
     [ -s "$prov" ] || die "A13 PROVENANCE 为空"
     cp "$prov" "$EVID/"
     cp "$BUILD_OUT/build.log" "$BUILD_OUT/.build-env" "$EVID/"
-    ( cd "$EVID" && sha256sum d3-ovmf-verify.log d3-ovmf-PROVENANCE.txt build.log .build-env > EVIDENCE.SHA256SUMS ) \
-        || die "A13 生成证据清单失败"
-    ( cd "$EVID" && sha256sum -c EVIDENCE.SHA256SUMS >/dev/null ) || die "A13 证据自校失败"
-    vok "A13 PROVENANCE 无条件落盘 + 证据目录 SHA256SUMS 自校全绿"
+    # 证据清单生成延后到所有断言 vok 与 PASS 标记写完之后（下方）——否则清单会记录到
+    # 不完整的 verify.log（2026-12-18 b10 实测：A13 vok/A14 vok/PASS 三行晚于清单生成，
+    # 导致归档后 sha256sum -c 报 verify.log FAILED）。此处只 copy，不生成清单。
+    vok "A13 PROVENANCE 无条件落盘（证据清单在全部断言后统一生成并自校）"
 
     # A14：关闭项配置证据 + 固件无 blob 痕迹（用 case 匹配，避免 grep -q 的 SIGPIPE 假绿）。
     # 2026-12-18 18:25 修正（构建机实测）：EDK2 的 build.log 不记录 -D 宏定义；-D 命令行定义落在
@@ -567,15 +567,28 @@ EOF
     grep -qE 'Active Platform.*OvmfPkgX64\.dsc' "$BUILD_OUT/build.log" || die "A14 build.log 缺 Active Platform OvmfPkgX64.dsc 证据"
     sigs=$(strings "$FW/OVMF.fd" 2>/dev/null) || die "A14 strings OVMF.fd 失败"
     sigs_low=$(printf '%s\n' "$sigs" | tr '[:upper:]' '[:lower:]')
+    # 2026-12-18 b10 实测纠错：裸子串 "pxe" 会误判——压缩 FV 里随机字节恰好构成 ASCII
+    # "]pxe"（偏移 0x12e79f，前后是乱码），而真 PXE 驱动 UefiPxeBcDxe 根本没编入。
+    # 一手：EDK2 PXE 驱动 = NetworkPkg/UefiPxeBcDxe/UefiPxeBcDxe.inf；iPXE 固件特征
+    # E3522X2.EFI。故产物层只匹配已知模块/特征名，不用裸 pxe；配置层已由 BuildOptions 真宏断言兜底。
     case "$sigs_low" in
-        *e3522x2.efi*|*ipxe*|*pxe*) die "A14 固件含 blob 痕迹（E1000/iPXE/PXE）" ;;
+        *e3522x2.efi*|*ipxe*|*uefipxebcdxe*|*e1000*) die "A14 固件含 blob 痕迹（iPXE/UefiPxeBcDxe/E1000）" ;;
     esac
+    # 独立断言：Build 目录不得存在 PXE/iPXE/E1000 驱动 .efi（产物层第二证据，不依赖 strings）。
+    if find "$build_dir" -type f \( -iname '*pxe*.efi' -o -iname '*ipxe*.efi' -o -iname '*e1000*.efi' \) 2>/dev/null | grep -q .; then
+        die "A14 Build 目录含 PXE/iPXE/E1000 驱动产物"
+    fi
     if grep -q 'edk2-non-osi' "$prov"; then die "A14 不应使用 edk2-non-osi"; fi
-    vok "A14 固件关闭 PXE/ISCSI/SecureBoot/TLS/HTTP_BOOT 且无 blob 痕迹"
+    vok "A14 固件关闭真实宏（PXE_BOOT/ISCSI/SecureBoot/TLS/HTTP_BOOT/IP6）+ 无 iPXE/UefiPxeBcDxe/E1000 blob 痕迹（裸 pxe 子串已按实测排除误判）"
 
     # PASS 标记必须在全部断言通过之后以整行输出（A9）。
     printf 'D3_OVMF_VERIFY_OK\n' >> "$VERIFY_LOG"
     grep -qxF 'D3_OVMF_VERIFY_OK' "$VERIFY_LOG" || die "A9 缺整行 PASS 标记"
+    # A13 证据清单：在 verify.log 全部内容（含 A13/A14 vok 与 PASS）写完后再生成并自校，
+    # 保证归档的哈希就是最终交付字节，不是中途快照。
+    ( cd "$EVID" && sha256sum d3-ovmf-verify.log d3-ovmf-PROVENANCE.txt build.log .build-env > EVIDENCE.SHA256SUMS ) \
+        || die "A13 生成证据清单失败"
+    ( cd "$EVID" && sha256sum -c EVIDENCE.SHA256SUMS >/dev/null ) || die "A13 证据自校失败"
     echo "D3_OVMF_VERIFY_OK"
 }
 
@@ -584,12 +597,23 @@ stage_ovmf() {
     verify_ovmf
 }
 
-say "D3 OVMF 首编探测：阶段顺序 a(pyelftools) → c(submodules) → b(ovmf)；STAGE=$STAGE"
+stage_verify_only() {
+    # 对已编译产物独立重跑 verify（QA 回归 / A14 断言修正后免重编 3 分钟固件）。
+    # fail-closed：三个产物锚点缺一即停，绝不凭空生成 PASS。
+    [ -f "$BUILD_OUT/.build-start" ] || die "V-01 缺 $BUILD_OUT/.build-start（未编译，先跑 b）"
+    [ -s "$FW/OVMF.fd" ] || die "V-02 缺已编译 $FW/OVMF.fd（先跑 b）"
+    [ -d "$EDK2/Build/OvmfX64/RELEASE_${TOOLCHAIN}/X64" ] || die "V-03 缺 OVMF 构建目录（先跑 b）"
+    say "v) 对已编译产物独立重跑严格链断言（不重编）"
+    verify_ovmf
+}
+
+say "D3 OVMF 首编探测：阶段顺序 a(pyelftools) → c(submodules) → b(ovmf)；v=仅对已编译产物重跑 verify；STAGE=$STAGE"
 echo "边界：仅构建门结果；不并入 sysroot3、不验 UEFI 冷启/A-B/真机。"
 
 case $STAGE in
     a|pyelftools)      preflight_common; stage_pyelftools ;;
     c|submodules)      preflight_common; stage_submodules ;;
     b|ovmf)            preflight_common; stage_ovmf ;;
+    v|verify)          preflight_common; stage_verify_only ;;
     all)               preflight_common; stage_pyelftools; stage_submodules; stage_ovmf ;;
 esac

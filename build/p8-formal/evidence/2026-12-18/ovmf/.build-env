@@ -1,0 +1,6 @@
+WORK=/glibc-lab/work/p8-formal-d3-ovmf-1030
+BUILD_OUT=/glibc-lab/work/p8-formal-d3-ovmf-1030/build-out
+EDK2=/glibc-lab/work/p8-formal-d3-ovmf-1030/edk2
+JOBS=1
+LAB=/glibc-lab
+TOOLCHAIN=GCC

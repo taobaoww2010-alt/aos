@@ -1,0 +1,22 @@
+# LAB=/glibc-lab JOBS=1 STRICT_LD=/glibc-lab/sysroot3/usr/lib/ld-linux-x86-64.so.2 TOOLCHAIN=GCC
+# cross2=/glibc-lab/cross2/bin/x86_64-unknown-linux-gnu-gcc
+# pyelftools=0.33 site=/glibc-lab/p8-formal/prefix/lib/d3-pyelftools-site sha256=660d82dcbeb8e83d1702bd97f223f761625da06111c0cc988eac6b8ab0c1b61f
+# edk2=edk2-stable202611 sha256=3c1eb08dcd7e466cbd36776a40f588bcf9167ee99d77058a7125aebe03ed6d14 commit=556dcfb466e9f05affeaff881d738807f8156d3c mirror=/glibc-lab/work/p8-formal-d3-edk2-mirror.git
+# openssl=3.5.7 gitlink=8cf17aaeb4599f8af87fefd810b5b5fee90fe69e sha256=a8c0d28a529ca480f9f36cf5792e2cd21984552a3c8e4aa11a24aa31aeac98e8
+# python_role=generator python=/glibc-lab/tools3/build-python-3.11/bin/python3.11 comment= String dump of section '.comment': [ 0] GCC: (Ubuntu 11.4.0-1ubuntu1~22.04.5) 11.4.0 
+# python_role note: generator=build-python-3.11 (host GCC 11.4.0)，仅构建期生成文本，不进交付物；strict=严格链自编；交付 ELF 纯度见 A2/A3/A4
+GenFv: sha256=a6d800b788d7c522bef67f1b3f298b78286d1bdb89a38a761f183930bfc40335
+GenFw: sha256=7a7fd6abecbb7b80be11181144700e2d4b39f9d84489a9d2c11c94e585e1d69e
+GenFfs: sha256=68c87c527efd7891fa199fe3228657e7193fe1596e88f2cda5ebae150c6629dd
+GenCrc32: sha256=2ff2eeae741a2498613e157e2511db5010c482484e8afe02f610ebed922455d9
+GenSec: sha256=6dad70000e0c2a8fb8c8f63a0351a4889a9d811786e0a68e4ca2ed980accd591
+VolInfo: sha256=f0cf7142969b3a9d00ae03bc63c3077b846c7f1c8c1648508db3e1b4cdf21044
+TianoCompress: sha256=4f4bbeb76707b43d54677ff597ad5101adb82ad6ded62403d3339ffb3f04f61b
+BrotliCompress: sha256=ed1a87911e87b6b133dbfeba4c30a582c6f3ef24b10ade332841f2768c248c7d
+LzmaCompress: sha256=e36baad89eab56167564b9b1fafc6927feb51deb19b9c9ae4f3bbdb5165ea23e
+EfiRom: sha256=47ca6e19749bcfaebcbfb7473e78b83152704b89f621babe9df1aa97c529487c
+VfrCompile: sha256=13e9279d2cf81bc99e363a5f69ebd2009ef0be78f7504a8fc2e2e4928ba01f25
+DevicePath: sha256=5b4f0b52c8ed0e3b7db1fc2c20d0d2e18a7faadffef5cd110e0fd2434225d28f
+# ovmf_build_elf: .comment=15.2.0 count=1929 dir=/glibc-lab/work/p8-formal-d3-ovmf-1030/edk2/Build/OvmfX64/RELEASE_GCC/X64
+OVMF.fd: sha256=2601020e1b2c7677c6c9a8ce4bcd1810751324ee3087d77aea4ffbbc47de84dc
+# boundary: build-gate only; NOT sysroot3-merged / NOT QEMU-cold-boot / NOT A-B / NOT bare-metal

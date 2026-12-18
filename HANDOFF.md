@@ -1,6 +1,6 @@
 # AOS 交接说明：如何拿到代码并继续开发
 
-> 面向接手本项目的工程师。最后更新：2026-12-17 · 版本 v2.1.0 · 分支 `p8/strict-chain-bootstrap`
+> 面向接手本项目的工程师。最后更新：2026-12-18 · 版本 v2.1.0 · 分支 `p8/strict-chain-bootstrap`
 > 目标：让一个全新的人，**只凭本文档 + 仓库**，就能拿到正确的代码、知道现在到哪了、知道下一步做什么。
 
 ---
@@ -42,7 +42,10 @@ git pull origin p8/strict-chain-bootstrap
 | P8 S1 摄入与预检 | ✅ 构建机已过 | `FETCH_SOURCES=YES`（10/10）、LLVM 验签 GPG Good signature、`PIN_APPLY_OK`、`S2_SPIKE_READY=YES` |
 | spike-A（clang BPF PoC） | ✅ 构建机已过 | `CLANG_BPF_POC_PASS`：严格链 GCC 15.2 编出 clang 23.1.8 并支持 `-target bpf`；**PoC 产物未进 sysroot3** |
 | spike-B（CPython/NASM/iasl） | ✅ 构建机已过 | `SPIKE_B_OK`：三件均由 cross2 GCC 15.2 编出，`.comment` 已验证；build python 仅作生成器 |
-| 证据 | ✅ 已落库 | `build/p8-spike/evidence/2026-12-17/`（日志 + `RESULTS.md` + `SHA256SUMS`） |
+| D1 正式链（clang/bpftool） | ✅ 构建机已过 | `D1_FORMAL_PASS` + `D1_BPF_TOOLS_PASS`：CMake + clang 23.1.8 + libelf/libbpf/bpftool v7.7.0 全严格链；**产物未并入 sysroot3** |
+| D3 BaseTools 首件 | ✅ 构建机已过 | `D3_BASETOOLS_VERIFY_OK`：12 个 BaseTools C 工具 12/12 pass3 loader、`.comment`=15.2.0；libuuid 未进交付 ELF（仅正控验证）|
+| D3 OVMF 首编门 | ✅ 构建机已过（构建门） | `D3_OVMF_BUILD_OK` + `D3_OVMF_VERIFY_OK`：严格链首编 `OvmfPkgX64.dsc`，A2..A14 全过，1929 C `.obj` 纯度 + 55 NASM 豁免；**未并入 sysroot3、未做 UEFI 冷启** |
+| 证据 | ✅ 已落库 | `build/p8-spike/evidence/2026-12-17/`、`build/p8-formal/evidence/2026-12-17/`（D1）、`build/p8-formal/evidence/2026-12-18/`（BaseTools + `ovmf/` 首编门）|
 
 **关键纪律：配方 ≠ 产物 ≠ 运行时。** 改了配置不等于内核支持，写了脚本不等于编译成功。spike 过的是**可行性 PoC**，不是严格链交付物；内核 BPF 已推进到产物 + QEMU 运行时（bpffs/cgroup2），但 systemd bpf-framework、BTF、固件、A/B、真机仍不得写成 PASS。
 
@@ -121,7 +124,8 @@ sync-to-builder.sh → fetch-sources.sh → apply-pins.sh → LLVM 验签
 
 现在该做的不是重跑 spike，而是把 PoC 结论推进到正式链：
 - ~~D1=B：正式 clang 自举~~ **已完成**：`build/p8-formal/d1-bootstrap.sh` 得 `D1_FORMAL_PASS`（带 TLS CMake + clang 23.1.8 + 内置头），`d1-bpf-tools.sh` 得 `D1_BPF_TOOLS_PASS`（libelf + libbpf + bpftool v7.7.0，无宿主库）。产物在 `/glibc-lab/p8-formal/prefix`，**未并入 sysroot3**。
-- ~~D3=B 首件~~ **已完成**：`build/p8-formal/d3-basetools.sh` 得 `D3_BASETOOLS_VERIFY_OK`——从 pinned edk2-stable202611 + brotli + util-linux 自编 12 个 BaseTools C 工具，12/12 PT_INTERP=pass3 loader、`.comment`=15.2.0、无宿主库、libuuid 正控实跑通过。证据 `build/p8-formal/evidence/2026-12-18/`，协作决议 `deliverables/gstack/feature-dev-d3-basetools-2026-12-18.md`。**这只是 BaseTools 首件，不是 D3=B 全链 PASS**：OVMF.fd、14 submodule（现仅 1/14）、iasl/NASM 固件链、systemd-boot、UEFI 冷启、真机均未验证；libuuid 未进交付 ELF（仅正控验证可用）。下一步按产品评审的 6 项边界逐条清完才进 OVMF 二阶段。
+- ~~D3=B 首件~~ **已完成**：`build/p8-formal/d3-basetools.sh` 得 `D3_BASETOOLS_VERIFY_OK`——从 pinned edk2-stable202611 + brotli + util-linux 自编 12 个 BaseTools C 工具，12/12 PT_INTERP=pass3 loader、`.comment`=15.2.0、无宿主库、libuuid 正控实跑通过。证据 `build/p8-formal/evidence/2026-12-18/`，协作决议 `deliverables/gstack/feature-dev-d3-basetools-2026-12-18.md`。libuuid 未进交付 ELF（仅正控验证可用）。
+- ~~D3 OVMF 二阶段~~ **首编门已完成**：`build/p8-formal/d3-ovmf.sh` 得 `D3_OVMF_BUILD_OK` + `D3_OVMF_VERIFY_OK`（A2..A14 全过、RC=0）——严格链 cross2 GCC 15.2.0 + sysroot3 首编 `OvmfPkgX64.dsc`（`-t GCC`），1929 个 C `.obj` 的 `.comment`=15.2.0、55 个 NASM 汇编 `.obj` 按 GNUmakefile 规则豁免，6 个 dsc 真实宏显式 FALSE、无 iPXE/UefiPxeBcDxe/E1000 blob。证据 `build/p8-formal/evidence/2026-12-18/ovmf/`（含 `RESULTS.md` 与纠错记录），契约 `OVMF-GATE-SPEC.md`。脚本新增 `v` 阶段可对已有产物独立重跑 verify（免重编）。**这只是构建门结果，不是 D3=B 全链 PASS**：OVMF.fd 未并入 sysroot3、未做 UEFI 冷启（QEMU）、14 submodule 仅核 OpenSSL 一项、iasl/NASM 固件链/systemd-boot/A-B/真机/ESP32 均未验证。下一步按产品评审边界逐条清完：UEFI 冷启门 → systemd-boot → A/B → 真机。
 - 内核 BPF bundle 重编与 QEMU 运行时门**已完成**（`build/minimal-vm/evidence/2026-12-17/RESULTS.md`：3/3 冷启 + `BPF_RUNTIME_PASS`）。接下来是 systemd bpf-framework、BTF（需严格链 `pahole` + 重编内核）、systemd-boot、A/B QEMU 门、真机与固件，不得用 spike PASS 顶替。
 
 ---

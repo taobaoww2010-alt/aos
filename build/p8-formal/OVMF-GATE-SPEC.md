@@ -269,9 +269,15 @@
     grep -q "'$kv': 'FALSE'" "$bo" || die "A14 未显式关闭真实宏 $kv"
   done
   grep -qE 'Active Platform.*OvmfPkgX64\.dsc' "$BUILD_OUT/build.log" || die "A14 build.log 缺 Active Platform 证据"
-  for sig in 'E3522X2.EFI' 'iPXE' 'PXE'; do
+  # 产物层只匹配已知模块/特征名，不用裸 "pxe" 子串：
+  # 2026-12-18 b10 实测压缩 FV 随机字节构成 "]pxe"（偏移 0x12e79f）造成子串误判，
+  # 而真 PXE 驱动 NetworkPkg/UefiPxeBcDxe/UefiPxeBcDxe.inf 根本未编入。配置层上面的
+  # BuildOptions 真宏断言已兜底，产物层抓 iPXE/UefiPxeBcDxe/E1000 即可。
+  for sig in 'E3522X2.EFI' 'iPXE' 'UefiPxeBcDxe' 'E1000'; do
     strings "$FW/OVMF.fd" | grep -qi "$sig" && die "A14 固件含 blob 痕迹: $sig"
   done
+  find "$build_dir" -type f \( -iname '*pxe*.efi' -o -iname '*ipxe*.efi' -o -iname '*e1000*.efi' \) | grep -q . \
+    && die "A14 Build 目录含 PXE/iPXE/E1000 驱动产物"
   grep -q 'edk2-non-osi' "$EVID/d3-ovmf-PROVENANCE.txt" && die "A14 不应使用 edk2-non-osi"
   ```
 - **失败动作**：`die A14`；用 dsc **真实宏名**关掉对应选项重建；不得保留预编译 .efi 驱动；不得传入 dsc 不存在的宏名充数。
