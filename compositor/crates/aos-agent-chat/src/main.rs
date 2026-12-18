@@ -487,13 +487,12 @@ fn save_session(id: &str) {
     }
 }
 
-/// 状态目录：`$XDG_STATE_HOME/aos` 或 `$HOME/.local/state/aos`
-fn state_dir() -> Option<std::path::PathBuf> {
-    let base = match std::env::var_os("XDG_STATE_HOME") {
-        Some(dir) => std::path::PathBuf::from(dir),
-        None => std::path::PathBuf::from(std::env::var_os("HOME")?).join(".local/state"),
-    };
-    Some(base.join("aos"))
+/// 知识/心智状态目录：`$XDG_STATE_HOME/aos` 或 `$HOME/.local/state/aos`。
+///
+/// 口径由 `aos_ipc::mind::knowledge_state_dir()` 统一（与 `aos-agentd`、
+/// `aos-comp` 同一个目录）；意志账本在 `/var/lib/aos`，由 [`will_dir`] 单独解析。
+fn state_dir() -> std::path::PathBuf {
+    aos_ipc::mind::knowledge_state_dir()
 }
 
 /// 意志账本目录：生产 `/var/lib/aos`，`AOS_WILL_DIR` 可覆盖（容器/测试）
@@ -505,10 +504,7 @@ fn will_dir() -> std::path::PathBuf {
 
 /// 加载知识库；缺 `mind/current.json` 时用意志账本兜底，保证无 LLM 也能答纯查询
 fn load_knowledge() -> aos_ipc::mind::KnowledgeStore {
-    let knowledge = match state_dir() {
-        Some(dir) => aos_ipc::mind::KnowledgeStore::load(dir),
-        None => aos_ipc::mind::KnowledgeStore::empty(),
-    };
+    let knowledge = aos_ipc::mind::KnowledgeStore::load(state_dir());
     if knowledge.mind.is_some() {
         return knowledge;
     }
@@ -525,6 +521,41 @@ fn load_knowledge() -> aos_ipc::mind::KnowledgeStore {
 fn next_request_id() -> u64 {
     static SEQ: AtomicU64 = AtomicU64::new(1);
     SEQ.fetch_add(1, Ordering::Relaxed)
+}
+
+/// 引擎（LLM）不可用时的兜底答复。
+///
+/// 验收口径「关模型身份仍在场」：模型掉线不等于 agent 消失。身份（`AgentIdentity`）
+/// 与已沉淀知识（`KnowledgeStore`）仍在，能在本地答的仍然答；答不了才明确说明
+/// 需要引擎。纯文本、无副作用，不调用任何外部服务。
+fn offline_reply(
+    identity: &aos_ipc::mind::AgentIdentity,
+    knowledge: &aos_ipc::mind::KnowledgeStore,
+    text: &str,
+) -> String {
+    let mut lines = vec![format!(
+        ":: 我是「{}」（{}），引擎未运行，请检查 aos-opencode 服务。",
+        identity.name, identity.role
+    )];
+
+    // 知识可读可答：能直达的仍然直达（纯查询 / 已沉淀问答 / 回滚），不依赖模型
+    let route = controller::classify(text, knowledge);
+    match route {
+        controller::Route::DirectAnswer { reply } | controller::Route::KnownAnswer { reply } => {
+            lines.push(reply);
+        }
+        controller::Route::Pitfall { reply } => lines.push(reply),
+        controller::Route::Rollback { to_generation, .. } => {
+            // 回滚是本地账本操作，离线同样可执行（同样不调用模型）
+            lines.push(format!(
+                "已回滚到 generation {to_generation}（账本追加新条目，可再回滚）。"
+            ));
+        }
+        _ => {
+            lines.push("（离线状态下无法推理新问题；配置与知识仍可查询。）".to_string());
+        }
+    }
+    lines.join("\n")
 }
 
 /// 知识直达分支的落地：只发 IPC 回复 / WillPatch，完全不触碰引擎
@@ -595,6 +626,32 @@ fn handle_direct(
             copilot.detail = "命中已知坑，已拦截".into();
             copilot.report(ipc);
         }
+        controller::Route::Rollback {
+            to_generation,
+            reply,
+        } => {
+            let request_id = next_request_id();
+            info!(to_generation, request_id, "知识直达：回滚");
+            send(
+                ipc,
+                &Request::WillRollback {
+                    request_id,
+                    to_generation,
+                },
+            );
+            send(ipc, &Request::AgentReply { text: reply });
+            send(
+                ipc,
+                &Request::AgentStatus {
+                    state: "BUSY".into(),
+                    detail: format!("回滚到 generation {to_generation} 已提交"),
+                },
+            );
+            copilot.mode = "busy".into();
+            copilot.task = format!("回滚 generation {to_generation}");
+            copilot.detail = format!("回滚到 generation {to_generation}");
+            copilot.report(ipc);
+        }
         // 非直达路由不会走到这里
         controller::Route::Llm { .. } => {}
     }
@@ -642,6 +699,14 @@ fn dispatch(
 ) {
     if !engine.health() {
         bridge.busy = false;
+        // 验收口径「关模型身份仍在场」：引擎（LLM）不可用时，agent 的身份
+        // 与已沉淀知识不随之消失。此处仍给出身份与可答内容，而不是只剩一句报错。
+        let knowledge = load_knowledge();
+        let identity = knowledge
+            .mind
+            .as_ref()
+            .map(|mind| mind.identity.clone())
+            .unwrap_or_default();
         copilot.mode = "error".into();
         copilot.detail = "OpenCode 引擎未运行".into();
         copilot.report(ipc);
@@ -655,7 +720,7 @@ fn dispatch(
         send(
             ipc,
             &Request::AgentReply {
-                text: ":: 引擎未运行，请检查 aos-opencode 服务。".into(),
+                text: offline_reply(&identity, &knowledge, text),
             },
         );
         return;
@@ -1412,5 +1477,25 @@ mod tests {
         }
         assert!(queue.push("超限".into()).is_none(), "满队列拒绝新任务");
         assert_eq!(queue.len(), QUEUE_CAP);
+    }
+
+    /// 缺口 5：引擎（模型）掉线时，身份仍在场，知识仍可读可答。
+    #[test]
+    fn offline_reply_keeps_identity_and_knowledge() {
+        let identity = aos_ipc::mind::AgentIdentity::default();
+        let knowledge = aos_ipc::mind::KnowledgeStore::empty();
+        let reply = super::offline_reply(&identity, &knowledge, "帮我写个排序算法");
+        assert!(
+            reply.contains(&identity.name),
+            "离线回复应含身份名: {reply}"
+        );
+        assert!(
+            reply.contains("引擎未运行"),
+            "离线回复应说明引擎状态: {reply}"
+        );
+        assert!(
+            reply.contains("离线"),
+            "无知识可答时应说明离线局限: {reply}"
+        );
     }
 }

@@ -47,7 +47,26 @@ pub struct DistillReport {
 /// - `reason` 以 `rollback to generation` 开头 → 失败 + Pitfall；
 /// - 其余带非空 `path` 的条目 → 该 path 的一次成功；
 /// - 快照条目（path 为空）忽略。
+///
+/// 不读磁盘：`counterfactual_confirmed` 恒为 false（门② 恒 Hold），
+/// 人工确认由 [`distill_with_state`] 读取 `APPROVED` 文件后再判定。
+///
+/// 生产入口是 [`distill_with_state`]；本函数保留为「不读磁盘」的纯函数版本，
+/// 供单测与未来的离线分析使用，故此处显式允许未在生产路径调用。
+#[allow(dead_code)]
 pub fn distill(mutations: &[WillMutation]) -> DistillReport {
+    distill_inner(mutations, None)
+}
+
+/// 带状态目录的归纳：额外读取人工确认标记，确认过的 subject 门② 放行。
+///
+/// 这是门② 唯一能被打开的方式——`APPROVED` 文件由人写下（见 [`approval_path`]）。
+/// 没有该文件时与 [`distill`] 完全等价（门② 恒 Hold），不降低安全门槛。
+pub fn distill_with_state(state_dir: &Path, mutations: &[WillMutation]) -> DistillReport {
+    distill_inner(mutations, Some(state_dir))
+}
+
+fn distill_inner(mutations: &[WillMutation], state_dir: Option<&Path>) -> DistillReport {
     let mut report = DistillReport::default();
     let mut success_generations: BTreeMap<String, Vec<u64>> = BTreeMap::new();
     let mut pitfalls: BTreeMap<String, Vec<Experience>> = BTreeMap::new();
@@ -177,8 +196,11 @@ pub fn distill(mutations: &[WillMutation]) -> DistillReport {
                     rolled_back: failures > 0,
                     // 账本级验收代理：最后一次变更是成功（无后续回滚）
                     acceptance_passed: true,
-                    // 反事实检查需人审确认，distill 不自我确认
-                    counterfactual_confirmed: false,
+                    // 门② 的反事实确认只认人工：`skills-drafts/<name>/APPROVED`
+                    // 存在才算确认过。distill 本身永不自我确认（无 state_dir 时恒 false）。
+                    counterfactual_confirmed: state_dir
+                        .map(|dir| is_approved(dir, &skill.name))
+                        .unwrap_or(false),
                     samples: successes as usize,
                     new_tasks_benefited: successes,
                 },
@@ -284,6 +306,75 @@ pub fn draft_path(state_dir: &Path, skill: &DistilledSkill) -> PathBuf {
         .join("SKILL.md")
 }
 
+/// 人工确认标记文件：`<state>/skills-drafts/<name>/APPROVED`
+///
+/// **这是 `counterfactual_confirmed` 的唯一可信来源。** `distill()` 永远
+/// 不自我确认（门② 恒 Hold）；只有人（或人在场的人工流程）写下这个文件，
+/// 才算「反事实检查已确认」。文件内容是一行自由文本（确认人 + 时间），
+/// 本模块只判存在与否，不解析内容。
+///
+/// 用独立文件而不是往 `SKILL.md` 里塞字段，有两个原因：
+/// 1. `SKILL.md` 由 `distill()` 每轮重写，人审信息必须能独立存活；
+/// 2. 确认动作与渲染动作分离，确认记录本身可被审计（人什么时候确认的）。
+pub fn approval_path(state_dir: &Path, name: &str) -> PathBuf {
+    skills_draft_dir(state_dir).join(name).join(APPROVED_FILE)
+}
+
+/// 人工确认标记文件名
+pub const APPROVED_FILE: &str = "APPROVED";
+
+/// 该 skill 是否已获人工确认（存在 `APPROVED` 文件）
+pub fn is_approved(state_dir: &Path, name: &str) -> bool {
+    approval_path(state_dir, name).is_file()
+}
+
+/// 写下人工确认标记（`APPROVED`）。内容记确认时间，供审计回溯。
+///
+/// 只写标记、不改 `SKILL.md`；提升为 `Active` 由 [`promote`] 做。
+/// 两者分开是为了让「确认」这一动作可被独立审计，也便于测试单独断言。
+pub fn approve(state_dir: &Path, name: &str) -> io::Result<PathBuf> {
+    let path = approval_path(state_dir, name);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    write_atomic(&path, &format!("approved_at: {}\n", now()))?;
+    Ok(path)
+}
+
+/// 把草稿提升为可执行的 `Active`：**前提是已人工确认**。
+///
+/// fail-closed：未确认的草稿拒绝提升（返回 `Err`），绝不自我批准。
+/// 提升写回同一个 `SKILL.md`，`status: active` —— `KnowledgeStore::load`
+/// 读回后 `DistilledSkill::executable()` 才为真，直达器才会用它。
+pub fn promote(state_dir: &Path, name: &str) -> io::Result<DistilledSkill> {
+    if !is_approved(state_dir, name) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("{name} 未获人工确认（缺 {APPROVED_FILE}），拒绝提升为 Active"),
+        ));
+    }
+    let path = skills_draft_dir(state_dir).join(name).join("SKILL.md");
+    let mut skill = aos_ipc::mind::parse_skill_md(&path).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("读不到 skill 草稿：{}", path.display()),
+        )
+    })?;
+    // 只有低风险才能 Active：高风险即便人确认也不得直达（安全门槛不降）
+    if skill.risk != RiskLevel::Low {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "{name} 风险等级为 {:?}，不得提升为可直达的 Active",
+                skill.risk
+            ),
+        ));
+    }
+    skill.status = SkillStatus::Active;
+    write_atomic(&path, &render_skill_md(&skill))?;
+    Ok(skill)
+}
+
 /// 落盘：经验写 `mind/experiences.jsonl`，草稿写 `skills-drafts/`，全部 temp+rename
 pub fn write_report(state_dir: &Path, report: &DistillReport) -> io::Result<()> {
     let mind_dir = state_dir.join("mind");
@@ -303,7 +394,13 @@ pub fn write_report(state_dir: &Path, report: &DistillReport) -> io::Result<()> 
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        write_atomic(&path, &render_skill_md(skill))?;
+        // 已人工确认过的 skill 保留 Active：distill 每轮重写 SKILL.md，
+        // 不能把人审结果打回 Draft（否则确认一次失效一次）。
+        let mut skill = skill.clone();
+        if is_approved(state_dir, &skill.name) {
+            skill.status = SkillStatus::Active;
+        }
+        write_atomic(&path, &render_skill_md(&skill))?;
     }
     Ok(())
 }
@@ -435,6 +532,106 @@ mod tests {
             store.match_pitfall("换主题").is_some(),
             "Pitfall 应可被检索"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 缺口 3：无 APPROVED 时 distill_with_state 与 distill 等价（门② 恒 Hold）
+    #[test]
+    fn distill_with_state_still_holds_without_approval() {
+        let mutations = vec![
+            mutation(1, "theme.package", "Nord", "user requested"),
+            mutation(2, "theme.package", "Dracula", "user requested"),
+            mutation(3, "theme.package", "Gruvbox", "user requested"),
+        ];
+        let dir = temp_dir("hold");
+        let report = distill_with_state(&dir, &mutations);
+        let skill = &report.drafts[0];
+        assert_eq!(
+            report.gates.get(&skill.name),
+            Some(&GateResult::Hold(Gate::Attribution)),
+            "未人审不得放行"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 缺口 3：人工确认（APPROVED）后门② 放行，且 skill 可被提升为 Active
+    #[test]
+    fn approved_skill_opens_gate_and_becomes_executable() {
+        let mutations = vec![
+            mutation(1, "theme.package", "Nord", "user requested"),
+            mutation(2, "theme.package", "Dracula", "user requested"),
+            mutation(3, "theme.package", "Gruvbox", "user requested"),
+        ];
+        let dir = temp_dir("approve");
+        // 先把草稿落盘，再人工确认
+        let report = distill_with_state(&dir, &mutations);
+        write_report(&dir, &report).unwrap();
+        let name = report.drafts[0].name.clone();
+
+        assert!(!is_approved(&dir, &name), "确认前不应有 APPROVED");
+        approve(&dir, &name).unwrap();
+        assert!(is_approved(&dir, &name), "确认后应有 APPROVED");
+
+        // 确认后重跑归纳：门② 放行
+        let report = distill_with_state(&dir, &mutations);
+        assert_ne!(
+            report.gates.get(&name),
+            Some(&GateResult::Hold(Gate::Attribution)),
+            "人审确认后门② 应放行"
+        );
+
+        // 提升为 Active 后可被直达器匹配（executable）
+        let skill = promote(&dir, &name).unwrap();
+        assert_eq!(skill.status, SkillStatus::Active);
+        let store = KnowledgeStore::load(&dir);
+        assert!(
+            store
+                .skills
+                .iter()
+                .any(|item| item.name == name && item.executable()),
+            "提升后应可执行"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 缺口 3：未确认时 promote 必须拒绝（fail-closed，绝不自我批准）
+    #[test]
+    fn promote_without_approval_is_rejected() {
+        let mutations = vec![
+            mutation(1, "theme.package", "Nord", "user requested"),
+            mutation(2, "theme.package", "Dracula", "user requested"),
+            mutation(3, "theme.package", "Gruvbox", "user requested"),
+        ];
+        let dir = temp_dir("promote-deny");
+        let report = distill(&mutations);
+        write_report(&dir, &report).unwrap();
+        let name = report.drafts[0].name.clone();
+        let error = promote(&dir, &name).expect_err("未确认不得提升");
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 缺口 3：distill 重写 SKILL.md 时不得把已确认的 Active 打回 Draft
+    #[test]
+    fn write_report_keeps_approved_skill_active() {
+        let mutations = vec![
+            mutation(1, "theme.package", "Nord", "user requested"),
+            mutation(2, "theme.package", "Dracula", "user requested"),
+            mutation(3, "theme.package", "Gruvbox", "user requested"),
+        ];
+        let dir = temp_dir("keep-active");
+        let report = distill(&mutations);
+        write_report(&dir, &report).unwrap();
+        let name = report.drafts[0].name.clone();
+        approve(&dir, &name).unwrap();
+        promote(&dir, &name).unwrap();
+
+        // 再跑一轮（distill 的草稿 status 仍是 Draft），写回后应保留 Active
+        let report = distill(&mutations);
+        write_report(&dir, &report).unwrap();
+        let parsed = aos_ipc::mind::parse_skill_md(&draft_path(&dir, &report.drafts[0]))
+            .expect("草稿应可解析");
+        assert_eq!(parsed.status, SkillStatus::Active, "已确认状态不得被打回");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

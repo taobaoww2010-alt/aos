@@ -8,7 +8,8 @@
 //! 1. 纯知识查询 → 用心智模型直接答（无副作用）；
 //! 2. 命中已激活的低风险 skill 且能从输入解析出目标值 → 直达执行；
 //! 3. 命中已知坑 → 警告并引用账本证据；
-//! 4. 其余（歧义/新情况/需推理）→ 交给 LLM，只带相关切片。
+//! 4. 回滚指令（「回滚到第 N 代」）→ 发 `WillRollback`（一句话改系统且可回滚）；
+//! 5. 其余（歧义/新情况/需推理）→ 交给 LLM，只带相关切片。
 
 use aos_ipc::mind::{DistilledSkill, KnowledgeStore, MindQuery};
 
@@ -28,6 +29,8 @@ pub enum Route {
     },
     /// 命中已知坑：警告并附证据
     Pitfall { reply: String },
+    /// 回滚指令：由调用方发 `Request::WillRollback`（账本追加新条目，可再回滚）
+    Rollback { to_generation: u64, reply: String },
     /// 需要 LLM：携带相关切片作为 context
     Llm { context: String },
 }
@@ -113,6 +116,27 @@ pub fn extract_value(prompt: &str) -> Option<String> {
     None
 }
 
+/// 从「回滚到第 N 代 / 回滚 generation N / 撤销上一次」里解析目标 generation。
+///
+/// 只认显式数字（`WillStore::rollback` 要的是具体 generation，不猜）；无数字返回 None，
+/// 让路由继续往下走（最终交给 LLM 澄清），保持 fail-closed。
+pub fn extract_rollback_target(prompt: &str) -> Option<u64> {
+    const VERBS: &[&str] = &["回滚", "撤销", "恢复到", "退回"];
+    if !VERBS.iter().any(|verb| prompt.contains(verb)) {
+        return None;
+    }
+    // 取提示里第一个 1..=u64::MAX 的纯数字串（允许「第 3 代」「generation 3」「#3」）
+    let digits: String = prompt
+        .chars()
+        .skip_while(|ch| !ch.is_ascii_digit())
+        .take_while(|ch| ch.is_ascii_digit())
+        .collect();
+    if digits.is_empty() {
+        return None;
+    }
+    digits.parse::<u64>().ok().filter(|value| *value > 0)
+}
+
 /// 组装给 LLM 的相关切片（不放全量）
 fn build_context(knowledge: &KnowledgeStore) -> String {
     let mut block = String::new();
@@ -196,18 +220,22 @@ pub fn classify_with_known(
     // 2) 已激活低风险 skill + 可解析目标值 → 直达执行
     if let Some(skill) = knowledge.match_skill(prompt) {
         if let Some(new_value) = extract_value(prompt) {
-            // 当前 WillPath 白名单只有 theme.package（aos-ipc/src/will.rs）
-            let will_path = "theme.package".to_string();
-            let reply = format!(
-                "已按技能「{}」直接执行：{} → {}（未调用模型）",
-                skill.name, will_path, new_value
-            );
-            return Route::DirectSkill {
-                skill: skill.clone(),
-                will_path,
-                new_value,
-                reply,
-            };
+            // 目标路径不再硬编码：取 mind 里该 skill 对应能力的 `will_path`
+            // （见 aos-ipc/src/mind.rs `KnowledgeStore::will_path_for_skill`）。
+            // 拿不到可用 will_path 就不直达，回退后续分支（通常是 LLM 兜底）。
+            if let Some(will_path) = knowledge.will_path_for_skill(&skill) {
+                let will_path = will_path.as_str().to_string();
+                let reply = format!(
+                    "已按技能「{}」直接执行：{} → {}（未调用模型）",
+                    skill.name, will_path, new_value
+                );
+                return Route::DirectSkill {
+                    skill: skill.clone(),
+                    will_path,
+                    new_value,
+                    reply,
+                };
+            }
         }
     }
 
@@ -227,12 +255,20 @@ pub fn classify_with_known(
         };
     }
 
-    // 4) 已沉淀问答：把上次学到的答案直接带回
+    // 4) 回滚指令：一句话改系统且可回滚（账本追加新条目，不删改历史）
+    if let Some(to_generation) = extract_rollback_target(prompt) {
+        return Route::Rollback {
+            to_generation,
+            reply: format!("已回滚到 generation {to_generation}（账本追加新条目，可再回滚）。"),
+        };
+    }
+
+    // 5) 已沉淀问答：把上次学到的答案直接带回
     if let Some(reply) = known.and_then(known_reply) {
         return Route::KnownAnswer { reply };
     }
 
-    // 5) 兜底：LLM 逻辑单元
+    // 6) 兜底：LLM 逻辑单元
     Route::Llm {
         context: build_context(knowledge),
     }
@@ -376,6 +412,41 @@ mod tests {
         );
     }
 
+    /// 缺口 4：skill 直达的目标路径必须来自 mind 的 `Capability.will_path`，
+    /// 不是硬编码常量。mind 里没有对应能力时不得直达（回退 LLM）。
+    #[test]
+    fn active_skill_without_capability_does_not_direct_execute() {
+        let mut bare = mind();
+        bare.capabilities.clear();
+        let knowledge =
+            KnowledgeStore::from_parts(Some(bare), vec![], vec![skill(SkillStatus::Active)]);
+        let route = classify_with_known("帮我换主题成 Tokyo Night", &knowledge, None);
+        assert!(
+            !matches!(route, Route::DirectSkill { .. }),
+            "无 will_path 能力时不得直达: {route:?}"
+        );
+    }
+
+    /// 缺口 4：能力声明了 will_path 才直达，且直达路径等于能力里的值。
+    #[test]
+    fn direct_execute_uses_capability_will_path() {
+        let knowledge =
+            KnowledgeStore::from_parts(Some(mind()), vec![], vec![skill(SkillStatus::Active)]);
+        let route = classify_with_known("帮我换主题成 Tokyo Night", &knowledge, None);
+        match route {
+            Route::DirectSkill {
+                will_path,
+                new_value,
+                ..
+            } => {
+                // mind() 里的能力 `theme.set` 声明 will_path = Some(ThemePackage)
+                assert_eq!(will_path, WillPath::ThemePackage.as_str());
+                assert_eq!(new_value, "Tokyo Night");
+            }
+            other => panic!("应为 DirectSkill，实际 {other:?}"),
+        }
+    }
+
     #[test]
     fn skill_without_value_falls_back_to_llm() {
         let knowledge =
@@ -453,5 +524,52 @@ mod tests {
         );
         assert_eq!(extract_value("切换主题为 Nord 吧").as_deref(), Some("Nord"));
         assert_eq!(extract_value("今天天气不错"), None);
+    }
+
+    /// 缺口 6：一句话回滚 —— 显式 generation 的指令应走 Rollback 直达路由
+    #[test]
+    fn rollback_instruction_routes_to_rollback() {
+        let knowledge = KnowledgeStore::from_parts(Some(mind()), vec![], vec![]);
+        let route = classify_with_known("回滚到第 3 代", &knowledge, None);
+        match route {
+            Route::Rollback { to_generation, .. } => assert_eq!(to_generation, 3),
+            other => panic!("应为 Rollback，实际 {other:?}"),
+        }
+    }
+
+    /// 缺口 6：没有具体 generation 的回滚话术不猜，fail-closed 交 LLM 澄清
+    #[test]
+    fn rollback_without_generation_falls_through() {
+        let knowledge = KnowledgeStore::from_parts(Some(mind()), vec![], vec![]);
+        let route = classify_with_known("帮我回滚一下", &knowledge, None);
+        assert!(
+            !matches!(route, Route::Rollback { .. }),
+            "无 generation 不应回滚: {route:?}"
+        );
+    }
+
+    /// 缺口 6：非回滚话术不得误触发（负控）
+    #[test]
+    fn non_rollback_prompt_is_not_rollback() {
+        let knowledge = KnowledgeStore::from_parts(Some(mind()), vec![], vec![]);
+        let route = classify_with_known("第 3 个问题怎么解决", &knowledge, None);
+        assert!(
+            !matches!(route, Route::Rollback { .. }),
+            "无回滚动词不得触发回滚: {route:?}"
+        );
+    }
+
+    #[test]
+    fn extract_rollback_target_parses_common_phrasings() {
+        assert_eq!(extract_rollback_target("回滚到第 3 代"), Some(3));
+        assert_eq!(extract_rollback_target("回滚 generation 12"), Some(12));
+        assert_eq!(extract_rollback_target("撤销到 #7"), Some(7));
+        assert_eq!(
+            extract_rollback_target("回滚到第 0 代"),
+            None,
+            "0 不是合法 generation"
+        );
+        assert_eq!(extract_rollback_target("回滚一下"), None);
+        assert_eq!(extract_rollback_target("今天天气不错"), None);
     }
 }

@@ -20,12 +20,11 @@ const SUMMARY_LIMIT: usize = 300;
 /// 回答太短的（「好的」「收到」）不值得记
 const MIN_ANSWER: usize = 24;
 
+/// 知识/心智状态目录：由 `aos_ipc::mind::knowledge_state_dir()` 统一口径
+/// （`$XDG_STATE_HOME/aos`，回退 `$HOME/.local/state/aos`），与 `aos-agentd`、
+/// `aos-comp` 读同一个目录。意志账本在 `/var/lib/aos`，不在此处。
 fn state_dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os("XDG_STATE_HOME") {
-        return PathBuf::from(dir).join("aos");
-    }
-    let home = std::env::var_os("HOME").unwrap_or_default();
-    PathBuf::from(home).join(".local/state/aos")
+    aos_ipc::mind::knowledge_state_dir()
 }
 
 fn knowledge_path() -> PathBuf {

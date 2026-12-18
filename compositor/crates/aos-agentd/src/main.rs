@@ -48,6 +48,13 @@ fn main() -> Result<()> {
         usage::install(id)?;
         return Ok(());
     }
+    if let Some(name) = &args.approve_skill {
+        // 人工确认：写下 APPROVED 标记并提升为 Active（门② 的唯一开闸方式）
+        distill::approve(&args.state_dir, name)?;
+        let skill = distill::promote(&args.state_dir, name)?;
+        println!("已确认并提升：{}（status={:?}）", skill.name, skill.status);
+        return Ok(());
+    }
     if args.usage {
         let report = usage::refresh(&args.state_dir)?;
         println!("{}", serde_json::to_string_pretty(&report)?);
@@ -84,6 +91,8 @@ struct Args {
     usage: bool,
     /// 懒安装某个 Agent CLI
     install: Option<String>,
+    /// 人工确认某个 skill 草稿（写 APPROVED 并提升为 Active）
+    approve_skill: Option<String>,
 }
 
 impl Args {
@@ -93,6 +102,7 @@ impl Args {
         let mut once = false;
         let mut usage = false;
         let mut install = None;
+        let mut approve_skill = None;
         let mut args = std::env::args().skip(1);
 
         while let Some(arg) = args.next() {
@@ -110,6 +120,9 @@ impl Args {
                 "--install" => {
                     install = Some(args.next().context("--install 缺少 Agent 标识")?);
                 }
+                "--approve-skill" => {
+                    approve_skill = Some(args.next().context("--approve-skill 缺少 skill 名")?);
+                }
                 "-h" | "--help" => {
                     print_usage();
                     std::process::exit(0);
@@ -124,6 +137,7 @@ impl Args {
             once,
             usage,
             install,
+            approve_skill,
         })
     }
 }
@@ -133,25 +147,30 @@ fn print_usage() {
         "aos-agentd {}\n\n\
          用法：aos-agentd [--config PATH] [--state-dir PATH] [--once]\n\
          \x20      aos-agentd --usage\n\
-         \x20      aos-agentd --install <{}>\n\n\
-         \x20 --config     智能体配置（默认 $XDG_CONFIG_HOME/aos/agents.json）\n\
-         \x20 --state-dir  知识库与快照目录（默认 $XDG_STATE_HOME/aos）\n\
-         \x20 --once       只跑一轮摄入后退出\n\
-         \x20 --usage      探测本机 Agent CLI 用量并输出 JSON（同时写 usage.json）\n\
-         \x20 --install    懒安装 Agent CLI（需要联网，优先 npm，其次 mise）",
+         \x20      aos-agentd --install <{}>\n\
+         \x20      aos-agentd --approve-skill <NAME>\n\n\
+         \x20 --config        智能体配置（默认 $XDG_CONFIG_HOME/aos/agents.json）\n\
+         \x20 --state-dir     知识库与快照目录（默认 $XDG_STATE_HOME/aos）\n\
+         \x20 --once          只跑一轮摄入后退出\n\
+         \x20 --usage         探测本机 Agent CLI 用量并输出 JSON（同时写 usage.json）\n\
+         \x20 --install       懒安装 Agent CLI（需要联网，优先 npm，其次 mise）\n\
+         \x20 --approve-skill 人工确认某个 skill 草稿（写 APPROVED 并提升为 Active）",
         env!("CARGO_PKG_VERSION"),
         usage::provider_help()
     );
 }
 
+/// 知识/心智状态目录：`$XDG_STATE_HOME/aos`，回退 `$HOME/.local/state/aos`。
+///
+/// 口径由 `aos_ipc::mind::knowledge_state_dir()` 统一（与 `aos-agent-chat`、
+/// `aos-comp` 同一个目录）；意志账本在 `/var/lib/aos`，由 [`will_dir`] 单独解析。
 fn default_state_dir() -> Result<PathBuf> {
-    if let Some(dir) = std::env::var_os("XDG_STATE_HOME") {
-        if !dir.is_empty() {
-            return Ok(PathBuf::from(dir).join("aos"));
-        }
+    let dir = aos_ipc::mind::knowledge_state_dir();
+    // 只在没有任何环境变量可依据时才会落到 /tmp/aos（异常环境），此处提示
+    if std::env::var_os("XDG_STATE_HOME").is_none() && std::env::var_os("HOME").is_none() {
+        bail!("XDG_STATE_HOME 与 HOME 都未设置，无法定位状态目录");
     }
-    let home = std::env::var_os("HOME").context("HOME 未设置，无法定位状态目录")?;
-    Ok(PathBuf::from(home).join(".local").join("state").join("aos"))
+    Ok(dir)
 }
 
 /// 运行时状态：知识库 + 本轮统计 + 下次到期时间
@@ -281,7 +300,7 @@ fn refresh_distill(state_dir: &Path) {
     if mutations.is_empty() {
         return;
     }
-    let report = distill::distill(&mutations);
+    let report = distill::distill_with_state(state_dir, &mutations);
     match distill::write_report(state_dir, &report) {
         Ok(()) => {
             // 四道门判定逐条落日志：HOLD 是正常结果（未过人审），不是错误
