@@ -40,8 +40,24 @@ AOS_GLIBC_LAB=/glibc-lab JOBS=3 ./build/p8-formal/d1-bootstrap.sh verify
 | CMake | 3.31.12 | 官方 `cmake-3.31.12-SHA-256.txt` |
 | LLVM | 23.1.8 | 官方 GitHub attestation subject digest |
 
-`build-python` 只用 `/glibc-lab/tools3/build-python-3.11/bin/python3.11`
-（严格链自编 CPython 3.11.18），仅作构建期生成器，不进交付物。
+`build-python`（D1/D3 默认 `/glibc-lab/tools3/build-python-3.11/bin/python3.11`）
+是**构建期生成器，不是严格链自编交付物**。它只经 `--with-build-python` /
+`PYTHON_FOR_FREEZE` / `Python3_EXECUTABLE` / `PYTHON_COMMAND` 产出文本配置、
+frozen 模块 marshal 头与 parser 生成物；自身解释器字节、libpython、stdlib
+一律不进 `$PREFIX`/`sysroot3`（一手：`build/p8-spike/build-tools.sh` 头注释 (a)-(c)、
+`d1-bootstrap.sh:206,277`、`d3-basetools.sh:38-45`、`tools3-PROVENANCE.txt:2,8`）。
+
+两件 python 必须分清，不可混称“严格链自编 CPython 3.11.18”：
+- **宿主 GCC 11.4.0**：`tools3/build-python-3.11/bin/python3.11`。上一轮构建机实测
+  `.comment` 为宿主 GCC 11.4.0，即宿主件；本机 macOS 无该产物、无原始 `readelf`
+  输出，此实测结论**待构建机归档复核确认**。它只作生成器，故不违反“不拼装宿主二进制”
+  的地基铁律——生成器不入交付物。
+- **cross2 GCC 15.2.0**：`tools3-spike-b/usr/bin/python3.11` 才是 `build-tools.sh`
+  用 cross2 自编、经 `verify_strict_elf` 强制断言 `.comment=15.2.0` 的严格链产物；
+  但它缺 `_posixsubprocess/_struct/_hashlib` 等扩展，不能当 BaseTools 生成器
+  （`d3-basetools.sh:39-40` 显式排除）。D1/D3 真正进入交付 ELF 的是 clang/
+  llvm-strip/BaseTools C 工具（`.comment=15.2.0`、PT_INTERP=pass3 loader），
+  python 均不在交付物内。
 
 ## 一手依据与踩坑
 

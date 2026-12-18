@@ -43,3 +43,35 @@ e87aae032bf07c26f85ac0ed3250998c37621d95f8bd748b31f15b33c45ee995  flex-2.6.4.tar
 # audit         : systemd -Daudit=false
 # polkit/ima    : systemd -Dpolkit=false -Dima=false
 # bison/flex/m4 : 宿主 /usr/bin 里的版本一律不许用，只能用本锁里的源码自编
+9120e0a653868f6e3698d36cdd99e5a58903ec9469e448f21d98f7b16d8fa290  Python-3.11.18.tar.xz       upstream
+1412a1c760bbd05db026b6c0d1657affd6631cd0a63cddb6f73cc6d4aa616148  nasm-2.16.03.tar.xz          upstream
+aa18901b92e30749be0edc3081c8d550c61fce4fa37546fc6a65d367a4ae71a5  acpica-unix-20260930.tar.gz  upstream
+660d82dcbeb8e83d1702bd97f223f761625da06111c0cc988eac6b8ab0c1b61f  pyelftools-0.33.tar.gz       upstream
+02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584  zlib-1.4.tar.gz              upstream
+1fdf525f22dcf796d99a99ba3ea00a1f7b1ae5421bc62e8443a708920b99b904  elfutils-0.197.tar.bz2       upstream
+a8c0d28a529ca480f9f36cf5792e2cd21984552a3c8e4aa11a24aa31aeac98e8  openssl-3.5.7.tar.gz         upstream
+809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03  openssl-3.5.10.tar.gz        upstream
+3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433  llvm-project-23.1.8.src.tar.xz  upstream
+5f3fd5a54dfa65602bdbed64f981a72673cc19f2d304cc2955cf0dfa0cfd8272  cmake-3.31.12.tar.gz           upstream
+
+# --- D3 EDK2 主树与 14 条 submodule gitlink pin（edk2-stable202611）---
+# 一手来源：github.com/tianocore/edk2 的 tag edk2-stable202611（lightweight tag）：
+#   commit 556dcfb466e9f05affeaff881d738807f8156d3c；tree 内 14 个 commit 类型条目（gitlink）。
+#   取得方式：git ls-tree -r edk2-stable202611（离线 bare mirror，blob:none --no-checkout）。
+# 格式：<gitlink-sha>  <submodule-path>  edk2-submodule
+556dcfb466e9f05affeaff881d738807f8156d3c  edk2-stable202611                      edk2-tag-commit
+3c1eb08dcd7e466cbd36776a40f588bcf9167ee99d77058a7125aebe03ed6d14  edk2-stable202611.tar.gz               upstream
+db24a98aed38a16de78cc05ca15cdd8dc2a0d92d  BaseTools/Source/C/BrotliCompress/brotli  edk2-submodule
+0bebf8b8c7f07abe3571ded48a11aa907a1ffb20  CryptoPkg/Library/MbedTlsLib/mbedtls       edk2-submodule
+8cf17aaeb4599f8af87fefd810b5b5fee90fe69e  CryptoPkg/Library/OpensslLib/openssl       edk2-submodule
+db24a98aed38a16de78cc05ca15cdd8dc2a0d92d  MdeModulePkg/Library/BrotliCustomDecompressLib/brotli  edk2-submodule
+4ef89209a239c1aea328cf13c05a2807e5c146d1  MdeModulePkg/Universal/RegularExpressionDxe/oniguruma  edk2-submodule
+cc54d78fec7de17fac2ec892ca958d386e14b0d2  MdePkg/Library/ArmTransferListLib/libtl      edk2-submodule
+f48b96548e2d8baef79ae2d5a2a2f8de3382260f  MdePkg/Library/BaseFdtLib/libfdt             edk2-submodule
+370b5944c046bab043dd8b133727b2135af7747a  MdePkg/Library/MipiSysTLib/mipisyst         edk2-submodule
+e9ebfa7e77a6bee77df44e096b100e7131044059  RedfishPkg/Library/JsonLib/jansson           edk2-submodule
+f55cf6d48ec69b4ac60a63903e9c6a2cb0fd155d  SecurityPkg/DeviceSecurity/SpdmLib/libspdm   edk2-submodule
+bc29a21d44b01396223c152a4834e52318591770  TcgTpmPkg/Library/TpmLib/TPM                 edk2-submodule
+1cc9cde3448cdd2e000886a26acf1caac2db7cf1  UnitTestFrameworkPkg/Library/CmockaLib/cmocka  edk2-submodule
+86add13493e5c881d7e4ba77fb91c1f57752b3a4  UnitTestFrameworkPkg/Library/GoogleTestLib/googletest  edk2-submodule
+83d4e1ebef3588fae48b69a7352cc21801cb70bc  UnitTestFrameworkPkg/Library/SubhookLib/subhook  edk2-submodule
