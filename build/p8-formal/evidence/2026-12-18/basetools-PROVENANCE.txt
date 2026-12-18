@@ -1,0 +1,19 @@
+# D3 BaseTools C tools built by strict chain (cross2 gcc 15.2.0 -> sysroot3)
+# edk2 edk2-stable202611 sha256=3c1eb08dcd7e466cbd36776a40f588bcf9167ee99d77058a7125aebe03ed6d14  brotli db24a98aed38a16de78cc05ca15cdd8dc2a0d92d sha256=113b9685dfc14dd2f3360d077283266eec2fbdfb0fe3e5600f11be151da0d68e
+# util-linux 2.38.1 libuuid sha256=60492a19b44e6cf9a3ddff68325b333b8b52b6c59ce3ebd6a0ecaa4c5117e84f
+# libuuid.a sha256=7ef940578355149598f453cc8b6541a5c3191652ed527284a7d62d4e4609abcc
+# libuuid 进入交付 ELF: 否（pinned BaseTools 全树无 uuid_* 调用；libuuid.a 仅由正控探针验证可用）
+# libuuid 正控探针 UUID: 5f56a2b4-bb54-4dcb-a510-b6c6573f35c8（cross2 静态链 libuuid.a + pass3 loader 实跑）
+# generator-paths: /glibc-lab/tools3/wrap/bison /glibc-lab/tools3/wrap/flex /glibc-lab/tools3/wrap/m4 /glibc-lab/tools3-spike-b/wrap/python3 /glibc-lab/tools3-spike-b/wrap/nasm 
+GenFv: GenFv Version 0.1 Developer Build based on Revision: Unknown  sha256=a6d800b788d7c522bef67f1b3f298b78286d1bdb89a38a761f183930bfc40335
+GenFw: GenFw Version 0.2 Developer Build based on Revision: Unknown  sha256=7a7fd6abecbb7b80be11181144700e2d4b39f9d84489a9d2c11c94e585e1d69e
+GenFfs: GenFfs Version 0.1 Developer Build based on Revision: Unknown  sha256=68c87c527efd7891fa199fe3228657e7193fe1596e88f2cda5ebae150c6629dd
+GenCrc32: GenCrc32 Version 0.2 Developer Build based on Revision: Unknown  sha256=2ff2eeae741a2498613e157e2511db5010c482484e8afe02f610ebed922455d9
+GenSec: GenSec Version 0.1 Developer Build based on Revision: Unknown  sha256=6dad70000e0c2a8fb8c8f63a0351a4889a9d811786e0a68e4ca2ed980accd591
+VolInfo: VolInfo Version 1.0 Build Developer Build based on Revision: Unknown sha256=f0cf7142969b3a9d00ae03bc63c3077b846c7f1c8c1648508db3e1b4cdf21044
+TianoCompress: TianoCompress Version 0.1 Developer Build based on Revision: Unknown  sha256=4f4bbeb76707b43d54677ff597ad5101adb82ad6ded62403d3339ffb3f04f61b
+BrotliCompress: BrotliCompress 1.2.1 sha256=ed1a87911e87b6b133dbfeba4c30a582c6f3ef24b10ade332841f2768c248c7d
+LzmaCompress: LzmaCompress Version 0.2 Developer Build based on Revision: Unknown  sha256=e36baad89eab56167564b9b1fafc6927feb51deb19b9c9ae4f3bbdb5165ea23e
+EfiRom: EfiRom Version 0.1 Developer Build based on Revision: Unknown  sha256=47ca6e19749bcfaebcbfb7473e78b83152704b89f621babe9df1aa97c529487c
+VfrCompile: VfrCompile version  2.02 (UEFI 2.4) Build Developer Build based on Revision: Unk sha256=13e9279d2cf81bc99e363a5f69ebd2009ef0be78f7504a8fc2e2e4928ba01f25
+DevicePath: DevicePath Version 0.1 Developer Build based on Revision: Unknown  sha256=5b4f0b52c8ed0e3b7db1fc2c20d0d2e18a7faadffef5cd110e0fd2434225d28f

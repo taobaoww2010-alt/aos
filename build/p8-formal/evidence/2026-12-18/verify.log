@@ -1,0 +1,32 @@
+=== 前置：严格链工具与 edk2 pin ===
+  ok    edk2 edk2-stable202611 pin 一致
+  ok    brotli 子模块 db24a98aed38a16de78cc05ca15cdd8dc2a0d92d pin 一致
+  ok    构建期 python3.11 与在链 nasm 可见
+  ok    生成器 bison/flex/m4/python3/nasm 均落在严格链
+=== 阶段 2/3 校验：交付目录/可执行性/.comment/解释器/ldd/生成器/清单 ===
+  ok    12 个 C 工具齐全（交付根 /glibc-lab/p8-formal/prefix/bin）
+  ok    GenFv 可运行: GenFv Version 0.1 Developer Build based on Revision: Unknown
+  ok    GenFw 可运行: GenFw Version 0.2 Developer Build based on Revision: Unknown
+  ok    GenFfs 可运行: GenFfs Version 0.1 Developer Build based on Revision: Unknow
+  ok    GenCrc32 可运行: GenCrc32 Version 0.2 Developer Build based on Revision: Unkn
+  ok    GenSec 可运行: GenSec Version 0.1 Developer Build based on Revision: Unknow
+  ok    VolInfo 可运行: VolInfo Version 1.0 Build Developer Build based on Revision:
+  ok    TianoCompress 可运行: TianoCompress Version 0.1 Developer Build based on Revision:
+  ok    BrotliCompress 可运行: BrotliCompress 1.2.1
+  ok    LzmaCompress 可运行: LzmaCompress Version 0.2 Developer Build based on Revision: 
+  ok    EfiRom 可运行: EfiRom Version 0.1 Developer Build based on Revision: Unknow
+  ok    VfrCompile 可运行: VfrCompile version  2.02 (UEFI 2.4) Build Developer Build ba
+  ok    DevicePath 可运行: DevicePath Version 0.1 Developer Build based on Revision: Un
+  ok    12 个工具 .comment 双向断言通过（15.2.0 且无宿主污染）
+  ok    12 个工具解释器==pass3 loader / rpath 合规 / ldd 无宿主库 / 无动态 libuuid
+  ok    生成器 bison => /glibc-lab/tools3/wrap/bison [bison (GNU Bison) 3.8.2]
+  ok    生成器 flex => /glibc-lab/tools3/wrap/flex [flex 2.6.4]
+  ok    生成器 m4 => /glibc-lab/tools3/wrap/m4 [m4 (GNU M4) 1.4.19]
+  ok    生成器 python3 => /glibc-lab/tools3-spike-b/wrap/python3 [Python 3.11.18]
+  ok    生成器 nasm => /glibc-lab/tools3-spike-b/wrap/nasm [NASM version 2.16.03 compiled on Dec 17 2026]
+  ok    交付目录自洽：12 个目标工具均为 ELF，无 python/脚本，无 build-python 残留
+  ok    libuuid 正控通过：严格链静态链接 + pass3 实跑产出合法 UUID 5f56a2b4-bb54-4dcb-a510-b6c6573f35c8
+  ok    交付物 SHA256SUMS 生成并校验全绿（coreutils）
+  ok    GenFv/VfrCompile 冒烟通过
+  ok    PROVENANCE 已无条件落盘 /glibc-lab/work/p8-formal-d3-clean/d3-basetools-PROVENANCE.txt
+D3_BASETOOLS_VERIFY_OK

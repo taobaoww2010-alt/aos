@@ -1,0 +1,42 @@
+=== 前置：严格链工具与 edk2 pin ===
+  ok    edk2 edk2-stable202611 pin 一致
+  ok    brotli 子模块 db24a98aed38a16de78cc05ca15cdd8dc2a0d92d pin 一致
+  ok    构建期 python3.11 与在链 nasm 可见
+  ok    生成器 bison/flex/m4/python3/nasm 均落在严格链
+=== 阶段 0/3 自编 libuuid（util-linux 2.38.1） ===
+  ok    libuuid 已在 /glibc-lab/p8-formal/prefix
+=== 阶段 1/3 BaseTools C 工具（x86_64-unknown-linux-gnu-gcc） ===
+  ok    brotli 子模块已解入 BaseTools/Source/C/BrotliCompress/brotli
+  ok    源码树 /glibc-lab/work/p8-formal-d3-clean/d3-edk2/edk2-edk2-stable202611/BaseTools
+  ok    make 完成，日志: /glibc-lab/work/p8-formal-d3-clean/d3-basetools-make.log
+total 6596
+-rwxrwxr-x 1 ubuntu ubuntu 3353496 Dec 18 00:32 BrotliCompress
+-rwxrwxr-x 1 ubuntu ubuntu  220448 Dec 18 00:34 DevicePath
+-rwxrwxr-x 1 ubuntu ubuntu  177720 Dec 18 00:34 EfiRom
+-rwxrwxr-x 1 ubuntu ubuntu  118896 Dec 18 00:34 GenCrc32
+-rwxrwxr-x 1 ubuntu ubuntu  184104 Dec 18 00:34 GenFfs
+-rwxrwxr-x 1 ubuntu ubuntu  275096 Dec 18 00:34 GenFv
+-rwxrwxr-x 1 ubuntu ubuntu  319128 Dec 18 00:34 GenFw
+-rwxrwxr-x 1 ubuntu ubuntu  238848 Dec 18 00:34 GenSec
+-rwxrwxr-x 1 ubuntu ubuntu  293200 Dec 18 00:34 LzmaCompress
+-rwxrwxr-x 1 ubuntu ubuntu  205968 Dec 18 00:34 TianoCompress
+-rwxrwxr-x 1 ubuntu ubuntu 1045496 Dec 18 00:34 VfrCompile
+-rwxrwxr-x 1 ubuntu ubuntu  298080 Dec 18 00:34 VolInfo
+  ok    12 工具已交付到 /glibc-lab/p8-formal/prefix/bin
+D3_BASETOOLS_OK
+=== 阶段 2/3 校验：交付目录/可执行性/.comment/解释器/ldd/生成器/清单 ===
+  ok    12 个 C 工具齐全（交付根 /glibc-lab/p8-formal/prefix/bin）
+  ok    GenFv 可运行: GenFv Version 0.1 Developer Build based on Revision: Unknown
+  ok    GenFw 可运行: GenFw Version 0.2 Developer Build based on Revision: Unknown
+  ok    GenFfs 可运行: GenFfs Version 0.1 Developer Build based on Revision: Unknow
+  ok    GenCrc32 可运行: GenCrc32 Version 0.2 Developer Build based on Revision: Unkn
+  ok    GenSec 可运行: GenSec Version 0.1 Developer Build based on Revision: Unknow
+  ok    VolInfo 可运行: VolInfo Version 1.0 Build Developer Build based on Revision:
+  ok    TianoCompress 可运行: TianoCompress Version 0.1 Developer Build based on Revision:
+  ok    BrotliCompress 可运行: BrotliCompress 1.2.1
+  ok    LzmaCompress 可运行: LzmaCompress Version 0.2 Developer Build based on Revision: 
+  ok    EfiRom 可运行: EfiRom Version 0.1 Developer Build based on Revision: Unknow
+  ok    VfrCompile 可运行: VfrCompile version  2.02 (UEFI 2.4) Build Developer Build ba
+  ok    DevicePath 可运行: DevicePath Version 0.1 Developer Build based on Revision: Un
+  ok    12 个工具 .comment 双向断言通过（15.2.0 且无宿主污染）
+ERROR: GenFv 依赖解析命中宿主库或缺失: libc.so.6 => /glibc-lab/sysroot3/usr/lib/libc.so.6 (0x00007fac07b1d000)

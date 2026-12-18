@@ -22,8 +22,10 @@
 
 - **D1 正式链产物通过**：`build/p8-formal/` 从 pinned 源码自编 zlib 1.4 + OpenSSL 3.5.10 + 带 TLS 的 CMake 3.31.12 + clang/llvm-strip 23.1.8（含 clang 内置头）+ elfutils 0.197 libelf + 内核树 libbpf/bpftool v7.7.0，全部由 cross2 GCC 15.2 编出、绑定 pass3 loader。`D1_FORMAL_PASS` + `D1_BPF_TOOLS_PASS`：clang 产出真 eBPF ELF，bpftool `.comment` 纯度与 `ldd` 无宿主库断言全过（首轮链接到宿主 libelf/libz 的结果已作废重编）。证据 `build/p8-formal/evidence/2026-12-17/`。提交 `606ee15`、`33ed4b1`。
 - D1 实编纠错：OpenSSL 双前缀、`lib64` 落点、`-isystem /usr/include` 注入、`clang-resource-headers`/`llvm-objcopy` 组件坑、elfutils demangler、m4 wrapper、`VMLINUX_BTF=`、SHA256SUMS 空格文件名；全部写回脚本并加 fail-closed 断言。
+- **D3 首件（BaseTools）通过**：`build/p8-formal/d3-basetools.sh` 从 pinned edk2-stable202611 + brotli gitlink + util-linux 2.38.1 用 cross2 GCC 15.2 编出 12 个 BaseTools C 工具（GenFv/GenFw/GenFfs/VfrCompile/...），`D3_BASETOOLS_OK` + `D3_BASETOOLS_VERIFY_OK`（15 条断言全绿）。12/12 PT_INTERP == pass3 loader，`.comment`=15.2.0 双向纯，依赖解析无宿主库，生成器溯源、libuuid 正控（pass3 实跑产出合法 UUID）、SHA256SUMS 全绿。全新目录 + `JOBS=1` 串行，无陈旧 .o。证据 `build/p8-formal/evidence/2026-12-18/`。软件工坊团队协作决议 `deliverables/gstack/feature-dev-d3-basetools-2026-12-18.md`。
+- D3 实编纠错（三类"命令行变量覆盖 makefile 赋值"坑）：① F3 命令行 `LDFLAGS=` 吃掉 header 的 `LDFLAGS += $(EXTRA_LDFLAGS)`，11 工具丢 loader pin（实证旧产物 10/12 宿主 loader），改为把 STRICT_LDFLAGS 并入 EXTRA_LDFLAGS 后 12/12 全 pass3；② 命令行 `TOOL_INCLUDE=` 覆盖 VfrCompile 的 `-I Pccts/h` 与 BrotliCompress 的 `-I ./brotli/c/include`，改用 `EXTRA_OPTFLAGS` 纯追加；③ 依赖解析断言误伤严格链 libc、共享 prefix 下"恰好 12 文件"断言假红，均已修。更正事实：VfrCompile 用树内 Pccts antlr/dlg，非宿主 bison/flex。**libuuid 未进交付 ELF**（BaseTools 全树无 uuid_* 调用，仅正控验证可用）。
 
-**边界**：PoC 不是严格链交付物；BTF/CO-RE、systemd bpf-framework、单元级 BPF 沙箱未验证；UEFI 冷启、A/B 回滚、真机、ESP32 runtime 均未验证。`direct-kernel` 门绕过固件，`CI 绿 ≠ QEMU 绿 ≠ 严格链绿 ≠ 真机绿`。
+**边界**：PoC 不是严格链交付物；D3 仅 BaseTools 首件，OVMF.fd/14 submodule/UEFI 冷启/真机未验证；BTF/CO-RE、systemd bpf-framework、单元级 BPF 沙箱未验证；UEFI 冷启、A/B 回滚、真机、ESP32 runtime 均未验证。`direct-kernel` 门绕过固件，`CI 绿 ≠ QEMU 绿 ≠ 严格链绿 ≠ 真机绿`。
 
 ---
 
