@@ -29,6 +29,14 @@
 6. rpath：全在 `$LAB` 下。
 7. 无动态 libuuid NEEDED。
 8. 生成器溯源：bison/flex/m4（tools3/wrap）、python3/nasm（tools3-spike-b/wrap）五件均落 `$LAB` 且能 `--version`。
+   **口径订正（本机静态复核，不改上面实测事实）**：此处的 `python3` 是 `command -v python3`
+   在 PATH 中解析到的 `/glibc-lab/tools3-spike-b/wrap/python3`——它是 cross2 GCC 15.2.0
+   自编的严格链产物，但缺 `_posixsubprocess/_struct/_hashlib`，**不能**作 BaseTools
+   的 `PYTHON_COMMAND`。BaseTools 实际生成期解释器绑定 `$BUILD_PY`
+   （`d3-basetools.sh:41,44`，默认 `/glibc-lab/tools3/build-python-3.11/bin/python3.11`，
+   构建机实测 `.comment` 为宿主 GCC 11.4.0，仅作生成器、不入交付物）。两者职责不同，
+   均不进交付 ELF；不得把 `command -v` 解析到的 spike-b python 说成 BaseTools 生成器，
+   也不得把 build-python 说成“严格链自编”。另见第 7 条 make.log 实证解释器是 `BUILD_PY`。
 9. 交付目录自洽：12 目标工具均为 ELF，无 python3*/脚本混入，NEEDED/RPATH 不引用 build-python。
 10. libuuid.a 纯度：`.comment` 含 15.2.0 无宿主污染。
 11. **libuuid 正控**：cross2 静态链 libuuid.a 编探针、pass3 loader 实跑，产出合法 UUID `5f56a2b4-bb54-4dcb-a510-b6c6573f35c8`，探针 `.comment`=15.2.0。（pinned BaseTools 全树无 `uuid_*()` 调用，"NEEDED 无 libuuid"本身是平凡通过，正控才是 libuuid 可用的证据。）
