@@ -30,6 +30,11 @@ pub struct HeadlessState {
     pub ipc: IpcServer,
     /// A/B 槽位状态机；内部持有唯一的 `WillStore`，generation 不会分叉
     pub slots: SlotStore,
+    /// 知识/心智投影落点（`$XDG_STATE_HOME/aos`，默认 `~/.local/state/aos`）。
+    ///
+    /// 意志账本在 `/var/lib/aos`（P5 冻结项），知识投影写在用户状态目录：
+    /// 两者职责不同——账本是权威，投影是给 agent 读的快照。
+    pub state_dir: std::path::PathBuf,
 }
 
 impl HeadlessState {
@@ -41,7 +46,11 @@ impl HeadlessState {
     pub fn new(socket_path: impl AsRef<std::path::Path>) -> anyhow::Result<Self> {
         let ipc = IpcServer::bind(socket_path)?;
         let slots = SlotStore::open_default()?;
-        Ok(Self { ipc, slots })
+        Ok(Self {
+            ipc,
+            slots,
+            state_dir: knowledge_state_dir(),
+        })
     }
 
     /// 只读意志状态（IPC 网关查询用）
@@ -53,6 +62,62 @@ impl HeadlessState {
     pub fn will_mut(&mut self) -> &mut WillStore {
         self.slots.will_mut()
     }
+}
+
+/// 知识/心智投影目录：`$XDG_STATE_HOME/aos`，回退 `~/.local/state/aos`。
+///
+/// 直接复用 `aos_ipc::mind::knowledge_state_dir()`，保证与 `aos-agent-chat`、
+/// `aos-agentd` 读的是同一个目录。刻意与意志账本目录（`/var/lib/aos`）分开：
+/// 账本是系统级权威、P5 冻结项（root:root 0750），用户级 unit 读不了。
+pub fn knowledge_state_dir() -> std::path::PathBuf {
+    aos_ipc::mind::knowledge_state_dir()
+}
+
+/// 把当前系统状态投影成陈述性知识 `mind/current.json`。
+///
+/// 这是 `mind/current.json` 的写入点（读方是 `aos_ipc::mind::KnowledgeStore::load`）：
+/// 不投影时 agent 只能走 `with_will_fallback` 的兜底快照，`config` 除 theme 外
+/// 全为空。投影失败只记日志——投影是「更好的知识」，不是启动前置条件。
+pub fn project_mind(state: &HeadlessState) {
+    let observed_at = rfc3339_now();
+    match aos_ipc::mind::project_mind(&state.state_dir, state.will(), &observed_at) {
+        Ok(mind) => info!(
+            generation = mind.generation,
+            theme = %mind.config.theme,
+            path = %state.state_dir.join(aos_ipc::mind::MIND_FILE).display(),
+            "心智快照已投影"
+        ),
+        Err(error) => warn!(%error, "心智快照投影失败（agent 将回落到账本兜底）"),
+    }
+}
+
+/// 当前 UTC 时间，秒级 RFC3339（如 `2026-12-18T07:12:07Z`）。
+///
+/// 与 `aos-agentd/src/store.rs:196` 同格式；这里用 std 实现，避免为一行时间
+/// 给 aos-comp 引入 chrono 依赖。
+fn rfc3339_now() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or_default();
+    rfc3339(secs)
+}
+
+/// epoch 秒 → `YYYY-MM-DDTHH:MM:SSZ`（Howard Hinnant 的 civil_from_days）
+fn rfc3339(secs: u64) -> String {
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let (hour, minute, second) = (rem / 3_600, (rem % 3_600) / 60, rem % 60);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + if month <= 2 { 1 } else { 0 };
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
 /// 启动判据前半段：在事件循环建立之前调用。
@@ -106,6 +171,9 @@ pub fn run(mut state: HeadlessState) -> anyhow::Result<()> {
     // 到这里为止没有任何显示栈依赖：主循环可建立即视为 OS 启动成功
     confirm_boot(&mut state)?;
 
+    // 陈述性知识投影：让 agent 在无 LLM 时也能读到完整系统快照
+    project_mind(&state);
+
     // 槽位未初始化时（例如干净的开发环境）不能让日志把主循环拦下来
     let slot_label = state
         .slots
@@ -151,6 +219,8 @@ mod tests {
         HeadlessState {
             ipc: IpcServer::bind(socket_path_in(dir)).expect("绑定 IPC"),
             slots,
+            // 投影落点指向测试临时目录，避免污染真实用户状态目录
+            state_dir: dir.join("mind-state"),
         }
     }
 
@@ -217,6 +287,8 @@ mod tests {
         let mut state = HeadlessState {
             ipc: IpcServer::bind(socket_path_in(&dir)).unwrap(),
             slots: SlotStore::open(&dir).unwrap(),
+            // 投影落点指向测试临时目录，避免污染真实用户状态目录
+            state_dir: dir.join("mind-state"),
         };
         begin_boot(&mut state).expect("未初始化不报错");
         confirm_boot(&mut state).expect("未初始化不报错");

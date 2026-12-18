@@ -666,6 +666,8 @@ pub fn poll_headless(state: &mut crate::headless::HeadlessState) {
                             true,
                             String::new(),
                         );
+                        // 状态变了就重投影陈述性知识，agent 下一轮读到的才是新快照
+                        crate::headless::project_mind(state);
                     }
                     Err(error) => {
                         tracing::warn!(%error, request_id, "WillPatch 被拒绝");
@@ -723,6 +725,8 @@ pub fn poll_headless(state: &mut crate::headless::HeadlessState) {
                             true,
                             String::new(),
                         );
+                        // 回滚同样改变权威状态 → 重投影，避免 agent 读到旧主题
+                        crate::headless::project_mind(state);
                     }
                     Err(error) => {
                         tracing::warn!(%error, request_id, "WillRollback 被拒绝");
@@ -806,6 +810,8 @@ mod tests {
         let mut state = HeadlessState {
             ipc: IpcServer::bind(&socket).unwrap(),
             slots: SlotStore::open(dir.join("state")).unwrap(),
+            // 投影落点指向测试临时目录，避免污染真实用户状态目录
+            state_dir: dir.join("mind-state"),
         };
         let mut client = IpcClient::connect(&socket).unwrap();
 
@@ -852,6 +858,8 @@ mod tests {
         let mut state = HeadlessState {
             ipc: IpcServer::bind(&socket).unwrap(),
             slots: SlotStore::open(dir.join("state")).unwrap(),
+            // 投影落点指向测试临时目录，避免污染真实用户状态目录
+            state_dir: dir.join("mind-state"),
         };
         let mut client = IpcClient::connect(&socket).unwrap();
 
@@ -899,6 +907,8 @@ mod tests {
         let mut state = HeadlessState {
             ipc: IpcServer::bind(&socket).unwrap(),
             slots: SlotStore::open(dir.join("state")).unwrap(),
+            // 投影落点指向测试临时目录，避免污染真实用户状态目录
+            state_dir: dir.join("mind-state"),
         };
         let mut subscriber = IpcClient::connect(&socket).unwrap();
         subscriber

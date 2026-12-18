@@ -21,6 +21,8 @@ use crate::will::WillPath;
 
 /// schema 版本；扩展字段时递增
 pub const MIND_VERSION: u32 = 1;
+/// 陈述性知识投影文件（相对状态目录）；`KnowledgeStore::load` 读它
+pub const MIND_FILE: &str = "mind/current.json";
 /// 触发词/描述相关性命中阈值（与 learn.rs 的二元组口径一致）
 const MATCH_THRESHOLD: f32 = 0.25;
 /// 门③要求的最少样例数
@@ -156,9 +158,10 @@ pub struct MindSlice {
 impl MachineMind {
     /// 从意志账本构造最小心智快照。
     ///
-    /// `mind/current.json` 由合成器投影器写出（尚未实现）时，agent 仍要能回答
-    /// 「当前什么主题」这类纯查询——因此直接以 `WillStore` 的权威字段兜底，
-    /// 保证「停掉 LLM 引擎后已知任务仍能完成」（设计文档 §6.4.4:1093）。
+    /// `mind/current.json` 由 [`project_mind`] 投影写出；文件缺席时（例如首次
+    /// 启动、投影失败）agent 仍要能回答「当前什么主题」这类纯查询——因此直接以
+    /// `WillStore` 的权威字段兜底，保证「停掉 LLM 引擎后已知任务仍能完成」
+    /// （设计文档 §6.4.4:1093）。
     pub fn from_will(store: &crate::will::WillStore) -> Self {
         Self {
             version: MIND_VERSION,
@@ -521,7 +524,7 @@ impl KnowledgeStore {
     /// 从状态目录加载；缺文件按空处理，损坏行跳过（与 learn.rs 同策略）
     pub fn load(state_dir: impl AsRef<Path>) -> Self {
         let root = state_dir.as_ref();
-        let mind = read_json::<MachineMind>(&root.join("mind/current.json"));
+        let mind = read_json::<MachineMind>(&root.join(MIND_FILE));
         let experiences = read_jsonl::<Experience>(&root.join("mind/experiences.jsonl"));
         let skills = load_skill_drafts(&root.join("skills-drafts"));
         Self {
@@ -571,6 +574,33 @@ impl KnowledgeStore {
             }
         }
         best.map(|(skill, _)| skill)
+    }
+
+    /// 某个 skill 的写路径：从心智能力表里找第一个 `will_path` 与 skill 触发词
+    /// 对得上的低风险能力，返回它的 `WillPath`。
+    ///
+    /// 直达器用它决定要发 `WillPatch` 的 `path`，**不硬编码路径**：能力表是
+    /// 心智模型的一部分（`MachineMind::capabilities`），新增可写点只改能力表，
+    /// 分类器无需改。找不到（无 mind / 无匹配能力）返回 `None`，调用方回退 LLM。
+    pub fn will_path_for_skill(&self, skill: &DistilledSkill) -> Option<WillPath> {
+        let mind = self.mind.as_ref()?;
+        // 优先用 skill 自身的 origin/name 线索匹配能力名（如 theme.set ← aos-theme-*）
+        let subject = skill.name.trim_start_matches("aos-").replace('-', ".");
+        for capability in &mind.capabilities {
+            let Some(will_path) = capability.will_path else {
+                continue;
+            };
+            if capability.risk != RiskLevel::Low {
+                continue;
+            }
+            // 能力名形如 `theme.set`：与 skill 名推导出的主题名首段比对
+            let cap_subject = capability.name.split('.').next().unwrap_or_default();
+            let skill_subject = subject.split('.').next().unwrap_or_default();
+            if cap_subject.is_empty() || cap_subject == skill_subject {
+                return Some(will_path);
+            }
+        }
+        None
     }
 
     /// 命中已知坑（未退役）
@@ -659,6 +689,62 @@ fn load_skill_drafts(dir: &Path) -> Vec<DistilledSkill> {
     }
     skills.sort_by(|a, b| a.name.cmp(&b.name));
     skills
+}
+
+/// 陈述性知识投影：把当前系统状态写成 `mind/current.json`。
+///
+/// 这是 `KnowledgeStore::load` 唯一读取的心智快照文件，也是 `mind/current.json`
+/// 唯一的写入点。`generation` 必须来自意志账本（权威），调用方负责提供；
+/// 写入用 temp + rename，避免 agent 读到半截 JSON 后静默回落到兜底快照。
+///
+/// 返回写入的 `MachineMind`，便于调用方日志与断言。
+pub fn project_mind(
+    state_dir: impl AsRef<Path>,
+    will: &crate::will::WillStore,
+    observed_at: &str,
+) -> std::io::Result<MachineMind> {
+    let root = state_dir.as_ref();
+    let mut mind = MachineMind::from_will(will);
+    mind.observed_at = observed_at.to_string();
+    write_mind_atomic(&root.join(MIND_FILE), &mind)?;
+    Ok(mind)
+}
+
+/// 知识/心智状态目录的唯一解析口径：`$XDG_STATE_HOME/aos`，
+/// 回退 `$HOME/.local/state/aos`，HOME 也没有时回退 `/tmp/aos`。
+///
+/// **这是知识层的 state_dir，不是意志账本目录。** 两者职责不同、落点不同：
+/// - 意志账本（`state.toml` + `will.jsonl` + `slot.json`）在 `/var/lib/aos`
+///   （`will.rs::DEFAULT_STATE_DIR`），是系统级权威、P5 冻结项（root:root 0750）；
+/// - 知识层（`mind/`、`skills-drafts/`、`agents/`、`agents/<id>/knowledge.jsonl`）
+///   在用户状态目录，由用户级 systemd unit 里的进程读写。
+///
+/// 之所以必须分开：`aos-agent-chat` / `aos-agentd` / `aos-comp` 都是用户级
+/// unit（`os/rootfs/usr/lib/systemd/user/*.service`），读不了 root:root 0750
+/// 的 `/var/lib/aos`；而知识层要跨会话持久、要能被多个用户进程读。
+/// 统一口径后，`aos-agent-chat`、`aos-agentd`、`aos-comp` 三处不再各自拼路径。
+pub fn knowledge_state_dir() -> PathBuf {
+    let base = match std::env::var_os("XDG_STATE_HOME") {
+        Some(dir) if !dir.is_empty() => PathBuf::from(dir),
+        _ => match std::env::var_os("HOME") {
+            Some(home) if !home.is_empty() => PathBuf::from(home).join(".local/state"),
+            _ => return PathBuf::from("/tmp/aos"),
+        },
+    };
+    base.join("aos")
+}
+
+/// temp + rename 原子写心智快照；父目录不存在时先创建
+fn write_mind_atomic(path: &Path, mind: &MachineMind) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    let body = serde_json::to_string_pretty(mind)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+    std::fs::write(&tmp, format!("{body}\n"))?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
 }
 
 /// 解析 SKILL.md 的 YAML frontmatter（只支持 `key: value` 与 `[a, b]` 列表）
@@ -976,6 +1062,68 @@ mod tests {
         assert_eq!(skill.success, 7);
         assert_eq!(skill.source_generations, vec![3, 7]);
         assert_eq!(skill.trigger, vec!["换主题".to_string(), "theme".to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn project_mind_writes_readable_current_json() {
+        let dir = std::env::temp_dir().join(format!("aos-mind-project-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut will = crate::will::WillStore::open(&dir).expect("打开意志账本");
+        will.patch(
+            "theme.package",
+            "agent",
+            serde_json::json!("Tokyo Night"),
+            "user requested",
+        )
+        .expect("patch 成功");
+
+        // 投影前：load 读不到 mind（只有兜底）
+        let before = KnowledgeStore::load(&dir);
+        assert!(before.mind.is_none(), "未投影时不应有 current.json");
+
+        let mind = project_mind(&dir, &will, "2026-12-18T00:00:00Z").expect("投影成功");
+        assert_eq!(mind.config.theme, "Tokyo Night");
+        assert_eq!(mind.generation, 1);
+        assert_eq!(mind.observed_at, "2026-12-18T00:00:00Z");
+        assert!(dir.join(MIND_FILE).exists(), "投影必须落盘 current.json");
+
+        // 投影后：load 直接读回，不依赖 with_will_fallback
+        let after = KnowledgeStore::load(&dir);
+        let loaded = after.mind.as_ref().expect("load 应读到投影的 mind");
+        assert_eq!(loaded.config.theme, "Tokyo Night");
+        assert_eq!(loaded.generation, 1);
+        assert_eq!(loaded.identity.name, "atlas");
+        assert_eq!(
+            after.query(&MindQuery::Field("theme".into())).facts,
+            vec!["theme=Tokyo Night".to_string()]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn project_mind_rewrites_atomically_and_tracks_generation() {
+        let dir = std::env::temp_dir().join(format!("aos-mind-atomic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut will = crate::will::WillStore::open(&dir).expect("打开意志账本");
+        for value in ["Nord", "Dracula"] {
+            will.patch("theme.package", "agent", serde_json::json!(value), "switch")
+                .expect("patch 成功");
+        }
+        project_mind(&dir, &will, "2026-12-18T00:00:00Z").expect("首次投影");
+        project_mind(&dir, &will, "2026-12-18T00:01:00Z").expect("二次投影");
+
+        let loaded = KnowledgeStore::load(&dir);
+        let mind = loaded.mind.as_ref().expect("读回 mind");
+        assert_eq!(mind.config.theme, "Dracula");
+        assert_eq!(mind.generation, 2);
+        assert_eq!(mind.observed_at, "2026-12-18T00:01:00Z");
+        assert!(
+            !dir.join("mind/current.json.tmp").exists(),
+            "临时文件必须被 rename 掉"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
