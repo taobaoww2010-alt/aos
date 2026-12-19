@@ -91,8 +91,12 @@ python3 "$GUEST_DIR/l3-guest-qemu.py" \
     echo "# L3 四门 · 镜像内运行时验证（严格链 rootfs + QEMU）"
     echo
     echo "性质：三个静态 ELF（aos-comp-headless / aos-agent-chat / aos-l3-probe）装进严格链 P7 rootfs，"
-    echo "QEMU --mode disk 冷启，由 systemd unit 在 guest 内跑 G-L3-1..4，串口判定。"
+    echo "QEMU --mode disk 冷启，由 systemd unit 在 guest 内跑 G-L3-1..4 + G-L3-2 换模型身份强门，串口判定。"
     echo "这是镜像内运行时证据，不再是构建机宿主 harness。"
+    echo
+    echo "G-L3-2 强形式：phase1 记录模型身份 A（fallback aos-local/Bonsai-2-27B），phase3 写不同"
+    echo "provider/model 配置（alt-provider/Trial-7B）重启 chat，验证身份 A→B 真变了、知识 theme=nord"
+    echo "generation 3 与身份 atlas 不变 —— 证明知识属 OS 跨模型持久，不再仅是换 endpoint 弱形式。"
     echo
     echo "## 静态 ELF"
     for b in aos-comp-headless aos-agent-chat aos-l3-probe; do
@@ -103,8 +107,9 @@ python3 "$GUEST_DIR/l3-guest-qemu.py" \
     grep 'L3_GUEST' "$LOG" | sed 's/^/- /'
     echo
     echo "## 边界"
-    echo "- 模型恒离线（127.0.0.1:1 / :2）；G-L3-2 为换 endpoint 弱形式。"
-    echo "- 固件为 QEMU  virtio 磁盘路径，非真机；真机未验。"
+    echo "- 模型恒离线（127.0.0.1:1 / :2 / :3）；G-L3-2 强形式为换 provider/model 配置（A→B），"
+    echo "  但仍是离线身份切换、不涉及真实模型权重；真·换权重/真机未验。"
+    echo "- 固件为 QEMU virtio 磁盘路径，非真机；真机未验。"
     echo "- 复跑：构建机执行 \`build/p8-formal/evidence/2026-12-19/l3-runtime-verify/guest/l3-guest-build-and-run.sh\`（需先清理上次产物）。"
 } > "$GUEST_DIR/RESULTS.md"
 

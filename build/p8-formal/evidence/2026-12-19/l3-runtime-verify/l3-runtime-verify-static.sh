@@ -10,8 +10,10 @@
 # 目标：一次可重复地跑出 G-L3-1..4 的运行时证据（静态二进制，宿主执行）：
 #   G-L3-1 知识直达        WillPatch nord → dracula 后 mind/current.json 同步（generation/theme），
 #                          再问「当前主题是什么」→ 知识直达 AgentReply「当前 theme=dracula（generation 2）」
-#   G-L3-2 换模型知识不变  同一 state 目录换不同 AOS_OPENCODE_URL（均离线）重启 agent-chat 重问，
-#                          答案与 mind/current.json 不变（弱形式：不带模型权重可换；证据中写明降级）
+#   G-L3-2 换 endpoint 知识不变（弱形式）  同一 state 目录换不同 AOS_OPENCODE_URL（均离线）重启
+#                          agent-chat 重问，答案与 mind/current.json 不变。
+#                          注：本宿主 harness 用 Python 探针、无模型身份观测；换 provider/model
+#                          的强形式在镜像内 guest 验证（guest/l3-guest-build-and-run.sh phase3）。
 #   G-L3-3 关模型身份在场  离线（AOS_OPENCODE_URL=127.0.0.1:1）下问「你好，报个到」→
 #                          AgentReply 含 identity.name=atlas / role=AOS 系统 agent 的 offline_reply
 #   G-L3-4 一句话改系统可回滚  「回滚到第 1 代」→ 知识直达回滚 → will.jsonl 追加 system 条目、
@@ -238,7 +240,8 @@ fi
   echo "## 边界与降级（必须连同结论阅读）"
   echo
   echo "- harness 栈：aos-comp-headless（headless-only 静态 ELF，crt-static，3.6 MiB，ldd=statically-linked，无 smithay/图形库）+ aos-agent-chat（static-pie）。两者进 sysroot3 不需要宿主图形库，镜像内复跑是下一步。"
-  echo "- 模型恒离线（127.0.0.1:1 / :2）；G-L3-2 为「换 endpoint 同一 state 目录 mind 不变」的弱形式，不涉及真实模型权重。"
+  echo "- 模型恒离线（127.0.0.1:1 / :2）；本宿主 harness 的 G-L3-2 为「换 endpoint 同一 state 目录 mind 不变」的弱形式，不涉及真实模型权重。"
+  echo "- G-L3-2 强形式（换 provider/model 配置 A→B、证身份变而知识/身份不变）在镜像内 guest 验证：guest/l3-guest-build-and-run.sh phase3 串口 G-L3-2a/b/c。"
   echo "- 复跑：构建机执行 \`build/p8-formal/evidence/2026-12-19/l3-runtime-verify/l3-runtime-verify-static.sh --skip-build\`（详见 PROVENANCE.txt）。"
   echo
   echo "## 原始日志"

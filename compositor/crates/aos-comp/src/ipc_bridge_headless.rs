@@ -184,6 +184,29 @@ pub fn poll_headless(state: &mut crate::headless::HeadlessState) {
                 };
                 state.ipc.broadcast(&event);
             }
+            // 模型身份可观测：与显示后端 ipc_bridge.rs 的 AgentModel 分支同义。
+            // agent-chat 把当前 provider/model 作为 Request 上报，headless 网关必须
+            // 转成 Event 广播给订阅者（面板 / L3 探针），否则镜像内无法验证
+            // 「换模型身份而知识不变」（G-L3-2 强形式）。缺了这两条，Request 会
+            // 落进 `_ => {}` 被静默丢弃，与 D-L3-A 同类。
+            Request::AgentModel {
+                provider,
+                model,
+                base_url,
+                state: model_state,
+                detail,
+            } => {
+                state.ipc.broadcast(&Event::AgentModel {
+                    provider,
+                    model,
+                    base_url,
+                    state: model_state,
+                    detail,
+                });
+            }
+            Request::AgentModelQuery => {
+                state.ipc.broadcast(&Event::AgentModelQuery);
+            }
             // headless 内核不处理窗口/系统控制类请求
             _ => {}
         }
@@ -503,6 +526,75 @@ mod tests {
         );
         assert_eq!(statuses, vec![("offline".to_string(), "engine down".to_string())]);
         assert!(copilots > 0, "未转发 CopilotState");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 回归（G-L3-2 强形式）：headless 网关必须把 agent-chat 上报的 AgentModel
+    /// 广播给订阅者，并把 AgentModelQuery 转给 agent 侧，否则镜像内探针无法
+    /// 观测「换模型身份而知识不变」。修复前这两条落进 `_ => {}` 被静默丢弃。
+    #[test]
+    fn headless_forwards_model_identity_events() {
+        let dir = test_dir("model-identity");
+        let socket = socket_path_in(&dir);
+        let mut state = HeadlessState {
+            ipc: IpcServer::bind(&socket).unwrap(),
+            slots: SlotStore::open(dir.join("state")).unwrap(),
+            state_dir: dir.join("mind-state"),
+        };
+        let mut panel = IpcClient::connect(&socket).unwrap();
+        let mut chat = IpcClient::connect(&socket).unwrap();
+        panel
+            .send(&Request::Subscribe {
+                name: "panel".into(),
+            })
+            .unwrap();
+        chat.send(&Request::Subscribe {
+            name: "agent-chat".into(),
+        })
+        .unwrap();
+
+        // 1. 探针查询模型身份 → headless 必须把 AgentModelQuery 广播给 agent 侧
+        panel.send(&Request::AgentModelQuery).unwrap();
+        let mut queries = Vec::new();
+        let ok = wait_until(|| {
+            poll_headless(&mut state);
+            let _ = panel.poll();
+            for event in chat.poll() {
+                if matches!(event, Event::AgentModelQuery) {
+                    queries.push(());
+                }
+            }
+            !queries.is_empty()
+        });
+        assert!(ok, "agent 侧未收到 AgentModelQuery（headless 丢弃了查询）");
+
+        // 2. agent-chat 上报模型身份 → headless 必须广播给订阅者（面板）
+        chat.send(&Request::AgentModel {
+            provider: "alt-provider".into(),
+            model: "Trial-7B".into(),
+            base_url: "http://127.0.0.1:3/v1".into(),
+            state: "ready".into(),
+            detail: String::new(),
+        })
+        .unwrap();
+        let mut models = Vec::new();
+        let ok = wait_until(|| {
+            poll_headless(&mut state);
+            for event in panel.poll() {
+                if let Event::AgentModel {
+                    provider, model, ..
+                } = event
+                {
+                    models.push((provider, model));
+                }
+            }
+            !models.is_empty()
+        });
+        assert!(ok, "面板未收到 AgentModel（headless 丢弃了模型身份）");
+        assert_eq!(
+            models,
+            vec![("alt-provider".to_string(), "Trial-7B".to_string())]
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

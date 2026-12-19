@@ -9,8 +9,8 @@
 # 判据（串口全链断言）：
 #   固件 SEC/PEI/DXE/BDS → Shell banner → 内核启动（Linux version 6.18.67）
 #   → initramfs AOS_MINIMAL_IDENTITY → switch_root → systemd 255
-#   → Reached target Multi-User → L3_GUEST_VERIFY_OK（Agent 在 guest 内跑完四门）
-# 边界：QEMU virtio 磁盘路径，非真机；G-L3-2 弱形式、模型恒离线。
+#   → Reached target Multi-User → L3_GUEST_VERIFY_OK（Agent 在 guest 内跑完四门 + 换模型身份强门）
+# 边界：QEMU virtio 磁盘路径，非真机；G-L3-2 为换 provider/model 配置强形式（仍离线身份切换、非真权重）。
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -110,14 +110,17 @@ ok "A1 固件→A2 Shell→A3 内核→A4 initramfs→A5 rootfs→A6 systemd→A
     echo
     echo "性质：QEMU 加电冷启，UEFI 固件从 ESP 加载 bzImage.efi（内核 EFI stub），"
     echo "经 initramfs switch_root 到严格链 P7 rootfs，systemd 起 L3 unit，"
-    echo "在 guest 内跑 G-L3-1..4，串口 L3_GUEST_VERIFY_OK。"
+    echo "在 guest 内跑 G-L3-1..4 + G-L3-2 换模型身份强门，串口 L3_GUEST_VERIFY_OK。"
+    echo "模型身份 A→B 切换（aos-local/Bonsai-2-27B → alt-provider/Trial-7B）后，"
+    echo "知识 theme=nord generation 3 与身份 atlas 不变，证明知识属 OS 跨模型持久。"
     echo
     echo "## 串口关键行"
     grep -E 'BdsDxe: starting|UEFI Interactive Shell|Linux version|AOS_MINIMAL_IDENTITY|Reached target|systemd 255|L3_GUEST' "$SERIAL" | sed 's/^/- /' | head -40
     echo
     echo "## 边界"
     echo "- QEMU virtio 磁盘路径，cpuhp override 是宿主 QEMU 6.2 bug 绕过，非真机。"
-    echo "- G-L3-2 换 endpoint 弱形式、模型恒离线；A-B/SecureBoot 运行时/真机未验。"
+    echo "- G-L3-2 为换 provider/model 配置（A→B）的强形式，但仍离线身份切换、"
+    echo "  非真·换模型权重；A-B/SecureBoot 运行时/真机未验。"
     echo "- 复跑：构建机执行 \`build/p8-formal/evidence/2026-12-19/fullchain-coldboot/fullchain-coldboot.sh\`。"
 } > "$HERE/RESULTS.md"
 
