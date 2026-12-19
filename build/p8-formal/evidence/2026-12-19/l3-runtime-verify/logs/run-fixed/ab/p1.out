@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  File "/home/ubuntu/aos-p8/build/p8-formal/evidence/2026-12-19/l3-runtime-verify/l3-sock-probe.py", line 24, in <module>
+    s.connect(sock_path)
+OSError: AF_UNIX path too long

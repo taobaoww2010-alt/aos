@@ -1,0 +1,3 @@
+[2m2026-12-19T01:09:53.246368Z[0m [32m INFO[0m [2maos_comp[0m[2m:[0m AOS 合成器启动 [3mversion[0m[2m=[0m"0.1.0"
+[2m2026-12-19T01:09:53.250226Z[0m [32m INFO[0m [2maos_comp[0m[2m:[0m 选择后端 [3mkind[0m[2m=[0mHeadless
+Error: path must be shorter than SUN_LEN

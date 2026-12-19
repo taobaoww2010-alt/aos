@@ -1,0 +1,7 @@
+[2m2026-12-19T01:09:40.329249Z[0m [32m INFO[0m [2maos_agent_chat[0m[2m:[0m OpenCode 引擎桥启动 [3murl[0m[2m=[0mhttp://127.0.0.1:2
+[2m2026-12-19T01:09:40.330011Z[0m [33m WARN[0m [2maos_agent_chat::engine[0m[2m:[0m SSE 重连退避 [3msecs[0m[2m=[0m1 [3mattempt[0m[2m=[0m0
+[2m2026-12-19T01:09:40.332437Z[0m [32m INFO[0m [2maos_agent_chat[0m[2m:[0m 已连接合成器 IPC
+[2m2026-12-19T01:09:41.330454Z[0m [33m WARN[0m [2maos_agent_chat::engine[0m[2m:[0m SSE 重连退避 [3msecs[0m[2m=[0m2 [3mattempt[0m[2m=[0m1
+[2m2026-12-19T01:09:42.588572Z[0m [32m INFO[0m [2maos_agent_chat[0m[2m:[0m 知识直达：纯查询
+[2m2026-12-19T01:09:43.330808Z[0m [33m WARN[0m [2maos_agent_chat::engine[0m[2m:[0m SSE 重连退避 [3msecs[0m[2m=[0m4 [3mattempt[0m[2m=[0m2
+[2m2026-12-19T01:09:47.331236Z[0m [33m WARN[0m [2maos_agent_chat::engine[0m[2m:[0m SSE 重连退避 [3msecs[0m[2m=[0m8 [3mattempt[0m[2m=[0m3

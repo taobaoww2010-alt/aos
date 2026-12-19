@@ -1,0 +1,2 @@
+EVENT {"type": "AgentReply", "text": "当前 theme=dracula（generation 2）"}
+EVENT {"type": "CopilotState", "mode": "idle", "task": "", "detail": "知识直达（未调用模型）"}
