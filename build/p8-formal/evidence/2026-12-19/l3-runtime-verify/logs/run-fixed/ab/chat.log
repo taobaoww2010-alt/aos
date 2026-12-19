@@ -1,0 +1,39 @@
+[2m2026-12-19T01:10:02.755890Z[0m [32m INFO[0m [2maos_agent_chat[0m[2m:[0m OpenCode 引擎桥启动 [3murl[0m[2m=[0mhttp://127.0.0.1:1
+[2m2026-12-19T01:10:02.756914Z[0m [33m WARN[0m [2maos_agent_chat::engine[0m[2m:[0m SSE 重连退避 [3msecs[0m[2m=[0m1 [3mattempt[0m[2m=[0m0
+[2m2026-12-19T01:10:02.759334Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:02.909780Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:03.060237Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:03.210616Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:03.361060Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:03.511491Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:03.662001Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:03.757313Z[0m [33m WARN[0m [2maos_agent_chat::engine[0m[2m:[0m SSE 重连退避 [3msecs[0m[2m=[0m2 [3mattempt[0m[2m=[0m1
+[2m2026-12-19T01:10:03.812459Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:03.962877Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:04.113327Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:04.263748Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:04.414115Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:04.564541Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:04.714978Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:04.865460Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:05.015886Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:05.166348Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:05.316781Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:05.467210Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:05.617640Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:05.757715Z[0m [33m WARN[0m [2maos_agent_chat::engine[0m[2m:[0m SSE 重连退避 [3msecs[0m[2m=[0m4 [3mattempt[0m[2m=[0m2
+[2m2026-12-19T01:10:05.768089Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:05.918483Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:06.069016Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:06.219481Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:06.369892Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:06.520362Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:06.670722Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:06.821139Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:06.971552Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:07.121987Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:07.272447Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:07.422872Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:07.573374Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:07.723789Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN
+[2m2026-12-19T01:10:07.874197Z[0m [33m WARN[0m [2maos_agent_chat[0m[2m:[0m 连接合成器 IPC 失败，稍后重试 [3merror[0m[2m=[0mpath must be shorter than SUN_LEN

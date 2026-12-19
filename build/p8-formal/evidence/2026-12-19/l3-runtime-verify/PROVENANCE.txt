@@ -1,0 +1,11 @@
+# L3 runtime verify harness (host-level, headless stack, offline model)
+# commit=88a999aab5a3580c2a424cd2e6db9836c115e605 (probe ws crates == repo HEAD; ipc_bridge.rs sha256=be74cbbc541e540fc13599e80b36353601a46b44a39493293366c7df1a610f86)
+# probe_ws=/home/ubuntu/aos-l3-probe/ws cargo=cargo 1.91.0 (ea2d97820 2025-10-10)
+# loader=/glibc-lab/sysroot-p7/lib/ld-linux-x86-64.so.2 (sysroot-p7 glibc 2.40, host-level)
+# library_path=/glibc-lab/sysroot-p7/lib:/glibc-lab/cross2/x86_64-unknown-linux-gnu/lib64
+# aos-comp sha256=67ec616c3909e6fb7c7c6aca82d458eac5de9d0ab86e36184223a7664e4fd399 dynamic=host-graphics-libs(libgbm/libseat/libinput/libxkbcommon/libwayland-server)
+# aos-agent-chat sha256=5acb904a15cb120435fd2ec96e3fd924c4f5df450bac40353b8d43aaa176f592 static-pie
+# offline_url=http://127.0.0.1:1 alt_url=http://127.0.0.1:2 (仅模型不可达；LLM 不入验收)
+# A/B: PASS (修复前 sha256=53dedff54d0caae5d5e103243c834650e6512f6cfe0cfb6f75870521f88a408c 事件=0；修复后 sha256=67ec616c3909e6fb7c7c6aca82d458eac5de9d0ab86e36184223a7664e4fd399 事件>0)
+# boundary: 宿主级 harness（动态 aos-comp 依赖宿主图形库，不能进严格链镜像/QEMU）；非 P8 验收
+# probe script: build/p8-formal/evidence/2026-12-19/l3-runtime-verify/l3-sock-probe.py sha256=b17826778308f1d88c6e867e433b73591f7737ce669dc943a654292cdf201714

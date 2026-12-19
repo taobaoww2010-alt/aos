@@ -1,0 +1,3 @@
+# AOS will state (intent document)
+version = 1
+theme.package = "nord"

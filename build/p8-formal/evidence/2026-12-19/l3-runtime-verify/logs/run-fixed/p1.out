@@ -1,0 +1,3 @@
+EVENT {"type": "CopilotState", "mode": "error", "task": "", "detail": "OpenCode 引擎未运行"}
+EVENT {"type": "AgentStatus", "state": "ERROR", "detail": "OpenCode 引擎未运行"}
+EVENT {"type": "AgentReply", "text": ":: 我是「atlas」（AOS 系统 agent），引擎未运行，请检查 aos-opencode 服务。\n（离线状态下无法推理新问题；配置与知识仍可查询。）"}

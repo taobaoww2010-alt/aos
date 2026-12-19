@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "identity": {
+    "name": "atlas",
+    "role": "AOS 系统 agent"
+  },
+  "config": {
+    "theme": "nord",
+    "dark": false,
+    "locale": "",
+    "display": "",
+    "bar": "",
+    "installed_skills": [],
+    "enabled_plugins": [],
+    "immutable_base": ""
+  },
+  "capabilities": [
+    {
+      "name": "theme.set",
+      "will_path": "theme.package",
+      "risk": "low",
+      "origin": "ipc"
+    }
+  ],
+  "observed_at": "2026-12-19T01:09:27Z",
+  "generation": 3
+}

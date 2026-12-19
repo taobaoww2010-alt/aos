@@ -1,0 +1,3 @@
+{"generation":1,"actor":"user","path":"theme.package","old":"","new":"nord","reason":"L3 probe"}
+{"generation":2,"actor":"user","path":"theme.package","old":"nord","new":"dracula","reason":"L3 probe"}
+{"generation":3,"actor":"system","path":"theme.package","old":"dracula","new":"nord","reason":"rollback to generation 1"}

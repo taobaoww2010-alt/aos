@@ -1,0 +1,5 @@
+EVENT {"type": "AgentReply", "text": "已回滚到 generation 1（账本追加新条目，可再回滚）。"}
+EVENT {"type": "AgentStatus", "state": "BUSY", "detail": "回滚到 generation 1 已提交"}
+EVENT {"type": "CopilotState", "mode": "busy", "task": "回滚 generation 1", "detail": "回滚到 generation 1"}
+EVENT {"type": "AgentReply", "text": ":: 已生效（generation 3）"}
+EVENT {"type": "CopilotState", "mode": "idle", "task": "", "detail": "意志已落盘 generation 3"}
