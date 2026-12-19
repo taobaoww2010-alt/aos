@@ -16,9 +16,14 @@
 
 use std::time::Duration;
 
-use aos_ipc::{IpcServer, SlotId, SlotStore, WillStore};
-use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-use smithay::reexports::calloop::EventLoop;
+use aos_ipc::{IpcServer, SlotStore, WillStore};
+#[cfg(test)]
+use aos_ipc::SlotId;
+// 直连 calloop 0.14（与 smithay 0.7 reexport 同版本、同一 crate）：
+// headless-only 二进制不依赖 smithay，避免把 gbm/libseat/libinput 等图形库
+// 拖进严格链静态镜像；显示后端仍由 smithay reexport 提供同一套类型。
+use calloop::timer::{TimeoutAction, Timer};
+use calloop::EventLoop;
 use tracing::{info, warn};
 
 /// IPC 轮询节拍。headless 没有渲染帧，用固定节拍驱动请求处理。
@@ -162,7 +167,7 @@ pub fn run(mut state: HeadlessState) -> anyhow::Result<()> {
         .insert_source(
             Timer::from_duration(POLL_INTERVAL),
             |_: std::time::Instant, _: &mut (), state: &mut HeadlessState| {
-                crate::ipc_bridge::poll_headless(state);
+                crate::ipc_bridge_headless::poll_headless(state);
                 TimeoutAction::ToDuration(POLL_INTERVAL)
             },
         )

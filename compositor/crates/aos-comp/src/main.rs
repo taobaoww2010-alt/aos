@@ -13,6 +13,7 @@ mod handlers;
 mod headless;
 mod input;
 mod ipc_bridge;
+mod ipc_bridge_headless;
 mod keybindings;
 mod launch;
 mod locale;

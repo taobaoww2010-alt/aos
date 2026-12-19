@@ -8,10 +8,35 @@ description = "AOS Wayland 合成器"
 [[bin]]
 name = "aos-comp"
 path = "src/main.rs"
+required-features = ["display"]
+
+# headless-only 静态内核：不链接 smithay / winit / libgbm / libseat /
+# libinput / libxkbcommon / libwayland-server，供严格链 sysroot3 与 QEMU 内
+# 复跑 L3 四门。源码与显示后端共用 headless.rs + ipc_bridge_headless.rs
+# （D-L3-A 修复只有一份，不分叉）。
+[[bin]]
+name = "aos-comp-headless"
+path = "src/headless_main.rs"
+required-features = ["headless-only"]
+
+[features]
+default = ["display"]
+display = [
+    "dep:smithay",
+    "dep:winit",
+    "dep:sd-notify",
+    "dep:input",
+    "dep:x11rb",
+    "dep:image",
+]
+headless-only = []
 
 [dependencies]
-smithay.workspace = true
-winit.workspace = true
+# calloop 0.14 与 smithay 0.7 reexport 同版本；headless 事件循环直连，避免
+# 为了一个定时器把整个 smithay（含图形后端）拖进静态镜像。
+calloop.workspace = true
+smithay = { workspace = true, optional = true }
+winit = { workspace = true, optional = true }
 aos-ipc.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
@@ -21,13 +46,13 @@ serde_json.workspace = true
 rustix.workspace = true
 
 # systemd 就绪通知（DRM 路径）
-sd-notify = "0.4"
+sd-notify = { version = "0.4", optional = true }
 
 # libinput 设备配置（触摸板轻点/自然滚动/加速）；与 smithay 依赖的版本一致
-input = "0.9"
+input = { version = "0.9", optional = true }
 
 # 嵌套后端：没有窗口管理器时手动设置 X11 输入焦点
-x11rb = "0.13"
+x11rb = { version = "0.13", optional = true }
 
 # 主题壁纸解码
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"], optional = true }
