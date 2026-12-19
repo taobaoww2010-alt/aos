@@ -39,6 +39,7 @@ git pull origin p8/strict-chain-bootstrap
 | P4 安装器 / P6 网络 / P7 Agent 核心 / P8 | 🔄 进行中 | 代码/配方落地，但真机、运行时、完整产物未闭环 |
 | P7 可移植性门 CI | ✅ 已上线 | GitHub Actions 每次 push 自动跑 host 门（nm 白名单 + 协议向量 + 账本迁移）；**CI 绿 ≠ 严格链绿** |
 | P8 内核 BPF | ✅ 构建机重编 + QEMU 门已过 | 新内核 `.config`/IKCONFIG 含 BPF 配置；3/3 冷启无回归，guest 内 bpffs/cgroup2 可挂载；**BTF 未开、systemd bpf-framework 未验** |
+| B 网络闭环（QEMU） | ✅ 构建机 3/3 实跑通过 | `NETWORK_RECOVERY_PASS: 3 round(s)`：DHCP+DNS+ping 网关通 → QMP 断链 ping 失败 → 恢复链路重 DHCP+ping 恢复；**QEMU user-mode NAT，非真机/Wi-Fi；wpa_supplicant 用户态未实编** |
 | P8 S1 摄入与预检 | ✅ 构建机已过 | `FETCH_SOURCES=YES`（10/10）、LLVM 验签 GPG Good signature、`PIN_APPLY_OK`、`S2_SPIKE_READY=YES` |
 | spike-A（clang BPF PoC） | ✅ 构建机已过 | `CLANG_BPF_POC_PASS`：严格链 GCC 15.2 编出 clang 23.1.8 并支持 `-target bpf`；**PoC 产物未进 sysroot3** |
 | spike-B（CPython/NASM/iasl） | ✅ 构建机已过 | `SPIKE_B_OK`：三件均由 cross2 GCC 15.2 编出，`.comment` 已验证；build python 仅作生成器 |
@@ -46,7 +47,7 @@ git pull origin p8/strict-chain-bootstrap
 | D3 BaseTools 首件 | ✅ 构建机已过 | `D3_BASETOOLS_VERIFY_OK`：12 个 BaseTools C 工具 12/12 pass3 loader、`.comment`=15.2.0；libuuid 未进交付 ELF（仅正控验证）|
 | D3 OVMF 首编门 | ✅ 构建机已过（构建门） | `D3_OVMF_BUILD_OK` + `D3_OVMF_VERIFY_OK`：严格链首编 `OvmfPkgX64.dsc`，A2..A14 全过，1929 C `.obj` 纯度 + 55 NASM 豁免；**未并入 sysroot3** |
 | D3 UEFI 冷启门（G3） | ✅ 构建机已过（QEMU 运行时门） | `D3_UEFI_COLDBOOT_OK`：QEMU 从加电冷启严格链 OVMF + 自编 Shell.efi 到 UEFI Shell，串口实证 BDS→Shell→FS0:→AOS 标记；**cpuhp override 绕过宿主 QEMU 6.2 bug；内核/systemd-boot/A-B/真机未验** |
-| 证据 | ✅ 已落库 | `build/p8-spike/evidence/2026-12-17/`、`build/p8-formal/evidence/2026-12-17/`（D1）、`build/p8-formal/evidence/2026-12-18/`（BaseTools + `ovmf/` 首编门 + `uefi-coldboot/` 冷启门）、`build/p8-formal/evidence/2026-12-19/l3-runtime-verify/`（L3 四门宿主级 harness）|
+| 证据 | ✅ 已落库 | `build/p8-spike/evidence/2026-12-17/`、`build/p8-formal/evidence/2026-12-17/`（D1）、`build/p8-formal/evidence/2026-12-18/`（BaseTools + `ovmf/` 首编门 + `uefi-coldboot/` 冷启门）、`build/p8-formal/evidence/2026-12-19/l3-runtime-verify/`（L3 四门宿主级 harness）、`build/minimal-vm/evidence/2026-12-19/`（B 网络闭环 QEMU 门）|
 | L3 缺陷 D-L3-A 修复 | ✅ 已落库（`88a999a`） | `aos-comp` `poll_headless` 补 AgentPrompt/AgentStatus/AgentReply/CopilotState/AgentStep 转发放行 + 回归单测；修复前探针 0 事件 → 修复后 AgentReply 可观测 |
 | agent L3 四门（G-L3-1..4） | ⚠️ 宿主级 harness 通过，非 QEMU/镜像内 | 知识直达（dracula gen2）/ 换 endpoint 知识不变（弱形式）/ 离线 `offline_reply` 含身份 atlas / 回滚 gen3 nord；脚本 `build/p8-formal/evidence/2026-12-19/l3-runtime-verify/l3-runtime-verify.sh`；**aos-comp 动态链宿主图形库，不能进严格链镜像** |
 
