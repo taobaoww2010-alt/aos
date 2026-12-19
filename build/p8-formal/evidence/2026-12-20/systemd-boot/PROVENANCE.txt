@@ -1,0 +1,50 @@
+AOS_D2_SYSTEMD_BOOT_BUILD=1
+DATE=2026-12-20
+BUILDER_HOST=aos-builder
+STAGE=D2=A / S5c systemd-boot strict-chain rebuild (build gate only)
+SCRIPT=build/p8-formal/d2-systemd-boot.sh
+
+# source tree (same as P5 systemd, new build dir only)
+SYSTEMD_SRC=/glibc-lab/src/systemd-255.7
+SYSTEMD_VERSION=255.7
+NEW_BUILD_DIR=/glibc-lab/work/p5-systemd-boot
+PREVIOUS_BUILD_DIR=/glibc-lab/work/p5-systemd  # UNTOUCHED
+SYSROOT3=/glibc-lab/sysroot3
+CROSS=/glibc-lab/cross2/bin/x86_64-unknown-linux-gnu-gcc
+GCC_VERSION=15.2.0
+JOBS=7
+
+# meson key options changed from P5
+P5_OPTIONS=-Defi=false -Dukify=disabled -Dbpf-framework=disabled
+S5C_OPTIONS=-Defi=true -Dbootloader=enabled -Dukify=disabled -Dbpf-framework=disabled
+GNU_EFI=not introduced (systemd libefi_sources, -nostdlib -static-pie)
+
+# build tool (never shipped in image)
+PYELFTOOLS=pyelftools-0.33.tar.gz
+PYELFTOOLS_SHA256=660d82dcbeb8e83d1702bd97f223f761625da06111c0cc988eac6b8ab0c1b61f
+PYELFTOOLS_ROLE=build tool via PYTHONPATH for tools/elf2efi.py only
+STRICT_GPERF=/home/ubuntu/aos-bootstrap/live-bootstrap/target/usr/bin/gperf
+
+# primary artifact
+EFI_ARTIFACT=systemd-bootx64.efi
+EFI_SHA256=75a4ddfad14b480a35fb19c1868802cb5c5684cfb53fca086b903c10fe3a2617
+EFI_FORMAT=PE32+ EFI application x86-64 (MZ, PE sig @0x40, machine=0x8664)
+EFI_NO_NEEDED=1
+EFI_CROSS2_GCC_INVOCATIONS=25
+EFI_HOST_GCC_INVOCATIONS=0
+
+# gates
+MESON_BOOTLOADER_ENABLED=1
+NO_SKIPPING_SYSTEMD_BOOT_7=1
+PECOFF_OK=1
+BOOTCTL_VERSION=systemd 255 (255)
+D2_SYSTEMD_BOOT_BUILD_OK=1
+
+# boundaries
+GATE_TYPE=build gate only (NOT runtime/ESP/QEMU/real-machine)
+ESP_INSTALLED=0
+A_B_ROLLBACK=0
+UEFI_COLD_BOOT_WITH_SD_BOOT=0
+REAL_MACHINE=0
+SYSROOT3_MODIFIED=0
+CO_RE_PAHOLE_BTF=not needed (bpf-framework disabled, only 1 bpf C in tree)

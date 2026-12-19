@@ -1,0 +1,1 @@
+/glibc-lab/work/p5-systemd-boot/build/src/boot/efi/systemd-bootx64.efi: MS-DOS executable PE32+ executable (EFI application) x86-64 (stripped to external PDB), for MS Windows
