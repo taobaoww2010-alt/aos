@@ -1,0 +1,53 @@
+AOS_S6_BOOT_COUNTING_GATE=1
+DATE=2026-12-20
+BUILDER_HOST=aos-builder
+STAGE=S6 core state machine: systemd-boot BLS boot + boot counting failure fallback
+
+# firmware (strict chain, D3 first-build)
+OVMF_CODE=/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/p8-formal-d3-ovmf-20261218-1005/edk2/Build/OvmfX64/RELEASE_GCC/FV/OVMF_CODE.fd
+OVMF_VARS=/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/p8-formal-d3-ovmf-20261218-1005/fw/OVMF_VARS.fd
+
+# bootloader (strict chain, S5c build gate this same day)
+SD_BOOT=/glibc-lab/work/p5-systemd-boot/build/src/boot/efi/systemd-bootx64.efi
+SD_BOOT_SHA256=75a4ddfad14b480a35fb19c1868802cb5c5684cfb53fca086b903c10fe3a2617
+SD_BOOT_VERSION=systemd-boot 255 (x64)
+
+# kernel + initramfs (accepted minimal-vm bundle, unchanged)
+BUNDLE=/home/ubuntu/aos-minimal-bundle-v4
+KERNEL=Linux 6.18.67 (GCC 15.2.0 strict chain)
+INITRAMFS_ROOT=root=/dev/vda (init hardcoded; bundle NOT modified)
+DISK=/home/ubuntu/aos-p8/build/p8-formal/evidence/2026-12-19/l3-runtime-verify/guest/aos-l3.raw
+
+# QEMU
+QEMU_VERSION=6.2.0
+QEMU_MACHINE=q35,smm=on
+ACCEL=tcg
+CPUHP_OVERRIDE=opt/org.tianocore/X-Cpuhp-Bugcheck-Override,string=yes (host QEMU 6.2 bug workaround)
+ESP_PRESENTATION=fat:rw host dir as IDE (host dir writable so sd-boot can decrement BLS counters)
+DISK_PRESENTATION=virtio, snapshot=on (base image never written)
+
+# stage 1: systemd-boot BLS boot
+S1_MARKER=aos.sdboot.probe=1 (injected only in BLS options; proves cmdline came from sd-boot)
+S1_CHAIN=firmware->sd-boot->kernel->initramfs->systemd->agent
+S1_AGENT=L3_GUEST_OK (four gates + model-identity switch)
+S1_PROBE_OK=1
+
+# stage 2: boot counting + failure fallback
+S2_GOOD_ENTRY=aos-a.conf (no counter, always selectable)
+S2_CANDIDATE=aos-b+3.conf (tries-left=3, bad initrd /MISSING-initramfs.cpio)
+S2_COUNT_SEQUENCE=aos-b+3.conf -> aos-b+1-2.conf -> aos-b+0-3.conf (bad/frozen)
+S2_FAILURE=Error preparing initrd: Not found + BdsDxe: No bootable option (round 1)
+S2_FALLBACK=round 2-5 booted aos.slot=a (good entry), stable 3 rounds
+S2_BOOTCOUNT_OK=1
+
+# contract
+SPEC=UAPI Boot Loader Specification boot counting (tries-left/tries-done filename encoding)
+PLAN=development-plan-v2.1.0 S6 / p8-plan-2026-12-16 section 4
+
+# boundaries (NOT claimed)
+FULL_DUAL_SLOT=0 (single ext4 disk + two BLS entries, not two independent rootfs)
+GPT_3_PARTITION=0 (init hardcoded root=/dev/vda; changing layout needs initramfs rebuild)
+GUEST_AUTO_BLESS=0 (systemd-bless-boot not in rootfs; success->good rename unverified)
+BOOTCTL_STATUS_RUNTIME=0
+REAL_MACHINE=0
+WRITEDISK_OR_BOOTORDER_AUTH=0

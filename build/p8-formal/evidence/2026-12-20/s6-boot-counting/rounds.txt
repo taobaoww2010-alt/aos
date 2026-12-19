@@ -1,0 +1,5 @@
+1 rc=124 slot=NONE candidate=aos-b+1-2.conf
+2 rc=124 slot=aos.slot=a candidate=aos-b+0-3.conf
+3 rc=124 slot=aos.slot=a candidate=aos-b+0-3.conf
+4 rc=124 slot=aos.slot=a candidate=aos-b+0-3.conf
+5 rc=124 slot=aos.slot=a candidate=aos-b+0-3.conf
