@@ -741,6 +741,49 @@ pub fn poll_headless(state: &mut crate::headless::HeadlessState) {
                     }
                 }
             }
+            // ---- Agent 面板 ↔ Agent 核心（aos-agent-chat）的转发放行 ----
+            //
+            // 与显示后端 `poll()` 的 AgentPrompt/AgentStatus/AgentReply/CopilotState/
+            // AgentStep 分支同义：面板只负责输入，提示词由订阅方（agent-chat）接收；
+            // 核心进程的回复/状态再经 `broadcast` 推回订阅方（面板）。
+            // 缺了这里，headless 路径下 AgentPrompt 会被 `_ => {}` 静默丢弃
+            // （缺陷 D-L3-A：断模型时 offline_reply 永远无法经 IPC 观测）。
+            Request::AgentPrompt { text } => {
+                tracing::info!(len = text.len(), "转发 Agent 提示词（headless）");
+                state.ipc.broadcast(&Event::AgentPrompt { text });
+            }
+            Request::AgentStatus {
+                state: status,
+                detail,
+            } => {
+                state.ipc.broadcast(&Event::AgentStatus {
+                    state: status,
+                    detail,
+                });
+            }
+            Request::AgentReply { text } => {
+                tracing::info!(len = text.len(), "转发 Agent 回复（headless）");
+                state.ipc.broadcast(&Event::AgentReply { text });
+            }
+            Request::CopilotState { mode, task, detail } => {
+                state.ipc.broadcast(&Event::CopilotState { mode, task, detail });
+            }
+            Request::AgentStep {
+                index,
+                total,
+                done,
+                title,
+                state: step_state,
+            } => {
+                let event = Event::AgentStep {
+                    index,
+                    total,
+                    done,
+                    title,
+                    state: step_state,
+                };
+                state.ipc.broadcast(&event);
+            }
             // headless 内核不处理窗口/系统控制类请求
             _ => {}
         }
@@ -956,6 +999,110 @@ mod tests {
                 reason: "switch".into(),
             }]
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 回归（缺陷 D-L3-A）：headless 后端必须转发 AgentPrompt → 订阅方，
+    /// 且订阅方经广播收到的 AgentReply / AgentStatus / CopilotState / AgentStep
+    /// 必须能回到面板，否则断模型时 offline_reply 无法经 IPC 观测（G-L3-3）。
+    #[test]
+    fn headless_forwards_agent_prompt_and_reply_events() {
+        let dir = test_dir("agent-forward");
+        let socket = socket_path_in(&dir);
+        let mut state = HeadlessState {
+            ipc: IpcServer::bind(&socket).unwrap(),
+            slots: SlotStore::open(dir.join("state")).unwrap(),
+            // 投影落点指向测试临时目录，避免污染真实用户状态目录
+            state_dir: dir.join("mind-state"),
+        };
+        // 面板：发提示词 + 订阅回执；agent-chat：只订阅
+        let mut panel = IpcClient::connect(&socket).unwrap();
+        let mut chat = IpcClient::connect(&socket).unwrap();
+        panel
+            .send(&Request::Subscribe {
+                name: "panel".into(),
+            })
+            .unwrap();
+        chat.send(&Request::Subscribe {
+            name: "agent-chat".into(),
+        })
+        .unwrap();
+
+        let mut ok = wait_until(|| {
+            poll_headless(&mut state);
+            let _ = panel.poll();
+            // chat 的首条 WillSnapshot 先取走，之后专门收 Agent 事件
+            !chat.poll().is_empty()
+        });
+        assert!(ok, "订阅者未收到初始 WillSnapshot");
+
+        // 1. 面板输入提示词 → headless 必须转发给订阅方（修复前被 `_ => {}` 丢弃）
+        panel
+            .send(&Request::AgentPrompt {
+                text: "你好".into(),
+            })
+            .unwrap();
+        let mut prompts = Vec::new();
+        ok = wait_until(|| {
+            poll_headless(&mut state);
+            for event in chat.poll() {
+                if let Event::AgentPrompt { text } = event {
+                    prompts.push(text);
+                }
+            }
+            !prompts.is_empty()
+        });
+        assert!(ok, "订阅方未收到 AgentPrompt（D-L3-A：headless 丢弃了提示词）");
+        assert_eq!(prompts, vec!["你好".to_string()]);
+
+        // 2. 核心进程回离线文案 → 经 headless 广播回到订阅方（面板）
+        let offline = ":: 我是「atlas」（AOS 系统 agent），引擎未运行，请检查 aos-opencode 服务。";
+        chat.send(&Request::AgentReply {
+            text: offline.into(),
+        })
+        .unwrap();
+        chat.send(&Request::AgentStatus {
+            state: "offline".into(),
+            detail: "engine down".into(),
+        })
+        .unwrap();
+        chat.send(&Request::CopilotState {
+            mode: "idle".into(),
+            task: String::new(),
+            detail: "离线".into(),
+        })
+        .unwrap();
+
+        let mut replies = Vec::new();
+        let mut statuses = Vec::new();
+        let mut copilots = 0usize;
+        let mut ok = false;
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            poll_headless(&mut state);
+            for event in panel.poll() {
+                match event {
+                    Event::AgentReply { text } => replies.push(text),
+                    Event::AgentStatus { state, detail } => statuses.push((state, detail)),
+                    Event::CopilotState { .. } => copilots += 1,
+                    _ => {}
+                }
+            }
+            if !replies.is_empty() && !statuses.is_empty() && copilots > 0 {
+                ok = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(ok, "面板未收到全部 Agent 回执事件（reply={replies:?} status={statuses:?} copilot={copilots}）");
+        assert_eq!(replies, vec![offline.to_string()]);
+        assert!(
+            replies[0].contains("atlas") && replies[0].contains("AOS 系统 agent"),
+            "离线回复应保留身份名/角色: {}",
+            replies[0]
+        );
+        assert_eq!(statuses, vec![("offline".to_string(), "engine down".to_string())]);
+        assert!(copilots > 0, "未转发 CopilotState");
         let _ = fs::remove_dir_all(&dir);
     }
 }
