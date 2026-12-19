@@ -69,6 +69,7 @@ git pull origin p8/strict-chain-bootstrap
 | 内核 BPF 产物与 QEMU 门证据（含边界与失败纠正） | `build/minimal-vm/evidence/2026-12-17/RESULTS.md` |
 | P8 四线（BPF/UEFI/A-B/真机）规划 | `deliverables/research/p8-plan-2026-12-16.md` |
 | DeskDive 安全门控/桌面后端机制参考（只借鉴，不引入依赖） | `deliverables/research/deskdive-mechanism-reference-2026-12-19.md` |
+| 长篇写作智能体三层设计参考（模型可换/状态不换，对照 AOS L3；只借鉴，不引入依赖） | `deliverables/research/longform-writing-agent-reference-2026-12-19.md` |
 
 > ⚠️ 旧文档 `deliverables/software-company/aos-product-design-plan-2026-12-09.md`、`aos-engineering-plan-2026-12-09.md` 是 bootc 旧地基 + 旧目标下的产物，**只作背景，不要沿用其结论**。
 

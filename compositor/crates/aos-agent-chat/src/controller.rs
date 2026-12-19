@@ -502,6 +502,43 @@ mod tests {
         assert!(matches!(route, Route::Llm { .. }));
     }
 
+    /// 对照门 C2（长篇写作案例系统坑 6 的 AOS 版防御）：知识在内存里，就必须
+    /// 真的装进 LLM 兜底 context，不能"表面已加载、实际没装进提示词"。
+    /// 构造含 mind + 2 skill + 2 experience 的完整知识库，断言 build_context
+    /// 输出包含全部关键块；任一块被静默切掉即红。
+    #[test]
+    fn context_assembly_includes_all_loaded_blocks() {
+        let second_skill = DistilledSkill {
+            name: "aos-locale-set".into(),
+            ..skill(SkillStatus::Active)
+        };
+        let second_exp = Experience {
+            id: "p2".into(),
+            subject: "locale".into(),
+            ..pitfall()
+        };
+        let knowledge = KnowledgeStore::from_parts(
+            Some(mind()),
+            vec![pitfall(), second_exp],
+            vec![skill(SkillStatus::Active), second_skill],
+        );
+        let context = build_context(&knowledge);
+
+        // 陈述性：4 个字段一个都不能少（generation 是账本代数，压缩中最易丢）
+        assert!(context.contains("[这台机器]"), "缺机器状态块: {context}");
+        for fact in ["theme=Nord", "dark=true", "locale=zh", "generation=5"] {
+            assert!(context.contains(fact), "缺字段 {fact}: {context}");
+        }
+        // 程序性：两条 skill 都要在
+        assert!(context.contains("[可用做法]"), "缺 skill 块: {context}");
+        assert!(context.contains("aos-theme-package"), "缺 skill 1: {context}");
+        assert!(context.contains("aos-locale-set"), "缺 skill 2: {context}");
+        // 情节性：两条 experience 都要在
+        assert!(context.contains("[我记得]"), "缺 experience 块: {context}");
+        assert!(context.contains("theme.package"), "缺 experience 1: {context}");
+        assert!(context.contains("locale"), "缺 experience 2: {context}");
+    }
+
     #[test]
     fn only_llm_route_requires_engine() {
         let knowledge = KnowledgeStore::from_parts(Some(mind()), vec![], vec![]);
