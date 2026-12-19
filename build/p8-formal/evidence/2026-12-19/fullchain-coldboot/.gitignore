@@ -1,0 +1,3 @@
+# QEMU 运行产物（构建机可重建）
+run/
+fullchain-serial.log
