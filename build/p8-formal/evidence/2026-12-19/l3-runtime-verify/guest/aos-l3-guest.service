@@ -1,0 +1,18 @@
+[Unit]
+Description=AOS L3 four-gate in-guest verifier
+After=network.target
+ConditionPathExists=/usr/bin/aos-l3-probe
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=XDG_RUNTIME_DIR=/run/aos-l3
+Environment=XDG_STATE_HOME=/run/aos-l3/state
+Environment=XDG_CONFIG_HOME=/run/aos-l3/cfg
+Environment=AOS_WILL_DIR=/run/aos-l3/will
+Environment=AOS_OPENCODE_URL=http://127.0.0.1:1
+ExecStartPre=/usr/bin/mkdir -p /run/aos-l3/state /run/aos-l3/cfg /run/aos-l3/will
+ExecStart=/bin/sh -c "/usr/bin/aos-l3-guest-run.sh 2>&1 | tee /dev/console /run/aos-l3/result.txt"
+
+[Install]
+WantedBy=multi-user.target

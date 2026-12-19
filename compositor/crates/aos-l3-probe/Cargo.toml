@@ -1,0 +1,14 @@
+[package]
+name = "aos-l3-probe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "L3 四门静态探针：在镜像内用 IPC 验证知识直达/换模型/身份在场/回滚，供 QEMU 串口判定"
+
+[[bin]]
+name = "aos-l3-probe"
+path = "src/main.rs"
+
+[dependencies]
+aos-ipc.workspace = true
+serde_json.workspace = true

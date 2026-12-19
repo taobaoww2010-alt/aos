@@ -2,7 +2,7 @@
 //!
 //! 合成器只在这里与 `aos-ipc` 交互，其他模块不直接碰 socket。
 
-use aos_ipc::{Event, IpcServer, Request, SurfaceInfo};
+use aos_ipc::{Event, Request, SurfaceInfo};
 
 use crate::input;
 use crate::keybindings::Action;
@@ -606,6 +606,5 @@ fn activate_app(state: &mut AosState, app: &str) {
 }
 
 
-// headless 网关实现抽到同目录 ipc_bridge_headless.rs，两个二进制共用一份；
-// 这里 re-export 保持显示后端原有调用路径不变。
-pub use crate::ipc_bridge_headless::poll_headless;
+// headless 网关实现抽到同目录 ipc_bridge_headless.rs，两个二进制共用一份。
+// 显示后端不调用 poll_headless，headless.rs 直接引用该模块，故无需 re-export。

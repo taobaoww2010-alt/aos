@@ -4,6 +4,7 @@ members = [
     "crates/aos-ipc",
     "crates/aos-shell-kit",
     "crates/aos-comp",
+    "crates/aos-l3-probe",
     "crates/aos-shell-bar",
     "crates/aos-starmap",
     "crates/aos-voiced",

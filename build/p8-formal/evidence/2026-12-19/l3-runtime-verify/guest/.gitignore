@@ -1,0 +1,5 @@
+# 镜像内验证的大产物不入库（构建机按需重建）
+rootfs-l3/
+aos-l3.raw
+aos-l3.raw.*
+__pycache__/

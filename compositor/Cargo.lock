@@ -312,6 +312,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "aos-l3-probe"
+version = "0.1.0"
+dependencies = [
+ "aos-ipc",
+ "serde_json",
+]
+
+[[package]]
 name = "aos-launcher"
 version = "0.1.0"
 dependencies = [
