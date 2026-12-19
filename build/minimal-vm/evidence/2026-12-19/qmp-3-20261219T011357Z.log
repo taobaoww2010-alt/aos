@@ -1,0 +1,8 @@
+{"QMP": {"version": {"qemu": {"micro": 0, "minor": 2, "major": 6}, "package": "Debian 1:6.2+dfsg-2ubuntu6.32"}, "capabilities": ["oob"]}}
+{"QMP": {"capabilities": ["oob"], "version": {"package": "Debian 1:6.2+dfsg-2ubuntu6.32", "qemu": {"major": 6, "micro": 0, "minor": 2}}}}
+{"execute": "qmp_capabilities", "id": 1}
+{"return": {}, "id": 1}
+{"arguments": {"command-line": "set_link aosnet off"}, "execute": "human-monitor-command", "id": 2}
+{"return": "", "id": 2}
+{"arguments": {"command-line": "set_link aosnet on"}, "execute": "human-monitor-command", "id": 3}
+{"return": "", "id": 3}

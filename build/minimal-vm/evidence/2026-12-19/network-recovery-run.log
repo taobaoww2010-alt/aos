@@ -1,0 +1,13 @@
+NETWORK_RECOVERY_COMMAND=/home/ubuntu/aos-p8/build/minimal-vm/run-qemu.sh --mode direct-kernel --bundle /home/ubuntu/aos-minimal-bundle-bpf --qmp-socket /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/aos-network-recovery-evidence/qmp-1.sock
+SERIAL_LOG=/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/aos-network-recovery-evidence/serial-1-20261219T011248Z.log
+QMP_LOG=/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/aos-network-recovery-evidence/qmp-1-20261219T011248Z.log
+NETWORK_RECOVERY_ROUND_1_PASS initial_ip=10.0.2.15 initial_dns=10.0.2.3 offline_ping_rc=1 recovered_ip=10.0.2.15 recovered_dns=10.0.2.3
+NETWORK_RECOVERY_COMMAND=/home/ubuntu/aos-p8/build/minimal-vm/run-qemu.sh --mode direct-kernel --bundle /home/ubuntu/aos-minimal-bundle-bpf --qmp-socket /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/aos-network-recovery-evidence/qmp-2.sock
+SERIAL_LOG=/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/aos-network-recovery-evidence/serial-2-20261219T011326Z.log
+QMP_LOG=/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/aos-network-recovery-evidence/qmp-2-20261219T011326Z.log
+NETWORK_RECOVERY_ROUND_2_PASS initial_ip=10.0.2.15 initial_dns=10.0.2.3 offline_ping_rc=1 recovered_ip=10.0.2.15 recovered_dns=10.0.2.3
+NETWORK_RECOVERY_COMMAND=/home/ubuntu/aos-p8/build/minimal-vm/run-qemu.sh --mode direct-kernel --bundle /home/ubuntu/aos-minimal-bundle-bpf --qmp-socket /home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/aos-network-recovery-evidence/qmp-3.sock
+SERIAL_LOG=/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/aos-network-recovery-evidence/serial-3-20261219T011357Z.log
+QMP_LOG=/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/aos-network-recovery-evidence/qmp-3-20261219T011357Z.log
+NETWORK_RECOVERY_ROUND_3_PASS initial_ip=10.0.2.15 initial_dns=10.0.2.3 offline_ping_rc=1 recovered_ip=10.0.2.15 recovered_dns=10.0.2.3
+NETWORK_RECOVERY_PASS: 3 round(s), direct-kernel
