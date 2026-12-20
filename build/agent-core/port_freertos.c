@@ -28,18 +28,22 @@
 #error "port_freertos.c requires ESP_PLATFORM (esp-idf); source-only in P7"
 #endif
 
+#include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <netinet/in.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
 
 #include "esp_err.h"
+#include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_system.h"
 #include "esp_random.h"
@@ -55,6 +59,11 @@ struct freertos_ctx {
     char state_dir[128];
     int listener;
     uint16_t port;
+    /* task_spawn is optional in ABI 1 and is currently unused by aos_core.c.
+     * Keep the entry/arg pair beside the port context; do not silently drop
+     * the argument or cast a void *(*)(void *) entry to void (*)(void *). */
+    void *(*spawn_entry)(void *);
+    void *spawn_arg;
 };
 
 static uint32_t freertos_mono_ms(void *ctx)
@@ -239,20 +248,24 @@ static int freertos_stream_close(void *ctx, int handle)
 
 static void freertos_task_trampoline(void *arg)
 {
-    void (*entry)(void *) = (void (*)(void *))arg;
-    if (entry != NULL) {
-        entry(NULL);
+    struct freertos_ctx *f = (struct freertos_ctx *)arg;
+    if (f != NULL && f->spawn_entry != NULL) {
+        (void)f->spawn_entry(f->spawn_arg);
     }
     vTaskDelete(NULL);
 }
 
 static int freertos_task_spawn(void *ctx, void *(*entry)(void *), void *arg)
 {
+    struct freertos_ctx *f = (struct freertos_ctx *)ctx;
     BaseType_t rc = 0;
-    (void)ctx;
+    if (f == NULL || entry == NULL) {
+        return AOS_EINVAL;
+    }
+    f->spawn_entry = entry;
+    f->spawn_arg = arg;
     rc = xTaskCreate(freertos_task_trampoline, "aos_core", 8192,
-                     (void *)((uintptr_t)entry), 5, NULL);
-    (void)arg;
+                     (void *)f, 5, NULL);
     return rc == pdPASS ? AOS_OK : AOS_EIO;
 }
 

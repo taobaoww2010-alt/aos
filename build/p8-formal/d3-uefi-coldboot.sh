@@ -38,11 +38,15 @@ vok() { printf 'VOK: %s\n' "$*" | tee -a "$VERIFY_LOG"; }
 
 EDK2_BUILD="${AOS_D3_EDK2:-${AOS_D3_WORK}/edk2}/Build/OvmfX64/RELEASE_GCC"
 FW_DIR="$AOS_D3_FW"
-CODE="$EDK2_BUILD/FV/OVMF_CODE.fd"
-VARS="$FW_DIR/OVMF_VARS.fd"
-SHELL_EFI="$EDK2_BUILD/X64/Shell.efi"
+# 固件来源可覆盖：默认取 d3-ovmf 构建树；A1（sysroot3 并入门）可指向
+# /usr/share/aos/firmware/ 的交付副本，用同一套已验证冷启逻辑验证「并入后的产物」。
+CODE="${AOS_D3_FW_CODE:-$EDK2_BUILD/FV/OVMF_CODE.fd}"
+VARS="${AOS_D3_FW_VARS:-$FW_DIR/OVMF_VARS.fd}"
+SHELL_EFI="${AOS_D3_FW_SHELL:-$EDK2_BUILD/X64/Shell.efi}"
 VERIFY_LOG="$AOS_D3_EVID/d3-uefi-coldboot.log"
 PROV="$AOS_D3_EVID/d3-uefi-coldboot-PROVENANCE.txt"
+# 证据目录必须在使用 vok(tee -a) 之前就存在（原 mkdir 靠后，A1 传独立子目录时暴露）。
+mkdir -p "$AOS_D3_EVID"
 
 # 唯一运行目录：WORK 下独立子目录，不复用/不污染 d3-ovmf 产物
 RUN_DIR="$AOS_D3_WORK/uefi-coldboot"
@@ -59,14 +63,19 @@ say "边界：证明固件能引导到 UEFI Shell；非内核/systemd-boot/A-B/�
 [ -f "$CODE" ] || die "缺 OVMF_CODE.fd: $CODE"
 [ -f "$VARS" ] || die "缺 OVMF_VARS.fd: $VARS"
 [ -f "$SHELL_EFI" ] || die "缺 Shell.efi（须来自严格链 EDK2 构建）: $SHELL_EFI"
-[ -f "$FW_DIR/OVMF.SHA256SUMS" ] || die "缺 OVMF.SHA256SUMS（d3-ovmf 构建门产物）"
+MANIFEST=${AOS_D3_FW_MANIFEST:-$FW_DIR/OVMF.SHA256SUMS}
+[ -f "$MANIFEST" ] || die "缺 OVMF.SHA256SUMS（d3-ovmf 构建门产物）: $MANIFEST"
 
-# Shell.efi 必须是 PE32+ EFI 应用，且是本次严格链构建树里的产物（非宿主预编译）
+# Shell.efi 必须是 PE32+ EFI 应用，且来自本次严格链构建树或其经 SHA 对账的交付副本
+# （A1 sysroot3 并入门会用 AOS_D3_FW_SHELL 指向 /usr/share/aos/firmware/Shell.efi）。
 file "$SHELL_EFI" | grep -q 'PE32+ executable (EFI application)' || die "Shell.efi 不是 EFI 应用"
-case "$SHELL_EFI" in "$EDK2_BUILD/X64/Shell.efi") ;; *) die "Shell.efi 路径不在严格链构建树" ;; esac
+case "$SHELL_EFI" in
+    "$EDK2_BUILD/X64/Shell.efi") ;;
+    *) [ -n "${AOS_D3_FW_SHELL:-}" ] || die "Shell.efi 路径不在严格链构建树且未显式声明覆盖" ;;
+esac
 
 # 校验 OVMF.fd/VARS 与构建门清单一致（防止拿错宿主 OVMF）
-( cd "$FW_DIR" && sha256sum -c OVMF.SHA256SUMS ) || die "OVMF 产物 SHA 与构建门清单不符"
+( cd "$(dirname "$MANIFEST")" && sha256sum -c "$MANIFEST" ) || die "OVMF 产物 SHA 与构建门清单不符"
 CODE_SHA=$(sha256sum "$CODE" | awk '{print $1}')
 VARS_SHA=$(sha256sum "$VARS" | awk '{print $1}')
 SHELL_SHA=$(sha256sum "$SHELL_EFI" | awk '{print $1}')

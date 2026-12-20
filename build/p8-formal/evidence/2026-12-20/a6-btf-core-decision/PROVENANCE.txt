@@ -1,0 +1,111 @@
+A6 / BTF + CO-RE + systemd bpf-framework 一手查证原始输出
+日期: 2026-12-20
+执行环境: Linux 构建机 aos-builder (aos-build)
+纪律: 本目录只记录查证输出，不声称 BTF/CO-RE 或 systemd bpf-framework PASS。
+
+[1] 严格链内核 bundle 配置
+命令:
+  grep -E "CONFIG_(PAHOLE_VERSION|BPF_SYSCALL|CGROUP_BPF|DEBUG_INFO_BTF)=" \
+    /home/ubuntu/aos-kernel-bundle-bpf/config-6.18.67 || true
+输出:
+  CONFIG_PAHOLE_VERSION=125
+  CONFIG_BPF_SYSCALL=y
+  CONFIG_CGROUP_BPF=y
+说明: 没有 CONFIG_DEBUG_INFO_BTF 行。
+
+[2] vmlinux BTF section
+命令:
+  xzcat /home/ubuntu/aos-kernel-bundle-bpf/vmlinux.xz | readelf -S - | grep -q "\.BTF"
+输出:
+  NO vmlinux/btf
+
+[3] pahole 来源
+命令:
+  /usr/bin/pahole --version
+  find /glibc-lab/p8-formal/prefix /glibc-lab/sysroot3 -type f -name pahole -perm -u+x | wc -l
+输出:
+  host pahole version: v1.25
+  strict-chain prefix pahole count: 0
+说明:
+  /usr/bin/pahole 是宿主工具，不是严格链产物；内核树 scripts/dummy-tools/pahole 是 Kconfig 探测期的 dummy，不能生成 BTF。
+  CONFIG_PAHOLE_VERSION=125 来自宿主探测，不代表严格链 pahole 已入交付链。
+
+[4] pinned Linux 6.18.67 官方 Kconfig 约束
+来源:
+  /home/ubuntu/kernel-build/src/linux-6.18.67/lib/Kconfig.debug
+输出（节选）:
+  config DEBUG_INFO_BTF
+  	bool "Generate BTF type information"
+  	depends on !DEBUG_INFO_SPLIT && !DEBUG_INFO_REDUCED
+  	depends on !GCC_PLUGIN_RANDSTRUCT || COMPILE_TEST
+  	depends on BPF_SYSCALL
+  	depends on PAHOLE_VERSION >= 116
+  	depends on DEBUG_INFO_DWARF4 || PAHOLE_VERSION >= 121
+  	depends on !HEXAGON
+  	help
+  	  Generate deduplicated BTF type information from DWARF debug info.
+  	  Turning this on requires pahole v1.16 or later (v1.21 or later to
+  	  support DWARF 5), which will convert DWARF type info into equivalent
+  	  deduplicated BTF type info.
+来源:
+  /home/ubuntu/kernel-build/src/linux-6.18.67/Documentation/bpf/btf.rst
+输出（节选）:
+  6. BTF Generation
+  =================
+  You need latest pahole
+    https://git.kernel.org/pub/scm/devel/pahole/pahole.git/
+  or llvm (8.0 or later). The pahole acts as a dwarf2btf converter.
+
+[5] systemd 255.7 源码中的 BPF C 程序
+命令:
+  SRC=/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/src/systemd-255.7
+  find "$SRC" -type f -name "*.bpf.c" -printf "%P\n" | sort
+输出:
+  src/core/bpf/restrict_fs/restrict-fs.bpf.c
+  src/core/bpf/restrict_ifaces/restrict-ifaces.bpf.c
+  src/core/bpf/socket_bind/socket-bind.bpf.c
+  count=3
+说明:
+  旧记录中“src/bpf 下 0 个/全树 1 个”是路径口径错误；正确路径是 src/core/bpf，共 3 个。
+
+[6] S5c systemd-boot 构建配置
+命令:
+  python3 - <<'PY'
+  import json
+  p="/glibc-lab/work/p5-systemd-boot/build/meson-info/intro-buildoptions.json"
+  d=json.load(open(p))
+  for o in d:
+      if "bpf" in o.get("name",""):
+          print(o.get("name"), "=", o.get("value"), "section=", o.get("section"))
+  PY
+  grep -o "bpf-framework=[a-z-]*" /glibc-lab/work/p5-systemd-boot/build/meson-logs/meson-log.txt | head -5
+输出:
+  bpf-compiler = clang section= user
+  bpf-framework = disabled section= user
+  bpf-framework=disabled
+命令:
+  grep -E "BPF_FRAMEWORK|HAVE_LIBBPF|HAVE_BPF" /glibc-lab/work/p5-systemd-boot/build/config.h
+输出:
+  #define BPF_FRAMEWORK 0
+  #define HAVE_BPF 0
+  #define HAVE_LIBBPF 0
+
+[7] 严格链 prefix 中可用的 BPF 库
+命令:
+  find /glibc-lab/p8-formal/prefix -maxdepth 4 -type f \( -name "libbpf*" -o -name "libelf*" \) -printf "%p\n" | sort
+输出（节选）:
+  /glibc-lab/p8-formal/prefix/include/bpf/libbpf.h
+  /glibc-lab/p8-formal/prefix/include/bpf/libbpf_common.h
+  /glibc-lab/p8-formal/prefix/include/bpf/libbpf_internal.h
+  /glibc-lab/p8-formal/prefix/include/bpf/libbpf_legacy.h
+  /glibc-lab/p8-formal/prefix/include/bpf/libbpf_version.h
+  /glibc-lab/p8-formal/prefix/include/libelf.h
+  /glibc-lab/p8-formal/prefix/lib/libelf-0.197.so
+  /glibc-lab/p8-formal/prefix/lib/libelf.a
+  /glibc-lab/p8-formal/prefix/lib/pkgconfig/libelf.pc
+说明:
+  D1 链已有 libelf/libbpf 头文件与 libelf 库；但 systemd 当前 bpf-framework=disabled，未把这些库用于 systemd BPF 程序，不能据此宣称 systemd BPF PASS。
+
+结论:
+  默认决策 A = 不做。BTF/CO-RE 与 systemd bpf-framework 均记为 NOT_CONFIGURED / NOT_COVERED，不伪造 PASS。
+  若要启动，需作为决策门 D1 单独立项：严格链 pahole + 内核 DEBUG_INFO_BTF=y 重编 + systemd bpf-framework=enabled 重编 + QEMU 加载实证。

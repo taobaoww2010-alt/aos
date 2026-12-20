@@ -1,0 +1,13 @@
+D3 UEFI 冷启门（G3）：CODE=/glibc-lab/sysroot3/usr/share/aos/firmware/OVMF_CODE.fd VARS=/glibc-lab/sysroot3/usr/share/aos/firmware/OVMF_VARS.fd SHELL=/glibc-lab/sysroot3/usr/share/aos/firmware/Shell.efi
+边界：证明固件能引导到 UEFI Shell；非内核/systemd-boot/A-B/真机门。
+OVMF_CODE.fd: OK
+OVMF_VARS.fd: OK
+Shell.efi: OK
+VOK: A1 产物齐全 + OVMF SHA 对账 + Shell.efi=EFI应用且来自严格链构建树
+VOK: A2 ESP 就绪（BOOTX64.EFI=严格链 Shell.efi，startup.nsh 输出 AOS 标记）
+VOK: A0 冷启门开始（QEMU QEMU emulator version 6.2.0 (Debian 1:6.2+dfsg-2ubuntu6.32)）
+VOK: A3 QEMU 冷启运行完成（rc=124，124=timeout 预期终止）
+VOK: A4 BDS 加载启动 + A5 Shell banner + A6 AOS 标记 + A7 无 deadloop 全过
+VOK: A8 ESP 被固件识别为 FS0:（Sata → MBR → FAT 链路通）
+D3_UEFI_COLDBOOT_OK
+边界：QEMU 冷启到 UEFI Shell 通过；非内核/systemd-boot/A-B/真机门。

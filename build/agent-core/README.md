@@ -18,11 +18,12 @@ host mock、x86_64 严格链 GCC 15.2.0、ESP32/FreeRTOS（仅源码）。
 | `aos_core.c` | 核心：协议分派、状态/账本、schema v2、hash chain、零 POSIX |
 | `port_mock.c` | host mock port + main（rel/abs 两种时钟模式） |
 | `port_linux.c` | x86_64 严格链 Linux port + daemon main（abs 时钟） |
-| `port_freertos.c` | ESP32/FreeRTOS port **源码**，UNVERIFIED |
+| `port_freertos.c` | ESP32/FreeRTOS port **源码**，语法检查通过，runtime UNVERIFIED |
 | `aos-tools.c` | `ledger-verify` / `self-export` / `self-import` / `ping` |
 | `conformance.py` | 共享协议向量解释器（host 与 x86_64 都跑同一份文件） |
 | `tests/vectors/proto_v1.txt` | 12 条协议向量（Ping/Subscribe/WillGet/WillPatch/allowlist/Clock/重启恢复/schema v2） |
 | `build.sh` | `host` / `strict` 两个构建目标 + nm 白名单 + 向量回归 |
+| `p7-portability-closeout.sh` | 可移植收口：FreeRTOS 桩头语法检查 + 两端同向量/nm/工具链证据核验 |
 | `p7-image.py` | rootfs/镜像组装 + 3/3 密码登录冷启验收 |
 | `README.md` | 本文件 |
 | `RUNTIME-REPORT.md` | 实测报告与证据索引 |
@@ -47,6 +48,9 @@ host mock、x86_64 严格链 GCC 15.2.0、ESP32/FreeRTOS（仅源码）。
 
 # x86_64 严格链（在 ubuntu@aos-build:2222 的 ~/aos/build/agent-core 下）
 ./build.sh strict
+
+# 可移植收口（本机；只做源码/证据核验，不冒充 ESP32 runtime）
+./p7-portability-closeout.sh
 
 # 组装镜像（同一 VM）
 python3 p7-image.py --aos-core work/strict/aos-core \
@@ -83,7 +87,9 @@ systemd-shutdown sync/unmount/powering off → 内核 Power down → QEMU rc=0�
 
 * **ESP32 runtime**：`xtensa-esp32-elf-gcc`、`riscv32-esp-elf-gcc`、`idf.py`、
   `qemu-system-xtensa`、`qemu-system-riscv32`、`~/esp*`、`~/esp-idf` 均不存在；
-  `port_freertos.c` 仅源码 + 编译说明，标 **UNVERIFIED**，不联网装 esp-idf。
-* **BPF**：内核未开 `CONFIG_BPF_SYSCALL/CGROUP_BPF`，沿用 P5/P6 的
-  `DEFERRED / UNVERIFIED`，不计 PASS。
+  `port_freertos.c` 已做桩头语法检查（`FREERTOS_SOURCE_SYNTAX_OK`），但 runtime
+  仍标 **UNVERIFIED**，不联网装 esp-idf。
+* **BPF**：内核 `CONFIG_BPF_SYSCALL/CGROUP_BPF` 与 bpffs/cgroup2 运行时门已通过；
+  BTF/CO-RE 与 systemd bpf-framework 仍 `NOT_CONFIGURED / NOT_COVERED`，见
+  `deliverables/research/p8-btf-core-bpf-framework-decision-2026-12-20.md`。
 * **真实硬件**：仅 QEMU（`snapshot=on`）冷启，不碰 kexec、刷盘或真机。

@@ -80,7 +80,12 @@ readelf -d "$OUT/mac80211_hwsim.ko" 2>&1 | grep -i needed | tee -a "$OUT/hwsim-v
 grep -q 'GCC: (GNU) 15.2.0' "$OUT/hwsim-verify.txt" || die "hwsim .comment 非 15.2.0"
 
 # ---------------------------------------------------------------------------
-say "2/2 重编 wpa_supplicant 加 CONFIG_AP=y（严格链 libnl + 工具链）"
+# AOS_WPA_EXTRA_CONFIG：追加额外 .config 行（如 CONFIG_SAE=y 用于 WPA3 门）。
+# 设置后产物改名 wpa_supplicant-ap-sae，不覆盖原 WPA2 门的 wpa_supplicant-ap。
+WPA_EXTRA=${AOS_WPA_EXTRA_CONFIG:-}
+WPA_SUFFIX=""
+if [ -n "$WPA_EXTRA" ]; then WPA_SUFFIX="-sae"; fi
+say "2/2 重编 wpa_supplicant 加 CONFIG_AP=y${WPA_EXTRA:+ + $WPA_EXTRA}（严格链 libnl + 工具链）"
 WPA_DIR=$SRC/wpa_supplicant-2.12.2
 [ -d "$WPA_DIR" ] || tar xzf "$SRC/wpa_supplicant-2.12.2.tar.gz" -C "$SRC"
 
@@ -97,10 +102,12 @@ exec "$LOADER" --library-path "$LIBPATH" "$TOOLS3/$name" "\$@"
 EOF
     chmod 0755 "$WT/$name"
 done
+# AOS_WPA_EXTRA_CFLAGS：SAE 用 OpenSSL 后端时需注入严格链 openssl include/lib 路径。
+EXTRA_CFLAGS=${AOS_WPA_EXTRA_CFLAGS:-}
 cat > "$WT/aos-gcc" <<EOF
 #!/bin/sh
 exec "$CROSS/x86_64-unknown-linux-gnu-gcc" \
-    -B"$CROSS/" --sysroot="$SYSROOT" -I"$SYSROOT/usr/include" \
+    -B"$CROSS/" --sysroot="$SYSROOT" -I"$SYSROOT/usr/include" $EXTRA_CFLAGS \
     -std=gnu17 -O2 -DNLA_S8=NLA_U8 -Dnla_get_s8=nla_get_u8 \
     -Dnla_put_s8=nla_put_u8 -ffile-prefix-map=/glibc-lab=/aos-strict \
     -Wl,-rpath-link,"$SYSROOT/usr/lib" "\$@"
@@ -126,6 +133,11 @@ CONFIG_NO_GITVER=y
 CONFIG_AP=y
 LIBS += -lnl-genl-3 -lnl-3
 EOF
+    # 额外配置（如 SAE）单独追加：heredoc 用 'EOF' 不展开变量，避免破坏其他行。
+    # 用 '|' 分隔多行（shell 变量不便嵌换行），SAE 需要 CONFIG_CRYPTO=internal 提供 bignum/DH。
+    if [ -n "$WPA_EXTRA" ]; then
+        printf '%s\n' "$WPA_EXTRA" | tr '|' '\n' >> .config
+    fi
     export PATH="$WT:$CROSS:$PATH"
     unset PKG_CONFIG_PATH || true
     export PKG_CONFIG_LIBDIR="$SYSROOT/usr/lib/pkgconfig:$SYSROOT/usr/share/pkgconfig"
@@ -142,7 +154,7 @@ EOF
 
 WPAS=$WPA_BUILD/wpa_supplicant/wpa_supplicant
 [ -f "$WPAS" ] || die "AP wpa_supplicant not produced"
-cp -a "$WPAS" "$OUT/wpa_supplicant-ap"
+cp -a "$WPAS" "$OUT/wpa_supplicant-ap${WPA_SUFFIX}"
 
 say "验证 wpa_supplicant-ap 严格链纯度"
 file "$OUT/wpa_supplicant-ap" | tee "$OUT/wpa-ap-verify.txt"

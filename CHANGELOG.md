@@ -5,9 +5,18 @@
 
 ---
 
-## [未发布] — 2026-12-17（2.1.0 之后，分支 `p8/strict-chain-bootstrap`）
+## [未发布] — 2026-12-20（2.1.0 之后，分支 `workbuddy/p8-strict-chain-bootstrap-da10b7a7`，基于 `p8/strict-chain-bootstrap`）
 
-**主题**：S0 签批后在 Linux 构建机完成 S1 摄入、预检门与两个 spike 的**实编校准**。
+**主题**：S5c/S6/P6 剩余虚拟机门全部收口，OVMF 并入 sysroot3，L3 换后端、A6 决策与 A7 可移植收口落证据；真机/固件/真权重/ bpf-framework 保持诚实边界。
+
+- **A1 · OVMF 并入 sysroot3 交付口径**：新增 `build/p8-formal/d3-ovmf-sysroot3-merge.sh`，把与证据清单和冷启门 PROVENANCE 三向一致的严格链 OVMF 产物并入 `/glibc-lab/sysroot3/usr/share/aos/firmware/`；`d3-uefi-coldboot.sh` 增加环境变量覆盖固件来源并修复证据目录过早 tee 的问题。得 `D3_OVMF_SYSROOT3_MERGE_OK`，并用 sysroot3 路径复用冷启门通过。证据 `build/p8-formal/evidence/2026-12-20/ovmf-sysroot3-merge/`。
+- **A4 · 真实 rootfs 写入损坏回落门**：新增 `build/p8-formal/s6-ab-real-corrupt-probe.sh`，把 inactive slot B 的 ext4 superblock magic `53ef → 0000` 真写坏，boot counting `+3 → +2-1 → +1-2 → +0-3 → bad`，第 4 轮回落 good slot A。得 `S6_AB_REAL_CORRUPT_OK`，证据 `build/p8-formal/evidence/2026-12-20/s6-ab-real-corrupt/`。**边界**：非真机、非物理坏道。
+- **A3 · 两 slot 独立内核版本门**：新增 `build/p8-formal/s6-ab-independent-kernel-probe.sh`，slot A 使用 base 内核、slot B 使用严格链 BPF 内核，BLS 分别指向 `/bzImage-a.efi` / `/bzImage-b.efi`；升级写入后启 B，写坏后回落 A 且构建戳分别命中。得 `S6_AB_INDEPENDENT_KERNEL_OK`，证据 `build/p8-formal/evidence/2026-12-20/s6-ab-independent-kernel/`。修复 `strings | grep -qF` 在 `pipefail` 下的 SIGPIPE 假失败与 `grep -m1F` 参数顺序错误。
+- **A2 · 换模型后端真实响应差异门**：新增 `l3-model-backend-mock.py`（opencode-compatible HTTP/SSE）+ `l3-model-swap-harness.sh`，两个行为不同的后端通过 IPC 产生不同 AgentReply，换 B 后 mind 的 identity/theme 不变。得 `L3_MODEL_SWAP_BACKEND_OK`，证据 `build/p8-formal/evidence/2026-12-20/l3-model-swap/`。诊断并修复 learn 缓存导致的问题命中直达路由（换 B 前删 `knowledge.jsonl`、保留 `mind/current.json`）。**边界**：换 HTTP 后端，不是换本地权重。
+- **A5 · Wi-Fi SAE/DHCP 诚实能力门**：`p6-wifi-build-tools.sh` 支持 `AOS_WPA_EXTRA_CONFIG` / `AOS_WPA_EXTRA_CFLAGS`，用严格链 OpenSSL 编出 `wpa_supplicant-ap-sae`；新增 guest 脚本与 `p6-wifi-sae-dhcp-probe.sh`。得 `WIFI_SAE_CAP_OK`：SAE 编译、`key_mgmt=SAE` 解析、wpa 进程存活、udhcpd 启动；证据 `build/p8-formal/evidence/2026-12-20/p6-wifi-sae-dhcp/`。**边界**：同机 hwsim 下 SAE 四次握手 COMPLETED 与 DHCP lease 未达成，未伪装 PASS。
+- **A6 · BTF/CO-RE + systemd bpf-framework 决策记录**：新增 `deliverables/research/p8-btf-core-bpf-framework-decision-2026-12-20.md` 与一手证据 `build/p8-formal/evidence/2026-12-20/a6-btf-core-decision/`。实测内核无 `CONFIG_DEBUG_INFO_BTF`/`.BTF`、无严格链 pahole；systemd 源码有 3 个 `.bpf.c`（`src/core/bpf/`，纠正旧记录），但 S5c 构建 `bpf-framework=disabled`、`BPF_FRAMEWORK=0`。默认决策 A=不做；若启动需用户决策门（8–15 人天）。
+- **A7 · P7 可移植收口**：修复 `port_freertos.c` 缺失 `esp_log.h`/`sys/time.h`/`netinet/in.h`/`arpa/inet.h` 与 `task_spawn` 丢弃参数、错误强转函数指针的问题；新增 `p7-portability-closeout.sh`，host/strict 两端重新跑通同向量与 nm 白名单，桩头 `clang -fsyntax-only -Werror` 得 `FREERTOS_SOURCE_SYNTAX_OK`。得 `P7_PORTABILITY_CLOSEOUT_OK`，证据 `build/agent-core/evidence/2026-12-20/`。CI 分支触发补上当前工作分支。**边界**：ESP32 runtime 仍 UNVERIFIED，CI 只跑 host mock。
+- **文档**：`HANDOFF.md` 更新为当前分支与 A1–A7 状态表；`CHANGELOG.md` 本条汇总；`build/agent-core/README.md` / `RUNTIME-REPORT.md` 同步 A7 边界与源码清单。
 
 - 构建机：`aos-builder`（新 SSH 别名），代码同步到远端 `aos-p8`，未覆盖旧 `aos`。
 - 摄入门：`FETCH_SOURCES=YES`（10/10 SHA256 一致）；OpenSSL 3.5.10 补齐；LLVM `.jsonl`/`.sig` 验签通过（GPG Good signature + attestation subject digest 匹配）；`PIN_APPLY_OK`（`sources.lock` 45→55 行）；`S2_SPIKE_READY=YES`。
@@ -45,7 +54,7 @@
 
 - **设计参考 · 长篇写作智能体三层设计对照（只借鉴，不引入依赖）**：学习抖音「小九学AI」50 万字小说智能体视频 + 腾讯云 2026-12-18 技术拆解，产出 `deliverables/research/longform-writing-agent-reference-2026-12-19.md`。核心命题「模型决定单章写多好，流程与记忆决定第 80 章还认不认得第 5 章的人」与 AOS G-L3-2 强门同构。逐条对照 AOS 现有机制（模型可换/状态不换、知识直达、规则切片、账本不压锚点、失败不静默换模型），标出 C1（identity 未进 LLM 兜底 context，gap）、C2（context 装配完整性断言）、C3（失败重试账本对齐，待模型上线）。**C2 已补**：`controller.rs` 测试模块新增 `context_assembly_includes_all_loaded_blocks`（mind 4 字段 + 2 skill + 2 experience 全块断言，对应案例坑 6「卡在磁盘却没装进提示词」），本机 `cargo test --release -p aos-agent-chat` 45/45 过。**构建机快照纪律实证**：测试改动同步到构建机重编后 agent-chat SHA 从 `5acb904a…` 变 `f42df304…`（rustc 把源文件内容纳入 BuildID，连 `#[cfg(test)]` 块也计入），已还原运行时源码、恢复证据 SHA，L3/全链证据链保持有效。不改运行时代码、不新增镜像内门。
 
-**边界**：PoC 不是严格链交付物；D3 BaseTools 首件与 OVMF 首编门均通过，OVMF.fd 未并入 sysroot3、UEFI 冷启门（G3）已在 QEMU 通过但非真机、14 submodule 仅核 OpenSSL 一项、iasl/NASM 固件链/systemd-boot/A-B/真机/ESP32 未验证；BTF/CO-RE、systemd bpf-framework、单元级 BPF 沙箱未验证；真实核引导/systemd-boot/A/B/真机/ESP32 runtime 均未验证；**L3 四门仅为宿主级 harness 通过（非 QEMU/镜像内），aos-comp 尚未静态编入严格链镜像**；**网络闭环仅 QEMU virtio-net 门通过，非真机/Wi-Fi/用户态栈**。`direct-kernel` 门绕过固件，`CI 绿 ≠ QEMU 绿 ≠ 严格链绿 ≠ 真机绿`。
+**边界（2026-12-20 更新）**：PoC 不是严格链交付物；D3 BaseTools/OVMF 严格链构建门已通过且 OVMF 已按 A1 并入 sysroot3，UEFI 冷启门（G3）已在 QEMU 通过但非真机；14 submodule 仅核 OpenSSL 一项，iasl/NASM 固件链/ESP32 未验证；systemd-boot/A-B 已在 S6 QEMU 门通过（含真实 rootfs 损坏与独立内核），但非真机；BTF/CO-RE、systemd bpf-framework、单元级 BPF 沙箱按 A6 默认不做；L3 四门已有镜像内 QEMU 证据，A2 只证明换 HTTP 后端而非换本地权重；P6 Wi-Fi 已有 WPA2-PSK 关联门与 SAE 诚实能力门，但 SAE 握手 COMPLETED/DHCP 租约/真机 AX211 未达成；网络闭环仅 QEMU virtio-net 门通过；ESP32 runtime 仍 UNVERIFIED。`CI 绿 ≠ QEMU 绿 ≠ 严格链绿 ≠ 真机绿`。
 
 ---
 

@@ -1,0 +1,6 @@
+VOK: M1 源产物齐全（CODE/VARS/Shell.efi）+ Shell.efi=EFI应用且在严格链构建树
+VOK: M2 源 SHA（CODE/VARS/Shell）与构建门清单 + 冷启门 PROVENANCE 三向交叉对账全吻合
+VOK: M3 三件固件已幂等并入 /glibc-lab/sysroot3/usr/share/aos/firmware，目标 SHA 全部复核一致
+VOK: M4 sysroot3 内 AOS-FIRMWARE.SHA256SUMS 生成并自校通过
+VOK: M5 并入后的固件从 sysroot3 路径冷启到 UEFI Shell（复用已验证冷启门，非工作目录原件）
+D3_OVMF_SYSROOT3_MERGE_OK

@@ -20,7 +20,7 @@ name: agent-core portability gates
 
 on:
   push:
-    branches: [main, p8/strict-chain-bootstrap]
+    branches: [main, p8/strict-chain-bootstrap, workbuddy/p8-strict-chain-bootstrap-da10b7a7]
   pull_request:
   workflow_dispatch:
 

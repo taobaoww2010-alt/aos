@@ -1,0 +1,12 @@
+4988bfb9f3eeb29dabf59f1062e21a4647fc7cdb8050131d8204aa40c152c02c  ./PROVENANCE.txt
+7270e8bd96c2dcff98c1a8a2cdef320e6d46c490d1e562d46a65e40b0f70702c  ./RESULTS.md
+acb078174df54256664b5d60047e5868f279011ed9c95caea64910399d24178d  ./esp-config/aos-a.conf
+d10f338927118882aa844f52fa166742a87c43137ce43871be60822f95216d83  ./esp-config/aos-b-bad.conf
+03b6c253be5292114ae3bbd370d4b7fa5f622c98f82b1f58ce02f6b09602d44c  ./esp-config/aos-b.conf
+ed4260454776cf749142afdc7cfaa571413e9a04024204f76fdd2a86835c5eb1  ./fallback-rounds.txt
+519d761198a4b2dd600c6e4b96913e202fe4a898d18af5f5b2862aa66f3063e1  ./s6-ab-real-corrupt-probe.sh
+e4341bd4aed0eaffbcd0cbe1bfea2e67c26a26418bdfd63c37b14faadcb336d8  ./serial/scenario1-normal.log
+d66daf3d4056e2253aea0c348350bdc2c167a404657d8337aecc78e0168fbee5  ./serial/serial-fallback-1.log
+f0a9d1497be2584b5cd8a812b604f2b9420212f1b78f52190488c267e6aff6a4  ./serial/serial-fallback-2.log
+3bbaf4af32f2e6339a1e75907cbdff8031e66f52670990133494c2aa3701330a  ./serial/serial-fallback-3.log
+786d2091c37ae6c2c8d942e61cca3513c49c8fcbf4d6b2e98cd13102a6a6a915  ./serial/serial-fallback-4.log

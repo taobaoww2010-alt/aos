@@ -1,0 +1,10 @@
+# D3 OVMF sysroot3 merge - 2026-12-20T09:59:37Z
+# SYSROOT=/glibc-lab/sysroot3 FIRMWARE_DEST=/glibc-lab/sysroot3/usr/share/aos/firmware
+# source=/glibc-lab/work/p8-formal-d3-ovmf-1030/fw EDK2_BUILD=/glibc-lab/work/p8-formal-d3-ovmf-1030/edk2/Build/OvmfX64/RELEASE_GCC
+# OVMF_CODE.fd sha256=f833254a202ee0d05070a6f452c0f9e8f1cc6623ee4d1e56a4c4517568d2a910
+# OVMF_VARS.fd sha256=5d2ac383371b408398accee7ec27c8c09ea5b74a0de0ceea6513388b15be5d1e
+# Shell.efi sha256=89ac1302e9e77c54152bee9fec509388e09d5c3be37090a387cab80694a7903d
+# qemu=QEMU emulator version 6.2.0 (Debian 1:6.2+dfsg-2ubuntu6.32)
+# qemu_mode=q35,smm=on + cpuhp-override(host QEMU6.2 bug4250 workaround) + pflash-split
+# marker=AOS_OVMF_SYSROOT3_MERGE_OK (from sysroot3 firmware, not workdir originals)
+# boundary: sysroot3 delivered firmware cold-boot only; NOT kernel/systemd/A-B/bare-metal/SecureBoot PASS

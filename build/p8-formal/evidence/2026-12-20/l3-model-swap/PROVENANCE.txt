@@ -1,0 +1,13 @@
+# A2 dual-backend real-response-difference gate
+# date=2026-12-20T10:33:42Z
+# backend_A=a-local/Model-A port=5091 marker=A-BACKEND-RESPONSE
+# backend_B=b-local/Model-B port=5092 marker=B-BACKEND-RESPONSE
+# prompt_A=帮我写个排序算法，用中文回答
+# prompt_B=帮我写一首关于秋天的短诗，用中文 (different wording to bypass learned-answer cache)
+# identity_theme_before=atlas | 
+# identity_theme_after=atlas | 
+# note: backend A reply was cached by learn::remember into knowledge.jsonl; that cache
+#       was removed before B so B's prompt reaches the Llm route. Core mind snapshot
+#       mind/current.json (identity+theme) was NOT touched and compared byte-for-byte.
+# scope: host harness with HTTP mock backends; NOT real weights, NOT strict-chain image, NOT bare-metal
+# boundary: agent-chat delegates inference to external engine; no local weights exist in repo

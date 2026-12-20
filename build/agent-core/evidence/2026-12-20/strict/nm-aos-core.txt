@@ -1,0 +1,6 @@
+object=/home/ubuntu/aos-p8/build/agent-core/work/strict/aos_core.o
+target=strict
+allowlist=memcmp,memcpy,memmove,memset,strcmp,strlen,strncmp,vsnprintf
+undefined=memcpy,memset,strcmp,strlen,strncmp,vsnprintf
+unexpected=none
+NM_WHITELIST_PASS

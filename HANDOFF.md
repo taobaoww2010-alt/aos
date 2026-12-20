@@ -1,6 +1,6 @@
 # AOS 交接说明：如何拿到代码并继续开发
 
-> 面向接手本项目的工程师。最后更新：2026-12-19 · 版本 v2.1.0 · 分支 `p8/strict-chain-bootstrap`
+> 面向接手本项目的工程师。最后更新：2026-12-20 · 版本 v2.1.0 · 当前开发分支 `workbuddy/p8-strict-chain-bootstrap-da10b7a7`（基于 `p8/strict-chain-bootstrap`）
 > 目标：让一个全新的人，**只凭本文档 + 仓库**，就能拿到正确的代码、知道现在到哪了、知道下一步做什么。
 
 ---
@@ -16,12 +16,14 @@ cd aos
 
 ### 1.2 切到正确的分支 —— 千万别停在 main
 ```sh
-git checkout p8/strict-chain-bootstrap
-git pull origin p8/strict-chain-bootstrap
+git fetch origin
+git checkout workbuddy/p8-strict-chain-bootstrap-da10b7a7
+git pull origin workbuddy/p8-strict-chain-bootstrap-da10b7a7
 ```
-**为什么**：当前所有 P8 工作（BPF 配方、产品设计与开发计划、spike 工具链）都在这条新分支上。
+**为什么**：P8 的长期集成分支是 `p8/strict-chain-bootstrap`；当前 WorkBuddy 开发分支
+`workbuddy/p8-strict-chain-bootstrap-da10b7a7` 基于它，包含 2026-12-20 的 A1–A7 推进。
 `main` 停在旧提交 `10ccdaa`，**没有本轮任何工作**。默认 clone 会落在 `main`——如果你在 main 上开发，等于从旧地基重新开始。
-核对：`git rev-parse --short HEAD` 应显示 `24c2d7e`（或后续新提交），不是 `10ccdaa`。
+核对：`git rev-parse --short HEAD` 应显示本分支最新提交，不是 `10ccdaa`。
 
 ### 1.3 版本基点
 - `VERSION` = `2.1.0`，tag `v2.1.0` 指向发布提交 `39b12c7`。
@@ -31,7 +33,7 @@ git pull origin p8/strict-chain-bootstrap
 
 ## 2. 现在项目到哪了（诚实状态，别当成都已跑通）
 
-工作区已清理干净：`git status` 无改动、无 stash、HEAD 与远程一致。被 `.gitignore` 忽略的构建产物（内核 bundle、busybox、target 缓存）是资产，不是垃圾，不要删。
+工作区/HEAD 状态以 `git status` 与 `git log -1` 为准；本轮 A1–A7 改动提交前应看到新脚本与证据目录。被 `.gitignore` 忽略的构建产物（内核 bundle、busybox、target 缓存）是资产，不是垃圾，不要删。
 
 | 阶段 | 状态 | 一句话 |
 |---|---|---|
@@ -45,15 +47,22 @@ git pull origin p8/strict-chain-bootstrap
 | spike-B（CPython/NASM/iasl） | ✅ 构建机已过 | `SPIKE_B_OK`：三件均由 cross2 GCC 15.2 编出，`.comment` 已验证；build python 仅作生成器 |
 | D1 正式链（clang/bpftool） | ✅ 构建机已过 | `D1_FORMAL_PASS` + `D1_BPF_TOOLS_PASS`：CMake + clang 23.1.8 + libelf/libbpf/bpftool v7.7.0 全严格链；**产物未并入 sysroot3** |
 | D3 BaseTools 首件 | ✅ 构建机已过 | `D3_BASETOOLS_VERIFY_OK`：12 个 BaseTools C 工具 12/12 pass3 loader、`.comment`=15.2.0；libuuid 未进交付 ELF（仅正控验证）|
-| D3 OVMF 首编门 | ✅ 构建机已过（构建门） | `D3_OVMF_BUILD_OK` + `D3_OVMF_VERIFY_OK`：严格链首编 `OvmfPkgX64.dsc`，A2..A14 全过，1929 C `.obj` 纯度 + 55 NASM 豁免；**未并入 sysroot3** |
+| D3 OVMF 首编门 | ✅ 构建机已过（构建门） | `D3_OVMF_BUILD_OK` + `D3_OVMF_VERIFY_OK`：严格链首编 `OvmfPkgX64.dsc`，A2..A14 全过，1929 C `.obj` 纯度 + 55 NASM 豁免；后续 A1 已将同一份产物并入 sysroot3 |
 | D3 UEFI 冷启门（G3） | ✅ 构建机已过（QEMU 运行时门） | `D3_UEFI_COLDBOOT_OK`：QEMU 从加电冷启严格链 OVMF + 自编 Shell.efi 到 UEFI Shell，串口实证 BDS→Shell→FS0:→AOS 标记；**cpuhp override 绕过宿主 QEMU 6.2 bug；内核/systemd-boot/A-B/真机未验** |
 | S6 boot counting 状态机门 | ✅ QEMU 运行时已过（核心机制，非完整双 slot） | `S6_PROBE_OK` + `S6_BOOTCOUNT_OK`：严格链 sd-boot 读 BLS 引导内核到 Agent（marker `aos.sdboot.probe=1` 证明命令行来自 BLS）；boot counting `aos-b+3.conf → +2-1 → +0-3`，坏 initrd 候选变 bad 后自动回落 good 条目（稳定 3 轮 `aos.slot=a`）。证据 `build/p8-formal/evidence/2026-12-20/s6-boot-counting/`。**仅核心状态机：单盘+双 BLS 非双 rootfs、无 GPT 三分区、无 guest 自动 bless、非真机** |
 | S6 bless 成功去后缀门（good 半环） | ✅ QEMU 运行时已过（boot counting 完整状态机补齐） | `S6_BLESS_OK`：把严格链 bless 工具链（systemd-bless-boot / generator / shared lib，全来自 S5c build）注入 P5 rootfs 副本，真 FAT ESP 上 `aos-b+3.conf` 经 sd-boot 减计数 `+2-1` → guest 启动成功 → boot-complete.target → `systemd-bless-boot --path=/boot good` → 串口 `Marked boot as 'good'` + ESP 条目变 `aos-b.conf`（去后缀=good）。bootctl status 运行态识别 `BOOTX64.EFI (systemd-boot 255)` + 默认条目 `aos-b.conf`。证据 `build/p8-formal/evidence/2026-12-20/s6-bless/`。**与阶段一（BLS 引导）、阶段二（失败回落）合起来覆盖 boot counting 完整状态机（indeterminate→good / indeterminate→bad→good）。仍单 rootfs(marker)+真 FAT ESP、非双 rootfs slot、非 GPT 三分区、非真机** |
 | S6 真 GPT 双 slot A/B 完整门 | ✅ QEMU 运行时已过（S6 剩余边界补齐） | `S6_AB_OK`：GPT 磁盘 `vda1=slot A(v1) / vda2=slot B(v2 升级写入)` 两份独立 rootfs，ESP 上放增强 initramfs（`/init` case 仅加 `root=/dev/vda2|vda3`，不动 bundle 基线）。场景1 升级写 inactive slot B → 启动成功 `root=/dev/vda2` + `L3_GUEST_VERIFY_OK`；场景2 把 slot B 写坏（坏 initrd）→ 计数 `aos-b+3→+1-2→+0-3` → 回落 good slot A `root=/dev/vda1`。证据 `build/p8-formal/evidence/2026-12-20/s6-ab/`（15 项 SHA256SUMS 全自校 OK）。**边界：非真机；失败注入为坏 initrd 路径非真实 rootfs 物理损坏；两 slot 共用同一内核（ESP 单一 bzImage.efi）** |
 | P6 Wi-Fi 关联门（QEMU） | ✅ QEMU 运行时已过（guest 内真实 WPA2-PSK） | `WIFI_ASSOC_OK`：不动 bzImage 基线，增量编严格链 `mac80211_hwsim.ko`（cross2 GCC 15.2.0，`make syncconfig`+`M=drivers/net/wireless/virtual`）注入 guest modules；重编 wpa_supplicant 2.12.2 加 `CONFIG_AP=y`（严格链 libnl+工具链）注入 guest。guest 内 `modprobe mac80211_hwsim radios=2` 得 wlan0/wlan1，同机起 AP(wlan0,ssid=aos-p8-wifi,WPA-PSK/RSN/CCMP)+STA(wlan1)，`wpa_cli status` 实证 `wpa_state=COMPLETED`+ssid 正确。两件 `.comment`=GCC 15.2.0。证据 `build/p8-formal/evidence/2026-12-20/p6-wifi-assoc/`（13 项 SHA256SUMS 全自校 OK）。**边界：非真机（hwsim 虚拟 radio）；AP+STA 同 guest；数据面 ping 100% loss（同机 hwsim 帧不经 802.11 空口可靠桥接，非严格链组件问题，核心判据是四次握手 COMPLETED，IP 数据由 virtio-net 门覆盖）；未验 EAP/SAE/DHCP** |
+| A1 OVMF 并入 sysroot3 | ✅ 构建机已过（交付口径 + 冷启复用） | `D3_OVMF_SYSROOT3_MERGE_OK`：把与证据清单和冷启门 PROVENANCE 三向一致的严格链 OVMF 产物并入 `/glibc-lab/sysroot3/usr/share/aos/firmware/`，再用 sysroot3 交付路径复用 `d3-uefi-coldboot.sh` 冷启到 UEFI Shell；幂等实证。证据 `build/p8-formal/evidence/2026-12-20/ovmf-sysroot3-merge/`。**边界**：仍是固件/UEFI Shell 门，非内核/真机 |
+| A4 真实 rootfs 损坏回落门 | ✅ QEMU 运行时已过（真实写入损坏） | `S6_AB_REAL_CORRUPT_OK`：GPT 双 slot 场景把 inactive slot B 的 ext4 superblock magic `53ef → 0000` 真写坏，boot counting `+3 → +2-1 → +1-2 → +0-3 → bad`，第 4 轮回落 good slot A。证据 `build/p8-formal/evidence/2026-12-20/s6-ab-real-corrupt/`。**边界**：非真机、非物理坏道 |
+| A3 两 slot 独立内核版本门 | ✅ QEMU 运行时已过（双内核切换） | `S6_AB_INDEPENDENT_KERNEL_OK`：slot A 用 base 内核（构建戳 `Mon Dec 14 03:29:00`），slot B 用严格链 BPF 内核（构建戳 `Thu Dec 17 11:33:48`），BLS 分别指向 `/bzImage-a.efi` 与 `/bzImage-b.efi`；升级写入后启 B，写坏后回落 A 且内核版本串正确。证据 `build/p8-formal/evidence/2026-12-20/s6-ab-independent-kernel/`。**边界**：非真机 |
+| A2 换模型后端真实响应门 | ✅ 宿主级已过（HTTP 推理后端切换） | `L3_MODEL_SWAP_BACKEND_OK`：两个行为不同的 opencode-compatible HTTP mock 后端（marker `A-Local/Model-A` vs `B-Local/Model-B`）通过 IPC 产生不同 AgentReply，换 B 后 mind 的 identity/theme 快照不变，证明知识属于 OS、跨后端持久。证据 `build/p8-formal/evidence/2026-12-20/l3-model-swap/`。**边界**：换 HTTP 推理后端与身份，不是换本地权重；仓库无本地权重文件/推理引擎 |
+| A5 Wi-Fi SAE/DHCP 能力门 | ✅ QEMU 能力门已过（诚实边界） | `WIFI_SAE_CAP_OK`：严格链重编 `wpa_supplicant-ap-sae`（`CONFIG_SAE=y` + OpenSSL 严格链，`.comment`=GCC 15.2.0），guest 内 `key_mgmt=SAE` 配置解析成功、wpa 进程在 hwsim 存活、udhcpd 启动。证据 `build/p8-formal/evidence/2026-12-20/p6-wifi-sae-dhcp/`。**边界**：同机 hwsim 下 SAE 四次握手 `COMPLETED` 与 DHCP lease 未达成，未伪装 PASS；真 SAE AP 需 hostapd/真机 |
+| A6 BTF/CO-RE + systemd bpf-framework | ✅ 决策记录已落（默认 A=不做） | `deliverables/research/p8-btf-core-bpf-framework-decision-2026-12-20.md` + 一手证据 `build/p8-formal/evidence/2026-12-20/a6-btf-core-decision/`：内核无 `CONFIG_DEBUG_INFO_BTF`/`.BTF`，无严格链 pahole；systemd 源码有 3 个 `.bpf.c`（`src/core/bpf/`，纠正旧记录）但 S5c 构建 `bpf-framework=disabled`、`BPF_FRAMEWORK=0`。**状态**：NOT_CONFIGURED / NOT_COVERED；启动需用户决策门（8–15 人天） |
+| A7 P7 可移植收口 | ✅ 本地 + 构建机证据已过（ESP32 runtime 仍 UNVERIFIED） | `P7_PORTABILITY_CLOSEOUT_OK`：host/strict 两端均 `CONFORMANCE_PASS vectors=12` + `NM_WHITELIST_PASS`，共用同一份 `proto_v1.txt`（SHA `cdb080fe…`）；严格链 `.comment`=GCC 15.2.0。`port_freertos.c` 补缺失头与 `task_spawn` 参数/函数指针错误，桩头 `clang -fsyntax-only -Werror` 得 `FREERTOS_SOURCE_SYNTAX_OK`；CI 分支触发补上当前工作分支。证据 `build/agent-core/evidence/2026-12-20/p7-portability-closeout/`。**边界**：无 ESP32 工具链/idf.py/QEMU，runtime 仍 UNVERIFIED；CI 只跑 host mock |
 | D2 systemd-boot 重编门（S5c） | ✅ 构建机已过（构建门） | `D2_SYSTEMD_BOOT_BUILD_OK`：同一份 systemd-255.7 树**新 build dir** 重编 `-Defi=true -Dbootloader=enabled`（pyelftools 0.33 严格链 distfile 作 build tool，不引入 gnu-efi）。产物 `systemd-bootx64.efi`（SHA `75a4ddfa…`）PE32+ EFI application x86-64、无 `DT_NEEDED`、25 次 cross2 GCC 15.2.0 编译 0 次宿主 gcc、bootctl 经 sysroot3 loader 识别 `systemd 255`。证据 `build/p8-formal/evidence/2026-12-20/systemd-boot/`。**仅构建门：未写 ESP、未做 sd-boot 冷启、未验 A/B、非真机；未 install（sysroot3 与 p5-systemd 未动）** |
 | 全链冷启门（G4） | ✅ QEMU 冷启贯通（固件→内核→systemd→Agent） | `FULLCHAIN_OK`：UEFI 从 ESP 加载 bzImage.efi（内核 EFI stub，CONFIG_EFI_STUB）→ Linux 6.18.67（GCC 15.2.0 严格链）→ initramfs switch_root → systemd 255 → Login Prompts → Agent L3 四门 + 换模型身份强门串口 `L3_GUEST_VERIFY_OK`。证据 `build/p8-formal/evidence/2026-12-19/fullchain-coldboot/`；**仍非真机、非真·换模型权重、A-B/SecureBoot 运行时未验** |
-| 证据 | ✅ 已落库 | `build/p8-spike/evidence/2026-12-17/`、`build/p8-formal/evidence/2026-12-17/`（D1）、`build/p8-formal/evidence/2026-12-18/`（BaseTools + `ovmf/` 首编门 + `uefi-coldboot/` 冷启门）、`build/p8-formal/evidence/2026-12-19/l3-runtime-verify/`（L3 四门宿主级 harness）、`build/minimal-vm/evidence/2026-12-19/`（B 网络闭环 QEMU 门）|
+| 证据 | ✅ 已落库 | `build/p8-spike/evidence/2026-12-17/`、`build/p8-formal/evidence/2026-12-17/`（D1）、`build/p8-formal/evidence/2026-12-18/`（BaseTools + `ovmf/` 首编门 + `uefi-coldboot/` 冷启门）、`build/p8-formal/evidence/2026-12-19/l3-runtime-verify/`（L3 四门宿主级 harness）、`build/minimal-vm/evidence/2026-12-19/`（B 网络闭环 QEMU 门）、`build/p8-formal/evidence/2026-12-20/`（S5c/S6/Wi-Fi/A1–A6 全部新门）、`build/agent-core/evidence/2026-12-20/`（A7 host/strict/收口证据）|
 | L3 缺陷 D-L3-A 修复 | ✅ 已落库（`88a999a`） | `aos-comp` `poll_headless` 补 AgentPrompt/AgentStatus/AgentReply/CopilotState/AgentStep 转发放行 + 回归单测；修复前探针 0 事件 → 修复后 AgentReply 可观测 |
 | agent L3 四门（G-L3-1..4）+ G-L3-2 换模型身份强门 | ✅ 镜像内 QEMU 冷启通过（静态 ELF，运行时证据） | 三个静态 ELF（aos-comp-headless / aos-agent-chat / aos-l3-probe，均 static-pie 无图形库）装进严格链 P7 rootfs，QEMU disk 冷启由 systemd unit 在 guest 内跑四门，串口 `L3_GUEST_VERIFY_OK`。G-L3-2 已升级为强形式：headless 网关补 `AgentModel`/`AgentModelQuery` 转发（同 D-L3-A 类修复），探针 phase1 记录模型身份 A（fallback `aos-local/Bonsai-2-27B`），phase3 写不同 `provider/model`（`alt-provider/Trial-7B`）重启 chat，串口实证身份 A→B 真变了、知识 theme=nord generation 3 与身份 atlas 不变（证明知识属 OS 跨模型持久）。证据 `build/p8-formal/evidence/2026-12-19/l3-runtime-verify/guest/RESULTS.md` + `serial.log`；仍是离线身份切换、非真·换模型权重、真机未验 |
 
@@ -75,6 +84,7 @@ git pull origin p8/strict-chain-bootstrap
 | P8 四线（BPF/UEFI/A-B/真机）规划 | `deliverables/research/p8-plan-2026-12-16.md` |
 | DeskDive 安全门控/桌面后端机制参考（只借鉴，不引入依赖） | `deliverables/research/deskdive-mechanism-reference-2026-12-19.md` |
 | 长篇写作智能体三层设计参考（模型可换/状态不换，对照 AOS L3；只借鉴，不引入依赖） | `deliverables/research/longform-writing-agent-reference-2026-12-19.md` |
+| BTF/CO-RE + systemd bpf-framework 决策（默认 A=不做，含一手查证） | `deliverables/research/p8-btf-core-bpf-framework-decision-2026-12-20.md` |
 
 > ⚠️ 旧文档 `deliverables/software-company/aos-product-design-plan-2026-12-09.md`、`aos-engineering-plan-2026-12-09.md` 是 bootc 旧地基 + 旧目标下的产物，**只作背景，不要沿用其结论**。
 
@@ -137,13 +147,13 @@ sync-to-builder.sh → fetch-sources.sh → apply-pins.sh → LLVM 验签
 现在该做的不是重跑 spike，而是把 PoC 结论推进到正式链：
 - ~~D1=B：正式 clang 自举~~ **已完成**：`build/p8-formal/d1-bootstrap.sh` 得 `D1_FORMAL_PASS`（带 TLS CMake + clang 23.1.8 + 内置头），`d1-bpf-tools.sh` 得 `D1_BPF_TOOLS_PASS`（libelf + libbpf + bpftool v7.7.0，无宿主库）。产物在 `/glibc-lab/p8-formal/prefix`，**未并入 sysroot3**。
 - ~~D3=B 首件~~ **已完成**：`build/p8-formal/d3-basetools.sh` 得 `D3_BASETOOLS_VERIFY_OK`——从 pinned edk2-stable202611 + brotli + util-linux 自编 12 个 BaseTools C 工具，12/12 PT_INTERP=pass3 loader、`.comment`=15.2.0、无宿主库、libuuid 正控实跑通过。证据 `build/p8-formal/evidence/2026-12-18/`，协作决议 `deliverables/gstack/feature-dev-d3-basetools-2026-12-18.md`。libuuid 未进交付 ELF（仅正控验证可用）。
-- ~~D3 OVMF 二阶段~~ **首编门已完成**：`build/p8-formal/d3-ovmf.sh` 得 `D3_OVMF_BUILD_OK` + `D3_OVMF_VERIFY_OK`（A2..A14 全过、RC=0）——严格链 cross2 GCC 15.2.0 + sysroot3 首编 `OvmfPkgX64.dsc`（`-t GCC`），1929 个 C `.obj` 的 `.comment`=15.2.0、55 个 NASM 汇编 `.obj` 按 GNUmakefile 规则豁免，6 个 dsc 真实宏显式 FALSE、无 iPXE/UefiPxeBcDxe/E1000 blob。证据 `build/p8-formal/evidence/2026-12-18/ovmf/`（含 `RESULTS.md` 与纠错记录），契约 `OVMF-GATE-SPEC.md`。脚本新增 `v` 阶段可对已有产物独立重跑 verify（免重编）。**这只是构建门结果，不是 D3=B 全链 PASS**：OVMF.fd 未并入 sysroot3、14 submodule 仅核 OpenSSL 一项、iasl/NASM 固件链/systemd-boot/A-B/真机/ESP32 均未验证。
-- ~~UEFI 冷启门~~ **已完成（用户拍板"先 A"）**：`build/p8-formal/d3-uefi-coldboot.sh` 得 `D3_UEFI_COLDBOOT_OK`——QEMU 6.2 TCG 把严格链 OVMF_CODE/VARS + 同链自编 Shell.efi（BOOTX64.EFI）从加电冷启到 UEFI Shell，串口实证 `BdsDxe loading/starting` → `UEFI Interactive Shell v2.2 / EDK II / UEFI v2.70` → `FS0:` → `startup.nsh` 输出 `AOS_UEFI_COLD_BOOT_SHELL_OK`，无 deadloop。排错用 RIP 采样+栈回溯+addr2line 定位到 `PlatformCpuCountBugCheck`（tianocore bug 4250，宿主 QEMU 6.2 拓扑触发，固件正确主动挂起），按源码官方开关加 `-fw_cfg ...X-Cpuhp-Bugcheck-Override,string=yes` + `q35,smm=on` + pflash 分离后通过。证据 `build/p8-formal/evidence/2026-12-18/uefi-coldboot/`。**边界**：cpuhp override 是宿主 bug 绕过；内核引导/systemd-boot/A-B/SecureBoot 运行时/真机均未验。
+- ~~D3 OVMF 二阶段~~ **首编门已完成**：`build/p8-formal/d3-ovmf.sh` 得 `D3_OVMF_BUILD_OK` + `D3_OVMF_VERIFY_OK`（A2..A14 全过、RC=0）——严格链 cross2 GCC 15.2.0 + sysroot3 首编 `OvmfPkgX64.dsc`（`-t GCC`），1929 个 C `.obj` 的 `.comment`=15.2.0、55 个 NASM 汇编 `.obj` 按 GNUmakefile 规则豁免，6 个 dsc 真实宏显式 FALSE、无 iPXE/UefiPxeBcDxe/E1000 blob。证据 `build/p8-formal/evidence/2026-12-18/ovmf/`（含 `RESULTS.md` 与纠错记录），契约 `OVMF-GATE-SPEC.md`。脚本新增 `v` 阶段可对已有产物独立重跑 verify（免重编）。**构建门已完成；A1 已把同一份 OVMF 并入 sysroot3 并复用冷启门**。14 submodule 仅核 OpenSSL 一项、iasl/NASM 固件链/ESP32 仍未验证；systemd-boot 与 A/B 已由 S6 QEMU 门补齐。
+- ~~UEFI 冷启门~~ **已完成（用户拍板"先 A"）**：`build/p8-formal/d3-uefi-coldboot.sh` 得 `D3_UEFI_COLDBOOT_OK`——QEMU 6.2 TCG 把严格链 OVMF_CODE/VARS + 同链自编 Shell.efi（BOOTX64.EFI）从加电冷启到 UEFI Shell，串口实证 `BdsDxe loading/starting` → `UEFI Interactive Shell v2.2 / EDK II / UEFI v2.70` → `FS0:` → `startup.nsh` 输出 `AOS_UEFI_COLD_BOOT_SHELL_OK`，无 deadloop。排错用 RIP 采样+栈回溯+addr2line 定位到 `PlatformCpuCountBugCheck`（tianocore bug 4250，宿主 QEMU 6.2 拓扑触发，固件正确主动挂起），按源码官方开关加 `-fw_cfg ...X-Cpuhp-Bugcheck-Override,string=yes` + `q35,smm=on` + pflash 分离后通过。证据 `build/p8-formal/evidence/2026-12-18/uefi-coldboot/`。**边界**：cpuhp override 是宿主 bug 绕过；SecureBoot/真机未验；内核引导/systemd-boot/A-B 已由后续门补齐。
 - 用户已拍板冷启门后**转 B（网络闭环 / agent 主体闭环）**；systemd-boot → A/B → 真机为后续候选，非当前路径。
 - **B 线 · agent 主体闭环**：L3 四门已从宿主 harness 升级为**镜像内 QEMU 冷启运行时证据**，G-L3-2 已补成**换模型身份强门**——① ✅ aos-comp 拆出 headless-only 静态二进制（去 smithay/图形库，static-pie），D-L3-A 修复抽到单一副本；② ✅ 静态 Rust 探针 `aos-l3-probe`（复用 aos-ipc，无 Python）随两个静态 ELF 装进严格链 P7 rootfs，systemd unit 在 guest 内跑四门，串口 `L3_GUEST_VERIFY_OK`（证据 `guest/RESULTS.md` + `serial.log`）；③ ✅ headless 网关补 `AgentModel`/`AgentModelQuery` 转发（同 D-L3-A 类修复）+ 单测，探针 phase1 记模型身份 A、phase3 换 `provider/model` 配置重启 chat 验证 A→B 真变了、知识/身份不变（串口 `G-L3-2a/b/c`）；④ 显示后端回归在构建机 cargo check 通过、零警告；⑤ ✅ 全链冷启（固件→内核→systemd→登录→Agent）已在 QEMU 贯通（`FULLCHAIN_OK`）。下一步（按序，2026-12-20 更新）：
-- **需用户（我做不了）**：① P6 真机网络闭环 + 真机准入 G1–G8——需真机窗口（MateBook E 2023）+ 4 项授权签批 + Wi-Fi 凭据（构建机无 Wi-Fi `ens3` 只有有线）；② D4 决策：AX211 固件 blob 是否纳入（与"完全开源可控"张力）；③ D1 决策：systemd 用户态 bpf-framework 是否投入 8–15 人天（development-plan 默认 A=不做，`src/bpf` 全树仅 1 个 C 且 `bpf-framework=disabled`，本轮 CO-RE/pahole/BTF 不预建）。
-- **我能全速推进（不需用户）**：④ ✅ S5c systemd-boot 严格链重编构建门已过（`D2_SYSTEMD_BOOT_BUILD_OK`，证据 `2026-12-20/systemd-boot/`）；⑤ ✅ **S6 全线完成**：核心门（`S6_PROBE_OK`/`S6_BOOTCOUNT_OK`，`2026-12-20/s6-boot-counting/`）+ bless 成功去后缀门（`S6_BLESS_OK`，`2026-12-20/s6-bless/`）+ 真 GPT 双 slot A/B 完整门（`S6_AB_OK`，`2026-12-20/s6-ab/`）= sd-boot 读 BLS 引导、坏条目自动回落、成功标 good 去后缀、bootctl status 运行态、GPT 双分区双 rootfs、升级写 inactive slot、写坏回落 good slot。增强 initramfs 仅加 vda2 case 放 ESP、不动 bundle 基线。⑥ ✅ Wi-Fi 关联门已过（用户"真机跳过、虚拟机弄好再调试"→ 全速推进）：`WIFI_ASSOC_OK`，guest 内严格链 hwsim + wpa_supplicant(CONFIG_AP=y) 真实 WPA2-PSK 关联 COMPLETED，证据 `2026-12-20/p6-wifi-assoc/`；不动 bzImage 基线、未引入 hostapd 新源码（复用 wpa tarball 的 src/ap）。边界：非真机、同机 AP+STA 数据面 ping 不通（虚拟 radio 固有限制）。⑦ OVMF 并入 sysroot3 口径；⑧ 真·换模型权重（需严格链离线权重，当前仅离线身份切换）。**S6 剩余真机边界**：真机写盘/改启动顺序授权、两 slot 独立内核版本、真实 A/B 升级流程（当前用坏 initrd 注入）、真机 bless 需 /sys/firmware/efi/efivars 持久化。**P6 Wi-Fi 剩余真机边界**：真机 AX211 固件（D4 决策未决）、EAP/SAE 企业认证、跨机真实 AP 关联、DHCP 自动分配。
-- 内核 BPF bundle 重编与 QEMU 运行时门**已完成**（`build/minimal-vm/evidence/2026-12-17/RESULTS.md`：3/3 冷启 + `BPF_RUNTIME_PASS`）。接下来是 systemd bpf-framework、BTF（需严格链 `pahole` + 重编内核）、systemd-boot、A/B QEMU 门、真机与固件，不得用 spike PASS 顶替。
+- **需用户（我做不了）**：① P6 真机网络闭环 + 真机准入 G1–G8——需真机窗口（MateBook E 2023）+ 4 项授权签批 + Wi-Fi 凭据（构建机无 Wi-Fi `ens3` 只有有线）；② D4 决策：AX211 固件 blob 是否纳入（与"完全开源可控"张力）；③ D1 决策：systemd 用户态 bpf-framework 是否投入 8–15 人天（默认 A=不做，一手查证见 A6 决策记录）；④ 真·换本地权重（仓库无权重文件/推理引擎，当前 A2 只换 HTTP 后端）。
+- **我能全速推进的已完成项（不需用户）**：S5c systemd-boot 严格链重编（`D2_SYSTEMD_BOOT_BUILD_OK`）；S6 全线完成（核心门 + bless + GPT 双 slot + 真实 rootfs 损坏回落 + 两 slot 独立内核）；P6 Wi-Fi WPA2-PSK 关联（`WIFI_ASSOC_OK`）+ SAE/DHCP 诚实能力门（`WIFI_SAE_CAP_OK`）；A1 OVMF 并入 sysroot3；A2 换 HTTP 后端真实响应差异门；A6 BTF/CO-RE 决策记录；A7 P7 可移植收口（`P7_PORTABILITY_CLOSEOUT_OK`）。所有证据目录见上表与 `evidence/2026-12-20/`。
+- **剩余边界（不得写成 PASS）**：真机写盘/改启动顺序、真机 bless 的 efivars 持久化、真机 AX211 固件与跨机真实 AP、SAE 四次握手 COMPLETED/真实 DHCP 数据面、ESP32 runtime、BTF/CO-RE、systemd bpf-framework、物理坏道、真权重。**内核 BPF syscall/cgroup2 + bpffs/cgroup2 运行时门已通过**（`build/minimal-vm/evidence/2026-12-17/RESULTS.md`）；BTF/CO-RE 与 systemd bpf-framework 按 A6 决策默认不做，不得用 spike PASS 顶替。
 
 ---
 
@@ -161,4 +171,4 @@ sync-to-builder.sh → fetch-sources.sh → apply-pins.sh → LLVM 验签
 
 ## 7. 一句话总结给接手人
 
-> 从公开仓库 clone → checkout `p8/strict-chain-bootstrap`（不是 main）→ 读 `CHANGELOG.md` 和上面第 3 节的产品/开发计划 → 向项目负责人要构建机 REMOTE → 按 `build/p8-spike/README.md` 的固定顺序跑 spike 校准成本。S0 决策已签批、两个 spike 与内核 BPF 的 QEMU 门均已实跑通过；下一步是正式链（D1 clang 自举 / D3 EDK2）而非重跑 spike。
+> 从公开仓库 clone → checkout `workbuddy/p8-strict-chain-bootstrap-da10b7a7`（不是 main）→ 读 `CHANGELOG.md` 和第 3 节的产品/开发计划 → 向项目负责人要构建机 REMOTE。S0 已签批；严格链 D1/D3、S5c/S6、P6 Wi-Fi、L3 四门、A1–A7 可推进项均已落证据；下一步只剩真机窗口、D4 固件 blob、D1 bpf-framework 投入、真权重等用户决策门，不再重跑 spike。

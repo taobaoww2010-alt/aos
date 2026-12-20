@@ -1,0 +1,10 @@
+# S6 A/B real rootfs corruption gate
+# date=2026-12-20T10:11:13Z
+# CODE=/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/p8-formal-d3-ovmf-20261218-1005/edk2/Build/OvmfX64/RELEASE_GCC/FV/OVMF_CODE.fd
+# SDBOOT=/glibc-lab/work/p5-systemd-boot/build/src/boot/efi/systemd-bootx64.efi
+# BUNDLE=/home/ubuntu/aos-minimal-bundle-v4
+# SRC_ROOTFS=/home/ubuntu/aos-p8/build/p8-formal/evidence/2026-12-19/l3-runtime-verify/guest/rootfs-l3
+# slotB ext4 magic: 53ef -> 0000
+# corruption: dd /dev/zero @ sector 821250 (P2+2), count=8, conv=notrunc
+# final_fallback=aos.slot=a
+# scope: QEMU GPT dual-slot rootfs corruption + boot-count fallback; NOT bare-metal/physical-disk

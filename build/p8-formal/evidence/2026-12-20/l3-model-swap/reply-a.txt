@@ -1,0 +1,7 @@
+EVENT {"type": "CopilotState", "mode": "busy", "task": "帮我写个排序算法，用中文回答", "detail": "opencode 正在处理…"}
+EVENT {"type": "AgentStatus", "state": "BUSY", "detail": "引擎执行中"}
+EVENT {"type": "AgentStep", "index": 1, "total": 0, "done": 0, "title": "推理", "state": "running"}
+EVENT {"type": "AgentReply", "text": "[A-BACKEND-RESPONSE] 来自模型后端 A，我读到的提示词片段：[这台机器] theme=, dark=false, locale=, gene"}
+EVENT {"type": "AgentStatus", "state": "READY", "detail": "回复已返回"}
+EVENT {"type": "CopilotState", "mode": "idle", "task": "", "detail": "回复已返回"}
+EVENT {"type": "CopilotState", "mode": "idle", "task": "", "detail": "回复已返回"}

@@ -1,0 +1,8 @@
+# P6 Wi-Fi WPA3-SAE + DHCP gate
+# date=2026-12-20T11:03:03Z
+# CODE=/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/p8-formal-d3-ovmf-20261218-1005/edk2/Build/OvmfX64/RELEASE_GCC/FV/OVMF_CODE.fd SDBOOT=/glibc-lab/work/p5-systemd-boot/build/src/boot/efi/systemd-bootx64.efi BUNDLE=/home/ubuntu/aos-minimal-bundle-v4
+# hwsim.ko sha=b73c4f8b28225c1eae1b7c146ea6e4858d7034f7f516ae5c726fa3100ff200c7
+# wpa_supplicant-ap-sae sha=67d836caba7829a683214b2ae84268dd28515a10495570cffc684b72e7f5ab6d
+# key_mgmt=SAE ieee80211w=2 sae_group=19
+# scope: strict-chain wpa SAE capability + config-parse + udhcpd start on hwsim
+# boundary: SAE 4-way COMPLETED and DHCP lease NOT reached (same-guest hwsim, wpa AP mode != hostapd)

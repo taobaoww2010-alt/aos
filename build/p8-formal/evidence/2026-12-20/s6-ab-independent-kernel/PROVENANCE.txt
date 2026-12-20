@@ -1,0 +1,11 @@
+# S6 A/B independent-kernel-per-slot gate
+# date=2026-12-20T10:24:04Z
+# CODE=/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/p8-formal-d3-ovmf-20261218-1005/edk2/Build/OvmfX64/RELEASE_GCC/FV/OVMF_CODE.fd
+# SDBOOT=/glibc-lab/work/p5-systemd-boot/build/src/boot/efi/systemd-bootx64.efi
+# BUNDLE=/home/ubuntu/aos-minimal-bundle-v4
+# KERNEL_A=/home/ubuntu/aos-minimal-bundle/bzImage sha=ac155380f7894b312c7085275bdcd4ee0b35f2c96252e47326eb0b80865d5ec7 stamp=Mon Dec 14 03:29:00
+# KERNEL_B=/home/ubuntu/aos-minimal-bundle-bpf/bzImage sha=d3ccda36c7adc8cdfc2001c5f19f6357c4fbeb2483b0348184c55bdcae8f2c93 stamp=Thu Dec 17 11:33:48
+# slotB ext4 magic: 53ef -> 0000
+# corruption: dd /dev/zero @ sector 821250 (P2+2), count=8, conv=notrunc
+# final_fallback=aos.slot=a
+# scope: QEMU GPT dual-slot with independent kernels + corruption fallback; NOT bare-metal/physical-disk

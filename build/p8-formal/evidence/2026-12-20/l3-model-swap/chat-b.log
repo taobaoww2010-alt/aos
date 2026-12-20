@@ -1,0 +1,6 @@
+[2m2026-12-20T10:33:26.441893Z[0m [32m INFO[0m [2maos_agent_chat[0m[2m:[0m OpenCode 引擎桥启动 [3murl[0m[2m=[0mhttp://127.0.0.1:5092
+[2m2026-12-20T10:33:26.445229Z[0m [32m INFO[0m [2maos_agent_chat[0m[2m:[0m 已连接合成器 IPC
+[2m2026-12-20T10:33:26.448668Z[0m [32m INFO[0m [2maos_agent_chat[0m[2m:[0m OpenCode 引擎就绪 [3msessions[0m[2m=[0m1
+[2m2026-12-20T10:33:26.450153Z[0m [32m INFO[0m [2maos_agent_chat[0m[2m:[0m 已恢复上次会话 [3msession[0m[2m=[0msess-A-1797762777851
+[2m2026-12-20T10:33:30.211105Z[0m [32m INFO[0m [2maos_agent_chat[0m[2m:[0m 提示词已下发 [3mlen[0m[2m=[0m48
+[2m2026-12-20T10:33:30.211885Z[0m [32m INFO[0m [2maos_agent_chat[0m[2m:[0m 已沉淀为知识 [3mchars[0m[2m=[0m80

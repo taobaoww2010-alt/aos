@@ -101,6 +101,24 @@ D-Bus）；关机由 root session 完成——root 经 `/run/systemd/private` �
 
 ## 7. 未验项（不得写成 PASS）
 
-* `G-BPF: DEFERRED / UNVERIFIED`（沿用 P5/P6，内核未开 BPF syscall）。
-* ESP32 runtime：无工具链，`UNVERIFIED`。
+* 内核 BPF syscall/cgroup2 + bpffs/cgroup2 运行时门已在 P8 通过；BTF/CO-RE 与
+  systemd bpf-framework 仍 `NOT_CONFIGURED / NOT_COVERED`。
+* ESP32 runtime：无工具链，`UNVERIFIED`；桩头语法检查通过不等于 runtime PASS。
 * 真机启动：仅 QEMU，无 kexec/刷盘。
+
+## 8. 2026-12-20 可移植收口补充
+
+`p7-portability-closeout.sh` 已在本机实跑得 `P7_PORTABILITY_CLOSEOUT_OK`，证据
+`evidence/2026-12-20/p7-portability-closeout/`：
+
+* host 与 strict 两端重新跑通 `CONFORMANCE_PASS vectors=12` 与
+  `NM_WHITELIST_PASS`，严格链 `.comment` 仍为 `GCC: (GNU) 15.2.0`。
+* 两端共用同一份 `tests/vectors/proto_v1.txt`，SHA256
+  `cdb080fe2d22472b865d576814ddcf2f62fbee5801bb4c0543e338d129699589`。
+* `port_freertos.c` 修正了缺失 `esp_log.h` / `sys/time.h` / `netinet/in.h` /
+  `arpa/inet.h`、以及 `task_spawn` 丢弃 `arg` 并错误强转函数指针的问题；
+  用最小 ESP-IDF/FreeRTOS 桩头 `clang -fsyntax-only -Werror` 得
+  `FREERTOS_SOURCE_SYNTAX_OK`。**这仍是源码级检查，ESP32 runtime UNVERIFIED。**
+* CI 分支触发补上当前工作分支
+  `workbuddy/p8-strict-chain-bootstrap-da10b7a7`，避免该分支 push 不跑门；
+  CI 仍只跑 host mock，不冒充严格链绿。

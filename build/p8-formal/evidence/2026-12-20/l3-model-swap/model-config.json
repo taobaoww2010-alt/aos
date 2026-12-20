@@ -1,0 +1,11 @@
+{
+  "model": "b-local/Model-B",
+  "provider": {
+    "b-local": {
+      "name": "AOS Model B",
+      "npm": "@ai-sdk/openai-compatible",
+      "options": { "baseURL": "http://127.0.0.1:5092/v1" },
+      "models": { "Model-B": { "id": "Model-B", "tool_call": true } }
+    }
+  }
+}
