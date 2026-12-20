@@ -1,0 +1,2 @@
+round=1 slot=NONE candidate=aos-b+1-2.conf
+round=2 slot=aos.slot=a candidate=aos-b+0-3.conf

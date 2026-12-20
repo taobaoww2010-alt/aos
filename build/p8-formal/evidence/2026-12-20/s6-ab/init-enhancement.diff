@@ -1,0 +1,5 @@
+--- a/initramfs.cpio:/init (bundle 原版，未改)
++++ b/esp:/initrd-ab.cpio:/init (增强版，仅 ESP 上新增)
+@@ -41,1 +41,1 @@
+-            root=/dev/vda|root=/dev/vda1)
++            root=/dev/vda|root=/dev/vda1|root=/dev/vda2|root=/dev/vda3)

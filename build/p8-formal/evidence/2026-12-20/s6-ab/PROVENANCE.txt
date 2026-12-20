@@ -1,0 +1,30 @@
+format=AOS_S6_FULL_AB_EVIDENCE_FORMAT=1
+created_utc=2026-12-20T04:54:00Z
+phase=P8 S6 阶段四：真 GPT 三分区双 slot A/B 完整门
+builder=aos-builder (Linux, QEMU 6.2 TCG, q35,smm=on)
+script=build/p8-formal/s6-ab-probe.sh
+
+# 磁盘布局
+gpt_disk=vda: p1=slot A (ext4, v1, 400MiB) / p2=slot B (ext4, v2 升级写入, 400MiB)
+esp=独立 FAT 镜像 (IDE sda): sd-boot + bzImage.efi + 增强 initrd + BLS 双条目
+rootfs_source=build/p8-formal/evidence/2026-12-19/l3-runtime-verify/guest/rootfs-l3
+slot_b_upgrade=/etc/aos-release += AOS_SLOT=b / AOS_UPGRADE_VERSION=v2
+
+# 不动 bundle 基线
+initrd_enhancement=ESP 上新增 initrd-ab.cpio，仅 /init case 加 root=/dev/vda2|vda3（见 init-enhancement.diff）
+bundle_initramfs=~/aos-minimal-bundle-v4/initramfs.cpio 原文件未改
+sd_boot=systemd-bootx64.efi SHA 75a4ddfad14b480a35fb19c1868802cb5c5684cfb53fca086b903c10fe3a2617 (S5c)
+
+# 判定
+gate=S6_AB_OK
+scenario1=升级写 inactive slot B(vda2) → 启动成功 → root=/dev/vda2 → L3_GUEST_VERIFY_OK
+scenario2=slot B 写坏(坏 initrd) → 计数 aos-b+3→+1-2→+0-3 → 回落 good slot A(vda1)
+fallback_rounds=round1 slot=NONE candidate=aos-b+1-2; round2 slot=aos.slot=a candidate=aos-b+0-3
+marker=slot A: aos.slot=a / root=/dev/vda1; slot B: aos.slot=b / root=/dev/vda2
+
+# 诚实边界
+boundary=非真机；QEMU TCG cpuhp override
+boundary=失败注入为坏 initrd 路径，非真实 rootfs 物理写入损坏
+boundary=bless 成功去后缀见 s6-bless 证据；本门验证 GPT 双 slot 布局 + 升级写 inactive + 回落
+boundary=增强 initramfs 为新增变体，非改 bundle 原 initramfs.cpio
+boundary=两 slot 共用同一内核 bzImage.efi（ESP 单一内核），非每 slot 独立内核版本
