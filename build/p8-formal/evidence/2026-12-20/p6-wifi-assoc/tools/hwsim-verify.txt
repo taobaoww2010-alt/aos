@@ -1,0 +1,7 @@
+/tmp/aos-p6-wifi-tools/mac80211_hwsim.ko: ELF 64-bit LSB relocatable, x86-64, version 1 (SYSV), BuildID[sha1]=73833f74a37606055520c9e4927e817e3bd99b4e, not stripped
+
+String dump of section '.comment':
+  [     1]  GCC: (GNU) 15.2.0
+  [    14]  GCC: (GNU) 15.2.0
+  [    27]  GCC: (GNU) 15.2.0
+

@@ -1,0 +1,64 @@
+AOS P6 Wi-Fi 关联门 —— 证据来源与复现方法
+============================================
+
+日期：2026-12-20
+性质：QEMU 运行时门（guest 内真实 WPA2-PSK 关联）；真机前置替代。
+执行环境：Linux 构建机（aos-builder），严格链 cross2 GCC 15.2.0。
+
+核心结论（WIFI_ASSOC_OK）
+-------------------------
+guest 内加载严格链 mac80211_hwsim.ko（radios=2）得到 wlan0/wlan1，
+用严格链 wpa_supplicant 2.12.2（CONFIG_AP=y）在同一 guest 内起
+AP(wlan0, ssid=aos-p8-wifi, WPA-PSK/RSN/CCMP) 与 STA(wlan1)，
+wpa_cli status 实证 STA wpa_state=COMPLETED、ssid=aos-p8-wifi。
+串口标记 AOS_WIFI_ASSOC_OK。
+
+严格链产物（两个，均 .comment=GCC 15.2.0）
+--------------------------------------------
+1. mac80211_hwsim.ko  SHA256 b73c4f8b28225c1eae1b7c146ea6e4858d7034f7f516ae5c726fa3100ff200c7
+   - 来源：内核源码树 /home/ubuntu/kernel-build/src/linux-6.18.67
+   - 方法：CONFIG_MAC80211_HWSIM=m + make syncconfig + make M=drivers/net/wireless/virtual
+   - 工具链：cross2 x86_64-unknown-linux-gnu-gcc 15.2.0；无 NEEDED；depends=mac80211
+   - 关键坑：kbuild 增量场景须用 syncconfig 把 .config 写进 auto.conf/autoconf.h；
+     olddefconfig 在"配置无变化"判定下不重写 header（实测）。
+   - 内核基线：编完已把 .config/auto.conf/autoconf.h 还原为 HWSIM not set，bzImage 未动。
+     tools/kernel-config-baseline.txt 即还原后的基线 .config 快照。
+
+2. wpa_supplicant-ap  SHA256 eb593bcd3c4aaf1837ff9611e7d0861514e63da4a7159eaecc7dc0244a0c3cc8
+   - 来源：pinned wpa_supplicant-2.12.2.tar.gz（SHA256 69355cba…，见 build-wpa-strict.sh）
+   - 方法：复用 P6 严格链 libnl 3.2.25 + m4/bison/flex + cross2 GCC 15.2.0，
+     配置加 CONFIG_AP=y（其余沿用 P6 最小配置），显式 CC=aos-gcc wrapper
+     （带 -DNLA_S8=NLA_U8 等 libnl 3.2 兼容宏）。
+   - PT_INTERP=/lib64/ld-linux-x86-64.so.2；AP 符号 ap_ctrl_iface_sta 存在（见 tools/wpa-ap-verify.txt）。
+   - 关键坑：wpa Makefile 默认 CC=gcc（宿主），必须显式传 CC 才生效宏。
+
+复现步骤（构建机）
+------------------
+1. bash build/p8-formal/p6-wifi-build-tools.sh     # 产出两个严格链件到 /tmp/aos-p6-wifi-tools
+2. bash build/p8-formal/p6-wifi-assoc-probe.sh     # 注入 + QEMU 冷启 + 断言 + RESULTS
+   （guest 脚本在 wifi-guest/，探针会自动引用同目录）
+
+文件说明
+--------
+- RESULTS.md              门结论与边界
+- serial.log              guest 完整串口（含 AOS_WIFI_* 关联轨迹 + L3 全链）
+- aos-wifi.conf           BLS 引导条目（marker aos.wifi.gate=1）
+- qemu.out / prepare-vm.log  运行时与打包日志
+- p6-wifi-build-tools.sh  严格链两件构建脚本（可复跑）
+- p6-wifi-assoc-probe.sh  关联门探针（可复跑）
+- guest/aos-wifi-assoc.sh guest 内关联脚本
+- guest/aos-wifi.service  guest 内 oneshot unit
+- tools/hwsim-verify.txt  hwsim .comment/NEEDED/modinfo 验证
+- tools/wpa-ap-verify.txt wpa .comment/INTERP/AP 符号验证
+- tools/kernel-config-baseline.txt  内核 config 基线（还原后，HWSIM not set）
+
+诚实边界
+--------
+- 非真机：hwsim 虚拟 radio，非真实 Wi-Fi 硬件/固件。
+- AP+STA 同 guest，非跨 VM/跨主机。
+- 数据面 ping 100% loss：同机 hwsim AP+STA 的 ARP/单播帧不经 802.11 空口可靠桥接，
+  属虚拟 radio 同机固有限制，非严格链组件问题。核心判据是 WPA2 四次握手 COMPLETED；
+  IP 数据通路由 virtio-net 网络闭环门（build/minimal-vm/evidence/2026-12-19/）覆盖。
+- 未验 EAP/SAE 企业认证、DHCP 自动分配、真机 AX211 固件（D4 决策未决）。
+
+配方 ≠ 产物 ≠ 运行时：本门已到运行时（guest 内真实关联），但仅为 QEMU 绿，非真机绿。

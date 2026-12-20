@@ -1,0 +1,7 @@
+/tmp/aos-p6-wifi-tools/wpa_supplicant-ap: ELF 64-bit LSB executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, for GNU/Linux 3.2.0, with debug_info, not stripped
+  INTERP         0x0000000000000318 0x0000000000400318 0x0000000000400318
+                 0x000000000000001c 0x000000000000001c  R      0x1
+
+String dump of section '.comment':
+  [     0]  GCC: (GNU) 15.2.0
+

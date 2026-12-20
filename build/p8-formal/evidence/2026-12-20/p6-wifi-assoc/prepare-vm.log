@@ -1,0 +1,5 @@
+root filesystem UUID from /etc/fstab: d8b1d934-6dfb-482d-baed-4e04fa6bd493
+Prepared strict-base ext4 image: /tmp/aos-p6-wifi-probe/aos-wifi.raw
+root UUID: d8b1d934-6dfb-482d-baed-4e04fa6bd493
+kernel release: 6.18.67
+base image SHA-256: a5078930184f4c3e4b8951e6623e6002c211b0a5b0edd9821a1a85209bc9da4c
