@@ -1,0 +1,37 @@
+format=AOS_S6_BLESS_EVIDENCE_FORMAT=1
+created_utc=2026-12-20T04:22:00Z
+phase=P8 S6 阶段三：systemd-bless-boot 成功去后缀门（boot counting good 半环）
+builder=aos-builder (Linux, QEMU 6.2 TCG, q35,smm=on)
+script=build/p8-formal/s6-bless-probe.sh
+
+# 严格链产物来源（全部来自 S5c 新 build dir /glibc-lab/work/p5-systemd-boot，无 install 回 sysroot3）
+systemd_boot=systemd-bootx64.efi SHA 75a4ddfad14b480a35fb19c1868802cb5c5684cfb53fca086b903c10fe3a2617
+systemd_bless_boot=systemd-bless-boot SHA e0349a7b20fb44ad8d4e5465871fffbd51d0290ba14970cdaf28d5e1120a8813
+systemd_bless_generator=systemd-bless-boot-generator
+libsystemd_shared=libsystemd-shared-255.so SHA 5bfb4b8b66b6420f150da7090290b5ddf8cd5f14ac709accf43699f748acea4a
+shared_lib_source=/glibc-lab/work/p5-systemd-boot/build/src/shared/libsystemd-shared-255.so
+
+# 基线复用（未改）
+kernel_bundle=/home/ubuntu/aos-minimal-bundle-v4 (bzImage 6.18.67 + initramfs.cpio, CONFIG_EFIVAR_FS=m CONFIG_VFAT_FS=y)
+base_disk=build/p8-formal/evidence/2026-12-19/l3-runtime-verify/guest/aos-l3.raw (单 ext4, root=/dev/vda, 未改)
+ovmf=严格链 OVMF_CODE.fd + OVMF_VARS.fd（p8-formal-d3-ovmf）
+
+# AOS 特有改造（仅注入 rootfs 副本，未动 bundle/initramfs 基线）
+rpath_fix=bless 与 generator 的 RPATH=$ORIGIN/src/shared → 在各自 $ORIGIN/src/shared/ 放同版 shared lib
+efivarfs_fix=systemd PID1 未挂 efivarfs（initramfs 用 BusyBox PID1）→ bless.service ExecStartPre 自挂 efivarfs
+esp_fix=systemd-bless-boot 255 不支持 --esp-path，用 --path=/boot 显式指定 ESP
+bless_pullin=generator 因 efivarfs 未挂载而跳过 → 静态 ln basic.target.wants/systemd-bless-boot.service
+boot_complete=aos-l3-guest.service 成功后拉起 boot-complete.target（agent 门通过=启动完成）
+
+# 判定
+gate=S6_BLESS_OK
+entry_before=aos-b+3.conf (tries-left=3)
+entry_after=aos-b.conf (good, 去后缀)
+serial_bless=Marked boot as 'good'. (Boot attempt counter is at 1.)
+serial_bootctl=BOOTX64.EFI (systemd-boot 255) + Default Boot Loader Entry aos-b.conf
+full_chain=L3_GUEST_VERIFY_OK
+
+# 诚实边界
+boundary=单 rootfs(marker a/b) + 真 FAT ESP；非双 rootfs slot、非 GPT 三分区、非真机
+boundary=QEMU TCG cpuhp override 绕过宿主 QEMU 6.2 bug
+boundary=bootctl 在裸盘 IDE ESP 上报 "not partitioned/Not booted with EFI"，为探测限制，不影响 bless 去后缀实证

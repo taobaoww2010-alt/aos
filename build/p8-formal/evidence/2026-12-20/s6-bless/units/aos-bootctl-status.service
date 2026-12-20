@@ -1,0 +1,10 @@
+[Unit]
+Description=AOS bootctl status runtime evidence
+After=systemd-bless-boot.service
+Wants=systemd-bless-boot.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /usr/bin/aos-bootctl-status.sh
+[Install]
+WantedBy=multi-user.target

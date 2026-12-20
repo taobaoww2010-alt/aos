@@ -1,0 +1,12 @@
+[Unit]
+Description=AOS declare boot complete after L3 guest gates pass
+After=aos-l3-guest.service
+Requires=aos-l3-guest.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=AOS EFI var diagnostic
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/aos-efi-diag.sh
+
+[Install]
+WantedBy=multi-user.target
