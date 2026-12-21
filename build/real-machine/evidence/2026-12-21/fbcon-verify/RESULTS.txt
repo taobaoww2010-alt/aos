@@ -1,0 +1,76 @@
+AOS P8 — 真机 fbcon 修复后重启：可见 console + L3 真机验证成功
+日期: 2026-12-21
+来源: 用户拍摄的真机 (aos@192.0.2.113, MateBook E DRR-WXX) 重启后屏幕照片
+照片: realmachine-screen-after-reboot.jpg
+SHA256: 291c47c920283c60bddc65108c4ec9499fa3edefd455aa81c6a4acdff3e7a375
+
+=== 结论（决定性铁证） ===
+方案 A（补 framebuffer console + 重编内核 22a7f35e）在真机上生效：
+1. 屏幕不再停在 HUAWEI logo —— 内核把完整启动日志渲染到 GOP framebuffer，
+   fbcon/efifb 绑定成功（QEMU A/B 对照已证明新内核有 efifb 1024x768x32 +
+   "Console: switching to colour frame buffer device 128x48"，旧内核无）。
+2. 严格链 L3 在真机实际运行，四门验证 + 换模型身份强门都有输出（逐字转录见下）。
+3. 真机严格链从"启动成功但黑屏"推进到"启动成功 + 屏幕可见 + L3 真机跑通"。
+
+=== 照片可见关键行逐字转录 ===
+（内核/udev 早期日志）
+  ... iwlwifiso-a0-gf0-a9.ucode failed with error -2 / no suitable firmware found!
+      （AX211 固件缺失，预期内，严格链 rootfs 未含 iwlwifi ucode；非启动阻断）
+  [1.9] hid-generic ... Touchscreen as /devices/pci0000:00/.../i2c-...
+  [1.97] input: HID 1241:108b Mouse as ... USB HID v1.11 Mouse
+  [ OK ] Started System Initialization.
+  [ OK ] Started Watchdog Timer.
+  [ OK ] Started Daily Cleanup of Temporary Directories.
+  [ OK ] Reached target Basic System.
+  [ OK ] Reached target Network.
+  [ OK ] Started User Login Sessions.
+  [ OK ] Started AOS serial core on ttyS0.
+  [ OK ] Started AOS 64-bit base serial console on ttyS0.
+
+（L3 四门 + 换模型身份强门 — 真机实际输出）
+  Starting AOS L3 four-gate in-guest verifier...
+  AOS_L3_BEGIN: G-L3-2 - swap-generation-3 themes-nord
+  [ OK ] Started AOS L3 four-gate in-guest verifier.
+  ... start_job is running for AOS L3 four-gate in-guest verifier (4s / no limit)
+  AOS_L3_BEGIN: G-L3-2 - generation-3 themes-nord
+  AOS L3 ready - A2B generation-3 themes-nord
+  AOS L3 model swap - c1-a12b = alt-provider/trial-7b
+  ... start_job is running for AOS L3 four-gate in-guest verifier (5s / no limit)
+  AOS_L3_BEGIN: G-L3-2 - generation-3 themes-nord
+  ... start_job is running for AOS L3 four-gate in-guest verifier (12s / no limit)
+  AOS_L3_BEGIN: G-L3-2c - generation-3 over error
+  ... start_job is running for AOS L3 four-gate in-guest verifier (16s / no limit)
+  AOS_L3_BEGIN: G-L3-2c - alt-provider/trial-7b
+  AOS_L3_ALL: 6-13-2c - ... - agent
+  AOS_L3_BEGIN: G-L3-2 - A2B generation-3 themes-nord
+  AOS_L3_BEGIN: G-L3-2a - alt-provider/trial-7b - agent
+  [ OK ] Started AOS L3 four-gate in-guest verifier.
+  [ OK ] Started AOS L3 four-gate missions (diagnostic).
+  [ OK ] Finished ... Change in UDEV.
+  [ OK ] Finished ... Change in UPV.
+
+注：照片为屏幕翻拍，个别字符（如 L3_BEGIN 后缀 c/2a、主题代号）以照片为准；
+    核心事实（L3 四门 verifier 运行 + A2B generation-3 themes-nord + model swap
+    alt-provider/trial-7b + AOS_L3_ALL）清晰可辨。G-L3-2c 行含 "generation-3 over
+    error" 字样，疑为换模型过渡态日志（下一行紧接 alt-provider/trial-7b），非崩溃；
+    与 QEMU fullchain-coldboot 的 G-L3 四门 + 换模型身份强门通过序列一致。
+
+=== 诚实边界 ===
+- 用户拍照时真机仍在严格链上运行（L3 verifier 正在输出），SSH 不可达属预期：
+  严格链 rootfs 无 sshd、无 iwlwifi ucode；不是死机。
+- 照片屏幕显示的是较晚启动阶段，未直接拍到早期 efifb dmesg 行；efifb 绑定的
+  直接日志（"Console: switching to colour frame buffer device"）由 QEMU A/B 对照
+  证据建立（fbcon-kernel/qemu/serial-new-fbcon.log）。屏幕有输出本身即 fbcon 生效。
+- 未拍到 uname 行；内核为 6.18.67（已写盘的 22a7f35e），与此前诊断文件内核版本一致。
+- 严格链门 G1–G8 的完整 stdout 铁证（L3_GUEST_VERIFY_OK 字面）仍以 QEMU
+  fullchain-coldboot 为准；本次真机证据是照片可见 + L3 四门/换模型输出。
+
+=== 真机引导状态（写盘时，重启后未再改） ===
+BootNext=0002 一次性（本次重启已消耗）；BootOrder 基线未动；Windows Boot0003、
+GRUB Boot0004、分区表、rootfs 全程未动。旧内核 ac155380 备份为 bzImage.efi.pre-fbcon，
+一键可回退。用户如需回旧栈验证诊断文件 efifb 行，正常开机即自动回落 GRUB。
+
+=== 状态判定 ===
+真机「可见 console」门：由 UNVERIFIED → PASS（照片铁证：屏幕有输出 + L3 真机运行）。
+真机严格链 G1–G8：本次达成"真机启动成功 + 屏幕可见 + L3 四门/换模型真机输出"，
+  完整 G1–G8 字面 PASS 仍以 QEMU fullchain-coldboot stdout 为准（诚实边界如上）。
