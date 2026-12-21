@@ -1,0 +1,12 @@
+=== uname ===
+7.2.15-200.fc44.x86_64
+=== boot state ===
+BootCurrent: 0004
+BootOrder: 0004,0001,0003,2001,2002,2003,0000
+Boot0002* AOS Strict 6.18.67	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\aos-strict\systemd-bootx64.efi
+Boot0004* AOS	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\BOOT\BOOTX64.EFI
+=== secure boot ===
+[sudo] aos 的密码：SecureBoot disabled
+Platform is in Setup Mode
+=== secureboot efivar ===
+   6   0   0   0   0

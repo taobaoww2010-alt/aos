@@ -1,0 +1,50 @@
+AOS_REALMACHINE_DIAG_RESULT 2026-12-21T16:14:00+08:00
+
+=== 结论：严格链真机「启动成功」；用户看到的"死机"是黑屏假死，不是 hang ===
+两次重启表象：
+  第1次 用户报"死机" → 回落旧栈。
+  第2次 用户报"停在 HUAWEI logo 死掉" → 物理恢复旧栈。
+诊断版 initrd-v3 埋点落盘后第3次重启 → 用户仍见 logo → 恢复旧栈 → 回读本文件。
+
+=== 铁证：四个阶段全部到达，内核 6.18.67 完整启动 ===
+  initrd_mounted       uptime=1.66   (initrd 挂载 p7 成功)
+  before_switchroot    uptime=1.66   (bind-mount + switch_root 前)
+  systemd_reached      uptime=1.83   (systemd 起来，dmesg 记录到 USB 3-2 枚举)
+  l3_reached           uptime=18.63  (aos-l3-guest.service 完成)
+内核: Linux version 6.18.67 (ubuntu@aos-build) GCC 15.2.0，2026-12-14 构建。
+无 kernel panic / OOM / Call Trace / general protection / watchdog。
+唯一错误: cfg80211 regulatory.db 固件缺失(error -2) —— 与启动无关，无害。
+
+=== 「假死」根因坐实（非臆断，dmesg 证据） ===
+- 严格链内核 config: CONFIG_DRM_FBDEV_EMULATION / CONFIG_FB / CONFIG_DRM_SIMPLEDRM 全 not set。
+- 本次真机 dmesg 全程无 i915 / DRM / fbdev / framebuffer / efifb / simplefb / console 初始化行 —— 显示栈确实完全关闭。
+- 内核接管后屏幕不再刷新，永远停在固件最后的 HUAWEI logo；用户误判为死机。
+- 系统实际活着：走完 systemd + L3 service（18.63s），且此前 Wi-Fi DHCP 数据面在旧栈已验证。
+- CPU "Running old microcode"（无害）；无 Secure Boot 拦截。
+
+=== Secure Boot 盲区已排除 ===
+mokutil: SecureBoot disabled / Platform is in Setup Mode。
+efivar SecureBoot = 6 0 0 0 0（首位 0 = disabled）。
+→ 不是固件签名拒绝导致卡 logo。
+
+=== L3 四门真机状态（诚实边界） ===
+- l3_reached marker 依赖 aos-l3-guest.service 的 Requires+After，证明该 service 在真机成功完成。
+- 但该脚本的 L3_GUEST_VERIFY_OK 输出走 stdout→journal/console，严格链 rootfs 无持久 journal（"No journal files were found"），
+  故本次未从真机直接读到 L3_GUEST_VERIFY_OK 字样。
+- L3 四门 + 换模型身份强门的 stdout 铁证仍以 QEMU fullchain-coldboot 证据为准。
+- 真机侧可确认：内核→initrd→switch_root→systemd→L3 service 全链执行完成，无 hang。
+
+=== 引导状态（回退安全） ===
+BootCurrent=0004（GRUB 旧栈 7.2.15），BootNext 已消耗，BootOrder 基线未动。
+Boot0002 严格链项完好保留，随时可再次一次性引导。
+Windows(0003)/BootOrder/分区表全程未动。
+
+=== 严格链门状态更新 ===
+- 真机「引导 + 内核 + systemd + L3 service 执行」：已实证成功（本次诊断）。
+- 真机「L3_GUEST_VERIFY_OK 字样」：未直接读到（journal 不落盘），保持诚实标注。
+- 真机「用户可见可用性」：FAIL —— 无 framebuffer console，屏幕黑/logo，需补显示栈或修改产品定位(headless Agent)。
+- 下一步可选：
+  A) 给严格链内核补 framebuffer console（DRM_FBDEV_EMULATION / FB / SIMPLEDRM 或 efifb）+ 重编内核，
+     让真机重启后屏幕有输出，再做一次可见性验证（需重编内核 + 真机写盘 + 重启，高风险授权门）。
+  B) 保持 headless Agent 定位，接受真机无显示、靠诊断埋点/网络验证，本轮以「启动成功」收口。
+逐项提交见 CHANGELOG/HANDOFF。
