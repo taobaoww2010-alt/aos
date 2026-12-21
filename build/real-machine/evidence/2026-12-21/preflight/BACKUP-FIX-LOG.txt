@@ -1,0 +1,15 @@
+BootOrder snapshot:
+BootCurrent: 0004
+BootOrder: 0004,0001,0003,2001,2002,2003,0000
+GPT backup size:
+stat: 对 '/var/home/aos/aos-strict-backup-20261221/gpt-nvme0n1.bin' 调用 statx 失败: 没有那个文件或目录
+=== full backup manifest ===
+85bbaf0c29b76ea7c543306818cb210b8fed827a3a55aeeee2038ba9846a5791  boot-grub2.tar.gz
+e0f7af5856232f700bd94990736571a72e4a59b3f02099acbea7eebba30ac597  boot-loader.tar.gz
+ba32360ad68f0f1a01e326e7bb300a07a5422ffe320182b088bc82bb3f08ac77  esp-boot-efi.tar.gz
+61b227c93cf360187dccf399952fa4ae8c21454f2f68a7dd2c9cecd02307fcbb  efibootmgr-before.txt
+=== verify ===
+boot-grub2.tar.gz: 成功
+boot-loader.tar.gz: 成功
+esp-boot-efi.tar.gz: 成功
+efibootmgr-before.txt: 成功

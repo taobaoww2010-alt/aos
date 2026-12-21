@@ -1,0 +1,20 @@
+=== extract verified ext4 slot-a to rootfs dir ===
+extracted. top-level:
+SHA256SUMS
+bin
+boot
+dependency-provenance.json
+dev
+etc
+home
+lib
+lib64
+lost+found
+mnt
+proc
+has agent:
+/tmp/aos-realmachine-l3-rootfs/usr/bin/aos-agent-chat
+has systemd:
+/tmp/aos-realmachine-l3-rootfs/usr/lib/systemd/systemd
+has SHA256SUMS:
+-rw-r--r-- 1 ubuntu ubuntu 310410 Dec 20 04:51 /tmp/aos-realmachine-l3-rootfs/SHA256SUMS

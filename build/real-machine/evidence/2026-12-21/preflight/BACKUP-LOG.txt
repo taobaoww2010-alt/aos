@@ -1,0 +1,18 @@
+=== creating backup at /var/home/aos/aos-strict-backup-20261221 ===
+--- 1. NVRAM BootOrder ---
+bash: 行 7: /var/home/aos/aos-strict-backup-20261221/efibootmgr-before.txt: 权限不够
+rc=1 lines=
+--- 2. GPT partition table ---
+bash: 行 7: /var/home/aos/aos-strict-backup-20261221/efibootmgr-before.txt: 没有那个文件或目录
+sgdisk rc=1 size=
+--- 3. ESP tar ---
+tar rc=0 size=56860598
+--- 4. /boot/grub2 tar ---
+tar rc=0 size=4270084
+--- 5. loader entries ---
+tar rc=0 size=420
+--- 6. checksums ---
+85bbaf0c29b76ea7c543306818cb210b8fed827a3a55aeeee2038ba9846a5791  boot-grub2.tar.gz
+e0f7af5856232f700bd94990736571a72e4a59b3f02099acbea7eebba30ac597  boot-loader.tar.gz
+ba32360ad68f0f1a01e326e7bb300a07a5422ffe320182b088bc82bb3f08ac77  esp-boot-efi.tar.gz
+=== BACKUP COMPLETE ===

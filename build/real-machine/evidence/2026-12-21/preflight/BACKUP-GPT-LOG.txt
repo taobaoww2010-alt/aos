@@ -1,0 +1,34 @@
+NO sgdisk
+/usr/sbin/sfdisk
+sfdisk dump saved
+/usr/sbin/fdisk
+fdisk -l saved
+blkid saved
+=== final backup manifest ===
+85bbaf0c29b76ea7c543306818cb210b8fed827a3a55aeeee2038ba9846a5791  boot-grub2.tar.gz
+e0f7af5856232f700bd94990736571a72e4a59b3f02099acbea7eebba30ac597  boot-loader.tar.gz
+ba32360ad68f0f1a01e326e7bb300a07a5422ffe320182b088bc82bb3f08ac77  esp-boot-efi.tar.gz
+c252f2a38988a550212db0be48cda357a0a75cb1792c7f51cc4cf48c27eaf0ba  blkid.txt
+61b227c93cf360187dccf399952fa4ae8c21454f2f68a7dd2c9cecd02307fcbb  efibootmgr-before.txt
+a54c1812ce57a1aa35834cb6ed23f8fd7cad1da3e4e3faf6bb4a257f98c34404  fdisk-l.txt
+8ffe997f78d143c504f018fb3e0e188e60c4cede635cf828de71cbcd4264b89d  partition-table-sfdisk.txt
+=== verify all ===
+boot-grub2.tar.gz: 成功
+boot-loader.tar.gz: 成功
+esp-boot-efi.tar.gz: 成功
+blkid.txt: 成功
+efibootmgr-before.txt: 成功
+fdisk-l.txt: 成功
+partition-table-sfdisk.txt: 成功
+=== backup dir listing ===
+总计 59M
+drwxr-xr-x. 1 root root  276 12月21日 10:43 .
+drwx------. 1 aos  aos   220 12月21日 10:42 ..
+-rw-r--r--. 1 root root  590 12月21日 10:43 BACKUP.SHA256SUMS
+-rw-r--r--. 1 root root 1.1K 12月21日 10:43 blkid.txt
+-rw-r--r--. 1 root root 4.1M 12月21日 10:43 boot-grub2.tar.gz
+-rw-r--r--. 1 root root  420 12月21日 10:43 boot-loader.tar.gz
+-rw-r--r--. 1 root root 3.3K 12月21日 10:43 efibootmgr-before.txt
+-rw-r--r--. 1 root root  55M 12月21日 10:43 esp-boot-efi.tar.gz
+-rw-r--r--. 1 root root  921 12月21日 10:43 fdisk-l.txt
+-rw-r--r--. 1 root root 1.4K 12月21日 10:43 partition-table-sfdisk.txt

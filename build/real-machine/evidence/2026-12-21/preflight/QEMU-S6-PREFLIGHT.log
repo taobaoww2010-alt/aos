@@ -1,0 +1,30 @@
+[1/6] 构造增强 initramfs（/init 支持 vda1/vda2 双 slot）
+patched init case -> root=/dev/vda|root=/dev/vda1|root=/dev/vda2|root=/dev/vda3)
+S6_AB_OK: 增强 initramfs 就绪（/tmp/aos-s6-ab-probe/initrd-ab.cpio）
+[2/6] 构造 slot A/B 两份 rootfs
+S6_AB_OK: slot A(v1) / slot B(v2 升级写入) rootfs 就绪
+[3/6] 构造 GPT 磁盘（p1=slot A, p2=slot B）
+root UUID: d8b1d934-6dfb-482d-baed-4e04fa6bd493
+kernel release: 6.18.67
+base image SHA-256: 0e3fb2b936373100fb737609002ef159863d9b097f33de9fd03144809b485209
+root UUID: d8b1d934-6dfb-482d-baed-4e04fa6bd493
+kernel release: 6.18.67
+base image SHA-256: c333b4fdfcb189a5a45bd995cc478b65817f4c0a4f84541506792bbc53313e38
+GPT partition starts: p1=2048 p2=821248
+S6_AB_OK: GPT 磁盘就绪：vda1=slot A(v1), vda2=slot B(v2)
+[4/6] 构造 ESP（sd-boot + 增强 initrd + 双 slot BLS）
+S6_AB_OK: ESP 就绪：aos-a.conf(good,vda1) + aos-b+3.conf(candidate,vda2)
+[5/6] QEMU 冷启 slot B（升级写入的 inactive slot）
+S6_AB_OK: QEMU 冷启完成（rc=124）
+[6/6] 断言
+S6_AB_OK: 场景1通过：升级写入 slot B(vda2) → 启动成功 → L3_GUEST_VERIFY_OK
+[7/8] 场景2：slot B 升级写坏 → 失败回落 good slot A
+--- fallback round 1 ---
+round 1: booted=NONE candidate=aos-b+1-2.conf
+--- fallback round 2 ---
+round 2: booted=aos.slot=a candidate=aos-b+0-3.conf
+round=1 slot=NONE candidate=aos-b+1-2.conf
+round=2 slot=aos.slot=a candidate=aos-b+0-3.conf
+S6_AB_OK: 场景2通过：slot B 升级写坏 → 计数耗尽 → 回落 good slot A(vda1)
+[8/8] 结论
+S6_AB_OK: RESULTS 见 /tmp/aos-s6-ab-probe/RESULTS.md
