@@ -1,0 +1,161 @@
+### AOS_REALMACHINE_BASELINE_BEGIN 2026-12-21T01:38:18Z
+== IDENTITY ==
+aos
+uid=1000(aos) gid=1000(aos) 组=1000(aos),10(wheel),972(seat) 上下文=unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023
+Linux aos 7.2.15-200.fc44.x86_64 #1 SMP PREEMPT_DYNAMIC Sun Nov  1 16:10:54 UTC 2026 x86_64 GNU/Linux
+NAME="AOS"
+ID=aos
+ID_LIKE="fedora"
+VERSION="0.1 (Rolling)"
+VERSION_ID=44
+VERSION_CODENAME=rolling
+AOS_VERSION=1.1
+PRETTY_NAME="AOS 0.1 (Rolling)"
+ANSI_COLOR="0;36"
+HOME_URL="https://aos.local"
+== UPTIME ==
+ 09:38:18 up 5 min,  2 users,  load average: 0.49, 0.37, 0.18
+== KERNEL CMDLINE ==
+BOOT_IMAGE=(hd0,gpt7)/ostree/default-cf54563ed16a752eaf7d458026a8d654d4b775d923a018270ef348ab204d9503/vmlinuz-7.2.15-200.fc44.x86_64 rw ostree=/ostree/boot.1/default/cf54563ed16a752eaf7d458026a8d654d4b775d923a018270ef348ab204d9503/0 root=UUID=21a66a8c-fdf2-469b-80b4-be67d90525ad
+== BOOT LOADER ==
+Failed to read "/boot/efi/EFI/systemd": 权限不够
+Failed to open '/boot/efi/loader/loader.conf': 权限不够
+System:
+      Firmware: n/a (n/a)
+ Firmware Arch: x64
+   Secure Boot: disabled (setup)
+  TPM2 Support: no
+  Measured UKI: no
+  Boot into FW: supported
+
+Current Boot Loader:
+       Product: GRUB 2.12
+     Features: ✗ Boot counting
+               ✗ Menu timeout control
+               ✗ One-shot menu timeout control
+               ✗ Default entry control
+               ✗ One-shot entry control
+               ✗ Support for XBOOTLDR partition
+== EFI VARS COUNT ==
+123
+== SYSTEMD ==
+systemd 259 (259.10-1.fc44)
++PAM +AUDIT +SELINUX -APPARMOR +IMA +IPE +SMACK +SECCOMP -GCRYPT +GNUTLS +OPENSSL +ACL +BLKID +CURL +ELFUTILS +FIDO2 +IDN2 -IDN +KMOD +LIBCRYPTSETUP +LIBCRYPTSETUP_PLUGINS +LIBFDISK +PCRE2 +PWQUALITY +P11KIT +QRENCODE +TPM2 +BZIP2 +LZ4 +XZ +ZLIB +ZSTD +BPF_FRAMEWORK +BTF +XKBCOMMON +UTMP +SYSVINIT +LIBARCHIVE
+== DISK LAYOUT ==
+NAME          SIZE FSTYPE MOUNTPOINT
+nvme0n1     953.9G        
+├─nvme0n1p1   200M vfat   /boot/efi
+├─nvme0n1p2    16M        
+├─nvme0n1p3 198.9G ntfs   
+├─nvme0n1p4   1.1G ntfs   
+├─nvme0n1p5 648.7G ntfs   
+├─nvme0n1p7     1G ext4   /boot
+└─nvme0n1p8   104G btrfs  /sysroot
+== OSTREE ==
+* default 27c51c8cf29acd2e591e7608cc0f1fc45c2a017bfdcda2dcaf193a1977b39dea.0
+    origin: <unknown origin type>
+== PCI DEVICES (class filter) ==
+0000:00:02.0 class=0x030000 vendor=0x8086 device=0x46aa driver=i915
+0000:00:14.3 class=0x028000 vendor=0x8086 device=0x51f0 driver=iwlwifi
+== DRM CONNECTORS ==
+card1
+card1-DP-1
+card1-DP-2
+card1-DSI-1
+renderD128
+version
+== IWLWIFI FIRMWARE ==
+[    4.324947] iwlwifi 0000:00:14.3: Detected crf-id 0x400410, cnv-id 0x80400 wfpm id 0x80000020
+[    4.325067] iwlwifi 0000:00:14.3: Detected Intel(R) Wi-Fi 6E AX211 160MHz
+[    4.385535] iwlwifi 0000:00:14.3: loaded firmware version 89.a67023b2.0 so-a0-gf-a0-89.ucode op_mode iwlmvm
+[    4.724349] iwlwifi 0000:00:14.3: Detected RF GF, rfid=0x2010d000
+== WIFI LINK ==
+Connected to 50:4f:3b:29:8b:f9 (on wlp0s20f3)
+	SSID: 803
+	freq: 2412.0
+	RX: 43424 bytes (181 packets)
+	TX: 29498 bytes (123 packets)
+	signal: -42 dBm
+	rx bitrate: 130.0 MBit/s MCS 14 short GI
+	tx bitrate: 130.0 MBit/s MCS 15
+	bss flags: CTS-protection short-preamble short-slot-time
+	dtim period: 1
+	beacon int: 100
+== WIFI IP ==
+wlp0s20f3        UP             192.0.2.113/24 
+default via 192.0.2.1 dev wlp0s20f3 proto dhcp src 192.0.2.113 metric 600 
+192.0.2.0/24 dev wlp0s20f3 proto kernel scope link src 192.0.2.113 metric 600 
+== WIFI DATA PLANE ==
+已发送 3 个包， 已接收 3 个包, 0% packet loss, time 2002ms
+rtt min/avg/max/mdev = 3.974/7.827/13.083/3.848 ms
+已发送 3 个包， 已接收 3 个包, 0% packet loss, time 2004ms
+rtt min/avg/max/mdev = 4.466/6.046/8.421/1.709 ms
+== BTF ==
+-r--r--r--. 1 root root 6984957 12月21日 09:37 /sys/kernel/btf/vmlinux
+== BPF MOUNTS ==
+cgroup2 on /sys/fs/cgroup type cgroup2 (rw,nosuid,nodev,noexec,relatime,seclabel,nsdelegate,memory_recursiveprot,memory_hugetlb_accounting)
+bpf on /sys/fs/bpf type bpf (rw,nosuid,nodev,noexec,relatime,mode=700)
+== AGENT BINARIES ==
+/usr/bin/aos-agent-chat
+/usr/bin/aos-agent-console
+/usr/bin/aos-agentd
+/usr/bin/aos-agent-panel
+/usr/bin/aos-capture
+/usr/bin/aos-clipboard
+/usr/bin/aos-comp
+/usr/bin/aos-control
+/usr/bin/aos-crash
+/usr/bin/aos-dev
+/usr/bin/aos-glance
+/usr/bin/aos-hud
+/usr/bin/aos-idle
+/usr/bin/aos-ime
+/usr/bin/aos-launcher
+/usr/bin/aos-lock
+/usr/bin/aos-menu
+/usr/bin/aos-notifyd
+/usr/bin/aos-remote
+/usr/bin/aos-security
+/usr/bin/aos-share
+/usr/bin/aos-shell-bar
+/usr/bin/aos-show
+/usr/bin/aos-skills
+/usr/bin/aos-starmap
+/usr/bin/aos-tailscale
+/usr/bin/aos-theme
+/usr/bin/aos-update
+/usr/bin/aos-voiced
+/usr/bin/aos-webapp
+== AGENT SERVICES ==
+  aos-firstboot.service                                                                     loaded    inactive dead    AOS 首次启动准备（创建默认桌面用户）
+  aos-ssh-relabel.service                                                                   loaded    active   exited  修复 sshd 主机密钥 SELinux 标签（ostree 可写 /etc 首启落位后）
+  aos-update-check.service                                                                  loaded    inactive dead    AOS 检查系统更新并写入顶栏缓存
+  tailscaled.service                                                                        loaded    active   running Tailscale node agent
+== STRICT CHAIN ARTIFACTS ON DISK ==
+/var/home/aos/aos-incoming/aos-kernel-bundle/bzImage
+/var/home/aos/aos-incoming/aos-kernel-bundle-v2/bzImage
+/var/home/aos/aos-incoming/aos-kernel-bundle-v3/bzImage
+### AOS_REALMACHINE_BASELINE_END 2026-12-21T01:38:22Z
+== STAGED KERNEL BUNDLES (incoming, NOT booted) ==
+--- /var/home/aos/aos-incoming/aos-kernel-bundle/bzImage ---
+comment:
+--- /var/home/aos/aos-incoming/aos-kernel-bundle-v2/bzImage ---
+comment:
+--- /var/home/aos/aos-incoming/aos-kernel-bundle-v3/bzImage ---
+comment:
+--- staged firmware (AX211) ---
+iwlwifi-ty-a0-gf-a0-59.ucode
+iwlwifi-ty-a0-gf-a0-62.ucode
+iwlwifi-ty-a0-gf-a0-63.ucode
+iwlwifi-ty-a0-gf-a0-66.ucode
+iwlwifi-ty-a0-gf-a0-67.ucode
+--- config-6.18.67 key opts ---
+CONFIG_EFI_STUB=y
+CONFIG_IWLWIFI=m
+CONFIG_DRM_I915=m
+### AOS_REALMACHINE_BASELINE_END2 2026-12-21T01:38:59Z
+== STAGED BUNDLE VERSION STRINGS (file) ==
+### AOS_REALMACHINE_BASELINE_END3 2026-12-21T01:39:09Z
+/var/home/aos/aos-incoming/aos-kernel-bundle/bzImage: Linux kernel x86 boot executable, bzImage, version 6.18.67 (builder@builder) #1 SMP PREEMPT_DYNAMIC Fri Dec 11 16:48:39 CST 2026, RO-rootFS, Normal VGA, setup size 512*39, syssize 0xb3240, jump 0x26c 0x8cd88ec0fc8cd239 instruction, protocol 2.15, from protected-mode code at offset 0x2c4 0xb22c42 bytes gzip compressed, relocatable, handover offset 0xb2f4a0, legacy 64-bit entry point, can be above 4G, 32-bit EFI handoff entry point, 64-bit EFI handoff entry point, EFI kexec boot support, xloadflags bit 5, max cmdline size 2047, init_size 0x2341000
+/var/home/aos/aos-incoming/aos-kernel-bundle-v2/bzImage: Linux kernel x86 boot executable, bzImage, version 6.18.67 (builder@builder) #2 SMP PREEMPT_DYNAMIC Sat Dec 12 18:06:09 CST 2026, RO-rootFS, Normal VGA, setup size 512*39, syssize 0xc5d40, jump 0x26c 0x8cd88ec0fc8cd239 instruction, protocol 2.15, from protected-mode code at offset 0x2c4 0xc4ceac bytes gzip compressed, relocatable, handover offset 0xc5a4f0, legacy 64-bit entry point, can be above 4G, 32-bit EFI handoff entry point, 64-bit EFI handoff entry point, EFI kexec boot support, xloadflags bit 5, max cmdline size 2047, init_size 0x27fa000
+/var/home/aos/aos-incoming/aos-kernel-bundle-v3/bzImage: Linux kernel x86 boot executable, bzImage, version 6.18.67 (builder@builder) #3 SMP PREEMPT_DYNAMIC Sat Dec 12 18:28:53 CST 2026, RO-rootFS, Normal VGA, setup size 512*39, syssize 0xc7d40, jump 0x26c 0x8cd88ec0fc8cd239 instruction, protocol 2.15, from protected-mode code at offset 0x2c4 0xc6d060 bytes gzip compressed, relocatable, handover offset 0xc7a6b0, legacy 64-bit entry point, can be above 4G, 32-bit EFI handoff entry point, 64-bit EFI handoff entry point, EFI kexec boot support, xloadflags bit 5, max cmdline size 2047, init_size 0x280e000

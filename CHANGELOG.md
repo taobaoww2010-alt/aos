@@ -5,6 +5,19 @@
 
 ---
 
+## [未发布] — 2026-12-21（真机上线只读盘点，严格链 G1–G8 仍待授权）
+
+**主题**：真机 `aos@192.0.2.113` 上线，完成只读盘点；坐实 G6 硬件身份、真机 Wi-Fi 数据面、BTF 运行时与 6.18.67 bundle 暂存；严格链刷盘/改启动顺序作为高风险授权门，未获授权不执行。
+
+- **真机只读盘点**：新增 `build/real-machine/evidence/2026-12-21/baseline-oldstack/`（`REALMACHINE-RAW.txt` + `RESULTS.txt` + `EVIDENCE.SHA256SUMS`，`shasum -c` 通过），得 `AOS_REALMACHINE_BASELINE_OK`。SSH 用 `PubkeyAuthentication=no` + 密码认证（本地多密钥触发 "Too many authentication failures"）。
+- **已做实（不刷盘）**：G6 硬件侧 GPU `8086:46aa` + i915 + `card1-DSI-1` 内屏、Wi-Fi `8086:51f0` = Intel AX211 160MHz + `iwlwifi` 固件 `so-a0-gf-a0-89.ucode`；**真机 Wi-Fi 数据面**（SSID `803` 关联、DHCP `192.0.2.113/24`、`proto dhcp` 默认路由、ping 网关与构建机 0% 丢包）——坐实此前 QEMU hwsim 拿不到的真机 DHCP 租约与数据面；旧栈 BTF（`/sys/kernel/btf/vmlinux`）+ bpffs + cgroup2 + systemd 259 `+BPF_FRAMEWORK +BTF`；Agent 栈 20+ 二进制在位。
+- **关键发现 · 暂存 bundle**：`/var/home/aos/aos-incoming/aos-kernel-bundle{,-v2,-v3}/bzImage` 为 `6.18.67 (builder@builder)` #1/#2/#3，含 i915 DSI patch、AX211 固件、wpa 2.12.2、initramfs；当前**未引导**（真机仍跑 7.2.15 旧栈）。配置 `CONFIG_EFI_STUB=y/IWLWIFI=m/DRM_I915=m`。**边界**：由 builder@builder 编译，须与构建机严格链产物对账 `.comment`/SHA 后方可认作严格链交付，不凭文件名误判。
+- **核心诚实边界**：真机当前引导栈 = AOS 1.1 旧栈（kernel 7.2.15 / systemd 259 / GRUB 2.12 / ostree），**不是 P8 严格链产物**（6.18.67 严格链 / systemd 255 / systemd-boot / GPT A/B）。真机在线 ≠ 真机绿。严格链 G1–G8 保持 `BLOCKED / UNVERIFIED`。
+- **高风险授权门（未执行）**：写盘（NVMe p1/p7/p8，真机双系统含 Windows NTFS）、改启动顺序/引导器（systemd-boot + NVRAM BootOrder + BLS）、真机重启——MateBook E 无串口、G8 诊断通道未坐实，起不来只能物理恢复。本轮一律不碰。决策文档 `deliverables/research/real-machine-strict-chain-authorization-gate-2026-12-21.md`。
+- **文档**：`HANDOFF.md` 状态表加真机只读盘点行、更新"需用户"段（真机已上线但严格链刷盘需授权）。
+
+---
+
 ## [未发布] — 2026-12-20（2.1.0 之后，分支 `workbuddy/p8-strict-chain-bootstrap-da10b7a7`，基于 `p8/strict-chain-bootstrap`）
 
 **主题**：S5c/S6/P6 剩余虚拟机门全部收口，OVMF 并入 sysroot3，L3 换后端、A6 决策与 A7 可移植收口落证据；真机/固件/真权重/ bpf-framework 保持诚实边界。

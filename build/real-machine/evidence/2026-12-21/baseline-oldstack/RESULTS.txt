@@ -1,0 +1,32 @@
+AOS_REALMACHINE_BASELINE_OK 2026-12-21T01:39:20Z
+HOST=192.0.2.113 USER=aos
+
+=== 真机已做实（读证据，不刷盘） ===
+PASS booted-stack=OLD(AOS1.1/Fedora44/kernel7.2.15/systemd259/GRUB2.12/ostree) — 当前引导非P8严格链
+PASS G6-hw GPU=8086:46aa driver=i915 bound
+PASS G6-hw DSI-1 内屏连接器在位
+PASS G6-hw Wi-Fi=8086:51f0 driver=iwlwifi
+PASS AX211-detected in dmesg
+PASS AX211-firmware loaded (Fedora /lib/firmware, not strict-chain)
+PASS WIFI-REAL-ASSOC SSID=803
+PASS WIFI-REAL-DHCP-LEASE addr=192.0.2.113/24 proto=dhcp
+PASS WIFI-REAL-DATA-PLANE ping gateway+builder 0% loss
+PASS BTF-vmlinux present (booted kernel 7.2.15)
+PASS bpffs+cgroup2 mounted
+PASS agent-stack binaries present (old stack)
+INFO SecureBoot=disabled
+
+=== 真机暂存件（已传入，未激活引导） ===
+STAGED kernel bundle 6.18.67 (builder@builder #1/#2/#3) present in /var/home/aos/aos-incoming/ — NOT booted
+STAGED config-6.18.67: CONFIG_EFI_STUB=y, IWLWIFI=m, DRM_I915=m
+
+=== 严格链真机门（未做，需写盘/改启动顺序授权） ===
+BLOCKED G1-G8-strict: booted kernel7.2.15/systemd259/GRUB/ostree ≠ P8严格链(6.18.67/systemd255/systemd-boot/GPT A/B)
+BLOCKED staged-not-booted: 6.18.67 bundle 仅暂存，未进ESP/未切换引导
+BLOCKED G5-A/B: GRUB 无 boot counting，无法验证严格链 A/B 回落
+BLOCKED G8: netconsole/earlyprintk 未坐实
+NOTE staged bundle 由 builder@builder 编译，需与构建机严格链产物对账 .comment/SHA 后方可认作严格链交付
+
+=== 诚实边界 ===
+本证据只证明旧栈 AOS 1.1 真机硬件在位 + Wi-Fi 数据面通 + 6.18.67 bundle 暂存；不构成 P8 严格链真机绿。
+D4 固件 blob：AX211 固件来自 Fedora 包 / 暂存 bundle，是否纳入严格链发行仍待用户拍板。
