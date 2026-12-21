@@ -9,6 +9,8 @@
  *   aos-tools export          <state-dir> <bundle>
  *   aos-tools import          <bundle> <state-dir>
  *   aos-tools ping            <socket-path>
+ *   aos-tools willget         <socket-path>
+ *   aos-tools willpatch       <socket-path> <reqid> <actor> <path> <new> <reason>
  *
  * Ledger hash rule (shared with aos_core.c): a row's `hash` is FNV-1a over
  * the exact row text with its 16 `hash` hex characters replaced by zeros.
@@ -482,6 +484,111 @@ static int cmd_ping(const char *socket_path)
     return 0;
 }
 
+/* Send one tab-separated request line on a Unix socket and print the first
+ * response line.  Shared by ping/willget/willpatch so protocol framing stays
+ * identical to the core.  `line` must already be newline-terminated. */
+static int ipc_request(const char *socket_path, const char *line, size_t line_len,
+                       const char *ok_prefix, char *out, size_t outsz)
+{
+    int fd = 0;
+    struct sockaddr_un addr;
+    char buf[1024];
+    ssize_t n = 0;
+    memset(&addr, 0, sizeof(addr));
+    if (strlen(socket_path) >= sizeof(addr.sun_path)) {
+        fprintf(stderr, "IPC_FAIL path too long\n");
+        return 1;
+    }
+    fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) {
+        fprintf(stderr, "IPC_FAIL socket: %s\n", strerror(errno));
+        return 1;
+    }
+    addr.sun_family = AF_UNIX;
+    memcpy(addr.sun_path, socket_path, strlen(socket_path) + 1u);
+    if (connect(fd, (struct sockaddr *)&addr, (socklen_t)sizeof(addr)) != 0) {
+        fprintf(stderr, "IPC_FAIL connect %s: %s\n", socket_path, strerror(errno));
+        close(fd);
+        return 1;
+    }
+    if (send(fd, line, line_len, 0) != (ssize_t)line_len) {
+        fprintf(stderr, "IPC_FAIL send\n");
+        close(fd);
+        return 1;
+    }
+    n = recv(fd, buf, sizeof(buf) - 1u, 0);
+    close(fd);
+    if (n <= 0) {
+        fprintf(stderr, "IPC_FAIL no response\n");
+        return 1;
+    }
+    buf[n] = '\0';
+    if (out != NULL && outsz > 0u) {
+        snprintf(out, outsz, "%s", buf);
+    }
+    if (ok_prefix != NULL && strncmp(buf, ok_prefix, strlen(ok_prefix)) != 0) {
+        fprintf(stderr, "IPC_FAIL unexpected response: %s\n", buf);
+        return 1;
+    }
+    return 0;
+}
+
+/* WillGet: print Event|WillSnapshot|<gen>|<path>|<value>.  Used to observe the
+ * persisted will/generation after a cold boot without any host-side state. */
+static int cmd_willget(const char *socket_path)
+{
+    char resp[1024];
+    if (ipc_request(socket_path, "WillGet\n", 8u, "Event|WillSnapshot|",
+                    resp, sizeof(resp)) != 0) {
+        return 1;
+    }
+    printf("WILLGET_PASS %s", resp);
+    return 0;
+}
+
+/* WillPatch: args are already tab-safe fields from the caller; assemble the
+ * exact core protocol line and require a WillApplied acknowledgement. */
+static int cmd_willpatch(const char *socket_path, const char *reqid,
+                         const char *actor, const char *path,
+                         const char *newval, const char *reason)
+{
+    char line[1024];
+    char resp[1024];
+    int n = snprintf(line, sizeof(line), "WillPatch\t%s\t%s\t%s\t%s\t%s\n",
+                     reqid, actor, path, newval, reason);
+    if (n <= 0 || (size_t)n >= sizeof(line)) {
+        fprintf(stderr, "WILLPATCH_FAIL request too long\n");
+        return 1;
+    }
+    if (ipc_request(socket_path, line, (size_t)n, "Event|WillApplied|",
+                    resp, sizeof(resp)) != 0) {
+        return 1;
+    }
+    /* Response: Event|WillApplied|<reqid>|<ok>|<generation>|<err>.
+     * Parse field 4 (ok) by counting pipes; do NOT string-match "1" because
+     * the generation field may also be 1. */
+    {
+        int pipes = 0;
+        const char *p = resp;
+        const char *ok_field = NULL;
+        for (; *p != '\0'; p++) {
+            if (*p == '|') {
+                pipes++;
+                if (pipes == 4) {
+                    ok_field = p + 1;
+                    break;
+                }
+            }
+        }
+        if (ok_field == NULL || *ok_field != '1') {
+            fprintf(stderr, "WILLPATCH_FAIL refused: %s", resp);
+            return 1;
+        }
+    }
+    printf("WILLPATCH_PASS %s", resp);
+    return 0;
+}
+
 static void usage(void)
 {
     fprintf(stderr,
@@ -489,7 +596,9 @@ static void usage(void)
             "  ledger-verify <state-dir>\n"
             "  export <state-dir> <bundle>\n"
             "  import <bundle> <state-dir>\n"
-            "  ping <socket-path>\n");
+            "  ping <socket-path>\n"
+            "  willget <socket-path>\n"
+            "  willpatch <socket-path> <reqid> <actor> <path> <new> <reason>\n");
 }
 
 int main(int argc, char **argv)
@@ -509,6 +618,12 @@ int main(int argc, char **argv)
     }
     if (strcmp(argv[1], "ping") == 0 && argc == 3) {
         return cmd_ping(argv[2]);
+    }
+    if (strcmp(argv[1], "willget") == 0 && argc == 3) {
+        return cmd_willget(argv[2]);
+    }
+    if (strcmp(argv[1], "willpatch") == 0 && argc == 8) {
+        return cmd_willpatch(argv[2], argv[3], argv[4], argv[5], argv[6], argv[7]);
     }
     usage();
     return 2;

@@ -1,0 +1,26 @@
+[round1 cmd0] echo ROUND1_BEGIN
+echo ROUND1_BEGIN
+ROUND1_BEGIN
+
+[round1 cmd1] /usr/bin/aos-tools willget /run/aos/aos-core.sock
+/usr/bin/aos-tools willget /run/aos/aos-core.sock
+WILLGET_PASS Event|WillSnapshot|0|theme.package|default
+
+[round1 cmd2] /usr/bin/aos-tools willpatch /run/aos/aos-core.sock 7 agent theme.package 'Tokyo Night' persist-coldboot-test
+/usr/bin/aos-tools willpatch /run/aos/aos-core.sock 7 agent theme.pack
+age 'Tokyo Night' persist-coldboot-test
+WILLPATCH_PASS Event|WillApplied|7|1|1|
+
+[round1 cmd3] /usr/bin/aos-tools willget /run/aos/aos-core.sock
+/usr/bin/aos-tools willget /run/aos/aos-core.sock
+WILLGET_PASS Event|WillSnapshot|1|theme.package|Tokyo Night
+
+[round1 cmd4] /usr/bin/aos-tools ledger-verify /var/lib/aos
+/usr/bin/aos-tools ledger-verify /var/lib/aos
+LEDGER_VERIFY_PASS entries=1
+
+[round1 cmd5] echo ROUND1_END
+echo ROUND1_END
+ROUND1_END
+
+QEMU_EXITSTATUS=0

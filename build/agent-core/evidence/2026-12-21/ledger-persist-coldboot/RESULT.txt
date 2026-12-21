@@ -1,0 +1,10 @@
+AOS_LEDGER_PERSIST_COLDBOOT
+IMAGE=/tmp/aos-ledger-persist/ledger-persist.img
+IMAGE_SHA256=e005168d73c514a1b15d6cf29bb6719eb0b92c6adc24a8bc6e84344f8907ce3a
+[PASS] 轮1 willpatch 成功
+[PASS] 轮1 willget 读到写入值
+[PASS] 轮1 ledger-verify PASS
+[PASS] 轮2 willget 读到持久值(gen1/Tokyo Night)
+[PASS] 轮2 非 gen0 初始值
+[PASS] 轮2 ledger-verify PASS
+VERDICT=PASS

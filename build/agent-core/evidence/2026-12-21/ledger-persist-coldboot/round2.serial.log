@@ -1,0 +1,17 @@
+[round2 cmd0] echo ROUND2_BEGIN
+echo ROUND2_BEGIN
+ROUND2_BEGIN
+
+[round2 cmd1] /usr/bin/aos-tools willget /run/aos/aos-core.sock
+ /usr/bin/aos-tools willget /run/aos/aos-core.sock
+WILLGET_PASS Event|WillSnapshot|1|theme.package|Tokyo Night
+
+[round2 cmd2] /usr/bin/aos-tools ledger-verify /var/lib/aos
+/usr/bin/aos-tools ledger-verify /var/lib/aos
+LEDGER_VERIFY_PASS entries=1
+
+[round2 cmd3] echo ROUND2_END
+echo ROUND2_END
+ROUND2_END
+
+QEMU_EXITSTATUS=0

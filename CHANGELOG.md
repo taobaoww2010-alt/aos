@@ -7,8 +7,9 @@
 
 ## [未发布] — 2026-12-21（真机上线只读盘点，严格链 G1–G8 仍待授权）
 
-**主题**：真机 `aos@192.0.2.113` 上线，完成只读盘点；坐实 G6 硬件身份、真机 Wi-Fi 数据面、BTF 运行时与 6.18.67 bundle 暂存；严格链刷盘/改启动顺序作为高风险授权门，未获授权不执行。
+**主题**：真机 `aos@192.0.2.113` 上线，完成只读盘点；坐实 G6 硬件身份、真机 Wi-Fi 数据面、BTF 运行时与 6.18.67 bundle 暂存；严格链刷盘/改启动顺序作为高风险授权门，未获授权不执行。随后真机严格链写盘→诊断黑屏假死→fbcon 内核重编→真机屏幕可见 + L3 跑通（见下半节）；并补上账本跨 QEMU 真冷启持久门。
 
+- **账本跨 QEMU 真冷启持久门（核心命题补环）**：新增 `build/agent-core/aos-tools.c` 的 `willget`/`willpatch` 命令（cross2 GCC 15.2.0，`.comment`=15.2.0，SHA `5ec3a916…`），`build/agent-core/build-tools-extended.sh`（严格链编译 + 本地 IPC 快验）、`persist-prep-image.sh`（镜像副本注入 + 账本清空）、`persist-run-qemu.py`（pexpect 两轮冷启 + poweroff）。得 `AOS_LEDGER_PERSIST_COLDBOOT`（6/6 断言 PASS）：轮1 willpatch 写 gen1/Tokyo Night + ledger-verify PASS + 正常关机；轮2 同一镜像再冷启读到 gen1/Tokyo Night（非 gen0）+ ledger-verify PASS；镜像 SHA prep `df687c2d` → 轮后 `3f9b5656` 字节变化=账本真落磁盘。**区别**：既有 `proto_v1.txt` 的 `restart` 只是进程重启，L3 四门用 `/run` tmpfs（故意设计）；本门首次覆盖"账本跨机器重启持久"。证据 `build/agent-core/evidence/2026-12-21/ledger-persist-coldboot/`（SHA 自校）。**边界**：QEMU 级非真机；真机严格链跑 L3 验证 unit（state 在 tmpfs），产品级持久账本未在真机部署；只断言意志账本，知识层由同一口径覆盖未单独断言。
 - **真机只读盘点**：新增 `build/real-machine/evidence/2026-12-21/baseline-oldstack/`（`REALMACHINE-RAW.txt` + `RESULTS.txt` + `EVIDENCE.SHA256SUMS`，`shasum -c` 通过），得 `AOS_REALMACHINE_BASELINE_OK`。SSH 用 `PubkeyAuthentication=no` + 密码认证（本地多密钥触发 "Too many authentication failures"）。
 - **已做实（不刷盘）**：G6 硬件侧 GPU `8086:46aa` + i915 + `card1-DSI-1` 内屏、Wi-Fi `8086:51f0` = Intel AX211 160MHz + `iwlwifi` 固件 `so-a0-gf-a0-89.ucode`；**真机 Wi-Fi 数据面**（SSID `803` 关联、DHCP `192.0.2.113/24`、`proto dhcp` 默认路由、ping 网关与构建机 0% 丢包）——坐实此前 QEMU hwsim 拿不到的真机 DHCP 租约与数据面；旧栈 BTF（`/sys/kernel/btf/vmlinux`）+ bpffs + cgroup2 + systemd 259 `+BPF_FRAMEWORK +BTF`；Agent 栈 20+ 二进制在位。
 - **关键发现 · 暂存 bundle**：`/var/home/aos/aos-incoming/aos-kernel-bundle{,-v2,-v3}/bzImage` 为 `6.18.67 (builder@builder)` #1/#2/#3，含 i915 DSI patch、AX211 固件、wpa 2.12.2、initramfs；当前**未引导**（真机仍跑 7.2.15 旧栈）。配置 `CONFIG_EFI_STUB=y/IWLWIFI=m/DRM_I915=m`。**边界**：由 builder@builder 编译，须与构建机严格链产物对账 `.comment`/SHA 后方可认作严格链交付，不凭文件名误判。
