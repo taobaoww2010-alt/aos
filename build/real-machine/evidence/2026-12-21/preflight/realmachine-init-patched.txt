@@ -1,0 +1,63 @@
+#!/bin/sh
+# AOS PID 1: explicitly uses only BusyBox applets; no host rootfs is mounted.
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+export HOME=/root
+export TERM=linux
+
+mount -t proc proc /proc 2>/dev/null || true
+mount -t sysfs sysfs /sys 2>/dev/null || true
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+mkdir -p /dev/pts /run /tmp
+mount -t devpts devpts /dev/pts 2>/dev/null || true
+mount -t tmpfs tmpfs /run 2>/dev/null || true
+
+[ -r /etc/aos-release ] && . /etc/aos-release
+printf '\n=== AOS_MINIMAL_IDENTITY_BEGIN ===\n'
+printf 'AOS_IDENTITY=%s\n' "${ID:-aos}"
+printf 'AOS_PRETTY_NAME=%s\n' "${PRETTY_NAME:-AOS minimal VM}"
+printf 'AOS_PID1=%s\n' "$$"
+printf 'AOS_UNAME=%s %s %s\n' "$(uname -s)" "$(uname -r)" "$(uname -m)"
+printf 'AOS_KERNEL_CMDLINE=%s\n' "$(cat /proc/cmdline)"
+printf 'AOS_INPUT_HASHES_BEGIN\n'
+[ ! -r /etc/aos-inputs.sha256 ] || cat /etc/aos-inputs.sha256
+printf 'AOS_INPUT_HASHES_END\n'
+printf 'AOS_MOUNTS_BEGIN\n'
+cat /proc/mounts
+printf 'AOS_MOUNTS_END\n'
+printf '=== AOS_MINIMAL_IDENTITY_END ===\n'
+
+start_serial_shell() {
+    export PS1='AOS_PROMPT> '
+    # The marker is emitted by an already-running shell, not by PID 1 setup.
+    exec setsid cttyhack /bin/sh -c 'printf "AOS_REAL_SHELL_READY\n"; exec /bin/sh -i'
+}
+
+# Disk mode is deliberate: never search for or mount an unspecified host device.
+# After switch_root, /sbin/init execs /init with AOS_DISK_INIT_ACTIVE=1. The
+# second pass remounts virtual filesystems above the new root and skips probing.
+if [ "${AOS_DISK_INIT_ACTIVE:-0}" != 1 ]; then
+    for argument in $(cat /proc/cmdline); do
+        case $argument in
+            root=/dev/vda|root=/dev/vda1|root=/dev/vda2|root=/dev/vda3|root=/dev/nvme0n1p*)
+                device=${argument#root=}
+                if ! mount_error=$(mount -o rw "$device" /mnt 2>&1); then
+                    printf 'AOS_DISK_MOUNT_FAILED=%s\n' "$device" >&2
+                    printf 'AOS_DISK_MOUNT_ERROR_BEGIN\n%s\nAOS_DISK_MOUNT_ERROR_END\n' "$mount_error" >&2
+                    start_serial_shell
+                fi
+                # optional subdir: rootfs placed under a directory on the mounted device
+                newroot=/mnt
+                for a in $(cat /proc/cmdline); do
+                    case $a in aosroot=*) newroot=/mnt/${a#aosroot=};; esac
+                done
+                if [ -x "$newroot/sbin/init" ]; then
+                    exec switch_root "$newroot" /sbin/init
+                fi
+                printf 'AOS_DISK_INIT_MISSING=%s\n' "$newroot" >&2
+                start_serial_shell
+                ;;
+        esac
+    done
+fi
+
+start_serial_shell

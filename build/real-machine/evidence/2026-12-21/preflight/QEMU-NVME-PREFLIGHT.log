@@ -1,0 +1,9 @@
+[1/5] 造 NVMe rootfs 镜像（ext4, 400M, 整盘当 root）
+RM_NVME_OK: NVMe rootfs 镜像就绪
+[2/5] 造 ESP（FAT: sd-boot + bzImage.efi + 独立 initrd + BLS）
+RM_NVME_OK: ESP 就绪
+[3/5] 造 OVMF VARS 副本
+[4/5] QEMU UEFI 冷启（NVMe 设备，非 vda）
+RM_NVME_OK: QEMU 冷启完成
+[5/5] 断言
+RM_NVME_FAIL: 无 L3_GUEST_VERIFY_OK

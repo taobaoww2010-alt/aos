@@ -26,9 +26,22 @@ Windows Boot Manager = Boot0003 (独立项, 全程不动)
 ESP /boot/efi 空闲 70M, /boot 空闲 766M (空间足够放内核+initramfs+sd-boot)
 Secure Boot: disabled (setup) — 不加签也可引导
 
-=== 5. 下一步（不可逆，需用户确认执行） ===
-写 ESP: 新增 /EFI/aos-strict/ 放 systemd-bootx64.efi + bzImage.efi + initramfs + BLS
-新增 rootfs 分区/镜像: 从构建机传 L3 rootfs(400M ext4)
+=== 5. 方案A预演（用户选A后，QEMU NVMe 模拟真机，全绿） ===
+独立 initramfs（不动共用基线）：/init 白名单加 root=/dev/nvme0n1p* 通配符 + 去 vda 回退
+  独立 initrd SHA=4f8f742603362793d88be1f5ea1604e047248eef0ecc04592444cf1c00db3c11
+  严格链内核 CONFIG_NVME_CORE=y/CONFIG_BLK_DEV_NVME=y/CONFIG_EXT4_FS=y/CONFIG_BLK_DEV_LOOP=y (全 built-in)
+QEMU 用 nvme 设备（非 vda）模拟真机盘，GPT 分区 rootfs 放 p1:
+  EXT4-fs (nvme0n1p1): mounted filesystem f8687e5e-... r/w
+  L3_GUEST_VERIFY_OK: all four gates + model-identity switch passed
+结论: 独立 initramfs + 严格链内核 + sd-boot + 完整 L3 rootfs 在 NVMe 磁盘 UEFI 冷启
+      到 Agent 全链可行；真机 nvme0n1p7 走同一通配符逻辑。零真机风险消除最大技术不确定性。
+踩坑（已修）：整盘ext4无p1→建GPT；mkfs -E offset算错block→losetup -P；白名单硬编码p7/p8→通配符。
+脚本 build/real-machine/realmachine-nvme-preflight.sh；串口 QEMU-NVME-PREFLIGHT-serial.log(623行)。
+
+=== 6. 下一步（不可逆，需用户再次确认执行） ===
+写 ESP: 新增 /EFI/aos-strict/ 放 systemd-bootx64.efi + bzImage.efi + 独立initrd + BLS(root=/dev/nvme0n1pN)
+rootfs: 从构建机传 L3 rootfs 到真机就绪分区（需定 p7 子目录 or 独立镜像，真机无空闲分区）
 efibootmgr -c 新增一次性启动项, --bootnext 引导(不改 BootOrder 默认项)
 重启验证; 失败则下次启动自动回 0004(AOS GRUB), 或物理恢复从 backup 还原
 回退: 从 aos-strict-backup-20261221 还原 ESP + efibootmgr -o 恢复 BootOrder
+仍待决: 真机无空闲分区——rootfs 落点需最终确定（不动 Windows NTFS p3/p4/p5、不动分区表）
