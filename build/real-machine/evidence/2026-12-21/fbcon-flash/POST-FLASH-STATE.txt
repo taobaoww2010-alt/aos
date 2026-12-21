@@ -1,0 +1,23 @@
+### POST FBCON FLASH STATE ###
+--- boot state ---
+BootNext: 0002
+BootCurrent: 0004
+BootOrder: 0004,0001,0003,2001,2002,2003,0000
+Boot0002* AOS Strict 6.18.67	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\aos-strict\systemd-bootx64.efi
+Boot0003* Windows Boot Manager	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\Microsoft\Boot\bootmgfw.efi57494e444f5753000100000088000000780000004200430044004f0042004a004500430054003d007b00390064006500610038003600320063002d0035006300640064002d0034006500370030002d0061006300630031002d006600330032006200330034003400640034003700390035007d00000036000100000010000000040000007fff0400
+Boot0004* AOS	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\BOOT\BOOTX64.EFI
+--- BLS ---
+title AOS Strict (nvme0n1p7)
+version 1
+linux /EFI/aos-strict/bzImage.efi
+initrd /EFI/aos-strict/initrd-v3.cpio
+options rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs
+--- ESP kernels ---
+22a7f35e69ae5ff9df9c39778feed04839f8bce18a0ce0bb30ed43e544246c97  /boot/efi/EFI/aos-strict/bzImage.efi
+ac155380f7894b312c7085275bdcd4ee0b35f2c96252e47326eb0b80865d5ec7  /boot/efi/EFI/aos-strict/bzImage.efi.pre-fbcon
+5223bef130f603c74ba3e5c8ee04090f01c970933f37fb7053cf2e455a9780c7  /boot/efi/EFI/aos-strict/initrd-v3.cpio
+--- backup intact ---
+BACKUP.SHA256SUMS blkid.txt boot-grub2.tar.gz boot-loader.tar.gz BootOrder-before.txt efibootmgr-before.txt esp-boot-efi.tar.gz fdisk-l.txt partition-table-sfdisk.txt 
+--- diag marker (should be absent) ---
+ls: 无法访问 '/boot/AOS_STRICT_DIAG.txt': 没有那个文件或目录
+ABSENT

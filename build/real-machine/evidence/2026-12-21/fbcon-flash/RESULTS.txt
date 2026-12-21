@@ -1,0 +1,30 @@
+AOS_FBCON_KERNEL_FLASHED 2026-12-21T09:25:00Z
+
+=== 方案 A 真机写盘完成（内核替换，重启验证待用户） ===
+用户选 A：给严格链内核补 framebuffer console 修复真机黑屏假死。
+构建机已将新内核 22a7f35e 编好 + QEMU A/B 验证 fbcon 绑定成功（见 ../fbcon-kernel/）。
+本轮把新内核写进真机 ESP，替换原 ac155380。
+
+=== 落盘内容（可逆，不动 GRUB/Windows/BootOrder/分区表/rootfs/initrd） ===
+- 新核验 SHA 三方一致（构建机→本机→真机）：22a7f35e69ae5ff9df9c39778feed04839f8bce18a0ce0bb30ed43e544246c97
+- ESP /boot/efi/EFI/aos-strict/bzImage.efi 已换为 fbcon 内核 22a7f35e
+- 旧内核 ac155380 备份为 bzImage.efi.pre-fbcon（一键回退）
+- initrd-v3.cpio（5223bef1，带诊断埋点）不变；BLS 不变（仍 root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs）
+- BootNext=0002（一次性）；BootOrder 基线 0004,0001,0003,... 未动；Windows 0003/GRUB 0004 未动
+- 清空历史 /boot/AOS_STRICT_DIAG.txt（确认 ABSENT），确保本次诊断干净
+
+=== 双重验证设计（本次重启后） ===
+1. 用户侧可见性：新内核 efifb 绑定 GOP framebuffer，屏幕应有内核日志/L3 输出，不再停 HUAWEI logo。
+2. 诊断文件：initrd-v3 埋点写 /boot/AOS_STRICT_DIAG.txt，本次 dmesg 段应出现
+   efifb: framebuffer / Console: switching to colour frame buffer device 行（旧内核完全没有）。
+   重启回旧栈后读该文件确认。
+
+=== 回退路径 ===
+- 自动：BootNext 一次性，下次重启自动回落 0004（GRUB 旧栈）。
+- 一键：把 bzImage.efi.pre-fbcon 覆盖回 bzImage.efi（回到 ac155380）。
+- 完整备份：/var/home/aos/aos-strict-backup-20261221/（9 件齐全）。
+
+=== 诚实状态 ===
+写盘完成、BootNext 已设；但严格链可见性验证仍未做（待用户重启）。
+真机「可见 console」门保持 UNVERIFIED，直到用户确认屏幕有输出 + 诊断文件出现 efifb/fbcon 行。
+证据：POST-FLASH-STATE.txt（引导/BLS/ESP SHA/备份/诊断文件净空全量）。
