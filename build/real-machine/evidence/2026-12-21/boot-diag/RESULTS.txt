@@ -1,0 +1,31 @@
+AOS_REALMACHINE_BOOT_DIAG_READY 2026-12-21T14:35:00+08:00
+
+=== 背景：真机严格链引导失败，已回落旧栈 ===
+用户 2026-12-21 重启真机引导严格链 → 报告"死机"→ 物理恢复回落 GRUB 旧栈(7.2.15)。
+当前 BootNext 已消耗、BootCurrent=0004、Boot0002 严格链项与 ESP/rootfs 文件完好保留。
+
+=== 为什么"死机"无法直接判因（查证事实，非臆断） ===
+- 严格链内核 config: CONFIG_DRM_FBDEV_EMULATION / CONFIG_FB / CONFIG_DRM_SIMPLEDRM 全部
+  is not set；BLS 无 console= 参数；真机 MateBook E 无串口、无有线网口(仅 Wi-Fi AX211)。
+  → 严格链即便启动到 systemd，本地屏幕也可能完全无输出 = "黑屏假死"表象。
+- 严格链 rootfs 无 sshd、无 iwlwifi 固件(只 iwlwifi.ko) → 起不来 SSH，无法远程诊断。
+- 真机唯一网络是 Wi-Fi，netconsole 走 Wi-Fi 抓不到内核早期日志。
+- 因此无法从表象区分"黑屏假死(系统其实活着)"vs"真 hang(panic/卡死)"。
+
+=== 诊断方案：启动里程碑埋点（不改启动逻辑，只写阶段+dmesg 到 p7） ===
+- initrd-v3（SHA 5223bef1…）：基于 v2 插两个埋点 initrd_mounted / before_switchroot。
+- rootfs-v2 加两个 systemd oneshot：systemd_reached / l3_reached（挂 /dev/nvme0n1p7 写 marker）。
+- 全部写 /boot 分区(p7)根的 AOS_STRICT_DIAG.txt，重启回旧栈后 `sudo cat /boot/AOS_STRICT_DIAG.txt` 读。
+- 埋点位置覆盖：内核→initrd mount p7→bind-mount→switch_root→systemd→L3 四门。
+  哪个阶段后不再出现，即 hang 点。
+
+=== QEMU 零风险验证（复刻真机 p7+子目录形态） ===
+P7SUB_OK：initrd-v3 + 带 marker rootfs 冷启到 L3_GUEST_VERIFY_OK（埋点不破坏启动链）。
+回读模拟盘 p7 的 AOS_STRICT_DIAG.txt 确认四个阶段全部落盘且带完整 dmesg：
+  initrd_mounted(uptime 4.74) → before_switchroot(4.94) → systemd_reached(14.93) → l3_reached
+证据: qemu-diag-serial.log + initrd-v3.cpio（SHA 自校）。
+
+=== 状态 ===
+诊断产物已构建并在 QEMU 验证，脚本 build-diag-initrd.sh 入库。
+下一步需落盘诊断版到真机 + 用户重启一次 → 读 AOS_STRICT_DIAG.txt 定位 hang 点。
+落盘/重启属高风险授权门，需用户确认。
