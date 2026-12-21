@@ -1,0 +1,35 @@
+AOS_FBCON_KERNEL_BUILD_AND_QEMU_OK 2026-12-21T09:18:00Z
+
+=== 方案 A：给严格链内核补 framebuffer console —— 构建 + QEMU 验证全绿 ===
+目标：修复真机"启动成功但黑屏假死"（诊断已证实 6.18.67 跑完 L3，但内核无 fbdev/console，
+屏幕停 HUAWEI logo）。本阶段只做构建机侧，未动真机。
+
+=== 产物 ===
+- 新 bzImage SHA 22a7f35e69ae5ff9df9c39778feed04839f8bce18a0ce0bb30ed43e544246c97
+- config-6.18.67-fbcon SHA a574ec5feffd50ef...（仅比部署基线多 5 行 fbdev console）
+- 验证：GCC (GNU) 15.2.0 + binutils 2.41（严格链保留）；华为 DSI 补丁 7a20633b reverse dry-run clean（补丁仍在）；
+  System.map 含 fbcon_init/efifb_probe 等符号；内核 6.18.67 #2。
+
+=== QEMU A/B 对照（OVMF GOP + q35 + vga std + sd-boot，等同真机 UEFI 引导路径） ===
+新内核 22a7f35e（serial-new-fbcon.log）：
+  [3.180] efifb: probing for efifb
+  [3.183] efifb: framebuffer at 0x80000000, using 3072k
+  [3.185] efifb: mode is 1024x768x32, linelength=4096
+  [3.204] Console: switching to colour frame buffer device 128x48
+  → fbcon 成功绑定 UEFI GOP framebuffer（真机可见性代理指标 PASS）
+旧内核 ac155380（serial-old-nofb.log，真机当前部署版，对照）：
+  只有 Console: colour dummy device 80x25 + ttyS0，无 efifb/fbcon 行
+  → 复现真机黑屏根因，A/B 对照成立
+
+=== 最小改动纪律 ===
+配置相对部署基线仅新增 5 行：FB / FB_CORE / FB_EFI / FB_IOMEM_HELPERS / FRAMEBUFFER_CONSOLE。
+字体 8x16 / VT_CONSOLE / EFI 基线已有；DRM_SIMPLEDRM/SYSFB_SIMPLEFB 保持关（efifb 独占 framebuffer）。
+依赖链据 kernel.org fbcon 文档 + 源码 Kconfig 查证：FRAMEBUFFER_CONSOLE depends FB_CORE；
+FB_EFI depends FB=y && EFI=y；efifb 用 UEFI GOP，不依赖 i915 面板驱动（早期 console 最稳）。
+
+=== 状态 / 下一步 ===
+构建机侧完成，新内核产物在 /home/ubuntu/aos-kernel-bundle-fbcon/，未覆盖部署内核 ac155380。
+真机写盘（替换 ESP 的 bzImage.efi）+ 重启验证属高风险授权门，本阶段未做。
+下一步需用户授权：把 22a7f35e 写进真机 ESP → 重启 → 看屏幕是否有输出 + 读诊断文件确认
+efifb/fbcon 行出现（这次应能看到内核日志/L3，不再黑屏）。
+回退：原 bzImage ac155380 保留，BLS 可一键切回；BootOrder/Windows/分区表不动。

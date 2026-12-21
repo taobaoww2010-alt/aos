@@ -1,0 +1,41 @@
+AOS_FBCON_KERNEL_PREP_OK 2026-12-21T09:05:00Z
+
+=== 目标（方案 A）===
+给严格链内核补 framebuffer console，解决真机"启动成功但黑屏假死"。
+诊断已证实：真机 6.18.67 完整启动到 l3_reached(18.63s)，但内核
+DRM_FBDEV_EMULATION/FB/SIMPLEDRM 全关，dmesg 无 i915/DRM/fbdev/console 初始化，
+屏幕停在固件 HUAWEI logo。补 fbcon 让真机有可见输出。
+
+=== 基线（严格链部署内核 ac155380，绝不含糊）===
+- kernel: /home/ubuntu/aos-kernel-bundle-strict/bzImage SHA ac155380f7894b31...（真机 ESP 部署的就是这个）
+- config: config-6.18.67 SHA 8b3176f493b535a...（baseline/config-6.18.67）
+- patch: i915-dsi-v6.18.patch SHA 7a20633b2a032a2a...（华为 MateBook E DRR-WXX DSI 屏补丁）
+- toolchain: /glibc-lab/cross2 GCC 15.2.0 + binutils 2.41（严格链）
+- provenance: provenance.txt / BUILD-INFO.txt（baseline/，已拉回）
+
+=== 准备步骤（prepare-fbcon-kernel.sh，日志 prepare.log）===
+1. 复制 kernel-build 干净 6.18.67 树到独立工作树 linux-6.18.67-fbcon（2.6G，不碰原树）
+2. reverse 掉 kernel-build 的旧 i915 补丁（383b0ae3）
+3. apply 部署基线补丁 7a20633b（5 文件，anchor grep=13；BUILD-INFO 记 11 是其自身 grep 口径，同一补丁）
+4. 用部署 config 覆盖 .config（SHA 精确匹配 8b3176f4...）
+5. 开 fbdev console 三件套 + 关 simpledrm（避免抢 framebuffer）
+6. make olddefconfig 闭合依赖
+
+=== 改动（与基线的唯一 config 差异，5 行）===
++ CONFIG_FB=y
++ CONFIG_FB_CORE=y
++ CONFIG_FB_EFI=y
++ CONFIG_FB_IOMEM_HELPERS=y
++ CONFIG_FRAMEBUFFER_CONSOLE=y
+（FONT_8x16=y / VT_CONSOLE=y / EFI=y 基线已有；DRM_SIMPLEDRM/SYSFB_SIMPLEFB 保持关闭）
+新 config SHA a574ec5feffd50ef...（config-6.18.67-fbcon）
+
+=== 依赖链（已查 kernel.org fbcon 文档 + 源码 Kconfig）===
+FRAMEBUFFER_CONSOLE depends on FB_CORE；FB_EFI depends on FB=y && EFI=y；
+efifb 用 UEFI GOP framebuffer，不依赖 i915 面板驱动 → 早期 boot console 最稳。
+fbcon 需至少一个 framebuffer 驱动（efifb 提供）+ 编译内字体（8x16 已有）。
+
+=== 状态 ===
+准备完成，正在严格链编译（build-fbcon-kernel.sh，后台）。
+编译产物将落独立目录 /home/ubuntu/aos-kernel-bundle-fbcon/，不覆盖部署内核 ac155380。
+下一步：编译完成 → 验证 .comment=GCC 15.2 + fbcon 符号 + 补丁锚点 → QEMU 可见 console 验证 → 真机写盘门。

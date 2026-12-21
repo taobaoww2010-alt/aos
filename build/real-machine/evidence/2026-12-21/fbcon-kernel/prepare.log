@@ -1,0 +1,25 @@
+[09:00:28] [1/6] 复制内核树到独立工作树（2.6G，可能需要几分钟）
+[09:05:12] copy 完成
+[09:05:12] [2/6] 回退 kernel-build 旧补丁（还原到干净 6.18.67）
+reverse OK: 5 files
+[09:05:12] [3/6] 应用部署基线补丁（i915 DSI 7a20633b）
+apply OK: 5 files
+huawei anchor count=13 (部署基线应为 11)
+[09:05:12] [4/6] 用部署 config 覆盖 .config
+config sha=8b3176f493b535acb93f987b8428a947b2669e2fb985960185309480aa92c61e (期望 8b3176f493b535acb93f987b8428a947b2669e2fb985960185309480aa92c61e)
+[09:05:12] [5/6] 开启 framebuffer console 三件套（最小改动）
+[09:05:12] [6/6] make olddefconfig 闭合依赖
+=== 最终 fbcon 相关 config ===
+CONFIG_EFI=y
+CONFIG_FB=y
+CONFIG_FB_CORE=y
+CONFIG_FB_EFI=y
+CONFIG_FB_IOMEM_HELPERS=y
+CONFIG_FONT_8x16=y
+CONFIG_FRAMEBUFFER_CONSOLE=y
+CONFIG_VT_CONSOLE=y
+=== 补丁 anchor 复核 ===
+13
+=== config sha (new) ===
+a574ec5feffd50ef1b9f224ea01dd698a99aff088c8593d17caaa9794ff389ac  .config
+PREP_OK: /home/ubuntu/kernel-build/src/linux-6.18.67-fbcon 已就绪，可编译
