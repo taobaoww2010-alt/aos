@@ -72,8 +72,8 @@ ok "rootfs 写入完成（/sbin/init 在）"
 # ---- 3. efibootmgr 新增一次性启动项（不改 BootOrder）----
 echo "[3/6] efibootmgr 新增严格链启动项"
 # 找到 ESP 所在磁盘（nvme0n1）与分区号 1
-BOOTDISK=$(findmnt -no SOURCE /boot/efi | sed 's/[0-9]*$//')
-[ -n "$BOOTDISK" ] || die "无法确定 ESP 磁盘"
+BOOTDISK=/dev/$(lsblk -no PKNAME $(findmnt -no SOURCE /boot/efi))
+[ -b "$BOOTDISK" ] || die "无法确定 ESP 磁盘: $BOOTDISK"
 NEW_DESC="AOS Strict 6.18.67"
 # loader 路径用反斜杠（UEFI 约定）
 NEW_LOADER="\\EFI\\aos-strict\\systemd-bootx64.efi"

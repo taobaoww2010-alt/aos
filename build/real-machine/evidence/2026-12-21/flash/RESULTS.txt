@@ -1,0 +1,41 @@
+AOS_REALMACHINE_FLASH_DONE 2026-12-21T13:35:00+08:00
+
+=== 授权 ===
+用户在选择项中明确选"立即执行落盘"（授权写盘 + 改启动顺序；选项边界写明不自动重启，
+重启时机留给用户）。
+
+=== 已完成（落盘阶段，均落证据） ===
+[PASS] 产物从构建机→本机→真机，四件 SHA 三方一致：
+       bzImage ac155380 / sd-boot 75a4ddfa / initrd-v2 22784b90 / rootfs.tar ff27d0cc
+[PASS] 备份在位：aos-strict-backup-20261221/（esp-boot-efi.tar.gz 等 9 件 + BootOrder-before.txt）
+[PASS] ESP(p1) 新增 /EFI/aos-strict/：sd-boot + bzImage.efi + initrd-v2.cpio + BLS
+       BLS: options rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs
+[PASS] /boot(p7) 新增子目录 /boot/aos-strict-rootfs/（113M L3 rootfs，/sbin/init 在）
+[PASS] efibootmgr 新增 Boot0002 "AOS Strict 6.18.67" → \EFI\aos-strict\systemd-bootx64.efi
+[PASS] BootNext=0002（一次性；重启后自动清除）
+[PASS] BootOrder 恢复基线 0004,0001,0003,2001,2002,2003,0000（默认仍 GRUB 旧栈，未改）
+[PASS] Windows Boot Manager=Boot0003 全程未动；分区表/Windows NTFS p3/p4/p5/btrfs p8 未动
+
+=== 踩坑（已修） ===
+1. efibootmgr -c 首跑失败 "Could not prepare Boot variable: No such file or directory"：
+   根因脚本 BOOTDISK=`findmnt -no SOURCE /boot/efi | sed 's/[0-9]*$//'` 把 /dev/nvme0n1p1
+   削成 /dev/nvme0n1p。修法 `BOOTDISK=/dev/$(lsblk -no PKNAME $(findmnt -no SOURCE /boot/efi))`
+   =/dev/nvme0n1。已修入入库脚本 realmachine-p7-subdir-flash.sh 并写续跑脚本完成剩余步骤。
+2. efibootmgr -c 自动把新项插到 BootOrder 首位 → 用 efibootmgr -o 恢复基线，只留 BootNext。
+
+=== 未做（诚实边界） ===
+- **未重启验证**。BootNext=0002 已设，下次重启将一次性引导严格链；但真机严格链门
+  （G1–G8）在重启并看到 L3_GUEST_VERIFY_OK / uname 6.18.67 之前保持 UNVERIFIED。
+- 落盘完成 ≠ 引导成功。MateBook E 无串口，失败现场诊断通道（G8）仍未坐实。
+- 未做 AX211 严格链 Wi-Fi 真机门、未做真机 bless efivars 持久化。
+
+=== 回退（若重启后失败） ===
+- 下次启动自动回 Boot0004（GRUB 旧栈）——BootNext 一次性消耗，BootOrder 默认仍是 0004。
+- 彻底回退：sudo tar -xzf aos-strict-backup-20261221/esp-boot-efi.tar.gz -C /
+  删除 /boot/efi/EFI/aos-strict 与 /boot/aos-strict-rootfs
+  efibootmgr -b 0002 -B（删启动项）；efibootmgr -o 按 BootOrder-before.txt 恢复
+- 最坏：物理恢复（无串口）。
+- 状态快照：POST-FLASH-STATE.txt
+
+=== 产物脚本 ===
+build/real-machine/realmachine-p7-subdir-flash.sh（含 CONFIRM 门卫 + 内置回退说明）

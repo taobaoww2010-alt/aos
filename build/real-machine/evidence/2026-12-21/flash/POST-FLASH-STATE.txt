@@ -1,0 +1,30 @@
+### POST-FLASH STATE 2026-12-21 ###
+--- efibootmgr ---
+BootNext: 0002
+BootCurrent: 0004
+BootOrder: 0004,0001,0003,2001,2002,2003,0000
+Boot0002* AOS Strict 6.18.67	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\aos-strict\systemd-bootx64.efi
+Boot0003* Windows Boot Manager	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\Microsoft\Boot\bootmgfw.efi57494e444f5753000100000088000000780000004200430044004f0042004a004500430054003d007b00390064006500610038003600320063002d0035006300640064002d0034006500370030002d0061006300630031002d006600330032006200330034003400640034003700390035007d00000036000100000010000000040000007fff0400
+Boot0004* AOS	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\BOOT\BOOTX64.EFI
+--- BLS ---
+title AOS Strict (nvme0n1p7)
+version 1
+linux /EFI/aos-strict/bzImage.efi
+initrd /EFI/aos-strict/initrd-v2.cpio
+options rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs
+--- ESP SHA ---
+ac155380f7894b312c7085275bdcd4ee0b35f2c96252e47326eb0b80865d5ec7  /boot/efi/EFI/aos-strict/bzImage.efi
+22784b9044dfaa1380465dc112be051db1c63faddbc8f7b5fc04b4cc64a40359  /boot/efi/EFI/aos-strict/initrd-v2.cpio
+75a4ddfad14b480a35fb19c1868802cb5c5684cfb53fca086b903c10fe3a2617  /boot/efi/EFI/aos-strict/systemd-bootx64.efi
+--- rootfs ---
+drwxr-xr-x. 15 aos aos   4096 12月21日 13:29 /boot/aos-strict-rootfs
+-rwxr-xr-x.  2 aos aos 121632 12月15日 14:27 /boot/aos-strict-rootfs/sbin/init
+--- staged artifacts SHA ---
+ac155380f7894b312c7085275bdcd4ee0b35f2c96252e47326eb0b80865d5ec7  /var/home/aos/aos-incoming/strict-p7/bzImage
+75a4ddfad14b480a35fb19c1868802cb5c5684cfb53fca086b903c10fe3a2617  /var/home/aos/aos-incoming/strict-p7/systemd-bootx64.efi
+22784b9044dfaa1380465dc112be051db1c63faddbc8f7b5fc04b4cc64a40359  /var/home/aos/aos-incoming/strict-p7/aos-realmachine-initrd-v2.cpio
+ff27d0cc2af08f91baa7d9e2a8357b2ea3cf9c341e3f5df7e0de16da6a016975  /var/home/aos/aos-incoming/strict-p7/aos-l3-rootfs.tar
+--- backup intact ---
+BACKUP.SHA256SUMS blkid.txt boot-grub2.tar.gz boot-loader.tar.gz BootOrder-before.txt efibootmgr-before.txt esp-boot-efi.tar.gz fdisk-l.txt partition-table-sfdisk.txt 
+--- BootOrder-before ---
+BootOrder: 0004,0001,0003,2001,2002,2003,0000

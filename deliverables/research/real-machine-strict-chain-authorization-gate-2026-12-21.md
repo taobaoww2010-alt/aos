@@ -115,7 +115,11 @@ unix.stackexchange.com/questions/455223）。**若不做此修复直接写盘，
 - **回退**：失败→下次启动自动回 0004（GRUB 旧栈）；或从 `aos-strict-backup-20261221/` 还原 ESP +
   `efibootmgr -o` 恢复 BootOrder；最坏物理恢复（MateBook E 无串口）。
 
-### 6.3 状态
+### 6.3 状态（2026-12-21 更新）
 技术形态已用 QEMU 零风险实测通过；产物 SHA 与严格链一致。
-**写盘 / 改启动顺序 / 真机重启仍未执行**，属不可逆高风险授权门，需用户明确放行后才做。
-放行前真机严格链门保持 `BLOCKED / UNVERIFIED`。
+用户在授权选择中明确选"立即执行落盘"→ **写盘阶段已完成**：ESP `/EFI/aos-strict/`、
+`/boot/aos-strict-rootfs/` 子目录、Boot0002 + BootNext=0002 均已就位，BootOrder 恢复基线、
+Windows/分区表未动。证据 `build/real-machine/evidence/2026-12-21/flash/`。
+**仍未做**：真机重启验证（选项边界写明重启时机留给用户）。BootNext=0002 已设，下次重启
+一次性引导严格链；在重启并看到 L3_GUEST_VERIFY_OK / uname 6.18.67 之前，真机严格链门
+保持 `UNVERIFIED`。回退（自动回落 0004 / backup 还原 / 物理）见 flash/RESULTS.txt。
