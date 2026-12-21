@@ -1,0 +1,36 @@
+### POST DIAG-FLASH STATE 2026-12-21 ###
+--- boot state ---
+BootNext: 0002
+BootCurrent: 0004
+BootOrder: 0004,0001,0003,2001,2002,2003,0000
+Boot0002* AOS Strict 6.18.67	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\aos-strict\systemd-bootx64.efi
+Boot0003* Windows Boot Manager	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\Microsoft\Boot\bootmgfw.efi57494e444f5753000100000088000000780000004200430044004f0042004a004500430054003d007b00390064006500610038003600320063002d0035006300640064002d0034006500370030002d0061006300630031002d006600330032006200330034003400640034003700390035007d00000036000100000010000000040000007fff0400
+Boot0004* AOS	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\BOOT\BOOTX64.EFI
+--- BLS ---
+title AOS Strict (nvme0n1p7)
+version 1
+linux /EFI/aos-strict/bzImage.efi
+initrd /EFI/aos-strict/initrd-v3.cpio
+options rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs
+--- BLS backup ---
+title AOS Strict (nvme0n1p7)
+version 1
+linux /EFI/aos-strict/bzImage.efi
+initrd /EFI/aos-strict/initrd-v2.cpio
+options rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs
+--- ESP SHA ---
+5223bef130f603c74ba3e5c8ee04090f01c970933f37fb7053cf2e455a9780c7  /boot/efi/EFI/aos-strict/initrd-v3.cpio
+ac155380f7894b312c7085275bdcd4ee0b35f2c96252e47326eb0b80865d5ec7  /boot/efi/EFI/aos-strict/bzImage.efi
+75a4ddfad14b480a35fb19c1868802cb5c5684cfb53fca086b903c10fe3a2617  /boot/efi/EFI/aos-strict/systemd-bootx64.efi
+--- rootfs marker services ---
+-rw-rw-r--. 1 aos aos 530 12月21日 14:31 /boot/aos-strict-rootfs/etc/systemd/system/aos-bootmark.service
+-rw-rw-r--. 1 aos aos 463 12月21日 14:31 /boot/aos-strict-rootfs/etc/systemd/system/aos-l3-after.service
+lrwxrwxrwx. 1 aos aos  23 12月21日 14:31 /boot/aos-strict-rootfs/etc/systemd/system/multi-user.target.wants/aos-bootmark.service -> ../aos-bootmark.service
+lrwxrwxrwx. 1 aos aos  23 12月21日 14:31 /boot/aos-strict-rootfs/etc/systemd/system/multi-user.target.wants/aos-l3-after.service -> ../aos-l3-after.service
+--- /sbin/init ---
+-rwxr-xr-x. 2 aos aos 121632 12月15日 14:27 /boot/aos-strict-rootfs/sbin/init
+--- rollback dir ---
+drwxr-xr-x. 16 aos aos 4096 12月21日 13:43 /boot/aos-strict-rootfs-pre-diag
+--- clean diag marker (should be absent) ---
+ls: 无法访问 '/boot/AOS_STRICT_DIAG.txt': 没有那个文件或目录
+ABSENT

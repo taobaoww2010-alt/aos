@@ -1,0 +1,33 @@
+AOS_REALMACHINE_DIAG_FLASH_DONE 2026-12-21T16:05:00+08:00
+
+=== 授权 ===
+用户明确"授权"：落盘诊断版到真机 + 设 BootNext + 用户重启一次抓诊断。
+
+=== 落盘内容（可逆，不动 GRUB/Windows/BootOrder/分区表） ===
+- ESP(p1)/EFI/aos-strict 新增 initrd-v3.cpio（SHA 5223bef1…），保留 initrd-v2.cpio。
+- BLS /boot/efi/loader/entries/aos-strict.conf 的 initrd 行 v2→v3；
+  原文件备份为 .pre-diag（仍指向 v2，作一键回退）。
+- /boot/aos-strict-rootfs 原子切换为带 marker 的 rootfs-v2（SHA 940c6fa6…）；
+  旧 rootfs 保留在 /boot/aos-strict-rootfs-pre-diag（一键回退）。
+- marker：aos-bootmark.service / aos-l3-after.service + 两个 multi-user.target.wants 符号链接就位。
+- BootNext=0002（一次性）；BootOrder 基线 0004,0001,0003,... 未动；
+  Windows(0003)/GRUB(0004) 未动；BootCurrent 仍 0004。
+- 落盘前清空 /boot/AOS_STRICT_DIAG.txt（确认 ABSENT），确保诊断结果干净。
+
+=== 本次落盘后必须做的验证（用户侧） ===
+1. 重启真机：BootNext=0002 一次性引导严格链（6.18.67 + initrd-v3）。
+2. 即使黑屏也等 2-3 分钟，不要断电（埋点会把阶段+dmesg 写到 p7）。
+3. 正常开机回旧栈（GRUB 0004，已验证可回）。
+4. 由 AI 读 /boot/AOS_STRICT_DIAG.txt：看最后一个 stage 判断 hang 点。
+   stage 序列：initrd_mounted → before_switchroot → systemd_reached → l3_reached。
+   哪个 stage 后不再出现，即卡在该阶段之后。
+
+=== 回退路径 ===
+- 自动：BootNext 一次性，下次重启自动回落 0004（GRUB 旧栈）。
+- 一键：BLS 用 .pre-diag 覆盖回 initrd-v2；rootfs 用 .pre-diag 目录换回。
+- ESP/rootfs 完整备份仍在 /var/home/aos/aos-strict-backup-20261221/。
+
+=== 诚实状态 ===
+落盘完成、BootNext 已设；但严格链引导验证仍未做（待用户重启并回读诊断文件）。
+真机严格链门保持 UNVERIFIED，直到看到 AOS_STRICT_DIAG.txt 的 l3_reached 阶段。
+证据：POST-DIAG-FLASH-STATE.txt（引导/BLS/ESP SHA/marker/回退目录全量）。
