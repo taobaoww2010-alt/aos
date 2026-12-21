@@ -78,3 +78,44 @@
 - **仍需决策门**：D4（AX211 固件 blob 是否纳入严格链发行）、G7（固件 blob 决策拍板）。
 
 用户一句话即可放行或继续搁置。在放行前，真机严格链门保持 `BLOCKED / UNVERIFIED`，不写成 PASS。
+
+---
+
+## 6. 落盘方案 v2（2026-12-21 追加：形态已实测，写盘仍待授权）
+
+### 6.1 为什么是 v2：写盘前实测抓到一个会让真机起不来的 bug
+5b700bf 的 NVMe 预演把 rootfs 放在 **p1 分区根**，但真机无空闲分区，方案是把 rootfs 放到
+`/boot`（nvme0n1p7）的**子目录** `/aos-strict-rootfs/`，BLS 用
+`options rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs`。子目录形态此前从未实测。
+2026-12-21 用 QEMU 复刻真机精确形态后首跑失败：
+```
+EXT4-fs (nvme0n1p7): mounted filesystem ... r/w
+switch_root: error moving root: Invalid argument
+Kernel panic - not syncing: Attempted to kill init!
+```
+根因：BusyBox `switch_root` 用 `mount --move` 把 NEW_ROOT 移到 `/`，要求 NEW_ROOT 是**独立挂载点**；
+`/mnt/aos-strict-rootfs` 只是 `/mnt` 挂载点下的子目录，不是挂载点 → EINVAL（一手依据
+unix.stackexchange.com/questions/455223）。**若不做此修复直接写盘，真机必然起不来。**
+
+修复（`patch-initrd-bindmount.sh`）：在 `/init` 的 aosroot 分支插入
+`mkdir -p /newroot && mount --bind "$newroot" /newroot && newroot=/newroot`，把子目录提升为独立挂载点。
+新 initrd SHA256=`22784b9044dfaa1380465dc112be051db1c63faddbc8f7b5fc04b4cc64a40359`。
+复演全绿：`nvme0n1p7 → /aos-strict-rootfs/ → L3_GUEST_VERIFY_OK`（L3 四门 + 换模型身份强门全过）。
+证据 `build/real-machine/evidence/2026-12-21/p7-subdir-preflight/`（serial.log + initrd-v2.cpio + SHA 自校）。
+
+### 6.2 精确落盘参数（授权后执行，可复现脚本 `realmachine-p7-subdir-flash.sh`）
+- **不动**：分区表、Windows NTFS p3/p4/p5、btrfs /sysroot p8、旧栈 7.2.15/GRUB/ostree 及其条目。
+- **ESP（p1，/boot/efi，70M 空闲）**：新增 `/EFI/aos-strict/` 放 sd-boot(117760B) + bzImage(ac155380) +
+  initrd-v2(22784b90) + BLS `/loader/entries/aos-strict.conf`（root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs）。
+  **不覆盖**现有 `/EFI/BOOT/BOOTX64.EFI`（那是 GRUB）。
+- **/boot（p7，766M 空闲）**：新增子目录 `/boot/aos-strict-rootfs/`，放 113M L3 rootfs（从构建机传）。
+- **启动项**：`efibootmgr -c` 新增一次性项，`--bootnext` 引导；**不改 BootOrder 默认项**。
+  回退基线 BootOrder=`0004,0001,0003,2001,2002,2003,0000`（BootCurrent=0004=AOS GRUB），
+  Windows Boot Manager=Boot0003 全程不动。
+- **回退**：失败→下次启动自动回 0004（GRUB 旧栈）；或从 `aos-strict-backup-20261221/` 还原 ESP +
+  `efibootmgr -o` 恢复 BootOrder；最坏物理恢复（MateBook E 无串口）。
+
+### 6.3 状态
+技术形态已用 QEMU 零风险实测通过；产物 SHA 与严格链一致。
+**写盘 / 改启动顺序 / 真机重启仍未执行**，属不可逆高风险授权门，需用户明确放行后才做。
+放行前真机严格链门保持 `BLOCKED / UNVERIFIED`。

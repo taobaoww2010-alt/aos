@@ -1,0 +1,50 @@
+AOS_REALMACHINE_P7_SUBDIR_PREFLIGHT_OK 2026-12-21T13:25:00+08:00
+
+=== 目的 ===
+消除 5b700bf NVMe 预演与真机落盘方案之间的最后一个形态差异：
+- 5b700bf：rootfs 放 /dev/nvme0n1p1 的 ext4 **分区根**
+- 真机方案：rootfs 放 /boot(nvme0n1p7) 的 **子目录 /aos-strict-rootfs/**
+  （真机无空闲分区，/boot p7 有 766M 空闲；不动 Windows NTFS p3/p4/p5、不动分区表）
+- BLS: options rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs console=ttyS0
+
+=== 关键发现：aosroot 子目录 switch_root 会 kernel panic（已修） ===
+首跑（用 5b700bf 的 initrd SHA 4f8f7426…）在子目录形态下失败：
+  EXT4-fs (nvme0n1p7): mounted filesystem ... r/w
+  switch_root: error moving root: Invalid argument
+  Kernel panic - not syncing: Attempted to kill init!
+根因：BusyBox switch_root 用 mount --move 把 NEW_ROOT 移到 /，要求 NEW_ROOT
+是**独立挂载点**；/mnt/aos-strict-rootfs 只是 /mnt 挂载点下的子目录，不是挂载点，
+mount --move 返回 EINVAL。initramfs(rootfs) 本身也不能 pivot_root。
+一手依据：unix.stackexchange.com/questions/455223（pivot_root/switch_root from
+initramfs to subdir 报 Invalid argument）。
+若不做此修复直接写盘，真机将起不来 —— 这正是写盘前实测的价值。
+
+修复：patch-initrd-bindmount.sh 在 /init 的 aosroot 分支插入
+  mkdir -p /newroot && mount --bind "$newroot" /newroot && newroot=/newroot
+把子目录提升为独立挂载点后再 switch_root。
+无 aosroot 参数（分区根）场景逻辑不变，/mnt 本身即挂载点。
+新 initrd SHA256=22784b9044dfaa1380465dc112be051db1c63faddbc8f7b5fc04b4cc64a40359
+
+=== 复演结果（QEMU NVMe + p7 + 子目录，冷启，零真机风险） ===
+[PASS] GPT NVMe 盘 p7 ext4，rootfs 放 p7:/aos-strict-rootfs/，/sbin/init 在
+[PASS] ESP: sd-boot(S5c严格链) + bzImage(ac155380严格链) + initrd-v2 + BLS
+[PASS] cmdline: rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs
+[PASS] EXT4-fs (nvme0n1p7): mounted filesystem ... r/w
+[PASS] bind-mount 提升子目录 → switch_root → /sbin/init（无 AOS_DISK_INIT_MISSING）
+[PASS] L3 四门 + 换模型身份强门全过：
+   G-L3-1 知识直达 theme=dracula gen2
+   G-L3-2 换 endpoint 知识不变 theme=nord gen3
+   G-L3-2a/b/c 模型身份 aos-local/Bonsai-2-27B → alt-provider/Trial-7B，知识/身份不变
+   G-L3-3 关模型身份在场 atlas
+   G-L3-4 一句话改系统可回滚 gen3 theme=nord
+   L3_GUEST_VERIFY_OK: all four gates + model-identity switch passed in-guest
+串口：serial.log（624 行）
+
+=== 结论 ===
+真机精确形态（NVMe p7 + 子目录 aos-strict-rootfs + sd-boot + 严格链内核/rootfs）
+在 QEMU 冷启到 Agent 全链可行。写盘前最大技术不确定性（子目录 switch_root）已用
+修复版 initrd 消除。产物 SHA 与 5b700bf 严格链一致（内核 ac155380，sd-boot 117760B）。
+
+=== 真机落盘仍需用户确认（不可逆授权门） ===
+写 ESP / 写 /boot p7 子目录 / efibootmgr 改启动顺序 / 真机重启 —— 未执行。
+本证据只是"技术形态已验证"，不是"真机绿"。
