@@ -30,6 +30,7 @@ members = [
     "crates/aos-welcome",
     "crates/aos-glance",
     "crates/aos-show",
+    "crates/aos-tui",
 ]
 
 [workspace.package]

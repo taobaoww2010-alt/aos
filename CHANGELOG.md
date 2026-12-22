@@ -19,6 +19,17 @@
 
 ---
 
+## [未发布] — 2026-12-22（严格链 rootfs 补 txt 交互界面 + 联网配置，QEMU 门 green）
+
+**主题**：按用户"真机联网 + txt 界面"诉求（选"严格链补联网和 TUI"方向），在构建机 + QEMU 零真机风险下，给严格链 rootfs 补上可交互文本前端和 Wi-Fi 配置；真机写盘与 AX211 闭源固件仍为授权门，未做。
+
+- **aos-tui（新增 crate `compositor/crates/aos-tui`）**：纯文本交互前端，复用 aos-ipc（NDJSON over Unix socket），读键盘一行 → 发 `AgentPrompt` → 收 `AgentReply` 打印；支持 `:help`/`:model`/`:quit`。严格链静态编译（复用 aos-l3-probe 的 `shim/rustc` crt-static），产物 static-pie、`ldd=statically linked`、无 slint/smithay/X11 符号，SHA `191a3e84…`。本地 IPC 快验（headless 网关 + mock chat + 管道输入）banner + 提示符 + 离线回执（atlas）+ `:model` 身份全过。
+- **rootfs 注入（`build/real-machine/inject-tui-network.sh`）**：注入 3 个静态件 + `aos-agent-runtime.service`（常驻 headless 网关 + chat）+ `aos-tui@.service`（按 %I 绑 tty，真机 tty1）+ `wpa_supplicant@.service`；Wi-Fi 配置 SSID 803（PSK 从真机旧栈读）+ `25-wlan.network`（DHCP）+ `regulatory.db`+`.p7s` 签名（`CONFIG_CFG80211_REQUIRE_SIGNED_REGDB=y`）。清单 10 项 SHA 自校全 OK。修正两个 bug：`TTYPath=/dev/tty%I` → `/dev/%I`（%I 已含 tty 前缀）；TUI 连接 IPC 加 30s 重试（等 agent-runtime 起来）。
+- **QEMU 冷启门（`verify-tui-network-qemu.sh`）**：复刻真机 NVMe nvme0n1p7 子目录 + sd-boot + fbcon 内核 + 补丁版 initrd-v2（22784b90）。串口铁证：内核 6.18.67、`EXT4-fs(nvme0n1p7)` 挂载无 switch_root 错、`Started AOS Agent runtime` + `Started AOS txt UI`、TUI banner（`AOS · 开机即 Agent`）+ `模型身份 aos-local/Bonsai-2-27B` + `aos>` 提示符。证据 `build/real-machine/evidence/2026-12-21/tui-network-qemu/`（RESULTS.md + serial.log 639 行 + BUILD-EVIDENCE.raw + INJECTION-MANIFEST.txt，SHA 自校）。
+- **诚实边界**：QEMU 级非真机；输入链路分两段验证（本地 IPC 快验覆盖键盘→AgentPrompt→AgentReply，QEMU 只断言 banner/提示符可见，无头串口无法注入键盘）；Wi-Fi 数据面未验（strict rootfs 缺 AX211 固件 blob，QEMU 无 hwsim 关联）；regdb 早期告警 `cfg80211: failed to load regulatory.db`（initrd 阶段路径未就绪，rootfs 内已就位，真机需复核）；模型后端离线 mock（非真实推理）；**D4 固件决策未拍板**——AX211 无开源固件，纳入闭源 blob 违背第 1 铁律，需用户明确取舍。
+
+---
+
 ## [未发布] — 2026-12-20（2.1.0 之后，分支 `workbuddy/p8-strict-chain-bootstrap-da10b7a7`，基于 `p8/strict-chain-bootstrap`）
 
 **主题**：S5c/S6/P6 剩余虚拟机门全部收口，OVMF 并入 sysroot3，L3 换后端、A6 决策与 A7 可移植收口落证据；真机/固件/真权重/ bpf-framework 保持诚实边界。

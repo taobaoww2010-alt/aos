@@ -1,0 +1,13 @@
+[package]
+name = "aos-tui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "AOS 纯文本交互前端：绑 tty1（framebuffer console），读键盘输入经 IPC 发 AgentPrompt，收 AgentReply 打印到屏幕"
+
+[[bin]]
+name = "aos-tui"
+path = "src/main.rs"
+
+[dependencies]
+aos-ipc.workspace = true

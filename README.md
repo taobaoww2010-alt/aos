@@ -15,8 +15,10 @@
 | 真机屏幕可见 | ✅ 重编 fbcon 内核（`22a7f35e`），屏幕不再停 HUAWEI logo；QEMU A/B 对照证明 efifb 绑定 | `build/real-machine/evidence/2026-12-21/fbcon-kernel/`、`fbcon-verify/` |
 | 真机 L3 跑通 | ✅ 四门 + 换模型身份强门在真机输出（`AOS_L3_BEGIN`、`AOS L3 model swap`、`AOS_L3_ALL`） | `build/real-machine/evidence/2026-12-21/fbcon-verify/` |
 | 账本跨真冷启持久 | ✅ 两轮 QEMU 真冷启，gen1/Tokyo Night 跨重启保持，镜像字节变化实证落盘 | `build/agent-core/evidence/2026-12-21/ledger-persist-coldboot/` |
+| txt 交互界面（aos-tui） | ✅ 静态 Rust 前端绑 tty1，读键盘 → IPC AgentPrompt → AgentReply 屏幕可见；QEMU 冷启见 banner + `aos>` 提示符 | `build/real-machine/evidence/2026-12-21/tui-network-qemu/` |
+| 联网配置就位 | ✅ SSID 803 + wlan DHCP + regulatory.db(带签名) 注入 strict rootfs，清单 SHA 自校；Wi-Fi 软件栈本就是严格链 | `build/real-machine/evidence/2026-12-21/tui-network-qemu/` |
 
-**诚实边界**：真机严格链仍是"无显示依赖的 headless Agent"形态起步，屏幕可见靠新增 fbcon；真机严格链 rootfs 跑的是 L3 验证 unit（state 在 tmpfs），产品级持久账本仅在 QEMU 级验证、尚未部署到真机；AX211 Wi-Fi 固件是闭源 blob，纳入镜像涉及 D4 决策门，未自行拍板；真机写盘/改启动顺序/重启均为已授权的独立动作，G1–G8 完整字面 PASS 仍以 QEMU fullchain-coldboot stdout 为准。
+**诚实边界**：真机严格链仍是"无显示依赖的 headless Agent"形态起步，屏幕可见靠新增 fbcon；真机严格链 rootfs 跑的是 L3 验证 unit（state 在 tmpfs），产品级持久账本仅在 QEMU 级验证、尚未部署到真机；txt 交互界面与联网配置均为 **QEMU 级验证**，真机写盘/重启后才能拍屏确认；Wi-Fi 数据面仍未验——AX211 固件是闭源 blob，纳入镜像涉及 D4 决策门，未自行拍板；真机写盘/改启动顺序/重启均为已授权的独立动作，G1–G8 完整字面 PASS 仍以 QEMU fullchain-coldboot stdout 为准。
 
 ## 这是什么
 

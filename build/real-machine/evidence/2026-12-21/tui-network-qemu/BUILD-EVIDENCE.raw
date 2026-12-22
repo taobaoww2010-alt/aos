@@ -1,0 +1,24 @@
+191a3e84afa35873a9274f95c210d1fd62dee392d748584231b862a7e22ec67e  /tmp/aos-tui-build/aos-tui
+2d184c379f205746edc076a27b1b4ebe8593eb5ec8af2b396e8af3d52c9c72c2  /tmp/aos-tui-build/file.txt
+9b120d249221f666321ccea012e26ab31e6c44763c4ad8795a7a664adefbc858  /tmp/aos-tui-build/ldd.txt
+bcf34e2ab3d08f25247f28ad1813e7d0a98c4a8af8c1e5cb21f22408b38e3b51  /tmp/aos-tui-build/run/tui.log
+7ec16a1c4fa4eb83ab6e0b992fba931da55bc6433b85c6e12e2950e776d176b5  /tmp/aos-tui-build/run/comp.log
+4ece571f7af6974ef180c4596d6e558e55ded680d7f04a9208f9bc5693dc0862  /tmp/aos-tui-build/run/chat.log
+===SEP_TUILOG===
+╔════════════════════════════════════════════════════════╗
+║  AOS  ·  开机即 Agent                                 ║
+║  知识属于 OS，模型可换，状态不换                       ║
+╚════════════════════════════════════════════════════════╝
+
+模型身份：aos-local/Bonsai-2-27B [ready]
+输入 :help 查看命令。
+
+aos>   · [ERROR] OpenCode 引擎未运行
+:: 我是「atlas」（AOS 系统 agent），引擎未运行，请检查 aos-opencode 服务。
+（离线状态下无法推理新问题；配置与知识仍可查询。）
+aos> 当前模型身份：aos-local/Bonsai-2-27B [ready]
+aos> 再见。
+===SEP_FILE===
+/tmp/aos-tui-build/aos-tui: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), static-pie linked, for GNU/Linux 3.2.0, BuildID[sha1]=a63b5a08f9608511eba083f2497c0c4485f9aef4, not stripped
+===SEP_LDD===
+	statically linked
