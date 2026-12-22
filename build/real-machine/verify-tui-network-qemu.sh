@@ -46,7 +46,20 @@ sudo -n rm -f "$QROOT/etc/systemd/system/multi-user.target.wants/aos-tui@tty1.se
 sudo -n ln -sf /usr/lib/systemd/system/aos-tui@.service \
   "$QROOT/etc/systemd/system/multi-user.target.wants/aos-tui@ttyS0.service"
 sudo -n rm -f "$QROOT/etc/systemd/system/multi-user.target.wants/aos-console.service"
-ok "QEMU 用 aos-tui@ttyS0，真机保持 aos-tui@tty1"
+# QEMU-only：检查 dropbear 是否真在监听 22（真机 rootfs 不注入此 unit）
+sudo -n tee "$QROOT/etc/systemd/system/aos-qemu-sshcheck.service" >/dev/null <<'UNIT'
+[Unit]
+Description=QEMU-only dropbear listen check
+After=dropbear.service
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'sleep 3; /usr/bin/busybox netstat -ltn | grep -q ":22 " && echo SSH_LISTEN_OK > /dev/console || echo SSH_LISTEN_FAIL > /dev/console'
+[Install]
+WantedBy=multi-user.target
+UNIT
+sudo -n ln -sf /etc/systemd/system/aos-qemu-sshcheck.service \
+  "$QROOT/etc/systemd/system/multi-user.target.wants/aos-qemu-sshcheck.service"
+ok "QEMU 用 aos-tui@ttyS0，真机保持 aos-tui@tty1（QEMU-only 加 SSH 监听检查）"
 
 echo "[3/6] 造 GPT NVMe 镜像：rootfs 放 p$PARTNUM 子目录（复刻真机）"
 DISK=$RUN/nvme-root.img
@@ -206,5 +219,14 @@ grep -q "ip route show default" "$ROOTFS/usr/bin/aos-net-probe.sh" || die "探�
 grep -q "NET_PROBE_OK" "$ROOTFS/usr/bin/aos-net-probe.sh" || die "探针缺结果标记 NET_PROBE_OK"
 grep -q "aos-net-probe.lock" "$ROOTFS/usr/bin/aos-net-probe.sh" || die "探针缺并发锁"
 ok "Wi-Fi 自动拉起/匹配修复就位（wl* 匹配 + udev 拉起 wpa_supplicant@ + ip 探针）"
+# 5) 严格链 SSH（dropbear）：二进制/unit/开机 enable/root 密码哈希
+[ -x "$ROOTFS/usr/sbin/dropbear" ] || die "缺 dropbear 二进制"
+grep -q "ExecStart=/usr/sbin/dropbear -F -R -p 22" "$ROOTFS/usr/lib/systemd/system/dropbear.service" || die "dropbear unit ExecStart 不符"
+! grep -q "dropbear -F -E" "$ROOTFS/usr/lib/systemd/system/dropbear.service" || die "dropbear unit 仍带 -E（--disable-syslog 编译下 -E 不存在，会 Invalid option 退出）"
+[ -L "$ROOTFS/etc/systemd/system/multi-user.target.wants/dropbear.service" ] || die "dropbear 未 enable"
+grep -q '^root:\$6\$' "$ROOTFS/etc/shadow" || die "root 密码哈希未设置（应为 sha512crypt）"
+grep -q "usr/sbin/dropbear" "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" || die "dropbear 未进清单"
+grep -q "SSH_LISTEN_OK" "$SERIAL" || die "QEMU 内 dropbear 未监听 :22（SSH_LISTEN_OK 未出现）"
+ok "严格链 dropbear SSH 就位（:22 监听已实证）"
 echo "TUI_NET_VERIFY_RESULT: RESULTS=$SERIAL"
 ok "全链验证完成（详见 $SERIAL）"

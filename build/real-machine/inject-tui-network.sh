@@ -20,6 +20,10 @@ FWDIR=${FWDIR:-/tmp/aos-tui-fw}   # 明文 ucode/pnvm（从真机固件解压）
 SSID=${AOS_WIFI_SSID:-803}
 PSK=${AOS_WIFI_PSK:-CHANGE-ME-WIFI-PSK}
 INJECT_FW=${INJECT_FW:-YES}        # D4 已授权"接受固件例外"，默认注入
+DROPBEAR_BIN=${DROPBEAR_BIN:-/tmp/dropbear-build/dropbear}   # 严格链自编 dropbear（build/network-strict/build-dropbear-strict.sh）
+AOS_SSH_AUTHKEY=${AOS_SSH_AUTHKEY:-}   # 可选：root authorized_keys 公钥文件（本地路径）
+# root 密码设为 <见安全交接渠道>（与旧栈一致；sha512crypt 哈希，salt=REDACTED）
+AOS_ROOT_PWHASH=${AOS_ROOT_PWHASH:-'$6$REDACTED$REDACTED'}
 
 die(){ echo "INJECT_FAIL: $*" >&2; exit 1; }
 ok(){ echo "INJECT_OK: $*"; }
@@ -37,6 +41,8 @@ for f in \
   usr/lib/systemd/system/aos-tui@.service \
   usr/lib/systemd/system/aos-agent-runtime.service \
   usr/lib/systemd/system/wpa_supplicant@.service \
+  usr/sbin/dropbear \
+  usr/lib/systemd/system/dropbear.service \
   etc/systemd/system/getty@tty1.service.d/override.conf \
   etc/systemd/system/aos-l3-guest.service.d/override.conf \
   etc/wpa_supplicant/wpa_supplicant.conf \
@@ -340,7 +346,45 @@ else
   ok "INJECT_FW=NO，跳过固件（D4 未放行，真机 Wi-Fi 将不可用）"
 fi
 
-echo "=== 5/4 生成注入清单（相对路径，rootfs 内任意位置可校验）==="
+echo "=== 5/5 注入 dropbear SSH 服务端（严格链自编）==="
+[ -x "$DROPBEAR_BIN" ] || die "缺 dropbear $DROPBEAR_BIN（先跑 build/network-strict/build-dropbear-strict.sh）"
+readelf -p .comment "$DROPBEAR_BIN" 2>/dev/null | grep -q "15.2.0" || die "dropbear 非严格链 GCC 15.2.0 产物"
+install -Dm755 "$DROPBEAR_BIN" "$ROOTFS/usr/sbin/dropbear"
+cat > "$ROOTFS/usr/lib/systemd/system/dropbear.service" <<'UNIT'
+[Unit]
+Description=Dropbear SSH server (strict chain)
+After=network-pre.target
+
+[Service]
+Type=simple
+# 注意：dropbear 2026.95 用 --disable-syslog 编译时 -E（log to stderr）被 #ifndef DISABLE_SYSLOG
+# 编译掉，传 -E 会 "Invalid option -E" 直接退出（systemd Type=simple 仍报 Started，误导）。
+ExecStart=/usr/sbin/dropbear -F -R -p 22
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+mkdir -p "$ROOTFS/etc/systemd/system/multi-user.target.wants"
+ln -sf /usr/lib/systemd/system/dropbear.service \
+  "$ROOTFS/etc/systemd/system/multi-user.target.wants/dropbear.service"
+# root 密码设为 <见安全交接渠道>（与旧栈一致；sha512crypt），仅用于开发机内网登录
+if grep -q '^root:' "$ROOTFS/etc/shadow"; then
+  sed -i "s|^root:[^:]*:|root:$AOS_ROOT_PWHASH:|" "$ROOTFS/etc/shadow"
+else
+  die "rootfs 缺 /etc/shadow，无法设 root 密码"
+fi
+chmod 600 "$ROOTFS/etc/shadow"
+if [ -n "$AOS_SSH_AUTHKEY" ] && [ -f "$AOS_SSH_AUTHKEY" ]; then
+  mkdir -p "$ROOTFS/root/.ssh"
+  chmod 700 "$ROOTFS/root/.ssh"
+  install -m 600 "$AOS_SSH_AUTHKEY" "$ROOTFS/root/.ssh/authorized_keys"
+  ok "root authorized_keys 已注入"
+fi
+ok "dropbear SSH 已注入（:22，root 密码（见安全交接渠道），-R 首次启动自生成主机密钥）"
+
+echo "=== 6/5 生成注入清单（相对路径，rootfs 内任意位置可校验）==="
 {
   echo "usr/bin/aos-tui"
   echo "usr/bin/aos-comp-headless"
@@ -349,6 +393,8 @@ echo "=== 5/4 生成注入清单（相对路径，rootfs 内任意位置可校�
   echo "usr/lib/systemd/system/aos-agent-runtime.service"
   echo "usr/lib/systemd/system/aos-tui@.service"
   echo "usr/lib/systemd/system/wpa_supplicant@.service"
+  echo "usr/sbin/dropbear"
+  echo "usr/lib/systemd/system/dropbear.service"
   echo "etc/systemd/system/getty@tty1.service.d/override.conf"
   echo "etc/systemd/system/aos-l3-guest.service.d/override.conf"
   echo "etc/wpa_supplicant/wpa_supplicant.conf"

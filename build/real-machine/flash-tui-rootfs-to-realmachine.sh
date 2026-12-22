@@ -14,7 +14,7 @@ set -euo pipefail
 [ "${AOS_REALMACHINE_FLASH_CONFIRM:-}" = YES ] || { echo "REFUSE: need AOS_REALMACHINE_FLASH_CONFIRM=YES" >&2; exit 1; }
 
 IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
-TAR_SHA=bd2b9e89366d97a7a64e20adb84336eb4ed792646d96dacb016b0a07996fbcd4
+TAR_SHA=c9cc18d0798cac195fc3602cbd2053084d65c0f85947615ea3d98810fdb4888f
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new
@@ -61,6 +61,12 @@ grep -q 'RuntimeDirectory=wpa_supplicant' "$STAGE/usr/lib/systemd/system/wpa_sup
 grep -q 'aos-net-probe.sh' "$STAGE/usr/lib/systemd/system/wpa_supplicant@.service" || die "wpa unit 缺探针钩子"
 grep -q 'ip -4 addr show' "$STAGE/usr/bin/aos-net-probe.sh" || die "探针未用 ip（rootfs 无 ifconfig/route）"
 ! grep -qE '^[^#]*(ifconfig|route -n)' "$STAGE/usr/bin/aos-net-probe.sh" || die "探针仍调用不存在的 ifconfig/route"
+# 严格链 SSH（dropbear）门卫：二进制/unit/enable/root 哈希/无 -E
+[ -x "$STAGE/usr/sbin/dropbear" ] || die "新 rootfs 缺 dropbear"
+grep -q 'ExecStart=/usr/sbin/dropbear -F -R -p 22' "$STAGE/usr/lib/systemd/system/dropbear.service" || die "dropbear unit ExecStart 不符"
+! grep -q 'dropbear -F -E' "$STAGE/usr/lib/systemd/system/dropbear.service" || die "dropbear unit 仍带 -E"
+[ -L "$STAGE/etc/systemd/system/multi-user.target.wants/dropbear.service" ] || die "dropbear 未 enable"
+grep -q '^root:\$6\$' "$STAGE/etc/shadow" || die "root 密码哈希未设置"
 # 清单 SHA 自校
 ( cd "$STAGE" && su_run sha256sum -c AOS_TUI_NETWORK_MANIFEST.txt ) || die "新 rootfs 清单 SHA 校验失败"
 ok "新 rootfs 解包 + 清单自校通过（含 aos-tui + 固件）"

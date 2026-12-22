@@ -1,0 +1,47 @@
+# captured 2026-12-22T08:11:35Z from aos@192.0.2.113
+=== READBACK ===
+BootNext: 0002
+BootCurrent: 0004
+BootOrder: 0004,0001,0003,2001,2002,2003,0000
+--- esp hashes ---
+22a7f35e69ae5ff9df9c39778feed04839f8bce18a0ce0bb30ed43e544246c97  /boot/efi/EFI/aos-strict/bzImage.efi
+5223bef130f603c74ba3e5c8ee04090f01c970933f37fb7053cf2e455a9780c7  /boot/efi/EFI/aos-strict/initrd-v3.cpio
+75a4ddfad14b480a35fb19c1868802cb5c5684cfb53fca086b903c10fe3a2617  /boot/efi/EFI/aos-strict/systemd-bootx64.efi
+--- backups ---
+drwxr-xr-x. 15 aos aos 4096 12月22日 16:07 /boot/aos-strict-rootfs
+drwxr-xr-x. 16 aos aos 4096 12月21日 13:43 /boot/aos-strict-rootfs-pre-diag
+drwxr-xr-x. 17 aos aos 4096 12月21日 16:07 /boot/aos-strict-rootfs.pre-tui
+drwxr-xr-x. 15 aos aos 4096 12月22日 15:38 /boot/aos-strict-rootfs.pre-tui-wifi
+--- dropbear ---
+-rwxr-xr-x. 1 aos aos 335392 12月22日 16:07 /boot/aos-strict-rootfs/usr/sbin/dropbear
+3bef75d15898f83f563d765d8be17761a62119c4b4c855adfee29b377cfc7f10  /boot/aos-strict-rootfs/usr/sbin/dropbear
+[Unit]
+Description=Dropbear SSH server (strict chain)
+After=network-pre.target
+
+[Service]
+Type=simple
+# 注意：dropbear 2026.95 用 --disable-syslog 编译时 -E（log to stderr）被 #ifndef DISABLE_SYSLOG
+# 编译掉，传 -E 会 "Invalid option -E" 直接退出（systemd Type=simple 仍报 Started，误导）。
+ExecStart=/usr/sbin/dropbear -F -R -p 22
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+--- dropbear enable ---
+lrwxrwxrwx. 1 aos aos 40 12月22日 16:07 /boot/aos-strict-rootfs/etc/systemd/system/multi-user.target.wants/dropbear.service -> /usr/lib/systemd/system/dropbear.service
+--- root shadow ---
+root:$6$aosstrict202
+--- manifest check ---
+usr/lib/firmware/regulatory.db.p7s: 成功
+usr/lib/firmware/iwlwifi-so-a0-gf-a0-89.ucode: 成功
+usr/lib/firmware/iwlwifi-ty-a0-gf-a0-89.ucode: 成功
+usr/lib/firmware/iwlwifi-so-a0-gf-a0.pnvm: 成功
+usr/lib/firmware/iwlwifi-ty-a0-gf-a0.pnvm: 成功
+--- manifest lines ---
+20 /boot/aos-strict-rootfs/AOS_TUI_NETWORK_MANIFEST.txt
+--- staging sha ---
+c9cc18d0798cac195fc3602cbd2053084d65c0f85947615ea3d98810fdb4888f  /var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
+bdf500e0964998da52b678f3de39f822cfd463de0e747d90ac2d56cbdb033253  /var/home/aos/aos-incoming/strict-tui/flash-tui-rootfs-to-realmachine.sh
+=== READBACK END ===
