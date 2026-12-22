@@ -15,7 +15,7 @@
 | 真机屏幕可见 | ✅ 重编 fbcon 内核（`22a7f35e`），屏幕不再停 HUAWEI logo；QEMU A/B 对照证明 efifb 绑定 | `build/real-machine/evidence/2026-12-21/fbcon-kernel/`、`fbcon-verify/` |
 | 真机 L3 跑通 | ✅ 四门 + 换模型身份强门在真机输出（`AOS_L3_BEGIN`、`AOS L3 model swap`、`AOS_L3_ALL`） | `build/real-machine/evidence/2026-12-21/fbcon-verify/` |
 | 账本跨真冷启持久 | ✅ 两轮 QEMU 真冷启，gen1/Tokyo Night 跨重启保持，镜像字节变化实证落盘 | `build/agent-core/evidence/2026-12-21/ledger-persist-coldboot/` |
-| txt 交互界面（aos-tui） | ✅ 静态 Rust 前端绑 tty1，读键盘 → IPC AgentPrompt → AgentReply 屏幕可见；QEMU 冷启见 banner + `aos>` 提示符；首版真机拍屏确认启动后修复中文方块/日志刷屏（UI 全 ASCII + 清屏 + 日志分流），**显示修复版已写回真机并独立读回**（待重启拍屏确认屏幕效果） | `build/real-machine/evidence/2026-12-21/tui-network-qemu/`、`2026-12-22/tui-display-flash/` |
+| txt 交互界面（aos-tui） | ✅ 静态 Rust 前端绑 tty1，读键盘 → IPC AgentPrompt → AgentReply；**真机拍屏确认 ASCII banner + `aos>` 提示符、无中文方块**；残余两行内核 printk 已构建机 + QEMU 修复（TUI 启动前降 console_loglevel=3），待写盘真机 | `build/real-machine/evidence/2026-12-21/tui-network-qemu/`、`2026-12-22/tui-display-flash/`、`2026-12-22/tui-loglevel-quiet/` |
 | 联网配置 + AX211 固件 | ✅ SSID 803 + wlan DHCP + regulatory.db(带签名) + 4 件固件(明文)注入 strict rootfs，清单 14/14 自校；D4 用户授权"接受固件例外" | `build/real-machine/evidence/2026-12-21/tui-network-qemu/` |
 
 **诚实边界**：真机严格链仍是"无显示依赖的 headless Agent"形态起步，屏幕可见靠新增 fbcon；真机严格链 rootfs 跑的是 L3 验证 unit（state 在 tmpfs），产品级持久账本仅在 QEMU 级验证、尚未部署到真机；txt 交互界面 + 联网配置在 QEMU 验证通过后已写盘到真机 p7 子目录，首版拍屏发现 fbcon 无 CJK 字形导致方块 + 日志刷屏，已改为全 ASCII UI + 日志分流并把修复版写回真机（BootNext=0002 一次性、独立读回 SHA/清单全绿），但**修复后的屏幕效果与 Wi-Fi 关联/DHCP 尚未现场确认**，不得写成 PASS；AX211 固件是闭源 blob，经用户明确授权作为硬件微码例外纳入（`AOS_D4_FIRMWARE_EXCEPTION.txt` 已标注），是对第 1 铁律"完全开源可控"的有限例外；G1–G8 完整字面 PASS 仍以 QEMU fullchain-coldboot stdout 为准。

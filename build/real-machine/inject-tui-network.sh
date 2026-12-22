@@ -102,6 +102,13 @@ Type=idle
 Environment=TERM=linux
 Environment=XDG_RUNTIME_DIR=/run/aos
 ExecStartPre=/usr/bin/mkdir -p /run/aos
+# 真机拍屏发现 i915 drm_WARN_ON / snd_hda deferred probe 等内核 printk
+# 在 TUI 清屏之后仍刷到 framebuffer console。降 console_loglevel 到 3(KERN_ERR)，
+# 只压 console 输出；dmesg 环形缓冲区不受影响，诊断仍可事后读取。
+# 查证（kernel.org printk-basics）：console_loglevel 没有独立 sysctl 文件，
+# 它是 /proc/sys/kernel/printk 四个值里的第一个，echo N 只改第一个值。
+# 用 || true 兜底：sysctl 不可写也不能拖垮 TUI（否则 unit 反复重启、prompt 出不来）。
+ExecStartPre=/bin/sh -c 'echo 3 > /proc/sys/kernel/printk || true'
 ExecStart=/usr/bin/aos-tui
 Restart=always
 RestartSec=1

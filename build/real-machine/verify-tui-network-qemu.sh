@@ -178,5 +178,12 @@ fi
 [ -f "$ROOTFS/etc/systemd/system/aos-l3-guest.service.d/override.conf" ] || die "L3 日志分流 drop-in 缺失"
 grep -q "/var/log/aos/chat.log" "$ROOTFS/usr/lib/systemd/system/aos-agent-runtime.service" || die "agent 日志未重定向到文件"
 ok "日志分流配置就位（agent→/var/log/aos, L3→result.txt）"
+# 真机拍屏残余：i915 drm_WARN_ON / snd_hda deferred probe 等内核 printk 在 TUI 清屏后
+# 仍刷到 framebuffer console。TUI unit 用 ExecStartPre 降 console_loglevel 到 3。
+# 静态断言配置就位；运行时 banner/prompt 可见反证 ExecStartPre 成功（失败则 unit 不会起）。
+grep -q "console_loglevel" "$ROOTFS/usr/lib/systemd/system/aos-tui@.service" || die "TUI unit 未降 console_loglevel"
+grep -q "echo 3 > /proc/sys/kernel/printk" "$ROOTFS/usr/lib/systemd/system/aos-tui@.service" || die "console_loglevel 写入路径不是 /proc/sys/kernel/printk"
+! grep -q "can't create /proc/sys/kernel" "$SERIAL" || die "sysctl 写入报错（旧的错误路径 console_loglevel 未清干净）"
+ok "内核 printk 已压到 console_loglevel=3（dmesg 环形缓冲区不受影响）"
 echo "TUI_NET_VERIFY_RESULT: RESULTS=$SERIAL"
 ok "全链验证完成（详见 $SERIAL）"

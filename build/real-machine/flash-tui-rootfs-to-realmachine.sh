@@ -3,8 +3,8 @@
 # /boot/aos-strict-rootfs（NVMe p7 子目录），让 aos-tui@tty1 在真机屏幕生效。
 #
 # 安全边界（与 fbcon 写盘同款）：
-#   - 旧 rootfs 备份为 /boot/aos-strict-rootfs.pre-tui-display（一键回退）
-#     保留 .pre-tui（最初的 L3 验证版）不动，回退链：.pre-tui → .pre-tui-display → 当前
+#   - 旧 rootfs 备份为 /boot/aos-strict-rootfs.pre-tui-loglevel（一键回退）
+#     保留 .pre-tui / .pre-tui-display 不动，回退链：.pre-tui → .pre-tui-display → .pre-tui-loglevel → 当前
 #   - 不动 ESP 内核/initrd/BLS/GRUB(0004)/Windows(0003)/BootOrder/分区表
 #   - BootNext=0002 一次性，失败自动回落旧栈
 #   - 门卫：AOS_REALMACHINE_FLASH_CONFIRM=YES
@@ -13,9 +13,9 @@ set -euo pipefail
 [ "${AOS_REALMACHINE_FLASH_CONFIRM:-}" = YES ] || { echo "REFUSE: need AOS_REALMACHINE_FLASH_CONFIRM=YES" >&2; exit 1; }
 
 IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
-TAR_SHA=4e204e1bfd9bc932314bec1198080dee5861d41b2ca57bd0a9ba1e46b25e301e
+TAR_SHA=310cceef86df4069e781783e770d90f665d75aa2d1b5dd570d6a918fd5a8e3a8
 ROOT=/boot/aos-strict-rootfs
-BACKUP=/boot/aos-strict-rootfs.pre-tui-display
+BACKUP=/boot/aos-strict-rootfs.pre-tui-loglevel
 STAGE=/boot/.aos-strict-rootfs.tui-new
 SUDO_PW="${AOS_SUDO_PW:?set AOS_SUDO_PW}"
 su_run(){ echo "$SUDO_PW" | sudo -S -p "" "$@"; }
@@ -46,6 +46,7 @@ su_run tar -xf "$IN" -C "$STAGE"
 [ -x "$STAGE/sbin/init" ] || die "新 rootfs 缺 sbin/init"
 [ -x "$STAGE/usr/bin/aos-tui" ] || die "新 rootfs 缺 aos-tui"
 [ -f "$STAGE/usr/lib/firmware/iwlwifi-so-a0-gf-a0-89.ucode" ] || die "新 rootfs 缺 AX211 固件"
+grep -q 'echo 3 > /proc/sys/kernel/printk' "$STAGE/usr/lib/systemd/system/aos-tui@.service" || die "新 rootfs 未压制内核 console 日志"
 # 清单 SHA 自校
 ( cd "$STAGE" && su_run sha256sum -c AOS_TUI_NETWORK_MANIFEST.txt ) || die "新 rootfs 清单 SHA 校验失败"
 ok "新 rootfs 解包 + 清单自校通过（含 aos-tui + 固件）"

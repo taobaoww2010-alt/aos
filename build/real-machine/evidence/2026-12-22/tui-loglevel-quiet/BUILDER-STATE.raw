@@ -1,0 +1,11 @@
+=== new tar ===
+310cceef86df4069e781783e770d90f665d75aa2d1b5dd570d6a918fd5a8e3a8  /tmp/aos-rootfs-tui.tar
+=== injected unit ===
+14:# 在 TUI 清屏之后仍刷到 framebuffer console。降 console_loglevel 到 3(KERN_ERR)，
+16:# 查证（kernel.org printk-basics）：console_loglevel 没有独立 sysctl 文件，
+19:ExecStartPre=/bin/sh -c 'echo 3 > /proc/sys/kernel/printk || true'
+=== flash script ===
+sha256sum: /home/ubuntu/aos-p8/build/real-machine/flash-tui-rootfs-to-realmachine.sh: No such file or directory
+=== serial no sysctl error ===
+grep: /home/ubuntu/aos-p8/build/real-machine/flash-tui-rootfs-to-realmachine.sh: No such file or directory
+0

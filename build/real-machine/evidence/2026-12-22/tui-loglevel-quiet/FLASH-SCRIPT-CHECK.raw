@@ -1,0 +1,7 @@
+=== flash script ===
+57dee8504e04b9dd0c7e3cd277de2d96a59af324ebb8dba3801c535090247434  /home/ubuntu/aos-p8/build/real-machine/flash-tui-rootfs-to-realmachine.sh
+16:TAR_SHA=310cceef86df4069e781783e770d90f665d75aa2d1b5dd570d6a918fd5a8e3a8
+18:BACKUP=/boot/aos-strict-rootfs.pre-tui-loglevel
+28:[ "$(su_run sha256sum "$IN" | cut -d' ' -f1)" = "$TAR_SHA" ] || die "rootfs tar SHA 不符"
+=== sha match ===
+TAR_SHA_MATCH_OK 310cceef86df4069e781783e770d90f665d75aa2d1b5dd570d6a918fd5a8e3a8
