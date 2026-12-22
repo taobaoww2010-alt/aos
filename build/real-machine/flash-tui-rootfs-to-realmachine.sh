@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# 真机写盘：把注入了 aos-tui + 联网配置 + AX211 固件的 rootfs 换到
+# /boot/aos-strict-rootfs（NVMe p7 子目录），让 aos-tui@tty1 在真机屏幕生效。
+#
+# 安全边界（与 fbcon 写盘同款）：
+#   - 旧 rootfs 备份为 /boot/aos-strict-rootfs.pre-tui（一键回退）
+#   - 不动 ESP 内核/initrd/BLS/GRUB(0004)/Windows(0003)/BootOrder/分区表
+#   - BootNext=0002 一次性，失败自动回落旧栈
+#   - 门卫：AOS_REALMACHINE_FLASH_CONFIRM=YES
+# 在真机上以 aos 用户执行（内部 sudo），全程不自动重启。
+set -euo pipefail
+[ "${AOS_REALMACHINE_FLASH_CONFIRM:-}" = YES ] || { echo "REFUSE: need AOS_REALMACHINE_FLASH_CONFIRM=YES" >&2; exit 1; }
+
+IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
+TAR_SHA=402574ac0c2f19f781f9cefe0f637af97dc67e672b13531457a8d3a6e0a17902
+ROOT=/boot/aos-strict-rootfs
+BACKUP=/boot/aos-strict-rootfs.pre-tui
+STAGE=/boot/.aos-strict-rootfs.tui-new
+SUDO_PW="${AOS_SUDO_PW:?set AOS_SUDO_PW}"
+su_run(){ echo "$SUDO_PW" | sudo -S -p "" "$@"; }
+
+die(){ echo "TUI_FLASH_FAIL: $*" >&2; exit 1; }
+ok(){ echo "TUI_FLASH_OK: $*"; }
+
+echo "[0/6] 前置校验"
+[ -f "$IN" ] || die "rootfs tar 未传到真机: $IN"
+[ "$(su_run sha256sum "$IN" | cut -d' ' -f1)" = "$TAR_SHA" ] || die "rootfs tar SHA 不符"
+[ -d "$ROOT" ] || die "当前 strict rootfs 不存在: $ROOT"
+[ -x "$ROOT/sbin/init" ] || die "当前 rootfs 缺 sbin/init（状态异常，停止）"
+# 确认当前引导栈是旧栈（不允许在严格链运行时写自己的 rootfs）
+CUR=$(su_run efibootmgr 2>/dev/null | grep -oP 'BootCurrent: \K[0-9A-F]+' || true)
+[ "$CUR" = "0004" ] || die "BootCurrent=$CUR 非旧栈 0004（可能在严格链运行时，停止）"
+ok "SHA 一致、当前旧栈 0004、rootfs 就位"
+
+echo "[1/6] 备份当前 rootfs → $BACKUP"
+su_run rm -rf "$BACKUP"
+su_run cp -a "$ROOT" "$BACKUP"
+[ -x "$BACKUP/sbin/init" ] || die "备份失败"
+ok "备份完成：$BACKUP"
+
+echo "[2/6] 解包新 rootfs 到 staging"
+su_run rm -rf "$STAGE"
+su_run mkdir -p "$STAGE"
+su_run tar -xf "$IN" -C "$STAGE"
+[ -x "$STAGE/sbin/init" ] || die "新 rootfs 缺 sbin/init"
+[ -x "$STAGE/usr/bin/aos-tui" ] || die "新 rootfs 缺 aos-tui"
+[ -f "$STAGE/usr/lib/firmware/iwlwifi-so-a0-gf-a0-89.ucode" ] || die "新 rootfs 缺 AX211 固件"
+# 清单 SHA 自校
+( cd "$STAGE" && su_run sha256sum -c AOS_TUI_NETWORK_MANIFEST.txt ) || die "新 rootfs 清单 SHA 校验失败"
+ok "新 rootfs 解包 + 清单自校通过（含 aos-tui + 固件）"
+
+echo "[3/6] 原子切换 rootfs"
+# 先把旧的挪走（保留 BACKUP），再把 staging 移到 ROOT
+su_run mv "$ROOT" "$ROOT.pre-swap-old"
+if su_run mv "$STAGE" "$ROOT"; then
+  su_run rm -rf "$ROOT.pre-swap-old"
+else
+  # 回滚
+  su_run mv "$ROOT.pre-swap-old" "$ROOT"
+  die "切换失败，已回滚"
+fi
+[ -x "$ROOT/usr/bin/aos-tui" ] || die "切换后 aos-tui 缺失"
+ok "rootfs 已切换为 TUI 版"
+
+echo "[4/6] 确认系统 unit 未受影响（ESP 内核/initrd/BLS 不动）"
+su_run sha256sum /boot/efi/EFI/aos-strict/bzImage.efi /boot/efi/EFI/aos-strict/initrd-v3.cpio 2>/dev/null || true
+echo "--- BLS ---"
+su_run cat /boot/efi/loader/entries/aos-strict.conf 2>/dev/null || true
+
+echo "[5/6] 设 BootNext=0002（一次性，不改 BootOrder/Windows）"
+su_run efibootmgr -n 0002 | tee /tmp/aos-tui-bootnext.txt
+grep -q 'BootNext: 0002' /tmp/aos-tui-bootnext.txt || die "BootNext 未设"
+ok "BootNext=0002"
+
+echo "[6/6] 最终状态"
+su_run efibootmgr | grep -E '^BootNext|^BootCurrent|^BootOrder|^Boot0002|^Boot0003|^Boot0004'
+echo "--- rootfs ---"
+su_run ls -ld "$ROOT" "$BACKUP"
+echo "--- TUI 件 ---"
+su_run ls -la "$ROOT/usr/bin/aos-tui" "$ROOT/usr/lib/systemd/system/aos-tui@.service"
+echo "TUI_FLASH_DONE"
+echo "回退：重启回旧栈后，sudo rm -rf $ROOT && sudo mv $BACKUP $ROOT && sudo efibootmgr -n 0004（或直接 BootNext 回落）"

@@ -1,0 +1,19 @@
+===POST-FLASH-STATE===
+2026年 12月 22日 星期二 04:18:56 UTC
+BootNext: 0002
+BootCurrent: 0004
+BootOrder: 0004,0001,0003,2001,2002,2003,0000
+Boot0002* AOS Strict 6.18.67	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\aos-strict\systemd-bootx64.efi
+Boot0003* Windows Boot Manager	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\Microsoft\Boot\bootmgfw.efi57494e444f5753000100000088000000780000004200430044004f0042004a004500430054003d007b00390064006500610038003600320063002d0035006300640064002d0034006500370030002d0061006300630031002d006600330032006200330034003400640034003700390035007d00000036000100000010000000040000007fff0400
+Boot0004* AOS	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\BOOT\BOOTX64.EFI
+---rootfs---
+drwxr-xr-x. 15 aos aos 4096 12月22日 12:18 /boot/aos-strict-rootfs
+drwxr-xr-x. 17 aos aos 4096 12月21日 16:07 /boot/aos-strict-rootfs.pre-tui
+---tui-binary---
+191a3e84afa35873a9274f95c210d1fd62dee392d748584231b862a7e22ec67e  /boot/aos-strict-rootfs/usr/bin/aos-tui
+---firmware---
+fb3025e8033cd3e5a2872f3edbd475dc7d8a046041def6aae01e8db8cc6f3795  /boot/aos-strict-rootfs/usr/lib/firmware/iwlwifi-so-a0-gf-a0-89.ucode
+---manifest-verify---
+14
+---esp---
+22a7f35e69ae5ff9df9c39778feed04839f8bce18a0ce0bb30ed43e544246c97  /boot/efi/EFI/aos-strict/bzImage.efi

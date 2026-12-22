@@ -8,8 +8,10 @@
 |---|---|---|
 | txt 交互界面（aos-tui） | ✅ 构建 + QEMU 全绿 | 静态 Rust 件，绑 tty1（真机）/ ttyS0（QEMU），读键盘 → IPC AgentPrompt → AgentReply 打印 |
 | 联网配置（wpa/networkd/regdb） | ✅ 注入 + QEMU 清单自校 | SSID 803 + wlan DHCP + regulatory.db(带签名)，Wi-Fi 软件栈本就是严格链 GCC 15.2.0 |
-| Wi-Fi 数据面（真机 AX211 关联+DHCP） | 🔴 未做：缺固件 blob（D4 决策门） | AX211 无开源固件，需 Intel 闭源 `iwlwifi-ty-a0-gf-a0-*.ucode`，与"完全开源可控"地基冲突 |
-| 真机写盘 + 重启 | 🔴 未做：高风险授权门 | 未碰真机任何分区 / NVRAM / rootfs |
+| 真机 rootfs 写盘（TUI 版） | ✅ 已落盘（引导待重启验证） | 用户授权"接受固件例外 + 现在写盘"；`/boot/aos-strict-rootfs/` 换成 TUI 版（含 aos-tui + 固件），旧版备份 `.pre-tui`；清单 14/14 自校；BootNext=0002，BootOrder/Windows/GRUB/分区表未动 |
+| AX211 固件（D4 例外） | ✅ 用户授权纳入 | 4 件明文 ucode/pnvm（SO/TY 89 + pnvm）从真机 linux-firmware 解压注入；内核未开 `CONFIG_FW_LOADER_COMPRESS`，故解压为明文；标注 `AOS_D4_FIRMWARE_EXCEPTION.txt` 诚实记录非自编译件 |
+| Wi-Fi 数据面（真机 AX211 关联+DHCP） | 🟡 待重启验证 | 固件+配置已就位，但真机严格链尚未重启；关联/DHCP 数据面需重启后现场确认 |
+| 真机屏幕 txt 界面（tty1） | 🟡 待重启验证 | BootNext=0002 已设，需用户重启后拍屏确认 `aos>` 交互界面 |
 
 ## 做了什么
 
@@ -52,7 +54,22 @@
   systemd 起来后 rootfs 内 `/usr/lib/firmware/regulatory.db` 已就位；真机关联时需复核该告警是否消失。
 - **模型后端是离线 mock**：`AOS_OPENCODE_URL=http://127.0.0.1:1`，AgentReply 是离线身份回执（atlas），
   非真实推理。这与 L3 门既有边界一致（无本地权重/推理引擎）。
-- **D4 固件决策未拍板**：AX211 无开源固件；把闭源 blob 纳入严格链交付物会违背项目第 1 铁律（完全开源可控），需用户明确取舍。
+- **D4 固件例外已授权**：用户明确选"接受固件例外"，把 Intel 闭源 ucode 作为硬件初始化微码例外纳入（像 Fedora 那样），已在 rootfs 放 `AOS_D4_FIRMWARE_EXCEPTION.txt` 诚实标注非严格链自编译件。这是对第 1 铁律的有限例外，需在项目文档长期记录。
+- **真机写盘已完成但未重启**：rootfs 已换、BootNext=0002 已设，但重启后 tty1 交互界面与 Wi-Fi 关联**尚未现场确认**，不得写成 PASS。
+
+## 真机写盘（2026-12-22，用户授权）
+
+`flash-tui-rootfs-to-realmachine.sh`（门卫 `AOS_REALMACHINE_FLASH_CONFIRM=YES`）在真机执行全绿：
+- 前置：tar SHA `402574ac…` 一致、BootCurrent=0004 旧栈、当前 rootfs 有 sbin/init。
+- 备份当前 rootfs → `/boot/aos-strict-rootfs.pre-tui`（一键回退）。
+- 解包 TUI rootfs 到 staging，清单 14/14 SHA 自校通过（含 aos-tui + 4 件固件）。
+- 原子切换：`/boot/aos-strict-rootfs/` → TUI 版；`aos-tui` SHA `191a3e84…`、固件 `fb3025e8…` 与构建机一致。
+- ESP 内核 `22a7f35e`（fbcon）、initrd-v3 `5223bef1`、BLS **未动**；BootNext=0002 一次性；
+  BootOrder=`0004,0001,0003,2001,2002,2003,0000`、Windows Boot0003、GRUB 0004、分区表**未动**。
+- 状态存证 `REALMACHINE-FLASH-STATE.txt`。**未自动重启**——重启时机与拍屏验证留给用户。
+
+回退：重启回旧栈后 `sudo rm -rf /boot/aos-strict-rootfs && sudo mv /boot/aos-strict-rootfs.pre-tui /boot/aos-strict-rootfs`；
+BootNext 一次性自动回落 0004。
 
 ## 复现
 
@@ -64,9 +81,16 @@ sudo -n cp -a /tmp/aos-realmachine-l3-rootfs /tmp/aos-realmachine-l3-rootfs-tui
 ROOTFS=/tmp/aos-realmachine-l3-rootfs-tui TUI=/tmp/aos-tui-build/aos-tui \
   REGDB=/tmp/aos-tui-regdb/regulatory.db bash build/real-machine/inject-tui-network.sh
 bash build/real-machine/verify-tui-network-qemu.sh
+
+# 真机写盘（高风险授权门，需现场确认，不自动重启）
+# 构建机打包：sudo -n tar -cf aos-rootfs-tui.tar -C /tmp/aos-realmachine-l3-rootfs-tui .
+# 传到真机 /var/home/aos/aos-incoming/strict-tui/，核对 SHA 后：
+AOS_REALMACHINE_FLASH_CONFIRM=YES bash build/real-machine/flash-tui-rootfs-to-realmachine.sh
 ```
 
 ## 关键 SHA
 - aos-tui（静态）：`191a3e84afa35873a9274f95c210d1fd62dee392d748584231b862a7e22ec67e`
 - regulatory.db：`7e236caecd939c8ec98be4870bf30422f28ffef2565a38aaaa2d9ddabd0c2641`
-- initrd-v2（bind-mount 修复）：`22784b9044dfaa1380465dc112be051db1c63faddbc8f7b5fc04b4cc64a40359`
+- AX211 固件（明文，D4 例外）：SO 89 `fb3025e8…` / TY 89 `ecea9a00…` / SO pnvm `1597d11a…` / TY pnvm `9ec7f361…`
+- rootfs tar（写盘件）：`402574ac0c2f19f781f9cefe0f637af97dc67e672b13531457a8d3a6e0a17902`
+- initrd-v2（QEMU bind-mount 修复）：`22784b9044dfaa1380465dc112be051db1c63faddbc8f7b5fc04b4cc64a40359`
