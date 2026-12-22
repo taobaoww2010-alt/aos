@@ -1,0 +1,42 @@
+TUI_NET_VERIFY_OK: initrd 是补丁版（22784b9044dfaa1380465dc112be051db1c63faddbc8f7b5fc04b4cc64a40359 前16位）
+[1/6] 注入清单自校
+usr/bin/aos-tui: OK
+usr/bin/aos-comp-headless: OK
+usr/bin/aos-agent-chat: OK
+usr/bin/aos-net-probe.sh: OK
+usr/lib/systemd/system/aos-agent-runtime.service: OK
+usr/lib/systemd/system/aos-tui@.service: OK
+usr/lib/systemd/system/wpa_supplicant@.service: OK
+usr/sbin/dropbear: OK
+usr/lib/systemd/system/dropbear.service: OK
+etc/systemd/system/getty@tty1.service.d/override.conf: OK
+etc/systemd/system/aos-l3-guest.service.d/override.conf: OK
+etc/wpa_supplicant/wpa_supplicant.conf: OK
+etc/systemd/network/25-wlan.network: OK
+etc/udev/rules.d/70-aos-wifi.rules: OK
+usr/lib/firmware/regulatory.db: OK
+usr/lib/firmware/regulatory.db.p7s: OK
+usr/lib/firmware/iwlwifi-so-a0-gf-a0-89.ucode: OK
+usr/lib/firmware/iwlwifi-ty-a0-gf-a0-89.ucode: OK
+usr/lib/firmware/iwlwifi-so-a0-gf-a0.pnvm: OK
+usr/lib/firmware/iwlwifi-ty-a0-gf-a0.pnvm: OK
+TUI_NET_VERIFY_OK: 注入清单 SHA 自校通过
+[2/6] 改 rootfs 副本：QEMU 用 ttyS0 跑 TUI（真机用 tty1）
+TUI_NET_VERIFY_OK: QEMU 用 aos-tui@ttyS0，真机保持 aos-tui@tty1（QEMU-only 加 SSH 监听检查）
+[3/6] 造 GPT NVMe 镜像：rootfs 放 p7 子目录（复刻真机）
+TUI_NET_VERIFY_OK: NVMe 镜像就绪
+[4/6] 造 ESP（sd-boot + bzImage.efi + initrd + BLS console=ttyS0）
+TUI_NET_VERIFY_OK: ESP 就绪
+[5/6] QEMU UEFI 冷启（后台 + 轮询日志，TUI 常驻不退出故不等待自然退出）
+PYDRIVER: kernel=True banner=True prompt=True
+PYDRIVER_OK: kernel + TUI banner/prompt seen in serial
+TUI_NET_VERIFY_OK: QEMU 冷启 + TUI banner/提示符已见
+[6/6] 断言串口日志
+TUI_NET_VERIFY_OK: TUI 交互界面在 framebuffer/串口路径可见（ASCII，无方块）
+TUI_NET_VERIFY_OK: agent 日志已分流，串口无刷屏
+TUI_NET_VERIFY_OK: 日志分流配置就位（agent→/var/log/aos, L3→result.txt）
+TUI_NET_VERIFY_OK: 内核 printk 已压到 console_loglevel=3（dmesg 环形缓冲区不受影响）
+TUI_NET_VERIFY_OK: Wi-Fi 自动拉起/匹配修复就位（wl* 匹配 + udev 拉起 wpa_supplicant@ + ip 探针）
+TUI_NET_VERIFY_OK: 严格链 dropbear SSH 就位（:22 监听已实证）
+TUI_NET_VERIFY_RESULT: RESULTS=/tmp/aos-tui-network-verify/serial.log
+TUI_NET_VERIFY_OK: 全链验证完成（详见 /tmp/aos-tui-network-verify/serial.log）

@@ -1,0 +1,7 @@
+drwx------. 2 root root 4096 12月22日 20:09 /boot/aos-strict-rootfs/etc/dropbear
+3bef75d15898f83f563d765d8be17761a62119c4b4c855adfee29b377cfc7f10  /boot/aos-strict-rootfs/usr/sbin/dropbear
+0
+BootNext: 0002
+BootCurrent: 0004
+22a7f35e69ae5ff9df9c39778feed04839f8bce18a0ce0bb30ed43e544246c97  /boot/efi/EFI/aos-strict/bzImage.efi
+5223bef130f603c74ba3e5c8ee04090f01c970933f37fb7053cf2e455a9780c7  /boot/efi/EFI/aos-strict/initrd-v3.cpio

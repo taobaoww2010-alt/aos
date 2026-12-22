@@ -350,6 +350,10 @@ echo "=== 5/5 注入 dropbear SSH 服务端（严格链自编）==="
 [ -x "$DROPBEAR_BIN" ] || die "缺 dropbear $DROPBEAR_BIN（先跑 build/network-strict/build-dropbear-strict.sh）"
 readelf -p .comment "$DROPBEAR_BIN" 2>/dev/null | grep -q "15.2.0" || die "dropbear 非严格链 GCC 15.2.0 产物"
 install -Dm755 "$DROPBEAR_BIN" "$ROOTFS/usr/sbin/dropbear"
+# -R 首次连接时延迟生成 ed25519/rsa 主机密钥到 /etc/dropbear/；
+# 缺此目录会导致 signkey_generate 失败 → 子进程在 KEXDH_REPLY 阶段 dropbear_exit，
+# 客户端只看到 "Connection closed"（--disable-syslog 下错误只写 stderr，串口不可见）。
+install -d -m700 "$ROOTFS/etc/dropbear"
 cat > "$ROOTFS/usr/lib/systemd/system/dropbear.service" <<'UNIT'
 [Unit]
 Description=Dropbear SSH server (strict chain)

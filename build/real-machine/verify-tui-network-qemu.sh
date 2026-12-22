@@ -221,6 +221,7 @@ grep -q "aos-net-probe.lock" "$ROOTFS/usr/bin/aos-net-probe.sh" || die "探针�
 ok "Wi-Fi 自动拉起/匹配修复就位（wl* 匹配 + udev 拉起 wpa_supplicant@ + ip 探针）"
 # 5) 严格链 SSH（dropbear）：二进制/unit/开机 enable/root 密码哈希
 [ -x "$ROOTFS/usr/sbin/dropbear" ] || die "缺 dropbear 二进制"
+[ -d "$ROOTFS/etc/dropbear" ] || die "缺 /etc/dropbear 目录（-R 生成主机密钥失败，握手即断）"
 grep -q "ExecStart=/usr/sbin/dropbear -F -R -p 22" "$ROOTFS/usr/lib/systemd/system/dropbear.service" || die "dropbear unit ExecStart 不符"
 ! grep -q "dropbear -F -E" "$ROOTFS/usr/lib/systemd/system/dropbear.service" || die "dropbear unit 仍带 -E（--disable-syslog 编译下 -E 不存在，会 Invalid option 退出）"
 [ -L "$ROOTFS/etc/systemd/system/multi-user.target.wants/dropbear.service" ] || die "dropbear 未 enable"

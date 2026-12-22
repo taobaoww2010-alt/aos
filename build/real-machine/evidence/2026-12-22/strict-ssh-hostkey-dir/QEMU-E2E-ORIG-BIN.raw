@@ -1,0 +1,14 @@
+=== 待测 dropbear ===
+3bef75d15898f83f563d765d8be17761a62119c4b4c855adfee29b377cfc7f10  /tmp/dropbear-build/dropbear
+sntrup761x25519-sha512 sntrup761x25519-sha512@openssh.com mlkem768x25519-sha256 ecdh-sha2-nistp384 ecdh-sha2-nistp521 curve25519-sha256 curve25519-sha256@libssh.org ecdh-sha2-nistp256 diffie-hellman-group14-sha256 
+=== [1/4] 注入待测 dropbear + QEMU-only 网络/认证/日志 ===
+DROPBEAR_E2E_OK: QEMU-only 注入完成
+=== [2/4] 造 GPT NVMe 镜像（p7 子目录，复刻真机）===
+=== [3/4] 造 ESP（sd-boot + bzImage.efi + initrd + BLS console=ttyS0）===
+DROPBEAR_E2E_OK: 磁盘与 ESP 就绪
+=== [4/4] QEMU 冷启 + 宿主机真实 SSH 登录轮询 ===
+PYDRIVER: kernel=True prompt=False listen=True ssh_login=True
+PYDRIVER_SSH_OUTPUT: 
+PYDRIVER_OK: real SSH handshake + auth + command execution succeeded
+DROPBEAR_E2E_OK: 端到端 SSH 登录成功
+DROPBEAR_E2E_RESULT: serial=/tmp/aos-dropbear-e2e/serial.log
