@@ -3,7 +3,8 @@
 # /boot/aos-strict-rootfs（NVMe p7 子目录），让 aos-tui@tty1 在真机屏幕生效。
 #
 # 安全边界（与 fbcon 写盘同款）：
-#   - 旧 rootfs 备份为 /boot/aos-strict-rootfs.pre-tui（一键回退）
+#   - 旧 rootfs 备份为 /boot/aos-strict-rootfs.pre-tui-display（一键回退）
+#     保留 .pre-tui（最初的 L3 验证版）不动，回退链：.pre-tui → .pre-tui-display → 当前
 #   - 不动 ESP 内核/initrd/BLS/GRUB(0004)/Windows(0003)/BootOrder/分区表
 #   - BootNext=0002 一次性，失败自动回落旧栈
 #   - 门卫：AOS_REALMACHINE_FLASH_CONFIRM=YES
@@ -14,7 +15,7 @@ set -euo pipefail
 IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
 TAR_SHA=4e204e1bfd9bc932314bec1198080dee5861d41b2ca57bd0a9ba1e46b25e301e
 ROOT=/boot/aos-strict-rootfs
-BACKUP=/boot/aos-strict-rootfs.pre-tui
+BACKUP=/boot/aos-strict-rootfs.pre-tui-display
 STAGE=/boot/.aos-strict-rootfs.tui-new
 SUDO_PW="${AOS_SUDO_PW:?set AOS_SUDO_PW}"
 su_run(){ echo "$SUDO_PW" | sudo -S -p "" "$@"; }
