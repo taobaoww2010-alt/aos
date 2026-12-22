@@ -15,10 +15,10 @@
 | 真机屏幕可见 | ✅ 重编 fbcon 内核（`22a7f35e`），屏幕不再停 HUAWEI logo；QEMU A/B 对照证明 efifb 绑定 | `build/real-machine/evidence/2026-12-21/fbcon-kernel/`、`fbcon-verify/` |
 | 真机 L3 跑通 | ✅ 四门 + 换模型身份强门在真机输出（`AOS_L3_BEGIN`、`AOS L3 model swap`、`AOS_L3_ALL`） | `build/real-machine/evidence/2026-12-21/fbcon-verify/` |
 | 账本跨真冷启持久 | ✅ 两轮 QEMU 真冷启，gen1/Tokyo Night 跨重启保持，镜像字节变化实证落盘 | `build/agent-core/evidence/2026-12-21/ledger-persist-coldboot/` |
-| txt 交互界面（aos-tui） | ✅ 静态 Rust 前端绑 tty1，读键盘 → IPC AgentPrompt → AgentReply；**真机拍屏确认 ASCII banner + `aos>` 提示符、无中文方块**；残余两行内核 printk 已构建机 + QEMU 修复（TUI 启动前降 console_loglevel=3）并**写回真机 + 独立读回**（待重启拍屏确认日志行消失） | `build/real-machine/evidence/2026-12-21/tui-network-qemu/`、`2026-12-22/tui-display-flash/`、`2026-12-22/tui-loglevel-quiet/`、`2026-12-22/tui-loglevel-flash/` |
+| txt 交互界面（aos-tui） | ✅ 静态 Rust 前端绑 tty1，读键盘 → IPC AgentPrompt → AgentReply；**真机拍屏确认 ASCII banner + `aos>` 提示符、无中文方块**；残余两行内核 printk 已构建机 + QEMU 修复（TUI 启动前降 console_loglevel=3）并**写回真机 + 独立读回**（待重启拍屏确认日志行消失） | `build/real-machine/evidence/2026-12-21/tui-network-qemu/`、`2026-12-22/tui-display-flash/`、`2026-12-22/tui-loglevel-quiet/`、`2026-12-22/tui-loglevel-flash/`、`2026-12-22/tui-wifi-flash/` |
 | 联网配置 + AX211 固件 | ✅ SSID 803 + wlan DHCP + regulatory.db(带签名) + 4 件固件(明文)注入 strict rootfs，清单 14/14 自校；D4 用户授权"接受固件例外" | `build/real-machine/evidence/2026-12-21/tui-network-qemu/` |
 
-**诚实边界**：真机严格链仍是"无显示依赖的 headless Agent"形态起步，屏幕可见靠新增 fbcon；真机严格链 rootfs 跑的是 L3 验证 unit（state 在 tmpfs），产品级持久账本仅在 QEMU 级验证、尚未部署到真机；txt 交互界面 + 联网配置在 QEMU 验证通过后已写盘到真机 p7 子目录，首版拍屏发现 fbcon 无 CJK 字形导致方块 + 日志刷屏，已改为全 ASCII UI + 日志分流并写回真机，第二轮拍屏确认 banner/提示符可见但残余两行内核 printk，已再修（console_loglevel=3）并第三次写盘（BootNext=0002 一次性、独立读回 SHA/清单全绿），**第三轮拍屏与 Wi-Fi 关联/DHCP 尚未现场确认**，不得写成 PASS；AX211 固件是闭源 blob，经用户明确授权作为硬件微码例外纳入（`AOS_D4_FIRMWARE_EXCEPTION.txt` 已标注），是对第 1 铁律"完全开源可控"的有限例外；G1–G8 完整字面 PASS 仍以 QEMU fullchain-coldboot stdout 为准。
+**诚实边界**：真机严格链仍是"无显示依赖的 headless Agent"形态起步，屏幕可见靠新增 fbcon；真机严格链 rootfs 跑的是 L3 验证 unit（state 在 tmpfs），产品级持久账本仅在 QEMU 级验证、尚未部署到真机；txt 交互界面 + 联网配置在 QEMU 验证通过后已写盘到真机 p7 子目录，首版拍屏发现 fbcon 无 CJK 字形导致方块 + 日志刷屏，已改为全 ASCII UI + 日志分流并写回真机，第二轮拍屏确认 banner/提示符可见但残余两行内核 printk，已再修（console_loglevel=3）并第三次写盘（BootNext=0002 一次性、独立读回 SHA/清单全绿），**第三轮拍屏与 Wi-Fi 关联/DHCP 尚未现场确认**；随后定位严格链 Wi-Fi 三个根因（`Name=wl*` 接口匹配、udev 自动拉起 + 显式 enable `wpa_supplicant@wlp0s20f3`、探针等 DHCP 后刷新 resolv.conf）并第四次写盘（tar `ee28ace…`，清单 18/18、独立读回全绿），**屏幕日志行消失与严格链 Wi-Fi 数据面仍待重启现场确认**，不得写成 PASS；AX211 固件是闭源 blob，经用户明确授权作为硬件微码例外纳入（`AOS_D4_FIRMWARE_EXCEPTION.txt` 已标注），是对第 1 铁律"完全开源可控"的有限例外；G1–G8 完整字面 PASS 仍以 QEMU fullchain-coldboot stdout 为准。
 
 ## 这是什么
 
@@ -32,7 +32,7 @@
 | 内核 | Linux 6.18.67 LTS 源码自编译 | ✅ 已编出 bzImage（12,157,952 B）+ 22 模块（含 i915.ko） |
 | C 运行时 | glibc pass1/pass2 自举（严格路线，不走 musl 捷径） | ✅ P2 已跑通：libc.so.6 + pass2 gcc/g++ 实链自建 glibc |
 | 系统服务 | meson / ninja → systemd 自编译 | ✅ P3 已跑通：systemd 255；networkd 需按本轮网络路线重开 |
-| 网络 | 内核网络栈 + iwlwifi + systemd-networkd + wpa_supplicant / wpa_cli | 🔄 QEMU 门已过（WPA2-PSK 关联 `COMPLETED`、SAE/DHCP 能力门）；真机旧栈 Wi-Fi 数据面已做实（DHCP `192.0.2.113/24`、ping 0% 丢包）。**严格链已注入 AX211 固件**（4 件明文 ucode/pnvm，D4 用户授权"接受固件例外"，标注于 `AOS_D4_FIRMWARE_EXCEPTION.txt`）+ Wi-Fi 配置并写盘到真机；严格链真机 Wi-Fi 关联/DHCP 数据面待重启现场确认 |
+| 网络 | 内核网络栈 + iwlwifi + systemd-networkd + wpa_supplicant / wpa_cli | 🔄 QEMU 门已过（WPA2-PSK 关联 `COMPLETED`、SAE/DHCP 能力门）；真机旧栈 Wi-Fi 数据面已做实（DHCP `192.0.2.113/24`、ping 0% 丢包）。**严格链已注入 AX211 固件**（4 件明文 ucode/pnvm，D4 用户授权"接受固件例外"，标注于 `AOS_D4_FIRMWARE_EXCEPTION.txt`）+ Wi-Fi 配置并写盘到真机；已定位并修复严格链 Wi-Fi 三个根因（`Name=wl*`、udev 自动拉起 wpa_supplicant、探针等 DHCP 后刷新 resolv.conf）并第四次写盘 + 独立读回（清单 18/18）；严格链真机 Wi-Fi 关联/DHCP 数据面待重启现场确认 |
 | 桌面合成器 | Rust + Smithay 自研 `aos-comp`，Wayland，顶栏 / HUD / 通知 / 星图 | ✅ 已实现，含无显示栈的 headless 后端；本轮先用文本界面，不把 GUI 当验收前置 |
 | Agent 运行时 | `aos-agentd` + 知识直达控制循环 + Will 意志账本 | ✅ 已实现，LLM 降为按需调用的逻辑单元；L3 四门 + 换模型身份强门真机跑通；账本跨 QEMU 真冷启持久门已过（gen1 跨重启保持） |
 | 安装器 / 回滚 | 自研安装器 + OS 侧 A/B 槽位 + generation 对齐回滚 | ✅ P4 槽位状态机与 headless 启动钩子已落地；旧 bootc 安装器仍是 legacy |

@@ -1,0 +1,206 @@
+# captured 2026-12-22T06:09:24Z from aos@192.0.2.113
+=== READBACK ===
+--- date/uptime ---
+2026-12-22T06:09:25Z
+ 14:09:25 up 41 min,  2 users,  load average: 0.45, 0.34, 0.29
+--- boot ---
+BootNext: 0002
+BootCurrent: 0004
+BootOrder: 0004,0001,0003,2001,2002,2003,0000
+--- esp hashes ---
+22a7f35e69ae5ff9df9c39778feed04839f8bce18a0ce0bb30ed43e544246c97  /boot/efi/EFI/aos-strict/bzImage.efi
+5223bef130f603c74ba3e5c8ee04090f01c970933f37fb7053cf2e455a9780c7  /boot/efi/EFI/aos-strict/initrd-v3.cpio
+75a4ddfad14b480a35fb19c1868802cb5c5684cfb53fca086b903c10fe3a2617  /boot/efi/EFI/aos-strict/systemd-bootx64.efi
+--- bls ---
+title AOS Strict (nvme0n1p7)
+version 1
+linux /EFI/aos-strict/bzImage.efi
+initrd /EFI/aos-strict/initrd-v3.cpio
+options rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs
+--- backups ---
+drwxr-xr-x. 15 aos aos 4096 12月22日 14:04 /boot/aos-strict-rootfs
+drwxr-xr-x. 16 aos aos 4096 12月21日 13:43 /boot/aos-strict-rootfs-pre-diag
+drwxr-xr-x. 17 aos aos 4096 12月21日 16:07 /boot/aos-strict-rootfs.pre-tui
+drwxr-xr-x. 15 aos aos 4096 12月22日 13:20 /boot/aos-strict-rootfs.pre-tui-wifi
+--- tui binary ---
+1abaa60a05618532deed51e02e347ba7ccd8a8a43cf115f625624f1a0f1dc527  /boot/aos-strict-rootfs/usr/bin/aos-tui
+--- tui unit ---
+[Unit]
+Description=AOS txt UI on %I (framebuffer console)
+After=aos-agent-runtime.service
+Requires=aos-agent-runtime.service
+Conflicts=serial-getty@.service
+Conflicts=aos-console.service
+
+[Service]
+Type=idle
+Environment=TERM=linux
+Environment=XDG_RUNTIME_DIR=/run/aos
+ExecStartPre=/usr/bin/mkdir -p /run/aos
+# 真机拍屏发现 i915 drm_WARN_ON / snd_hda deferred probe 等内核 printk
+# 在 TUI 清屏之后仍刷到 framebuffer console。降 console_loglevel 到 3(KERN_ERR)，
+# 只压 console 输出；dmesg 环形缓冲区不受影响，诊断仍可事后读取。
+# 查证（kernel.org printk-basics）：console_loglevel 没有独立 sysctl 文件，
+# 它是 /proc/sys/kernel/printk 四个值里的第一个，echo N 只改第一个值。
+# 用 || true 兜底：sysctl 不可写也不能拖垮 TUI（否则 unit 反复重启、prompt 出不来）。
+ExecStartPre=/bin/sh -c 'echo 3 > /proc/sys/kernel/printk || true'
+ExecStart=/usr/bin/aos-tui
+Restart=always
+RestartSec=1
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/%I
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=no
+UtmpIdentifier=tty%I
+
+[Install]
+WantedBy=multi-user.target
+--- 25-wlan.network ---
+[Match]
+Name=wl*
+
+[Network]
+DHCP=yes
+DNS=192.0.2.1
+
+[DHCP]
+RouteMetric=100
+--- 70-aos-wifi.rules ---
+# AOS: 无线接口出现时自动启动 wpa_supplicant@<ifname>.service
+SUBSYSTEM=="net", ACTION=="add", KERNEL=="wl*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="wpa_supplicant@%k.service"
+--- wpa_supplicant@.service ---
+[Unit]
+Description=WPA supplicant on %I
+After=network-pre.target
+Before=network.target
+
+[Service]
+Type=simple
+RuntimeDirectory=wpa_supplicant
+ExecStart=/usr/sbin/wpa_supplicant -i %I -c /etc/wpa_supplicant/wpa_supplicant.conf -D nl80211
+# 关联/DHCP 诊断探针：后台跑，日志落 /var/log/aos/net-probe.log（持久在 rootfs）
+# 用 ExecStartPost 而不是独立 service，避免多一行 systemd 状态刷屏
+ExecStartPost=/bin/sh -c '/usr/bin/aos-net-probe.sh >/dev/null 2>&1 &'
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+--- wpa_supplicant.conf ---
+ctrl_interface=/run/wpa_supplicant
+update_config=1
+country=CN
+
+network={
+    ssid="803"
+    psk="CHANGE-ME-WIFI-PSK"
+    key_mgmt=WPA-PSK
+}
+--- wpa enable symlink ---
+总计 8
+drwxrwxr-x. 2 aos aos 4096 12月22日 14:04 .
+drwxr-xr-x. 5 aos aos 4096 12月22日 12:32 ..
+lrwxrwxrwx. 1 aos aos   49 12月22日 14:04 aos-agent-runtime.service -> /usr/lib/systemd/system/aos-agent-runtime.service
+lrwxrwxrwx. 1 aos aos   23 12月21日 14:31 aos-bootmark.service -> ../aos-bootmark.service
+lrwxrwxrwx. 1 aos aos   43 12月15日 14:27 aos-console.service -> /usr/lib/systemd/system/aos-console.service
+lrwxrwxrwx. 1 aos aos   40 12月16日 15:28 aos-core.service -> /usr/lib/systemd/system/aos-core.service
+lrwxrwxrwx. 1 aos aos   23 12月21日 14:31 aos-l3-after.service -> ../aos-l3-after.service
+lrwxrwxrwx. 1 aos aos   44 12月19日 12:01 aos-l3-guest.service -> /usr/lib/systemd/system/aos-l3-guest.service
+lrwxrwxrwx. 1 aos aos   43 12月15日 15:02 aos-resolvconf.path -> /usr/lib/systemd/system/aos-resolvconf.path
+lrwxrwxrwx. 1 aos aos   46 12月15日 15:02 aos-resolvconf.service -> /usr/lib/systemd/system/aos-resolvconf.service
+lrwxrwxrwx. 1 aos aos   40 12月22日 14:04 aos-tui@tty1.service -> /usr/lib/systemd/system/aos-tui@.service
+lrwxrwxrwx. 1 aos aos   48 12月15日 15:02 systemd-networkd.service -> /usr/lib/systemd/system/systemd-networkd.service
+lrwxrwxrwx. 1 aos aos   47 12月15日 15:02 systemd-networkd.socket -> /usr/lib/systemd/system/systemd-networkd.socket
+lrwxrwxrwx. 1 aos aos   47 12月22日 14:04 wpa_supplicant@wlp0s20f3.service -> /usr/lib/systemd/system/wpa_supplicant@.service
+--- net-probe ---
+-rwxr-xr-x. 1 aos aos 1673 12月22日 14:04 /boot/aos-strict-rootfs/usr/bin/aos-net-probe.sh
+#!/bin/sh
+# AOS 严格链网络探针：诊断结果写 /var/log/aos/net-probe.log（rootfs 持久）
+LOG=/var/log/aos/net-probe.log
+mkdir -p /var/log/aos
+exec >>"$LOG" 2>&1
+echo "=== aos-net-probe start $(date -u '+%Y-%m-%dT%H:%M:%SZ') ==="
+
+IF=""
+i=0
+while [ $i -lt 30 ]; do
+  for d in /sys/class/net/wl*; do
+    [ -e "$d" ] && IF="${d##*/}" && break
+  done
+  [ -n "$IF" ] && break
+  sleep 1
+  i=$((i+1))
+done
+echo "iface=$IF"
+if [ -z "$IF" ]; then
+  echo "NO_WLAN_IFACE"
+  echo "--- dmesg iwlwifi ---"
+  dmesg | grep -iE "iwlwifi|iwlmvm|cfg80211|firmware" | tail -30
+  echo "=== aos-net-probe end ==="
+  exit 0
+fi
+
+i=0
+while [ $i -lt 60 ]; do
+  wpa_cli -i "$IF" status 2>/dev/null | grep -q "wpa_state=COMPLETED" && break
+  sleep 1
+  i=$((i+1))
+done
+echo "--- wpa_cli status ---"
+wpa_cli -i "$IF" status
+echo "--- wpa_cli scan_results (head) ---"
+wpa_cli -i "$IF" scan_results | head -10
+echo "--- ifconfig ---"
+ifconfig
+echo "--- route ---"
+route -n
+--- firmware ---
+-rw-r--r--. 1 aos aos 1737112 12月22日 14:04 /boot/aos-strict-rootfs/usr/lib/firmware/iwlwifi-so-a0-gf-a0-89.ucode
+-rw-r--r--. 1 aos aos    6348 12月22日 14:04 /boot/aos-strict-rootfs/usr/lib/firmware/regulatory.db
+-rw-r--r--. 1 aos aos    1117 12月22日 14:04 /boot/aos-strict-rootfs/usr/lib/firmware/regulatory.db.p7s
+--- manifest ---
+18 /boot/aos-strict-rootfs/AOS_TUI_NETWORK_PATHS.txt
+usr/bin/aos-tui
+usr/bin/aos-comp-headless
+usr/bin/aos-agent-chat
+usr/bin/aos-net-probe.sh
+usr/lib/systemd/system/aos-agent-runtime.service
+usr/lib/systemd/system/aos-tui@.service
+usr/lib/systemd/system/wpa_supplicant@.service
+etc/systemd/system/getty@tty1.service.d/override.conf
+etc/systemd/system/aos-l3-guest.service.d/override.conf
+etc/wpa_supplicant/wpa_supplicant.conf
+etc/systemd/network/25-wlan.network
+etc/udev/rules.d/70-aos-wifi.rules
+usr/lib/firmware/regulatory.db
+usr/lib/firmware/regulatory.db.p7s
+usr/lib/firmware/iwlwifi-so-a0-gf-a0-89.ucode
+usr/lib/firmware/iwlwifi-ty-a0-gf-a0-89.ucode
+usr/lib/firmware/iwlwifi-so-a0-gf-a0.pnvm
+usr/lib/firmware/iwlwifi-ty-a0-gf-a0.pnvm
+--- manifest sha check ---
+usr/bin/aos-tui: 成功
+usr/bin/aos-comp-headless: 成功
+usr/bin/aos-agent-chat: 成功
+usr/bin/aos-net-probe.sh: 成功
+usr/lib/systemd/system/aos-agent-runtime.service: 成功
+usr/lib/systemd/system/aos-tui@.service: 成功
+usr/lib/systemd/system/wpa_supplicant@.service: 成功
+etc/systemd/system/getty@tty1.service.d/override.conf: 成功
+etc/systemd/system/aos-l3-guest.service.d/override.conf: 成功
+etc/wpa_supplicant/wpa_supplicant.conf: 成功
+etc/systemd/network/25-wlan.network: 成功
+etc/udev/rules.d/70-aos-wifi.rules: 成功
+usr/lib/firmware/regulatory.db: 成功
+usr/lib/firmware/regulatory.db.p7s: 成功
+usr/lib/firmware/iwlwifi-so-a0-gf-a0-89.ucode: 成功
+usr/lib/firmware/iwlwifi-ty-a0-gf-a0-89.ucode: 成功
+usr/lib/firmware/iwlwifi-so-a0-gf-a0.pnvm: 成功
+usr/lib/firmware/iwlwifi-ty-a0-gf-a0.pnvm: 成功
+--- staging script sha ---
+2f8ce35f05e9266042d22bfcd86b8f32e201b819955794a4623e3d661fc3484d  /var/home/aos/aos-incoming/strict-tui/flash-tui-rootfs-to-realmachine.sh
+ee28ace667b8979df6536bd7b425f4d9076728e1a6bad555fce1492060df5999  /var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
+=== READBACK END ===

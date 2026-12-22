@@ -3,8 +3,9 @@
 # /boot/aos-strict-rootfs（NVMe p7 子目录），让 aos-tui@tty1 在真机屏幕生效。
 #
 # 安全边界（与 fbcon 写盘同款）：
-#   - 旧 rootfs 备份为 /boot/aos-strict-rootfs.pre-tui-loglevel（一键回退）
-#     保留 .pre-tui / .pre-tui-display 不动，回退链：.pre-tui → .pre-tui-display → .pre-tui-loglevel → 当前
+#   - 旧 rootfs 备份为 /boot/aos-strict-rootfs.pre-tui-wifi（一键回退）
+#     保留 .pre-tui / .pre-tui-display / .pre-tui-loglevel 不动，
+#     回退链：.pre-tui → .pre-tui-display → .pre-tui-loglevel → .pre-tui-wifi → 当前
 #   - 不动 ESP 内核/initrd/BLS/GRUB(0004)/Windows(0003)/BootOrder/分区表
 #   - BootNext=0002 一次性，失败自动回落旧栈
 #   - 门卫：AOS_REALMACHINE_FLASH_CONFIRM=YES
@@ -13,9 +14,9 @@ set -euo pipefail
 [ "${AOS_REALMACHINE_FLASH_CONFIRM:-}" = YES ] || { echo "REFUSE: need AOS_REALMACHINE_FLASH_CONFIRM=YES" >&2; exit 1; }
 
 IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
-TAR_SHA=310cceef86df4069e781783e770d90f665d75aa2d1b5dd570d6a918fd5a8e3a8
+TAR_SHA=ee28ace667b8979df6536bd7b425f4d9076728e1a6bad555fce1492060df5999
 ROOT=/boot/aos-strict-rootfs
-BACKUP=/boot/aos-strict-rootfs.pre-tui-loglevel
+BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new
 SUDO_PW="${AOS_SUDO_PW:?set AOS_SUDO_PW}"
 su_run(){ echo "$SUDO_PW" | sudo -S -p "" "$@"; }
@@ -28,6 +29,9 @@ echo "[0/6] 前置校验"
 [ "$(su_run sha256sum "$IN" | cut -d' ' -f1)" = "$TAR_SHA" ] || die "rootfs tar SHA 不符"
 [ -d "$ROOT" ] || die "当前 strict rootfs 不存在: $ROOT"
 [ -x "$ROOT/sbin/init" ] || die "当前 rootfs 缺 sbin/init（状态异常，停止）"
+# p7 只有 974M，多个备份并存时会被占满导致 tar 解包失败（2026-12-22 实测）
+AVAIL_KB=$(df -Pk /boot | awk 'NR==2{print $4}')
+[ "$AVAIL_KB" -ge 204800 ] || die "p7 /boot 可用空间不足 200M（当前 ${AVAIL_KB}KB），请先清理旧备份"
 # 确认当前引导栈是旧栈（不允许在严格链运行时写自己的 rootfs）
 CUR=$(su_run efibootmgr 2>/dev/null | grep -oP 'BootCurrent: \K[0-9A-F]+' || true)
 [ "$CUR" = "0004" ] || die "BootCurrent=$CUR 非旧栈 0004（可能在严格链运行时，停止）"
@@ -47,6 +51,14 @@ su_run tar -xf "$IN" -C "$STAGE"
 [ -x "$STAGE/usr/bin/aos-tui" ] || die "新 rootfs 缺 aos-tui"
 [ -f "$STAGE/usr/lib/firmware/iwlwifi-so-a0-gf-a0-89.ucode" ] || die "新 rootfs 缺 AX211 固件"
 grep -q 'echo 3 > /proc/sys/kernel/printk' "$STAGE/usr/lib/systemd/system/aos-tui@.service" || die "新 rootfs 未压制内核 console 日志"
+# Wi-Fi 修复门卫（接口名匹配 + udev 自动拉起 + 探针）
+grep -q '^Name=wl\*' "$STAGE/etc/systemd/network/25-wlan.network" || die "25-wlan.network 未匹配 wl*"
+grep -q 'DHCP=yes' "$STAGE/etc/systemd/network/25-wlan.network" || die "25-wlan.network 缺 DHCP=yes"
+grep -q 'SYSTEMD_WANTS.*wpa_supplicant@%k.service' "$STAGE/etc/udev/rules.d/70-aos-wifi.rules" || die "缺 Wi-Fi udev 自动拉起规则"
+[ -x "$STAGE/usr/bin/aos-net-probe.sh" ] || die "缺网络探针脚本"
+[ -L "$STAGE/etc/systemd/system/multi-user.target.wants/wpa_supplicant@wlp0s20f3.service" ] || die "wpa_supplicant@wlp0s20f3 未 enable"
+grep -q 'RuntimeDirectory=wpa_supplicant' "$STAGE/usr/lib/systemd/system/wpa_supplicant@.service" || die "wpa unit 缺 RuntimeDirectory"
+grep -q 'aos-net-probe.sh' "$STAGE/usr/lib/systemd/system/wpa_supplicant@.service" || die "wpa unit 缺探针钩子"
 # 清单 SHA 自校
 ( cd "$STAGE" && su_run sha256sum -c AOS_TUI_NETWORK_MANIFEST.txt ) || die "新 rootfs 清单 SHA 校验失败"
 ok "新 rootfs 解包 + 清单自校通过（含 aos-tui + 固件）"

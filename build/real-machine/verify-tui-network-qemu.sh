@@ -185,5 +185,20 @@ grep -q "console_loglevel" "$ROOTFS/usr/lib/systemd/system/aos-tui@.service" || 
 grep -q "echo 3 > /proc/sys/kernel/printk" "$ROOTFS/usr/lib/systemd/system/aos-tui@.service" || die "console_loglevel 写入路径不是 /proc/sys/kernel/printk"
 ! grep -q "can't create /proc/sys/kernel" "$SERIAL" || die "sysctl 写入报错（旧的错误路径 console_loglevel 未清干净）"
 ok "内核 printk 已压到 console_loglevel=3（dmesg 环形缓冲区不受影响）"
+# 真机 Wi-Fi 修复断言（2026-12-22 第三轮拍屏后）：
+# 1) 真机接口是 wlp0s20f3，networkd 必须匹配 wl*（原 wlan* 匹配不到）
+grep -q "^Name=wl\*" "$ROOTFS/etc/systemd/network/25-wlan.network" || die "25-wlan.network 未匹配 wl*（真机 wlp0s20f3 匹配不到）"
+grep -q "^DHCP=yes" "$ROOTFS/etc/systemd/network/25-wlan.network" || die "25-wlan.network 未开 DHCP"
+# 2) wpa_supplicant@ 必须自动拉起（udev 规则 + 显式 enable 兜底）
+[ -f "$ROOTFS/etc/udev/rules.d/70-aos-wifi.rules" ] || die "缺 udev 规则 70-aos-wifi.rules"
+grep -q 'SYSTEMD_WANTS.*wpa_supplicant@%k.service' "$ROOTFS/etc/udev/rules.d/70-aos-wifi.rules" || die "udev 规则未拉起 wpa_supplicant@%k"
+[ -L "$ROOTFS/etc/systemd/system/multi-user.target.wants/wpa_supplicant@wlp0s20f3.service" ] || die "缺 wpa_supplicant@wlp0s20f3 兜底 enable"
+# 3) wpa unit 有 ctrl_interface 目录 + 探针
+grep -q "^RuntimeDirectory=wpa_supplicant" "$ROOTFS/usr/lib/systemd/system/wpa_supplicant@.service" || die "wpa unit 缺 RuntimeDirectory"
+grep -q "aos-net-probe.sh" "$ROOTFS/usr/lib/systemd/system/wpa_supplicant@.service" || die "wpa unit 未挂网络探针"
+[ -x "$ROOTFS/usr/bin/aos-net-probe.sh" ] || die "缺探针脚本 aos-net-probe.sh"
+grep -q "aos-net-probe.sh" "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" || die "探针脚本未进清单"
+grep -q "70-aos-wifi.rules" "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" || die "udev 规则未进清单"
+ok "Wi-Fi 自动拉起/匹配修复就位（wl* 匹配 + udev 拉起 wpa_supplicant@ + 探针）"
 echo "TUI_NET_VERIFY_RESULT: RESULTS=$SERIAL"
 ok "全链验证完成（详见 $SERIAL）"

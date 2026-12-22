@@ -33,6 +33,7 @@ ok(){ echo "INJECT_OK: $*"; }
 # 幂等：重复执行先清掉上次注入的件
 for f in \
   usr/bin/aos-tui usr/bin/aos-comp-headless usr/bin/aos-agent-chat \
+  usr/bin/aos-net-probe.sh \
   usr/lib/systemd/system/aos-tui@.service \
   usr/lib/systemd/system/aos-agent-runtime.service \
   usr/lib/systemd/system/wpa_supplicant@.service \
@@ -40,6 +41,7 @@ for f in \
   etc/systemd/system/aos-l3-guest.service.d/override.conf \
   etc/wpa_supplicant/wpa_supplicant.conf \
   etc/systemd/network/25-wlan.network \
+  etc/udev/rules.d/70-aos-wifi.rules \
   usr/lib/firmware/regulatory.db \
   usr/lib/firmware/regulatory.db.p7s \
   usr/lib/firmware/iwlwifi-so-a0-gf-a0-89.ucode \
@@ -143,8 +145,10 @@ ExecStart=/bin/sh -c "/usr/bin/aos-l3-guest-run.sh >/run/aos-l3/result.txt 2>&1"
 UNIT
 ok "L3 guest console 输出已分流到文件（drop-in）"
 
-# enable：符号链接
-# wpa_supplicant 实例服务（网络接口由 %i 指定，如 wlan0）
+# wpa_supplicant 实例服务（网络接口由 %i 指定，如 wlp0s20f3）
+# 真机拍屏后查证：旧栈无线接口名为 wlp0s20f3（不是 wlan0），且原配置
+# 没有任何 udev 规则/systemd enable 去自动拉起 wpa_supplicant@<ifname>，
+# 导致严格链里 wpa_supplicant 从未启动、networkd 也匹配不到接口。
 cat > "$ROOTFS/usr/lib/systemd/system/wpa_supplicant@.service" <<'UNIT'
 [Unit]
 Description=WPA supplicant on %I
@@ -153,7 +157,11 @@ Before=network.target
 
 [Service]
 Type=simple
+RuntimeDirectory=wpa_supplicant
 ExecStart=/usr/sbin/wpa_supplicant -i %I -c /etc/wpa_supplicant/wpa_supplicant.conf -D nl80211
+# 关联/DHCP 诊断探针：后台跑，日志落 /var/log/aos/net-probe.log（持久在 rootfs）
+# 用 ExecStartPost 而不是独立 service，避免多一行 systemd 状态刷屏
+ExecStartPost=/bin/sh -c '/usr/bin/aos-net-probe.sh >/dev/null 2>&1 &'
 Restart=always
 RestartSec=2
 
@@ -161,13 +169,92 @@ RestartSec=2
 WantedBy=multi-user.target
 UNIT
 
+# 网络探针脚本：等无线接口出现 → 等 wpa 关联 → 等 DHCP → 记录状态并 ping
+cat > "$ROOTFS/usr/bin/aos-net-probe.sh" <<'PROBE'
+#!/bin/sh
+# AOS 严格链网络探针：诊断结果写 /var/log/aos/net-probe.log（rootfs 持久）
+LOG=/var/log/aos/net-probe.log
+mkdir -p /var/log/aos
+exec >>"$LOG" 2>&1
+echo "=== aos-net-probe start $(date -u '+%Y-%m-%dT%H:%M:%SZ') ==="
+
+IF=""
+i=0
+while [ $i -lt 30 ]; do
+  for d in /sys/class/net/wl*; do
+    [ -e "$d" ] && IF="${d##*/}" && break
+  done
+  [ -n "$IF" ] && break
+  sleep 1
+  i=$((i+1))
+done
+echo "iface=$IF"
+if [ -z "$IF" ]; then
+  echo "NO_WLAN_IFACE"
+  echo "--- dmesg iwlwifi ---"
+  dmesg | grep -iE "iwlwifi|iwlmvm|cfg80211|firmware" | tail -30
+  echo "=== aos-net-probe end ==="
+  exit 0
+fi
+
+i=0
+while [ $i -lt 60 ]; do
+  wpa_cli -i "$IF" status 2>/dev/null | grep -q "wpa_state=COMPLETED" && break
+  sleep 1
+  i=$((i+1))
+done
+echo "--- wpa_cli status ---"
+wpa_cli -i "$IF" status
+echo "--- wpa_cli scan_results (head) ---"
+wpa_cli -i "$IF" scan_results | head -10
+echo "--- ifconfig ---"
+ifconfig
+echo "--- route ---"
+route -n
+echo "--- dmesg iwlwifi ---"
+dmesg | grep -iE "iwlwifi|iwlmvm|cfg80211|regulatory|firmware" | tail -40
+
+i=0
+while [ $i -lt 30 ]; do
+  ifconfig "$IF" 2>/dev/null | grep -q "inet addr:" && break
+  sleep 1
+  i=$((i+1))
+done
+echo "--- final ifconfig $IF ---"
+ifconfig "$IF"
+# DHCP 租约可能晚于开机一次性 aos-resolvconf；拿到地址后主动刷新 resolv.conf
+/usr/bin/aos-resolvconf 2>/dev/null || true
+echo "--- resolv.conf ---"
+cat /etc/resolv.conf
+GW=$(route -n 2>/dev/null | awk '$1=="0.0.0.0" {print $2; exit}')
+echo "gateway=$GW"
+if [ -n "$GW" ]; then
+  echo "--- ping gateway $GW ---"
+  ping -c 2 -W 2 "$GW"
+  echo "--- ping 223.5.5.5 ---"
+  ping -c 2 -W 2 223.5.5.5
+fi
+echo "=== aos-net-probe end ==="
+PROBE
+chmod 0755 "$ROOTFS/usr/bin/aos-net-probe.sh"
+
+# udev 规则：无线接口一出现就自动拉起 wpa_supplicant@<ifname>.service
+mkdir -p "$ROOTFS/etc/udev/rules.d"
+cat > "$ROOTFS/etc/udev/rules.d/70-aos-wifi.rules" <<'RULE'
+# AOS: 无线接口出现时自动启动 wpa_supplicant@<ifname>.service
+SUBSYSTEM=="net", ACTION=="add", KERNEL=="wl*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="wpa_supplicant@%k.service"
+RULE
+
 mkdir -p "$ROOTFS/etc/systemd/system/multi-user.target.wants"
 ln -sf /usr/lib/systemd/system/aos-agent-runtime.service \
   "$ROOTFS/etc/systemd/system/multi-user.target.wants/aos-agent-runtime.service"
 ln -sf /usr/lib/systemd/system/aos-tui@.service \
   "$ROOTFS/etc/systemd/system/multi-user.target.wants/aos-tui@tty1.service"
-# wpa_supplicant 由 udev/networkd 在 wlan 出现时按需拉起；QEMU 验证用 hwsim 显式 enable
-ok "systemd unit 已注入并 enable（agent-runtime + tui@tty1 + wpa_supplicant@）"
+# 兜底：真机 AX211 接口名确定是 wlp0s20f3（与旧栈一致），显式 enable 一份；
+# 若接口名不同，udev 规则仍会按实际名字拉起。同一 unit 由 systemd 去重。
+ln -sf /usr/lib/systemd/system/wpa_supplicant@.service \
+  "$ROOTFS/etc/systemd/system/multi-user.target.wants/wpa_supplicant@wlp0s20f3.service"
+ok "systemd unit 已注入并 enable（agent-runtime + tui@tty1 + wpa_supplicant@wlp0s20f3）"
 
 echo "=== 3/4 注入 Wi-Fi 配置 ==="
 mkdir -p "$ROOTFS/etc/wpa_supplicant" "$ROOTFS/etc/systemd/network" "$ROOTFS/usr/lib/firmware"
@@ -183,9 +270,10 @@ network={
 }
 EOF
 chmod 600 "$ROOTFS/etc/wpa_supplicant/wpa_supplicant.conf"
+# 真机旧栈接口名是 wlp0s20f3；原来的 Name=wlan* 匹配不到 → 拿不到 DHCP
 cat > "$ROOTFS/etc/systemd/network/25-wlan.network" <<'EOF'
 [Match]
-Name=wlan*
+Name=wl*
 
 [Network]
 DHCP=yes
@@ -238,6 +326,7 @@ echo "=== 5/4 生成注入清单（相对路径，rootfs 内任意位置可校�
   echo "usr/bin/aos-tui"
   echo "usr/bin/aos-comp-headless"
   echo "usr/bin/aos-agent-chat"
+  echo "usr/bin/aos-net-probe.sh"
   echo "usr/lib/systemd/system/aos-agent-runtime.service"
   echo "usr/lib/systemd/system/aos-tui@.service"
   echo "usr/lib/systemd/system/wpa_supplicant@.service"
@@ -245,6 +334,7 @@ echo "=== 5/4 生成注入清单（相对路径，rootfs 内任意位置可校�
   echo "etc/systemd/system/aos-l3-guest.service.d/override.conf"
   echo "etc/wpa_supplicant/wpa_supplicant.conf"
   echo "etc/systemd/network/25-wlan.network"
+  echo "etc/udev/rules.d/70-aos-wifi.rules"
   echo "usr/lib/firmware/regulatory.db"
   echo "usr/lib/firmware/regulatory.db.p7s"
   [ -n "$FW_MANIFEST" ] && printf '%s\n' "$FW_MANIFEST"
