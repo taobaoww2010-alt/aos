@@ -166,7 +166,17 @@ grep -q "nvme0n1p$PARTNUM" "$SERIAL" || die "cmdline 未走 nvme p$PARTNUM"
 grep -q "aosroot=$SUBDIR" "$SERIAL" || die "cmdline 无 aosroot"
 grep -q "EXT4-fs (nvme0n1p$PARTNUM): mounted filesystem" "$SERIAL" || die "rootfs 未挂载"
 ! grep -q "switch_root: error" "$SERIAL" || die "switch_root 失败"
-# systemd 起来且 TUI unit 被拉起
-grep -q "AOS  ·  开机即 Agent\|aos>" "$SERIAL" && ok "TUI 交互界面在 framebuffer/串口路径可见"
+# systemd 起来且 TUI unit 被拉起（ASCII banner + 提示符）
+grep -q "AOS  ::  Boot-to-Agent\|aos>" "$SERIAL" && ok "TUI 交互界面在 framebuffer/串口路径可见（ASCII，无方块）"
+# 日志分流断言：运行期 agent 日志不应再打到串口（改到 /var/log/aos/*.log）
+if grep -q "SSE 重连退避\|OpenCode 引擎未运行" "$SERIAL"; then
+  echo "TUI_NET_VERIFY_WARN: 串口仍有 agent WARN 日志（应已分流到文件）"
+else
+  ok "agent 日志已分流，串口无刷屏"
+fi
+# 确认日志分流 unit/文件就位
+[ -f "$ROOTFS/etc/systemd/system/aos-l3-guest.service.d/override.conf" ] || die "L3 日志分流 drop-in 缺失"
+grep -q "/var/log/aos/chat.log" "$ROOTFS/usr/lib/systemd/system/aos-agent-runtime.service" || die "agent 日志未重定向到文件"
+ok "日志分流配置就位（agent→/var/log/aos, L3→result.txt）"
 echo "TUI_NET_VERIFY_RESULT: RESULTS=$SERIAL"
 ok "全链验证完成（详见 $SERIAL）"

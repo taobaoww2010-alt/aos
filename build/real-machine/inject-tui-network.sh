@@ -37,6 +37,7 @@ for f in \
   usr/lib/systemd/system/aos-agent-runtime.service \
   usr/lib/systemd/system/wpa_supplicant@.service \
   etc/systemd/system/getty@tty1.service.d/override.conf \
+  etc/systemd/system/aos-l3-guest.service.d/override.conf \
   etc/wpa_supplicant/wpa_supplicant.conf \
   etc/systemd/network/25-wlan.network \
   usr/lib/firmware/regulatory.db \
@@ -75,9 +76,11 @@ Environment=XDG_STATE_HOME=/var/lib/aos/agent
 Environment=XDG_CONFIG_HOME=/etc/aos
 Environment=AOS_WILL_DIR=/var/lib/aos/will
 Environment=AOS_OPENCODE_URL=http://127.0.0.1:1
-ExecStartPre=/usr/bin/mkdir -p /run/aos /var/lib/aos/agent /var/lib/aos/will
-# 先起 headless 网关，再起 chat；用 sh -c 让两者同生命周期
-ExecStart=/bin/sh -c '/usr/bin/aos-comp-headless --backend headless >/dev/console 2>&1 & CPID=$!; /usr/bin/aos-agent-chat >/dev/console 2>&1 & APID=$!; wait $CPID $APID'
+# 日志写文件，不占 framebuffer console（真机屏幕要与 TUI 交互，不能被日志刷屏）
+Environment=RUST_LOG=warn
+ExecStartPre=/usr/bin/mkdir -p /run/aos /var/lib/aos/agent /var/lib/aos/will /var/log/aos
+# 先起 headless 网关，再起 chat；输出重定向到日志文件而非 /dev/console
+ExecStart=/bin/sh -c '/usr/bin/aos-comp-headless --backend headless >>/var/log/aos/comp.log 2>&1 & CPID=$!; /usr/bin/aos-agent-chat >>/var/log/aos/chat.log 2>&1 & APID=$!; wait $CPID $APID'
 Restart=always
 RestartSec=2
 
@@ -121,6 +124,17 @@ cat > "$ROOTFS/etc/systemd/system/getty@tty1.service.d/override.conf" <<'UNIT'
 # 让 getty@tty1 与 aos-tui@tty1 互斥；实际交互界面由 aos-tui 提供
 Conflicts=aos-tui@tty1.service
 UNIT
+
+# L3 验证 unit 默认把结果 tee 到 /dev/console，会刷屏（L3 跑得比 TUI 慢，
+# 30s+ 的输出与交互界面混在一起）。用 drop-in 去掉 console，只写文件。
+mkdir -p "$ROOTFS/etc/systemd/system/aos-l3-guest.service.d"
+cat > "$ROOTFS/etc/systemd/system/aos-l3-guest.service.d/override.conf" <<'UNIT'
+[Service]
+# 覆盖原 ExecStart（ExecStart= 先清空，再写新值）；L3 结果只落文件，不占屏幕
+ExecStart=
+ExecStart=/bin/sh -c "/usr/bin/aos-l3-guest-run.sh >/run/aos-l3/result.txt 2>&1"
+UNIT
+ok "L3 guest console 输出已分流到文件（drop-in）"
 
 # enable：符号链接
 # wpa_supplicant 实例服务（网络接口由 %i 指定，如 wlan0）
@@ -220,6 +234,8 @@ echo "=== 5/4 生成注入清单（相对路径，rootfs 内任意位置可校�
   echo "usr/lib/systemd/system/aos-agent-runtime.service"
   echo "usr/lib/systemd/system/aos-tui@.service"
   echo "usr/lib/systemd/system/wpa_supplicant@.service"
+  echo "etc/systemd/system/getty@tty1.service.d/override.conf"
+  echo "etc/systemd/system/aos-l3-guest.service.d/override.conf"
   echo "etc/wpa_supplicant/wpa_supplicant.conf"
   echo "etc/systemd/network/25-wlan.network"
   echo "usr/lib/firmware/regulatory.db"

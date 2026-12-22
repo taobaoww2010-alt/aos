@@ -2,7 +2,21 @@
 
 ## 结论（先读）
 
-用户诉求"真机联网 + txt 界面"，选择的方向是"严格链补联网和 TUI"。本轮在**构建机 + QEMU 零真机风险**完成两件事；真机写盘与闭源固件属授权门，未做。
+用户诉求"真机联网 + txt 界面"，选择的方向是"严格链补联网和 TUI"。构建机 + QEMU 完成联网配置 + TUI，D4 固件授权后写盘到真机。用户重启拍屏确认 TUI 起来了，但发现两处显示瑕疵（中文方块 + 日志刷屏）——本轮修复并在 QEMU 验证通过，待再次写盘。
+
+## 显示修复（2026-12-22，基于真机拍屏反馈）
+
+真机照片确认 TUI 启动成功（banner + `aos>` 提示符 + L3 跑完，无 panic），但：
+- **中文/边框字符变方块**：查证确认 fbcon 用固定 PSF 点阵字体（PSF2 最多 256 字形），无 CJK 字形，UTF-8 解码正确但字形缺失 → 显示方块。**fbcon 无法显示中文是硬限制**。
+- **日志刷屏**：L3 guest 的 `tee /dev/console` + agent-chat 的 `RUST_LOG` 日志刷到 console，与 TUI 抢同一个 tty（L3 跑 30s+ 比 TUI 慢），把交互界面淹没。
+
+修复（QEMU 全绿验证）：
+1. `aos-tui` UI 文案全 ASCII（banner/help/状态/提示符），启动发 ANSI `\x1b[2J\x1b[H` 清屏冲掉开机日志；新增 `ascii_reply()` 把 Agent 回执里的常见中文短语转写为 ASCII、其余非 ASCII 折叠为 `.`（仅显示层，账本/知识层数据不变）。
+2. `aos-agent-runtime.service`：comp-headless/chat 输出从 `/dev/console` 改到 `/var/log/aos/{comp,chat}.log`，加 `RUST_LOG=warn`。
+3. L3 guest 用 drop-in（`aos-l3-guest.service.d/override.conf`）把 `tee /dev/console` 改为只写 `/run/aos-l3/result.txt`。
+4. 新 TUI SHA `1abaa60a…`（旧 `191a3e84…`）；QEMU 串口验证 ASCII banner + 提示符可见、agent WARN 刷屏 0 条、L3 输出不刷屏、日志分流配置就位。
+
+**待办**：真机当前跑严格链（SSH 不通，符合 rootfs 无 sshd 的边界），需用户重启回旧栈后重新写盘此修复版。
 
 | 项 | 状态 | 一句话 |
 |---|---|---|
@@ -89,7 +103,8 @@ AOS_REALMACHINE_FLASH_CONFIRM=YES bash build/real-machine/flash-tui-rootfs-to-re
 ```
 
 ## 关键 SHA
-- aos-tui（静态）：`191a3e84afa35873a9274f95c210d1fd62dee392d748584231b862a7e22ec67e`
+- aos-tui（静态，显示修复版 ASCII）：`1abaa60a05618532deed51e02e347ba7ccd8a8a43cf115f625624f1a0f1dc527`（旧版 `191a3e84…`）
+- 真机当前已写盘的 aos-tui：`191a3e84…`（待重启回旧栈后替换为上面显示修复版）
 - regulatory.db：`7e236caecd939c8ec98be4870bf30422f28ffef2565a38aaaa2d9ddabd0c2641`
 - AX211 固件（明文，D4 例外）：SO 89 `fb3025e8…` / TY 89 `ecea9a00…` / SO pnvm `1597d11a…` / TY pnvm `9ec7f361…`
 - rootfs tar（写盘件）：`402574ac0c2f19f781f9cefe0f637af97dc67e672b13531457a8d3a6e0a17902`

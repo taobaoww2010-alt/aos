@@ -97,10 +97,10 @@ kill "$APID" "$CPID" 2>/dev/null || true
 wait "$APID" "$CPID" 2>/dev/null || true
 
 echo "--- tui.log ---"; cat "$RDIR/tui.log"
-grep -q "AOS  ·  开机即 Agent" "$RDIR/tui.log" || die "TUI banner 未显示"
+grep -q "AOS  ::  Boot-to-Agent" "$RDIR/tui.log" || die "TUI banner 未显示"
 grep -q "aos>" "$RDIR/tui.log" || die "TUI 提示符未显示"
-# 离线回执应含 AOS 身份（atlas / AOS 系统 agent）
-grep -qiE "atlas|AOS 系统|AOS system" "$RDIR/tui.log" || die "TUI 未收到离线 AgentReply"
+# 离线回执应含身份 ASCII 标记（atlas）；中文回执在 fbcon 显示成方块是已知字体限制
+grep -qiE "atlas" "$RDIR/tui.log" || die "TUI 未收到离线 AgentReply"
 ok "本地 IPC 快验通过（banner + 提示符 + 离线回执 + :model）"
 
 # 7. 证据清单

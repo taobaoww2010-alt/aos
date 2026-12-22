@@ -21,18 +21,22 @@ use std::time::{Duration, Instant};
 
 use aos_ipc::{default_socket_path, Event, IpcClient, Request};
 
+// 纯 ASCII UI：真机 framebuffer console 用固定 PSF 点阵字体（PSF2 最多 256
+// 字形），无 CJK 字形，任何非 ASCII 字符都会显示成方块。UI 文案一律 ASCII。
+// Agent 回执是数据层，保留原文（真实后端可能返回任意语言），显示层限制见 README。
 const BANNER: &str = "\
-╔════════════════════════════════════════════════════════╗
-║  AOS  ·  开机即 Agent                                 ║
-║  知识属于 OS，模型可换，状态不换                       ║
-╚════════════════════════════════════════════════════════╝";
++------------------------------------------------------------+
+|  AOS  ::  Boot-to-Agent                                    |
+|  Knowledge belongs to the OS.  Model swaps, state persists.|
++------------------------------------------------------------+";
 
 const HELP: &str = "\
-命令：
-  :help    显示本帮助
-  :model   显示当前模型身份
-  :quit    退出（systemd 会自动重新拉起）
-其他任意文字都会作为提示词发给 Agent。";
+Commands:
+  :help    show this help
+  :model   show current model identity
+  :quit    exit (systemd will restart me)
+Any other text is sent to the Agent as a prompt.";
+
 
 /// 当前模型身份快照（agent-chat 经 `AgentModel` 事件上报）。
 #[derive(Debug, Clone)]
@@ -81,16 +85,18 @@ fn ask(client: &mut IpcClient, prompt: &str, seconds: u64) -> Result<String, Str
         .send(&Request::AgentPrompt {
             text: prompt.to_string(),
         })
-        .map_err(|e| format!("发送 AgentPrompt 失败: {e}"))?;
+        .map_err(|e| format!("send AgentPrompt failed: {e}"))?;
     let deadline = Instant::now() + Duration::from_secs(seconds);
     while Instant::now() < deadline {
         for event in client.poll() {
             match event {
-                Event::AgentReply { text } if !text.trim().is_empty() => return Ok(text),
+                Event::AgentReply { text } if !text.trim().is_empty() => {
+                    return Ok(ascii_reply(&text));
+                }
                 // Agent 状态变化也顺手显示，让用户看到"思考中/忙碌"等反馈
                 Event::AgentStatus { state, detail } => {
                     if !detail.is_empty() {
-                        println!("  · [{state}] {detail}");
+                        println!("  [{}] {}", ascii_reply(&state), ascii_reply(&detail));
                         let _ = io::stdout().flush();
                     }
                 }
@@ -99,7 +105,40 @@ fn ask(client: &mut IpcClient, prompt: &str, seconds: u64) -> Result<String, Str
         }
         thread::sleep(Duration::from_millis(50));
     }
-    Err("等待 AgentReply 超时（agent-chat 是否在跑？）".to_string())
+    Err("waiting for AgentReply timed out (is agent-chat running?)".to_string())
+}
+
+/// fbcon 无 CJK 字形：把 Agent 回执转成 ASCII 显示。
+/// 只做显示层转写，不改数据（账本/知识层仍存原文）。
+/// 已知离线回执短语按语义映射；其余非 ASCII 字符（含 CJK 汉字）折叠为 `.`，
+/// 连续多个折叠为一个，避免满屏方块。
+fn ascii_reply(text: &str) -> String {
+    // agent-chat 离线回执的固定文案（离线 mock 后端下会原样出现）
+    const RULES: &[(&str, &str)] = &[
+        ("我是「", "I am "),
+        ("」（", " ("),
+        ("），引擎未运行，请检查 aos-opencode 服务。", "): engine not running, check aos-opencode service."),
+        ("（离线状态下无法推理新问题；配置与知识仍可查询。）", "(offline: no inference; config and knowledge still queryable.)"),
+        ("引擎未运行", "engine not running"),
+        ("离线", "offline"),
+    ];
+    let mut out = text.to_string();
+    for (from, to) in RULES {
+        out = out.replace(from, to);
+    }
+    // 兜底：把任何剩余非 ASCII 字符折叠为单个 '.'（CJK 每字一个点，读起来是占位符而非方块）
+    let mut folded = String::with_capacity(out.len());
+    let mut last_was_dot = false;
+    for ch in out.chars() {
+        if ch.is_ascii() {
+            folded.push(ch);
+            last_was_dot = false;
+        } else if !last_was_dot {
+            folded.push('.');
+            last_was_dot = true;
+        }
+    }
+    folded
 }
 
 fn socket_path() -> PathBuf {
@@ -107,6 +146,11 @@ fn socket_path() -> PathBuf {
 }
 
 fn main() {
+    // 清屏 + 光标归位：把开机阶段的 systemd/内核日志从 framebuffer 冲掉，
+    // 让交互界面独占屏幕（ANSI ESC 序列，fbcon 支持）。
+    print!("\x1b[2J\x1b[H");
+    let _ = io::stdout().flush();
+
     println!("{BANNER}");
     println!();
 
@@ -125,8 +169,8 @@ fn main() {
     let mut client = match client {
         Some(c) => c,
         None => {
-            eprintln!("AOS-TUI_FAIL 连接 IPC {} 超时（30s）", socket.display());
-            eprintln!("请确认 aos-comp-headless 已启动（aos-agent-runtime.service）。");
+            eprintln!("AOS-TUI_FAIL connect IPC {} timeout (30s)", socket.display());
+            eprintln!("Check aos-comp-headless is up (aos-agent-runtime.service).");
             std::process::exit(1);
         }
     };
@@ -134,17 +178,17 @@ fn main() {
     if let Err(e) = client.send(&Request::Subscribe {
         name: "aos-tui".to_string(),
     }) {
-        eprintln!("AOS-TUI_FAIL 订阅失败: {e}");
+        eprintln!("AOS-TUI_FAIL subscribe failed: {e}");
         std::process::exit(1);
     }
     thread::sleep(Duration::from_millis(200));
     let _ = client.poll(); // 清空订阅前的残留事件
 
     match query_model(&mut client, 3) {
-        Some(id) => println!("模型身份：{}", id.label()),
-        None => println!("模型身份：未上报（离线或 chat 未就绪，不影响知识/身份）"),
+        Some(id) => println!("Model: {}", id.label()),
+        None => println!("Model: not reported (offline/chat not ready; knowledge+identity intact)"),
     }
-    println!("输入 :help 查看命令。");
+    println!("Type :help for commands.");
     println!();
 
     let stdin = io::stdin();
@@ -156,7 +200,7 @@ fn main() {
         let line = match lines.next() {
             Some(Ok(s)) => s,
             Some(Err(e)) => {
-                eprintln!("读取输入失败: {e}");
+                eprintln!("read input failed: {e}");
                 break;
             }
             None => break, // EOF（非交互管道场景正常退出）
@@ -167,7 +211,7 @@ fn main() {
         }
         match text {
             ":quit" | ":q" | "exit" => {
-                println!("再见。");
+                println!("Bye.");
                 break;
             }
             ":help" | ":h" => {
@@ -175,8 +219,8 @@ fn main() {
             }
             ":model" => {
                 match query_model(&mut client, 3) {
-                    Some(id) => println!("当前模型身份：{}", id.label()),
-                    None => println!("模型身份未就绪。"),
+                    Some(id) => println!("Model: {}", id.label()),
+                    None => println!("Model: not ready."),
                 }
             }
             _ => match ask(&mut client, text, 30) {
