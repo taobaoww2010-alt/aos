@@ -170,11 +170,17 @@ WantedBy=multi-user.target
 UNIT
 
 # 网络探针脚本：等无线接口出现 → 等 wpa 关联 → 等 DHCP → 记录状态并 ping
+# 注意：严格链 rootfs 的 BusyBox 未编入 ifconfig/route（真机实测 not found），
+# 统一用 /usr/bin/ip（busybox applet）+ getent。
 cat > "$ROOTFS/usr/bin/aos-net-probe.sh" <<'PROBE'
 #!/bin/sh
 # AOS 严格链网络探针：诊断结果写 /var/log/aos/net-probe.log（rootfs 持久）
 LOG=/var/log/aos/net-probe.log
 mkdir -p /var/log/aos
+# wpa unit Restart=always 会重跑 ExecStartPost；mkdir 原子锁防止并发重复写日志
+LOCK=/run/aos-net-probe.lock
+mkdir "$LOCK" 2>/dev/null || exit 0
+trap 'rmdir "$LOCK" 2>/dev/null' EXIT
 exec >>"$LOG" 2>&1
 echo "=== aos-net-probe start $(date -u '+%Y-%m-%dT%H:%M:%SZ') ==="
 
@@ -207,32 +213,45 @@ echo "--- wpa_cli status ---"
 wpa_cli -i "$IF" status
 echo "--- wpa_cli scan_results (head) ---"
 wpa_cli -i "$IF" scan_results | head -10
-echo "--- ifconfig ---"
-ifconfig
-echo "--- route ---"
-route -n
+echo "--- ip addr ---"
+ip -4 addr show
+echo "--- ip route ---"
+ip route show
 echo "--- dmesg iwlwifi ---"
 dmesg | grep -iE "iwlwifi|iwlmvm|cfg80211|regulatory|firmware" | tail -40
 
 i=0
 while [ $i -lt 30 ]; do
-  ifconfig "$IF" 2>/dev/null | grep -q "inet addr:" && break
+  ip -4 addr show dev "$IF" 2>/dev/null | grep -q "inet " && break
   sleep 1
   i=$((i+1))
 done
-echo "--- final ifconfig $IF ---"
-ifconfig "$IF"
+echo "--- final ip addr $IF ---"
+ip -4 addr show dev "$IF"
 # DHCP 租约可能晚于开机一次性 aos-resolvconf；拿到地址后主动刷新 resolv.conf
 /usr/bin/aos-resolvconf 2>/dev/null || true
 echo "--- resolv.conf ---"
 cat /etc/resolv.conf
-GW=$(route -n 2>/dev/null | awk '$1=="0.0.0.0" {print $2; exit}')
+GW=$(ip route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="via"){print $(i+1); exit}}')
 echo "gateway=$GW"
+OK=1
 if [ -n "$GW" ]; then
   echo "--- ping gateway $GW ---"
-  ping -c 2 -W 2 "$GW"
-  echo "--- ping 223.5.5.5 ---"
-  ping -c 2 -W 2 223.5.5.5
+  ping -c 2 -W 2 "$GW"; [ $? -eq 0 ] || OK=0
+else
+  echo "NO_GATEWAY"
+  OK=0
+fi
+echo "--- ping 223.5.5.5 ---"
+ping -c 2 -W 2 223.5.5.5; [ $? -eq 0 ] || OK=0
+echo "--- getent hosts www.baidu.com ---"
+getent hosts www.baidu.com || OK=0
+echo "--- ping www.baidu.com ---"
+ping -c 2 -W 2 www.baidu.com || OK=0
+if [ "$OK" = 1 ]; then
+  echo "NET_PROBE_OK"
+else
+  echo "NET_PROBE_FAIL"
 fi
 echo "=== aos-net-probe end ==="
 PROBE

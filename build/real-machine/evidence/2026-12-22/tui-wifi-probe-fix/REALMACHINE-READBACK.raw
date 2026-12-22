@@ -1,0 +1,44 @@
+# captured 2026-12-22T07:41:25Z from aos@192.0.2.113
+=== READBACK ===
+BootNext: 0002
+BootCurrent: 0004
+BootOrder: 0004,0001,0003,2001,2002,2003,0000
+22a7f35e69ae5ff9df9c39778feed04839f8bce18a0ce0bb30ed43e544246c97  /boot/efi/EFI/aos-strict/bzImage.efi
+5223bef130f603c74ba3e5c8ee04090f01c970933f37fb7053cf2e455a9780c7  /boot/efi/EFI/aos-strict/initrd-v3.cpio
+75a4ddfad14b480a35fb19c1868802cb5c5684cfb53fca086b903c10fe3a2617  /boot/efi/EFI/aos-strict/systemd-bootx64.efi
+drwxr-xr-x. 15 aos aos 4096 12月22日 15:38 /boot/aos-strict-rootfs
+drwxr-xr-x. 16 aos aos 4096 12月21日 13:43 /boot/aos-strict-rootfs-pre-diag
+drwxr-xr-x. 17 aos aos 4096 12月21日 16:07 /boot/aos-strict-rootfs.pre-tui
+drwxr-xr-x. 17 aos aos 4096 12月22日 15:28 /boot/aos-strict-rootfs.pre-tui-wifi
+1abaa60a05618532deed51e02e347ba7ccd8a8a43cf115f625624f1a0f1dc527  /boot/aos-strict-rootfs/usr/bin/aos-tui
+f9e33e753313361c3b17a9a682e361028430e6e7a5e25315a56a8b33c37031cf  /boot/aos-strict-rootfs/usr/bin/aos-net-probe.sh
+--- probe ip usage ---
+6:LOCK=/run/aos-net-probe.lock
+42:ip -4 addr show
+50:  ip -4 addr show dev "$IF" 2>/dev/null | grep -q "inet " && break
+55:ip -4 addr show dev "$IF"
+60:GW=$(ip route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="via"){print $(i+1); exit}}')
+77:  echo "NET_PROBE_OK"
+--- manifest check ---
+usr/bin/aos-tui: 成功
+usr/bin/aos-comp-headless: 成功
+usr/bin/aos-agent-chat: 成功
+usr/bin/aos-net-probe.sh: 成功
+usr/lib/systemd/system/aos-agent-runtime.service: 成功
+usr/lib/systemd/system/aos-tui@.service: 成功
+usr/lib/systemd/system/wpa_supplicant@.service: 成功
+etc/systemd/system/getty@tty1.service.d/override.conf: 成功
+etc/systemd/system/aos-l3-guest.service.d/override.conf: 成功
+etc/wpa_supplicant/wpa_supplicant.conf: 成功
+etc/systemd/network/25-wlan.network: 成功
+etc/udev/rules.d/70-aos-wifi.rules: 成功
+usr/lib/firmware/regulatory.db: 成功
+usr/lib/firmware/regulatory.db.p7s: 成功
+usr/lib/firmware/iwlwifi-so-a0-gf-a0-89.ucode: 成功
+usr/lib/firmware/iwlwifi-ty-a0-gf-a0-89.ucode: 成功
+usr/lib/firmware/iwlwifi-so-a0-gf-a0.pnvm: 成功
+usr/lib/firmware/iwlwifi-ty-a0-gf-a0.pnvm: 成功
+--- staging sha ---
+bd2b9e89366d97a7a64e20adb84336eb4ed792646d96dacb016b0a07996fbcd4  /var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
+4a9bc3b35abbd1691921b931e4e72a9705a8f41efd7c953d698b139ebf86d1d0  /var/home/aos/aos-incoming/strict-tui/flash-tui-rootfs-to-realmachine.sh
+=== READBACK END ===

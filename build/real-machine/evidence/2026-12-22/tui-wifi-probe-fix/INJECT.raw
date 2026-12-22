@@ -1,0 +1,33 @@
+=== 1/4 注入静态二进制 ===
+INJECT_OK: 三个静态件已注入
+=== 2/4 注入 systemd unit ===
+INJECT_OK: L3 guest console 输出已分流到文件（drop-in）
+INJECT_OK: systemd unit 已注入并 enable（agent-runtime + tui@tty1 + wpa_supplicant@wlp0s20f3）
+=== 3/4 注入 Wi-Fi 配置 ===
+INJECT_OK: Wi-Fi 配置已注入（SSID=803；regulatory.db + 签名已放）
+=== 4/4 注入 AX211 固件（D4 例外：闭源 blob，非严格链自编译件）===
+  [闭源固件] iwlwifi-so-a0-gf-a0-89.ucode fb3025e8033cd3e5
+  [闭源固件] iwlwifi-ty-a0-gf-a0-89.ucode ecea9a005669b812
+  [闭源固件] iwlwifi-so-a0-gf-a0.pnvm 1597d11ad821a8e0
+  [闭源固件] iwlwifi-ty-a0-gf-a0.pnvm 9ec7f36114c68d51
+INJECT_OK: AX211 固件已注入（D4 例外，4 件明文 ucode/pnvm）
+=== 5/4 生成注入清单（相对路径，rootfs 内任意位置可校验）===
+1abaa60a05618532deed51e02e347ba7ccd8a8a43cf115f625624f1a0f1dc527  usr/bin/aos-tui
+07bd02369a33985d8b444afc77b91e6a9c65c9e45fe8f74f8ae80eb2ef5808e8  usr/bin/aos-comp-headless
+5acb904a15cb120435fd2ec96e3fd924c4f5df450bac40353b8d43aaa176f592  usr/bin/aos-agent-chat
+f9e33e753313361c3b17a9a682e361028430e6e7a5e25315a56a8b33c37031cf  usr/bin/aos-net-probe.sh
+89f94d0ee00ef81716b4a67de187218130cab4656e3afa32f8f3b2746b0c36ff  usr/lib/systemd/system/aos-agent-runtime.service
+a03924d45f9cc4ecfcbc850c023da3b2d7d24ebacade0c022792b7c430efdb59  usr/lib/systemd/system/aos-tui@.service
+35758d6fc983b0f4c8d3d3e36c4ec8362069b759e69f0b4af5883a706553a6e6  usr/lib/systemd/system/wpa_supplicant@.service
+5e139f7f97342c7b2e7071e82ccba3e57beba191cc44149f2c0d276d29efd536  etc/systemd/system/getty@tty1.service.d/override.conf
+ce1f8cb0ba6b7522fd35aea7478b79ca19c7cae492e9581c80cd688181f33901  etc/systemd/system/aos-l3-guest.service.d/override.conf
+4afed9232072598a512840e20ce4cb9af2069a06f428c60efe54cbad597e0cb7  etc/wpa_supplicant/wpa_supplicant.conf
+f156196bdbeae801fdb256fd8ebc8ae7468b1d66b2fe090cf4bbcc4becd956fe  etc/systemd/network/25-wlan.network
+8db720aa14a0acc969789675a961458ad1cfd466aa79fc4bcfa1f298b7f9fb0d  etc/udev/rules.d/70-aos-wifi.rules
+7e236caecd939c8ec98be4870bf30422f28ffef2565a38aaaa2d9ddabd0c2641  usr/lib/firmware/regulatory.db
+a49fe9e0ad19cdb263f4d1e1baa15c1db5ade12c451ec26592fb1218e3c5cec5  usr/lib/firmware/regulatory.db.p7s
+fb3025e8033cd3e5a2872f3edbd475dc7d8a046041def6aae01e8db8cc6f3795  usr/lib/firmware/iwlwifi-so-a0-gf-a0-89.ucode
+ecea9a005669b81279eef906bfdd62cd8a0356e73dfa01901a16b3aae4356dc8  usr/lib/firmware/iwlwifi-ty-a0-gf-a0-89.ucode
+1597d11ad821a8e0c313c8bcac6201522407b10f60c78740bc057fac7f148d62  usr/lib/firmware/iwlwifi-so-a0-gf-a0.pnvm
+9ec7f36114c68d518f6c34212c3e7959ff60be0d1fae8e774a70cf6d9b7159fd  usr/lib/firmware/iwlwifi-ty-a0-gf-a0.pnvm
+INJECT_OK: 注入完成（清单为相对路径）

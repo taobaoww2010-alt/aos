@@ -199,6 +199,12 @@ grep -q "aos-net-probe.sh" "$ROOTFS/usr/lib/systemd/system/wpa_supplicant@.servi
 [ -x "$ROOTFS/usr/bin/aos-net-probe.sh" ] || die "缺探针脚本 aos-net-probe.sh"
 grep -q "aos-net-probe.sh" "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" || die "探针脚本未进清单"
 grep -q "70-aos-wifi.rules" "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" || die "udev 规则未进清单"
-ok "Wi-Fi 自动拉起/匹配修复就位（wl* 匹配 + udev 拉起 wpa_supplicant@ + 探针）"
+# 4) 探针只能用严格链 rootfs 里真实存在的工具（真机实测无 ifconfig/route）
+grep -q "ip -4 addr show" "$ROOTFS/usr/bin/aos-net-probe.sh" || die "探针未用 ip 查地址"
+grep -q "ip route show default" "$ROOTFS/usr/bin/aos-net-probe.sh" || die "探针未用 ip route 取网关"
+! grep -qE '^[^#]*(ifconfig|route -n)' "$ROOTFS/usr/bin/aos-net-probe.sh" || die "探针仍调用不存在的 ifconfig/route"
+grep -q "NET_PROBE_OK" "$ROOTFS/usr/bin/aos-net-probe.sh" || die "探针缺结果标记 NET_PROBE_OK"
+grep -q "aos-net-probe.lock" "$ROOTFS/usr/bin/aos-net-probe.sh" || die "探针缺并发锁"
+ok "Wi-Fi 自动拉起/匹配修复就位（wl* 匹配 + udev 拉起 wpa_supplicant@ + ip 探针）"
 echo "TUI_NET_VERIFY_RESULT: RESULTS=$SERIAL"
 ok "全链验证完成（详见 $SERIAL）"

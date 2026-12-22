@@ -1,0 +1,62 @@
+=== aos-net-probe start 2026-12-22T07:28:27Z ===
+=== aos-net-probe start 2026-12-22T07:28:30Z ===
+iface=wlp0s20f3
+--- wpa_cli status ---
+bssid=50:4f:3b:29:8b:fa
+freq=5200
+ssid=803
+id=0
+mode=station
+wifi_generation=5
+max_nss_rx=2
+max_nss_tx=2
+channel_width=160
+pairwise_cipher=CCMP
+group_cipher=CCMP
+key_mgmt=WPA2-PSK
+wpa_state=COMPLETED
+ip_address=192.0.2.102
+address=4c:49:6c:61:01:bb
+ieee80211ac=1
+--- wpa_cli scan_results (head) ---
+bssid / frequency / signal level / flags / ssid
+50:4f:3b:29:8b:fa	5200	-46	[WPA2-PSK-CCMP][ESS]	803
+50:4f:3b:29:8b:f9	2412	-43	[WPA2-PSK-CCMP][ESS]	803
+62:4f:3b:29:8b:f9	2412	-43	[WPA-PSK-CCMP+TKIP][WPA2-PSK-CCMP+TKIP][ESS]	803_IoT
+c2:18:03:96:43:75	2412	-73	[WPA2-PSK-CCMP][ESS][P2P]	DIRECT-75-HP HP PR
+82:ba:15:4c:38:a7	2437	-81	[WPA2-PSK-CCMP][ESS]	\xe6\x88\x90\xe5\x90\x89\xe6\x80\x9d\xe6\xb1\x97
+50:4f:3b:29:8c:21	2447	-79	[WPA2-PSK-CCMP][ESS]	803
+bc:1e:85:b7:70:38	2412	-82	[WPA2-PSK-CCMP][ESS]	CU_puA2
+62:4f:3b:29:8c:21	2447	-80	[WPA-PSK-CCMP+TKIP][WPA2-PSK-CCMP+TKIP][ESS]	803_IoT
+a4:ba:70:7e:5e:12	2437	-83	[WPA2-PSK-CCMP][ESS]	Xiaomi802
+--- ifconfig ---
+/usr/bin/aos-net-probe.sh: line 38: ifconfig: not found
+--- route ---
+/usr/bin/aos-net-probe.sh: line 40: route: not found
+--- dmesg iwlwifi ---
+[    1.623585] cfg80211: Loading compiled-in X.509 certificates for regulatory database
+[    1.623883] faux_driver regulatory: Direct firmware load for regulatory.db failed with error -2
+[    1.623894] cfg80211: failed to load regulatory.db
+[    2.018337] iwlwifi 0000:00:14.3: Detected crf-id 0x400410, cnv-id 0x80400 wfpm id 0x80000020
+[    2.019153] iwlwifi 0000:00:14.3: PCI dev 51f0/0094, rev=0x370, rfid=0x2010d000
+[    2.019862] iwlwifi 0000:00:14.3: Detected Intel(R) Wi-Fi 6E AX211 160MHz
+[    2.021848] iwlwifi 0000:00:14.3: loaded firmware version 89.a67023b2.0 so-a0-gf-a0-89.ucode op_mode iwlmvm
+[    2.221394] iwlwifi 0000:00:14.3: WFPM_UMAC_PD_NOTIFICATION: 0x20
+[    2.222901] iwlwifi 0000:00:14.3: WFPM_LMAC2_PD_NOTIFICATION: 0x1f
+[    2.222962] iwlwifi 0000:00:14.3: RFIm is deactivated, reason = 4
+[    2.224240] iwlwifi 0000:00:14.3: WFPM_AUTH_KEY_0: 0x90
+[    2.226201] iwlwifi 0000:00:14.3: CNVI_SCU_SEQ_DATA_DW9: 0x0
+[    2.227121] iwlwifi 0000:00:14.3: Detected RF GF, rfid=0x2010d000
+[    2.314929] iwlwifi 0000:00:14.3: base HW address: 4c:49:6c:61:01:bb
+[    2.348706] iwlwifi 0000:00:14.3 wlp0s20f3: renamed from wlan0
+[    2.523713] iwlwifi 0000:00:14.3: WFPM_UMAC_PD_NOTIFICATION: 0x20
+[    2.525167] iwlwifi 0000:00:14.3: RFIm is deactivated, reason = 4
+[    2.527266] iwlwifi 0000:00:14.3: WFPM_LMAC2_PD_NOTIFICATION: 0x1f
+[    2.529558] iwlwifi 0000:00:14.3: WFPM_AUTH_KEY_0: 0x90
+[    2.530314] iwlwifi 0000:00:14.3: CNVI_SCU_SEQ_DATA_DW9: 0x0
+--- final ifconfig wlp0s20f3 ---
+/usr/bin/aos-net-probe.sh: line 51: ifconfig: not found
+--- resolv.conf ---
+nameserver 192.0.2.1
+gateway=
+=== aos-net-probe end ===

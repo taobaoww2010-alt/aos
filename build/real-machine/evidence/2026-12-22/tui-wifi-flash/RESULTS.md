@@ -52,3 +52,10 @@ sudo rm -rf /boot/aos-strict-rootfs
 sudo mv /boot/aos-strict-rootfs.pre-tui-wifi /boot/aos-strict-rootfs
 sudo efibootmgr -n 0004
 ```
+
+## 现场验证（2026-12-22 重启后读回，已落 `NET-PROBE.log`）
+
+- 严格链重启后屏幕：两行内核 printk 消失（console_loglevel=3 生效），ASCII banner + `aos>` 提示符正常。
+- Wi-Fi：`iface=wlp0s20f3`、`wpa_state=COMPLETED`、`ssid=803`、`freq=5200`、`key_mgmt=WPA2-PSK`、`ip_address=192.0.2.102`、`/etc/resolv.conf` = `nameserver 192.0.2.1` —— **关联 + DHCP + DNS 租约均已生效**。
+- 发现探针自身 bug：严格链 rootfs 无 `ifconfig`/`route`（BusyBox 未编入），ping 段未执行、`gateway=` 为空；另 wpa `Restart=always` 触发过一次重启导致探针跑两次。修复见 `../tui-wifi-probe-fix/`。
+- 用户 TUI 里输入 `ping www.baidu.com` 被当作 Agent 提示词（`aos>` 不是 shell），引擎未运行回离线兜底，不能用于验网。
