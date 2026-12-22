@@ -2,7 +2,7 @@
 
 ## 结论（先读）
 
-用户诉求"真机联网 + txt 界面"，选择的方向是"严格链补联网和 TUI"。构建机 + QEMU 完成联网配置 + TUI，D4 固件授权后写盘到真机。用户重启拍屏确认 TUI 起来了，但发现两处显示瑕疵（中文方块 + 日志刷屏）——本轮修复并在 QEMU 验证通过，待再次写盘。
+用户诉求"真机联网 + txt 界面"，选择的方向是"严格链补联网和 TUI"。构建机 + QEMU 完成联网配置 + TUI，D4 固件授权后写盘到真机。用户重启拍屏确认 TUI 起来了，但发现两处显示瑕疵（中文方块 + 日志刷屏）——本轮修复并在 QEMU 验证通过，随后已写回真机（见 `2026-12-22/tui-display-flash/`）。
 
 ## 显示修复（2026-12-22，基于真机拍屏反馈）
 
@@ -16,7 +16,7 @@
 3. L3 guest 用 drop-in（`aos-l3-guest.service.d/override.conf`）把 `tee /dev/console` 改为只写 `/run/aos-l3/result.txt`。
 4. 新 TUI SHA `1abaa60a…`（旧 `191a3e84…`）；QEMU 串口验证 ASCII banner + 提示符可见、agent WARN 刷屏 0 条、L3 输出不刷屏、日志分流配置就位。
 
-**待办**：真机当前跑严格链（SSH 不通，符合 rootfs 无 sshd 的边界），需用户重启回旧栈后重新写盘此修复版。
+**已办（2026-12-22）**：用户重启回旧栈后，修复版已写回真机并完成独立读回（TUI SHA `1abaa60a…`、清单 16/16、日志分流/TtyPath/drop-in 正确、BootNext=0002）。证据 `build/real-machine/evidence/2026-12-22/tui-display-flash/`。**仍待**：用户重启拍屏确认 ASCII 无方块/无日志刷屏，以及 Wi-Fi 关联/DHCP 数据面。
 
 | 项 | 状态 | 一句话 |
 |---|---|---|
@@ -104,8 +104,9 @@ AOS_REALMACHINE_FLASH_CONFIRM=YES bash build/real-machine/flash-tui-rootfs-to-re
 
 ## 关键 SHA
 - aos-tui（静态，显示修复版 ASCII）：`1abaa60a05618532deed51e02e347ba7ccd8a8a43cf115f625624f1a0f1dc527`（旧版 `191a3e84…`）
-- 真机当前已写盘的 aos-tui：`191a3e84…`（待重启回旧栈后替换为上面显示修复版）
+- 首版 aos-tui：`191a3e84…`（真机已写盘过，2026-12-22 已被显示修复版替换并备份到 `.pre-tui-display`）
 - regulatory.db：`7e236caecd939c8ec98be4870bf30422f28ffef2565a38aaaa2d9ddabd0c2641`
 - AX211 固件（明文，D4 例外）：SO 89 `fb3025e8…` / TY 89 `ecea9a00…` / SO pnvm `1597d11a…` / TY pnvm `9ec7f361…`
-- rootfs tar（写盘件）：`402574ac0c2f19f781f9cefe0f637af97dc67e672b13531457a8d3a6e0a17902`
+- rootfs tar（首版写盘件）：`402574ac0c2f19f781f9cefe0f637af97dc67e672b13531457a8d3a6e0a17902`
+- rootfs tar（显示修复版，2026-12-22 写盘件）：`4e204e1bfd9bc932314bec1198080dee5861d41b2ca57bd0a9ba1e46b25e301e`
 - initrd-v2（QEMU bind-mount 修复）：`22784b9044dfaa1380465dc112be051db1c63faddbc8f7b5fc04b4cc64a40359`

@@ -1,0 +1,106 @@
+# captured 2026-12-22T04:39:39Z from aos@192.0.2.113
+=== FLASH LOG ===
+[0/6] 前置校验
+TUI_FLASH_OK: SHA 一致、当前旧栈 0004、rootfs 就位
+[1/6] 备份当前 rootfs → /boot/aos-strict-rootfs.pre-tui-display
+TUI_FLASH_OK: 备份完成：/boot/aos-strict-rootfs.pre-tui-display
+[2/6] 解包新 rootfs 到 staging
+usr/bin/aos-tui: 成功
+usr/bin/aos-comp-headless: 成功
+usr/bin/aos-agent-chat: 成功
+usr/lib/systemd/system/aos-agent-runtime.service: 成功
+usr/lib/systemd/system/aos-tui@.service: 成功
+usr/lib/systemd/system/wpa_supplicant@.service: 成功
+etc/systemd/system/getty@tty1.service.d/override.conf: 成功
+etc/systemd/system/aos-l3-guest.service.d/override.conf: 成功
+etc/wpa_supplicant/wpa_supplicant.conf: 成功
+etc/systemd/network/25-wlan.network: 成功
+usr/lib/firmware/regulatory.db: 成功
+usr/lib/firmware/regulatory.db.p7s: 成功
+usr/lib/firmware/iwlwifi-so-a0-gf-a0-89.ucode: 成功
+usr/lib/firmware/iwlwifi-ty-a0-gf-a0-89.ucode: 成功
+usr/lib/firmware/iwlwifi-so-a0-gf-a0.pnvm: 成功
+usr/lib/firmware/iwlwifi-ty-a0-gf-a0.pnvm: 成功
+TUI_FLASH_OK: 新 rootfs 解包 + 清单自校通过（含 aos-tui + 固件）
+[3/6] 原子切换 rootfs
+TUI_FLASH_OK: rootfs 已切换为 TUI 版
+[4/6] 确认系统 unit 未受影响（ESP 内核/initrd/BLS 不动）
+22a7f35e69ae5ff9df9c39778feed04839f8bce18a0ce0bb30ed43e544246c97  /boot/efi/EFI/aos-strict/bzImage.efi
+5223bef130f603c74ba3e5c8ee04090f01c970933f37fb7053cf2e455a9780c7  /boot/efi/EFI/aos-strict/initrd-v3.cpio
+--- BLS ---
+title AOS Strict (nvme0n1p7)
+version 1
+linux /EFI/aos-strict/bzImage.efi
+initrd /EFI/aos-strict/initrd-v3.cpio
+options rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs
+[5/6] 设 BootNext=0002（一次性，不改 BootOrder/Windows）
+BootNext: 0002
+BootCurrent: 0004
+Timeout: 0 seconds
+BootOrder: 0004,0001,0003,2001,2002,2003,0000
+Boot0000* AOS Setup	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\BOOT\BOOTX64.EFI57494e444f5753000100000088000000780000004200430044004f0042004a004500430054003d007b00660038003900300036003700630061002d0031003400370064002d0031003100660031002d0062006400390036002d003400630034003900360063003600310030003100620066007d00000036000100000010000000040000007fff0400
+Boot0001* Linpus lite	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\Boot\grubx64.efiRC
+Boot0002* AOS Strict 6.18.67	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\aos-strict\systemd-bootx64.efi
+Boot0003* Windows Boot Manager	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\Microsoft\Boot\bootmgfw.efi57494e444f5753000100000088000000780000004200430044004f0042004a004500430054003d007b00390064006500610038003600320063002d0035006300640064002d0034006500370030002d0061006300630031002d006600330032006200330034003400640034003700390035007d00000036000100000010000000040000007fff0400
+Boot0004* AOS	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\BOOT\BOOTX64.EFI
+Boot2001* EFI USB Device	RC
+Boot2002* EFI DVD/CDROM	RC
+Boot2003* EFI Network	RC
+TUI_FLASH_OK: BootNext=0002
+[6/6] 最终状态
+BootNext: 0002
+BootCurrent: 0004
+BootOrder: 0004,0001,0003,2001,2002,2003,0000
+Boot0002* AOS Strict 6.18.67	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\aos-strict\systemd-bootx64.efi
+Boot0003* Windows Boot Manager	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\Microsoft\Boot\bootmgfw.efi57494e444f5753000100000088000000780000004200430044004f0042004a004500430054003d007b00390064006500610038003600320063002d0035006300640064002d0034006500370030002d0061006300630031002d006600330032006200330034003400640034003700390035007d00000036000100000010000000040000007fff0400
+Boot0004* AOS	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\BOOT\BOOTX64.EFI
+--- rootfs ---
+drwxr-xr-x. 15 aos aos 4096 12月22日 12:32 /boot/aos-strict-rootfs
+drwxr-xr-x. 17 aos aos 4096 12月22日 12:23 /boot/aos-strict-rootfs.pre-tui-display
+--- TUI 件 ---
+-rwxr-xr-x. 1 aos aos 2317904 12月22日 12:32 /boot/aos-strict-rootfs/usr/bin/aos-tui
+-rw-rw-r--. 1 aos aos     541 12月22日 12:32 /boot/aos-strict-rootfs/usr/lib/systemd/system/aos-tui@.service
+TUI_FLASH_DONE
+回退：重启回旧栈后，sudo rm -rf /boot/aos-strict-rootfs && sudo mv /boot/aos-strict-rootfs.pre-tui-display /boot/aos-strict-rootfs && sudo efibootmgr -n 0004（或直接 BootNext 回落）
+=== READBACK ===
+--- boot ---
+BootNext: 0002
+BootCurrent: 0004
+BootOrder: 0004,0001,0003,2001,2002,2003,0000
+Boot0002* AOS Strict 6.18.67	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\aos-strict\systemd-bootx64.efi
+Boot0003* Windows Boot Manager	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\Microsoft\Boot\bootmgfw.efi57494e444f5753000100000088000000780000004200430044004f0042004a004500430054003d007b00390064006500610038003600320063002d0035006300640064002d0034006500370030002d0061006300630031002d006600330032006200330034003400640034003700390035007d00000036000100000010000000040000007fff0400
+Boot0004* AOS	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\BOOT\BOOTX64.EFI
+--- rootfs ---
+drwxr-xr-x. 15 aos aos 4096 12月22日 12:32 /boot/aos-strict-rootfs
+drwxr-xr-x. 17 aos aos 4096 12月21日 16:07 /boot/aos-strict-rootfs.pre-tui
+drwxr-xr-x. 17 aos aos 4096 12月22日 12:23 /boot/aos-strict-rootfs.pre-tui-display
+--- tui sha ---
+1abaa60a05618532deed51e02e347ba7ccd8a8a43cf115f625624f1a0f1dc527  /boot/aos-strict-rootfs/usr/bin/aos-tui
+--- ascii banner ---
+AOS  ::  Boot-to-Agent
+Knowledge belongs to the OS
+--- logs redirect ---
+14:Environment=RUST_LOG=warn
+15:ExecStartPre=/usr/bin/mkdir -p /run/aos /var/lib/aos/agent /var/lib/aos/will /var/log/aos
+17:ExecStart=/bin/sh -c '/usr/bin/aos-comp-headless --backend headless >>/var/log/aos/comp.log 2>&1 & CPID=$!; /usr/bin/aos-agent-chat >>/var/log/aos/chat.log 2>&1 & APID=$!; wait $CPID $APID'
+--- l3 guest redirect ---
+4:ExecStart=/bin/sh -c "/usr/bin/aos-l3-guest-run.sh >/run/aos-l3/result.txt 2>&1"
+--- tty path ---
+19:TTYPath=/dev/%I
+--- firmware/regdb ---
+fb3025e8033cd3e5a2872f3edbd475dc7d8a046041def6aae01e8db8cc6f3795  /boot/aos-strict-rootfs/usr/lib/firmware/iwlwifi-so-a0-gf-a0-89.ucode
+7e236caecd939c8ec98be4870bf30422f28ffef2565a38aaaa2d9ddabd0c2641  /boot/aos-strict-rootfs/usr/lib/firmware/regulatory.db
+--- manifest ---
+16
+--- esp ---
+22a7f35e69ae5ff9df9c39778feed04839f8bce18a0ce0bb30ed43e544246c97  /boot/efi/EFI/aos-strict/bzImage.efi
+5223bef130f603c74ba3e5c8ee04090f01c970933f37fb7053cf2e455a9780c7  /boot/efi/EFI/aos-strict/initrd-v3.cpio
+--- bls ---
+title AOS Strict (nvme0n1p7)
+version 1
+linux /EFI/aos-strict/bzImage.efi
+initrd /EFI/aos-strict/initrd-v3.cpio
+options rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs
+--- staging tar ---
+4e204e1bfd9bc932314bec1198080dee5861d41b2ca57bd0a9ba1e46b25e301e  /var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
+44d0b1a4d0c5e5f7b4dc8978f29acb01f55451bfe73fdc63a568a0017b97cad2  /var/home/aos/aos-incoming/strict-tui/flash-tui-rootfs-to-realmachine.sh

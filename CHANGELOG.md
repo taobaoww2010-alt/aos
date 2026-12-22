@@ -21,7 +21,7 @@
 
 ## [未发布] — 2026-12-22（严格链 rootfs 补 txt 交互界面 + 联网配置，QEMU 门 green）
 
-**主题**：按用户"真机联网 + txt 界面"诉求（选"严格链补联网和 TUI"方向），在构建机 + QEMU 零真机风险下，给严格链 rootfs 补上可交互文本前端和 Wi-Fi 配置；真机写盘与 AX211 闭源固件仍为授权门，未做。
+**主题**：按用户"真机联网 + txt 界面"诉求（选"严格链补联网和 TUI"方向），在构建机 + QEMU 零真机风险下，给严格链 rootfs 补上可交互文本前端和 Wi-Fi 配置；随后用户授权"接受固件例外 + 现在写盘"，首次写盘真机，拍屏发现显示瑕疵后修复并在 QEMU 全绿验证，再把修复版写回真机。
 
 - **aos-tui（新增 crate `compositor/crates/aos-tui`）**：纯文本交互前端，复用 aos-ipc（NDJSON over Unix socket），读键盘一行 → 发 `AgentPrompt` → 收 `AgentReply` 打印；支持 `:help`/`:model`/`:quit`。严格链静态编译（复用 aos-l3-probe 的 `shim/rustc` crt-static），产物 static-pie、`ldd=statically linked`、无 slint/smithay/X11 符号，SHA `191a3e84…`。本地 IPC 快验（headless 网关 + mock chat + 管道输入）banner + 提示符 + 离线回执（atlas）+ `:model` 身份全过。
 - **rootfs 注入（`build/real-machine/inject-tui-network.sh`）**：注入 3 个静态件 + `aos-agent-runtime.service`（常驻 headless 网关 + chat）+ `aos-tui@.service`（按 %I 绑 tty，真机 tty1）+ `wpa_supplicant@.service`；Wi-Fi 配置 SSID 803（PSK 从真机旧栈读）+ `25-wlan.network`（DHCP）+ `regulatory.db`+`.p7s` 签名（`CONFIG_CFG80211_REQUIRE_SIGNED_REGDB=y`）。清单 10 项 SHA 自校全 OK。修正两个 bug：`TTYPath=/dev/tty%I` → `/dev/%I`（%I 已含 tty 前缀）；TUI 连接 IPC 加 30s 重试（等 agent-runtime 起来）。
@@ -29,6 +29,8 @@
 - **真机写盘（用户授权"接受固件例外 + 现在写盘"）**：`flash-tui-rootfs-to-realmachine.sh`（门卫）把 TUI rootfs 写到真机 `/boot/aos-strict-rootfs/`（NVMe p7 子目录），旧版备份 `.pre-tui`；清单 14/14 自校；aos-tui SHA `191a3e84…`、固件 `fb3025e8…` 与构建机一致；BootNext=0002 一次性，ESP 内核/initrd/BLS/BootOrder/Windows/GRUB/分区表未动。
 - **AX211 固件（D4 例外）**：用户明确选"接受固件例外"——把 Intel 闭源 ucode 作为硬件初始化微码纳入（像 Fedora）。4 件明文固件（SO/TY 89 + pnvm）从真机 linux-firmware 解压（严格链内核未开 `CONFIG_FW_LOADER_COMPRESS`，不能加载 .xz）；`AOS_D4_FIRMWARE_EXCEPTION.txt` 诚实标注非严格链自编译件。这是对第 1 铁律"完全开源可控"的有限例外。
 - **诚实边界**：QEMU 级非真机；输入链路分两段验证（本地 IPC 快验覆盖键盘→AgentPrompt→AgentReply，QEMU 只断言 banner/提示符可见，无头串口无法注入键盘）；真机已写盘但**未重启**——tty1 交互界面与 Wi-Fi 关联/DHCP 数据面待现场确认，不得写成 PASS；regdb 早期告警 `cfg80211: failed to load regulatory.db`（initrd 阶段路径未就绪，rootfs 内已就位，真机需复核）；模型后端离线 mock（非真实推理）。
+- **真机首版拍屏反馈 → 显示修复**：用户重启拍屏确认 TUI 启动（banner + `aos>` + L3 跑完、无 panic），但中文/边框字符在 fbcon 固定 PSF 点阵字体下变方块（PSF2 最多 256 字形，无 CJK，属硬限制），且 L3 guest `tee /dev/console` 与 agent-chat 日志刷屏抢 tty。修复：`aos-tui` UI 全 ASCII（banner/help/状态/提示符）+ 启动 ANSI 清屏 + `ascii_reply()` 只对显示层转写回执（账本/知识层数据不变，新 SHA `1abaa60a…`）；`aos-agent-runtime.service` 输出改到 `/var/log/aos/{comp,chat}.log` + `RUST_LOG=warn`；L3 guest drop-in 去掉 `/dev/console` 只写 `/run/aos-l3/result.txt`。QEMU 全绿（ASCII banner/提示符可见、agent WARN 刷屏 0 条、L3 不刷屏）。
+- **显示修复版写回真机（2026-12-22）**：用户回旧栈后，把修复版 tar（SHA `4e204e1b…`）传到真机、最新脚本 `44d0b1a4…` 校验后执行 `flash-tui-rootfs-to-realmachine.sh`（门卫 `AOS_REALMACHINE_FLASH_CONFIRM=YES`）。全绿：清单 16/16 自校、原子切换 rootfs、旧版备份到 `.pre-tui-display`（原始 `.pre-tui` 保留不动）、BootNext=0002、ESP 内核 `22a7f35e`/initrd-v3/BLS/BootOrder/Windows/分区表未动、**未自动重启**。独立读回确认 TUI SHA `1abaa60a…`、ASCII banner 字符串、日志分流/TtyPath/drop-in 正确、16 项清单、固件与 regdb SHA 一致。证据 `build/real-machine/evidence/2026-12-22/tui-display-flash/`（FLASH LOG + 独立 readback，SHA 自校）。**边界**：写盘正确 ≠ 屏幕效果已验，ASCII 无方块/无刷屏与 Wi-Fi 数据面仍待用户重启后拍屏/现场确认。
 
 ---
 
