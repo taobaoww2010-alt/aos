@@ -12,7 +12,7 @@ set -euo pipefail
 [ "${AOS_REALMACHINE_FLASH_CONFIRM:-}" = YES ] || { echo "REFUSE: need AOS_REALMACHINE_FLASH_CONFIRM=YES" >&2; exit 1; }
 
 IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
-TAR_SHA=402574ac0c2f19f781f9cefe0f637af97dc67e672b13531457a8d3a6e0a17902
+TAR_SHA=4e204e1bfd9bc932314bec1198080dee5861d41b2ca57bd0a9ba1e46b25e301e
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui
 STAGE=/boot/.aos-strict-rootfs.tui-new
