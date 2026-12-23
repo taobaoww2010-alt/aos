@@ -1,0 +1,31 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "AOS strict-chain inference runtime model manifest",
+  "description": "运行时清单：/etc/aos/inference/model-manifest.json；与配方 model-registry.json 及 pins.env 逐字节一致，由 aos-strict-inference 启动时用 vendor/hash 自校",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "provider_id",
+    "model_id",
+    "model_path",
+    "model_bytes",
+    "model_sha256",
+    "binary_sha256",
+    "llama_commit",
+    "license",
+    "origin"
+  ],
+  "properties": {
+    "schema": { "const": 1, "type": "integer" },
+    "provider_id": { "const": "aos-strict", "type": "string" },
+    "model_id": { "type": "string", "minLength": 1 },
+    "model_path": { "type": "string", "pattern": "^/aos/models/[^/]+\\.gguf$" },
+    "model_bytes": { "type": "integer", "minimum": 1 },
+    "model_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "binary_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "llama_commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "license": { "const": "apache-2.0", "type": "string" },
+    "origin": { "type": "string", "minLength": 1 }
+  }
+}

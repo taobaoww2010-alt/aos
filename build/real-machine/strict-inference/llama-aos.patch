@@ -1,0 +1,98 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 2321b6fb7..7d30db85b 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -126,6 +126,7 @@ option(LLAMA_SANITIZE_ADDRESS   "llama: enable address sanitizer"   OFF)
+ option(LLAMA_SANITIZE_UNDEFINED "llama: enable undefined sanitizer" OFF)
+ 
+ # utils
++option(LLAMA_AOS_STRICT "aos: build strict-chain single-binary inference engine" OFF)
+ option(LLAMA_BUILD_COMMON "llama: build common utils library" ${LLAMA_STANDALONE})
+ 
+ # extra artifacts
+@@ -270,6 +271,10 @@ if (LLAMA_BUILD_MTMD AND NOT (LLAMA_BUILD_COMMON AND LLAMA_BUILD_TOOLS))
+     add_subdirectory(tools/mtmd)
+ endif()
+ 
++if (LLAMA_AOS_STRICT)
++    add_subdirectory(tools/aos-strict-inference)
++endif()
++
+ llama_apply_app_manifests()
+ 
+ #
+diff --git a/tools/aos-strict-inference/CMakeLists.txt b/tools/aos-strict-inference/CMakeLists.txt
+new file mode 100644
+index 000000000..af13dec6e
+--- /dev/null
++++ b/tools/aos-strict-inference/CMakeLists.txt
+@@ -0,0 +1,55 @@
++# AOS 严格链单二进制推理引擎目标定义
++# 本文件由 build-strict-inference.sh 复制到 pinned llama.cpp 的
++# tools/aos-strict-inference/CMakeLists.txt，并由 llama-aos.patch 挂入顶层构建。
++# 依赖全部来自 llama.cpp 自带 vendor 与静态库，零外部第三方、零动态 C++ 运行库。
++
++cmake_minimum_required(VERSION 3.16)
++
++find_package(Threads REQUIRED)
++
++set(AOS_TARGET aos-strict-inference)
++
++add_executable(${AOS_TARGET}
++    aos-strict-inference.cpp
++    aos_strict_protocol.hpp
++)
++
++target_compile_features(${AOS_TARGET} PRIVATE cxx_std_17)
++
++# 与 pins.env 中的 AOS_ARCH_FLAGS / AOS_CXX_STATIC_FLAGS 逐项一致
++if (NOT DEFINED AOS_ARCH_FLAGS OR "${AOS_ARCH_FLAGS}" STREQUAL "")
++    set(AOS_ARCH_FLAGS "-march=x86-64-v3")
++endif()
++target_compile_options(${AOS_TARGET} PRIVATE
++    ${AOS_ARCH_FLAGS}
++    -Wall
++    -Wextra
++    -Wno-unused-parameter
++    -Wno-deprecated-declarations
++)
++
++target_link_libraries(${AOS_TARGET} PRIVATE
++    llama
++    ggml
++    ggml-base
++    ggml-cpu
++    cpp-httplib
++    vendor-hash
++    nlohmann
++    Threads::Threads
++)
++
++# 严格链 /usr/lib 无 libstdc++.so.6 / libgcc_s.so.1：必须静态链入 GCC 15.2.0 运行库。
++# 同时禁用 -rdynamic 与导出动态表膨胀，保持单进程、单二进制。
++target_link_options(${AOS_TARGET} PRIVATE
++    -static-libstdc++
++    -static-libgcc
++    -Wl,--as-needed
++)
++
++set_target_properties(${AOS_TARGET} PROPERTIES
++    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
++    SKIP_BUILD_RPATH TRUE
++    BUILD_WITH_INSTALL_RPATH FALSE
++    INSTALL_RPATH ""
++)
+diff --git a/vendor/CMakeLists.txt b/vendor/CMakeLists.txt
+index dcc8a82b5..377154b79 100644
+--- a/vendor/CMakeLists.txt
++++ b/vendor/CMakeLists.txt
+@@ -5,7 +5,7 @@ add_subdirectory(nlohmann)
+ add_subdirectory(sheredom)
+ add_subdirectory(wuffs)
+ 
+-# only used by common
+-if (LLAMA_BUILD_COMMON)
++# only used by common (and by the AOS strict-chain single binary)
++if (LLAMA_BUILD_COMMON OR LLAMA_AOS_STRICT)
+     add_subdirectory(cpp-httplib)
+ endif()

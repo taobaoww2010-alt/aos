@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "provider_id": "aos-strict",
+  "model_id": "SmolLM2-360M-Instruct-Q3_K_M",
+  "model_path": "/path/to/aos-local-build/model/SmolLM2-360M-Instruct-Q3_K_M.gguf",
+  "model_bytes": 234686880,
+  "model_sha256": "39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63",
+  "binary_sha256": "",
+  "llama_commit": "b580dc116e822c85138c7dfcfc396ec60645cb23",
+  "license": "apache-2.0",
+  "origin": "local-offline-build (AOS strict-chain fallback recipe, native macOS diagnostic)"
+}

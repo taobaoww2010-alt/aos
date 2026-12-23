@@ -1,0 +1,69 @@
+sequenceDiagram
+    autonumber
+    participant FW as UEFI / sd-boot
+    participant SYS as systemd (p7 strict rootfs)
+    participant INF as aos-strict-inference (127.0.0.1:4096)
+    participant VER as ManifestVerifier (vendor/hash)
+    participant LLAMA as LlamaContext (GGUF)
+    participant RT as aos-agent-runtime (comp-headless + chat)
+    participant TUI as aos-tui (:model / prompt)
+    participant BR as bridge.rs (BridgeState)
+    participant KB as learn::remember (knowledge.jsonl)
+
+    Note over FW,KB: 路径 A — 开机即用（零宿主动作）
+    FW->>SYS: 引导内核 + initrd(aosroot) + mount p7 as /
+    SYS->>SYS: aos-inference.service start (Before chat)
+    SYS->>INF: ExecStart /usr/bin/aos-strict-inference
+    INF->>VER: verify_model() SHA256(/aos/models/<pinned>.gguf)
+    VER-->>INF: MODEL_SHA_OK (不符则 fail-closed 退出，绝不连宿主)
+    INF->>LLAMA: init_from_gguf(model_path, ctx=2048, threads=8)
+    LLAMA-->>INF: model loaded (<5s)
+    INF->>INF: HttpServer::serve() bind 127.0.0.1:4096
+    SYS->>RT: aos-agent-runtime.service start (After/Wants inference)
+    RT->>INF: GET /global/health
+    INF-->>RT: 200 {"healthy":true,"ready":true}
+    RT->>INF: GET /event (SSE)
+    INF-->>RT: data: {"type":"server.connected","properties":{}}
+    RT->>INF: POST /session
+    INF-->>RT: 200 {"id":"ses_..."} (持久化 sessions.json)
+    TUI->>RT: :model (AgentModelQuery)
+    RT->>INF: GET /global/health (ready)
+    RT-->>TUI: AgentModel{aos-strict/<id>, state="ready"}
+    TUI-->>TUI: 输出 Model: aos-strict/SmolLM2-135M-Instruct-Q8_0 [ready]
+
+    Note over TUI,KB: 真实问答（≥2 轮，算术/代码非记忆题）
+    TUI->>RT: 用户输入 "74+30等于几？只回答数字（校验码N1）"
+    RT->>RT: note_prompt() + learn::context_block() 拼接已知知识
+    RT->>INF: POST /session/{sid}/prompt_async {parts:[{type:"text",text}]}
+    INF-->>RT: 202 (立即返回，<15s 超时内)
+    INF->>BR: SSE session.status{busy} + message.updated{role=assistant} + session.updated{model=aos-strict/...}
+    INF->>LLAMA: generate(prompt, max_tokens=256, on_token)
+    loop 逐 token 生成
+        LLAMA-->>INF: token chunk
+        INF->>BR: SSE message.part.delta{partID, field:"text", delta}
+    end
+    LLAMA-->>INF: GenerationResult{text, prompt_tokens, completion_tokens}
+    INF->>BR: SSE message.part.updated{id, type:"text", messageID=assistant_id, text非空, time.end存在}
+    Note right of BR: part() 三条件全部满足 → AgentReply
+    BR->>RT: Request::AgentReply{text}
+    RT->>KB: learn::remember(question, answer) (长答 ≥24 字符)
+    KB-->>RT: 写入 knowledge.jsonl (source=conversation)
+    INF->>BR: SSE session.updated{tokens, cost=0.0} + session.idle + session.status{idle}
+    BR->>RT: Request::AgentStatus{READY} / CopilotState{idle}
+    RT-->>TUI: 显示真实回复 + 账本/步骤流不退化
+
+    Note over TUI,KB: 路径 B — 去宿主对照（核心证据）
+    participant HOST as 宿主 192.0.2.160
+    HOST->>HOST: systemctl stop ollama serve; kill aos-opencode-bridge.py; 屏蔽 192.0.2.160:4096
+    TUI->>RT: 重复 :model + 2 轮随机 nonce 问答
+    RT->>INF: 全部走 127.0.0.1:4096
+    INF-->>RT: 真实 LLM 回复
+    Note over RT,TUI: 断言 PASS: :model [ready], LEDGER_VERIFY_PASS, NET_PROBE_OK, 六核心 service active, 无宿主 IP 残留
+
+    Note over SYS,INF: 路径 C — rollback
+    participant WIRE as wire-real-inference.sh
+    WIRE->>SYS: ACTION=rollback (SSH)
+    SYS->>INF: systemctl stop aos-inference.service
+    SYS->>SYS: rm drop-in → AOS_OPENCODE_URL=http://127.0.0.1:1
+    SYS->>RT: systemctl daemon-reload && restart aos-agent-runtime.service
+    RT-->>TUI: 回到离线 mock 行为（与现有一致）

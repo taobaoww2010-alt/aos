@@ -1,0 +1,23 @@
+=== 启动本地推理服务 (http://127.0.0.1:4097, manifest=manifest-local-fallback.json) ===
+=== 运行 OpenCode 协议一致性测试 ===
+[PASS] GET /global/health 返回 200 | status=200
+[PASS] POST /session 返回含 id 的 JSON | id='ses_42be3e33682a6fcc'
+[PASS] GET /event 先收到 server.connected
+[PASS] POST /session/{id}/prompt_async 发送真实 prompt
+[PASS] prompt_async 后 GET /session 可 JSON 序列化且含当前会话
+[PASS] prompt_async 后 GET /session/{id} 可 JSON 序列化
+[PASS] GET /session/{unknown_id} 按需补建（桥接重启恢复兼容）
+[PASS] 带 sessionID 的事件均属于当前 session（belongs 过滤） | checked=16, mismatches=[]
+[PASS] session.status busy
+[PASS] message.updated 声明 role=assistant 的 message id | ids=['msg_e528effa992d646f']
+[PASS] message.part.updated 满足 part() 三条件并推导出 AgentReply | parts=1
+[PASS] session.idle
+[PASS] 事件序列按 busy -> assistant -> AgentReply -> idle 顺序出现 | expect=busy -> assistant -> reply -> idle | actual=session.status busy -> message.updated role=assistant -> message.part.updated -> AgentReply -> session.idle
+[PASS] SSE 流无异常断开/引擎错误
+[PASS] 推导出 AgentReply 文本 | text='37 + 48 = 85'
+[PASS] AgentReply 非离线文案
+[PASS] AgentReply 非纯空白且长度 > 4 | len=12
+AGENT_REPLY: 37 + 48 = 85
+[PASS] GET /config 模型身份 | model='aos-strict/SmolLM2-360M-Instruct-Q3_K_M'
+BRIDGE_CONTRACT_OK
+LOCAL_PROTOCOL_DONE (server log: /path/to/aos-local-build/bin/local-server.log)

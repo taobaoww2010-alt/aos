@@ -1,0 +1,158 @@
+classDiagram
+    class PinsAndRegistry {
+        +String llama_commit
+        +String gcc_version
+        +String sysroot
+        +String model_repo
+        +String model_commit
+        +String model_file
+        +String model_sha256
+        +String license
+        +load(pins.env) PinsAndRegistry
+        +verify_sources() bool
+    }
+
+    class ManifestVerifier {
+        +String manifest_path
+        +String model_path
+        +sha256_file(path) String
+        +verify_model() Result
+        +verify_manifest() Result
+    }
+
+    class LlamaContext {
+        +String gguf_path
+        +int ctx_size
+        +int n_threads
+        +llama_model* model
+        +llama_context* ctx
+        +llama_sampler* sampler
+        +init_from_gguf(path) Result
+        +tokenize(prompt) Vec~int~
+        +generate(prompt, max_tokens, on_token) GenerationResult
+        +free()
+    }
+
+    class GenerationResult {
+        +String text
+        +int prompt_tokens
+        +int completion_tokens
+        +int elapsed_ms
+        +bool aborted
+    }
+
+    class Session {
+        +String id
+        +int created_ms
+        +String status
+        +String provider_id
+        +String model_id
+        +int tokens_input
+        +int tokens_output
+        +float cost
+    }
+
+    class SessionStore {
+        +Map~String,Session~ sessions
+        +Map~String,AbortFlag~ aborts
+        +String persist_path
+        +create() Session
+        +get_or_restore(id) Session
+        +list() List~Session~
+        +set_abort(id)
+        +save_atomic()
+    }
+
+    class SseEvent {
+        +String type
+        +Map~String,Any~ properties
+        +to_frame() String
+    }
+
+    class OpenCodeProtocol {
+        +String provider_id
+        +String model_id
+        +server_connected() SseEvent
+        +session_status(sid, type) SseEvent
+        +session_updated(sid, info) SseEvent
+        +message_updated(sid, msg_id, role) SseEvent
+        +message_part_delta(sid, part_id, delta) SseEvent
+        +message_part_updated(sid, part_id, msg_id, text, start, end) SseEvent
+        +session_idle(sid) SseEvent
+        +session_error(sid, detail) SseEvent
+        +permission_asked(sid, id, title) SseEvent
+    }
+
+    class SseBroadcaster {
+        +Set~Sender~ subscribers
+        +subscribe() Receiver
+        +broadcast(event) void
+        +heartbeat_15s() void
+    }
+
+    class HttpServer {
+        +String listen_addr
+        +int port
+        +route(path, method, handler) void
+        +serve() void
+        +get_global_health() Json
+        +get_config() Json
+        +get_config_providers() Json
+        +get_session() Json
+        +get_session_id(id) Json
+        +post_session() Json
+        +post_prompt_async(id, body) Json202
+        +post_abort(id) Json
+        +post_permission_reply(id, body) Json
+        +put_auth(provider, body) Json
+        +get_event_sse() Stream
+    }
+
+    class InferenceWorker {
+        +SessionStore store
+        +LlamaContext llama
+        +SseBroadcaster sse
+        +OpenCodeProtocol proto
+        +run(sid, prompt, abort_flag) void
+        +build_prompt(question) String
+    }
+
+    class StrictInferenceDaemon {
+        +String listen
+        +String model_path
+        +String manifest_path
+        +main(argc, argv) int
+        +status_mode() int
+        +startup_self_check() Result
+    }
+
+    class BuildAndDeploy {
+        +build_strict_inference_sh
+        +fetch_strict_model_sh
+        +inject_tui_network_sh
+        +flash_tui_rootfs_to_realmachine_sh
+        +wire_real_inference_sh
+    }
+
+    class Verification {
+        +verify_strict_inference_qemu_sh
+        +verify_strict_inference_realmachine_sh
+        +test_opencode_bridge_py
+    }
+
+    StrictInferenceDaemon --> ManifestVerifier : startup self-check
+    StrictInferenceDaemon --> LlamaContext : owns
+    StrictInferenceDaemon --> HttpServer : owns
+    StrictInferenceDaemon --> SessionStore : owns
+    HttpServer --> InferenceWorker : dispatch prompt_async
+    InferenceWorker --> LlamaContext : generate tokens
+    InferenceWorker --> SseBroadcaster : broadcast events
+    InferenceWorker --> SessionStore : update status/tokens
+    SseBroadcaster --> OpenCodeProtocol : serializes
+    HttpServer --> OpenCodeProtocol : server.connected
+    ManifestVerifier ..> PinsAndRegistry : checks against
+    BuildAndDeploy ..> PinsAndRegistry : consumes
+    BuildAndDeploy ..> StrictInferenceDaemon : compiles & injects
+    Verification ..> StrictInferenceDaemon : gate & evidence
+    LlamaContext ..> GenerationResult : returns
+    SessionStore o-- Session : contains

@@ -1,0 +1,13 @@
+=== 135M quality gate (FAIL) ===
+QUALITY_GATE_SCORE arith=5/8 text=2/2
+QUALITY_GATE_FAIL model=SmolLM2-135M-Instruct-Q8_0 nonce=gate_7ed49f4eba60f7d7
+=== 360M quality gate x3 (PASS) ===
+--- quality-gate-360m-round0.log ---
+QUALITY_GATE_SCORE arith=6/8 text=2/2
+QUALITY_GATE_PASS model=SmolLM2-360M-Instruct-Q3_K_M nonce=gate_14c465564e4b9789
+--- quality-gate-360m-round1.log ---
+QUALITY_GATE_SCORE arith=7/8 text=2/2
+QUALITY_GATE_PASS model=SmolLM2-360M-Instruct-Q3_K_M nonce=gate_5964cf731c3ad9e0
+--- quality-gate-360m-round2.log ---
+QUALITY_GATE_SCORE arith=6/8 text=2/2
+QUALITY_GATE_PASS model=SmolLM2-360M-Instruct-Q3_K_M nonce=gate_2850972753794a14

@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "provider_id": "aos-strict",
+  "default_model": "SmolLM2-135M-Instruct-Q8_0",
+  "fallback_model": "SmolLM2-360M-Instruct-Q3_K_M",
+  "listen": {
+    "addr": "127.0.0.1",
+    "port": 4096
+  },
+  "toolchain": {
+    "gcc_version": "15.2.0",
+    "sysroot": "/glibc-lab/sysroot-p6",
+    "arch_flags": "-march=x86-64-v3",
+    "static_cxx_flags": "-static-libstdc++ -static-libgcc",
+    "llama_repo": "https://github.com/ggml-org/llama.cpp",
+    "llama_commit": "b580dc116e822c85138c7dfcfc396ec60645cb23",
+    "llama_license": "MIT",
+    "cmake_flags": [
+      "-DBUILD_SHARED_LIBS=OFF",
+      "-DGGML_NATIVE=OFF",
+      "-DGGML_OPENMP=OFF",
+      "-DGGML_BLAS=OFF",
+      "-DGGML_BACKEND_DL=OFF",
+      "-DGGML_STATIC=ON",
+      "-DGGML_LLAMAFILE=OFF",
+      "-DLLAMA_CURL=OFF",
+      "-DLLAMA_OPENSSL=OFF",
+      "-DLLAMA_USE_PREBUILT_UI=OFF",
+      "-DLLAMA_CONNECT=OFF",
+      "-DLLAMA_SUBPROCESS=OFF",
+      "-DLLAMA_BUILD_SERVER=OFF",
+      "-DLLAMA_BUILD_APP=OFF",
+      "-DLLAMA_BUILD_COMMON=OFF",
+      "-DLLAMA_BUILD_TOOLS=OFF",
+      "-DLLAMA_BUILD_EXAMPLES=OFF",
+      "-DLLAMA_BUILD_TESTS=OFF",
+      "-DLLAMA_AOS_STRICT=ON"
+    ]
+  },
+  "models": [
+    {
+      "id": "SmolLM2-135M-Instruct-Q8_0",
+      "hf_repo": "bartowski/SmolLM2-135M-Instruct-GGUF",
+      "base_model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+      "hf_commit": "09816acd5d99df7be770d85ea30822623dab342c",
+      "file": "SmolLM2-135M-Instruct-Q8_0.gguf",
+      "bytes": 144811360,
+      "sha256": "5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83",
+      "license": "apache-2.0",
+      "quant": "Q8_0",
+      "ctx_size": 2048,
+      "threads": 8,
+      "chat_template": "smollm2-chatml",
+      "install_path": "/aos/models/SmolLM2-135M-Instruct-Q8_0.gguf",
+      "aim_font_size": null,
+      "role": "default"
+    },
+    {
+      "id": "SmolLM2-360M-Instruct-Q3_K_M",
+      "hf_repo": "bartowski/SmolLM2-360M-Instruct-GGUF",
+      "base_model": "HuggingFaceTB/SmolLM2-360M-Instruct",
+      "hf_commit": "7be6f65f1db715fe5dc5a4634c0d459b4eed42ec",
+      "file": "SmolLM2-360M-Instruct-Q3_K_M.gguf",
+      "bytes": 234686880,
+      "sha256": "39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63",
+      "license": "apache-2.0",
+      "quant": "Q3_K_M",
+      "ctx_size": 2048,
+      "threads": 8,
+      "chat_template": "smollm2-chatml",
+      "install_path": "/aos/models/SmolLM2-360M-Instruct-Q3_K_M.gguf",
+      "aim_font_size": null,
+      "role": "quality-gate-fallback",
+      "note": "仅在 135M Q8_0 未通过 T02 质量门时启用；p7 需清理旧备份以容纳 223.8 MiB 单份模型"
+    }
+  ]
+}

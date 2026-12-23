@@ -1,0 +1,20 @@
+[Unit]
+Description=AOS strict-chain local inference engine (OpenCode HTTP/SSE on 127.0.0.1:4096)
+After=local-fs.target
+Before=aos-agent-runtime.service
+Before=aos-tui@tty1.service
+
+[Service]
+Type=simple
+Environment=AOS_MODEL_THREADS=8
+Environment=AOS_MODEL_CTX=2048
+Environment=AOS_OPENCODE_URL=http://127.0.0.1:4096
+ExecStartPre=/bin/mkdir -p /aos/models /var/lib/aos/inference /var/log/aos
+ExecStart=/bin/sh -c 'exec /usr/bin/aos-strict-inference >>/var/log/aos/inference.log 2>&1'
+Restart=always
+RestartSec=2
+# 启动先做 SHA 自校（fail-closed），失败绝不连宿主；模型由 vendor/hash 校验
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target
