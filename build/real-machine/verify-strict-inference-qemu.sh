@@ -87,6 +87,9 @@ sleep 30
   /usr/bin/aos-goald --state-dir /run/goald-qemu add --id qemu-demo --sensor uptime_s --op '>' --threshold 0 --cooldown 60 --action notify --message 'qemu goal ok' >/dev/null 2>&1
   echo "QEMU_GOALD_RUN=$(/usr/bin/aos-goald --state-dir /run/goald-qemu run-once 2>&1 | tr '\n' ' ')"
   echo "QEMU_GOALD_STATUS=$(/usr/bin/aos-goald --state-dir /run/goald-qemu status 2>&1)"
+  TUI_NL_OUT=$(/usr/bin/busybox timeout 20 sh -c "printf '提醒我：内存低于 100MB 每 30 分钟通知我\n' | XDG_RUNTIME_DIR=/run/aos /usr/bin/aos-tui 2>&1" 2>&1)
+  echo "QEMU_NL_GOAL_REPLY=$(printf '%s' "$TUI_NL_OUT" | grep -o 'goal-mem-avail-lt-100' | head -1)"
+  echo "QEMU_NL_GOAL_LIST=$(/usr/bin/aos-goald --state-dir /var/lib/aos/goal list 2>&1 | grep -c 'id=goal-mem-avail-lt-100 .*sensor=mem_avail_mb .*threshold=100 .*cooldown_s=1800')"
   echo "QEMU_CHECK_DONE"
 } >/dev/console 2>&1
 CHK
@@ -238,6 +241,8 @@ grep -q "QEMU_HEALTH=.*ok\|QEMU_HEALTH=.*healthy\|QEMU_HEALTH={" "$SERIAL" || di
 grep -q "QEMU_GOALD_STATE=active" "$SERIAL" || die "QEMU 内 aos-goald.service 非 active"
 grep -q "QEMU_GOALD_RUN=.*GOAL_FIRED id=qemu-demo" "$SERIAL" || die "QEMU 内 aos-goald 规则未触发"
 grep -q "QEMU_GOALD_STATUS=.*events=1" "$SERIAL" || die "QEMU 内 aos-goald 事件账本计数不符"
+grep -q "QEMU_NL_GOAL_REPLY=goal-mem-avail-lt-100" "$SERIAL" || die "QEMU 内 TUI 自然语言未创建长期目标"
+grep -q "QEMU_NL_GOAL_LIST=1" "$SERIAL" || die "QEMU 内自然语言目标未落 aos-goald 规则（sensor/op/threshold/cooldown 不符）"
 # QEMU 内不得出现宿主残留地址
 if grep -q '192\.0\.2\.160' "$SERIAL"; then die "串口日志出现宿主地址 192.0.2.160"; fi
 # 配置/单元/目录静态断言
@@ -256,7 +261,7 @@ echo "[7/7] 归档摘要"
   echo "model=$MODEL_FILE sha256=$MODEL_SHA"
   echo "serial=$SERIAL"
   echo "## 关键串口行"
-  grep -E 'QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_CHECK_DONE' "$SERIAL" | head -24
+  grep -E 'QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_CHECK_DONE' "$SERIAL" | head -26
 } > "$RUN/RESULTS.txt"
 cat "$RUN/RESULTS.txt"
 echo "STRICT_INF_QEMU_RESULT: OK serial=$SERIAL"

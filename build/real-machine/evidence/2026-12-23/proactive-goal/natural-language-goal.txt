@@ -1,0 +1,65 @@
+# 2026-12-23 真机自然语言→长期目标（TUI → aos-agent-chat → aos-goald，无 LLM 调用）
+
+## 0) 二进制与清单
+4c88f1ab8514f4b7f9579438f136f3bda2b2330fa65ac7991857b82b3bb608cb  /usr/bin/aos-agent-chat
+tui_manifest_ok=28
+strict_manifest_ok=5
+
+## 1) TUI 说「提醒我：磁盘剩余少于 200MB 每小时通知我」
+$ aos-tui <<< 提醒我：磁盘剩余少于 200MB 每小时通知我
+aos> .goal-disk-free-lt-200.disk_free_mb < 200. 0s . 3600s. notify.aos-goald .
+aos> 
+$ aos-goald list
+GOALS count=3 dir=/var/lib/aos/goal
+GOAL id=disk-low enabled=1 sensor=disk_free_mb value=329 op=< threshold=200 for_s=0 cooldown_s=3600 action=notify fired=0 last_fired=0 arg= message=磁盘剩余低于 200MB，请清理
+GOAL id=goal-uptime-gt-0 enabled=1 sensor=uptime_s value=26621 op=> threshold=0 for_s=0 cooldown_s=600 action=notify fired=1 last_fired=1798013942 arg= message=运行时间超过 0 秒时通知我
+GOAL id=goal-disk-free-lt-200 enabled=1 sensor=disk_free_mb value=329 op=< threshold=200 for_s=0 cooldown_s=3600 action=notify fired=0 last_fired=0 arg= message=提醒我：磁盘剩余少于 200MB 每小时通知我
+
+## 2) 同一目标再说一次（改冷却为 10 分钟 → 更新而非重复）
+$ aos-tui <<< 磁盘剩余少于 200MB 每 10 分钟提醒我
+aos> .goal-disk-free-lt-200.disk_free_mb < 200. 0s . 600s. notify.aos-goald .
+aos> 
+$ aos-goald list
+GOALS count=3 dir=/var/lib/aos/goal
+GOAL id=disk-low enabled=1 sensor=disk_free_mb value=329 op=< threshold=200 for_s=0 cooldown_s=3600 action=notify fired=0 last_fired=0 arg= message=磁盘剩余低于 200MB，请清理
+GOAL id=goal-uptime-gt-0 enabled=1 sensor=uptime_s value=26623 op=> threshold=0 for_s=0 cooldown_s=600 action=notify fired=1 last_fired=1798013942 arg= message=运行时间超过 0 秒时通知我
+GOAL id=goal-disk-free-lt-200 enabled=1 sensor=disk_free_mb value=329 op=< threshold=200 for_s=0 cooldown_s=600 action=notify fired=0 last_fired=0 arg= message=磁盘剩余少于 200MB 每 10 分钟提醒我
+
+## 3) TUI 说「运行时间超过 0 秒时通知我」→ 守护自动触发（sleep 8）
+$ aos-tui <<< 运行时间超过 0 秒时通知我
+aos> .goal-uptime-gt-0.uptime_s > 0. 0s . 600s. notify.aos-goald .
+aos> 
+$ aos-goald status
+GOALD_STATUS dir=/var/lib/aos/goal rules=3 events=3 notify=3 daemon_pid=6912 daemon_alive=yes
+$ tail -1 events.jsonl
+{"ts":1798013967,"id":"goal-uptime-gt-0","sensor":"uptime_s","value":26625,"op":">","threshold":0,"action":"notify","arg":"","exit":0,"ok":true,"fired":1,"message":"运行时间超过 0 秒时通知我"}
+$ tail -1 notify.jsonl
+{"ts":1798013967,"id":"goal-uptime-gt-0","message":"运行时间超过 0 秒时通知我","sensor":"uptime_s","value":26625}
+
+## 4) TUI 查询「查看提醒列表」
+$ aos-tui <<< 查看提醒列表
+aos> .
+GOALS count=3 dir=/var/lib/aos/goal
+GOAL id=disk-low enabled=1 sensor=disk_free_mb value=329 op=< threshold=200 for_s=0 cooldown_s=3600 action=notify fired=0 last_fired=0 arg= message=. 200MB.
+GOAL id=goal-disk-free-lt-200 enabled=1 sensor=disk_free_mb value=329 op=< threshold=200 for_s=0 cooldown_s=600 action=notify fired=0 last_fired=0 arg= message=. 200MB . 10 .
+GOAL id=goal-uptime-gt-0 enabled=1 sensor=uptime_s value=26634 op=> threshold=0 for_s=0 cooldown_s=600 action=notify fired=1 last_fired=1798013967 arg= message=. 0 .
+aos> 
+
+## 5) TUI 取消两条测试目标（保留既有 disk-low）
+$ aos-tui <<< 取消提醒 goal-uptime-gt-0
+aos> .goal-uptime-gt-0 (aos-goald .
+aos> 
+$ aos-tui <<< 取消提醒 goal-disk-free-lt-200
+aos> .goal-disk-free-lt-200 (aos-goald .
+aos> 
+$ aos-goald list
+GOALS count=1 dir=/var/lib/aos/goal
+GOAL id=disk-low enabled=1 sensor=disk_free_mb value=329 op=< threshold=200 for_s=0 cooldown_s=3600 action=notify fired=0 last_fired=0 arg= message=磁盘剩余低于 200MB，请清理
+
+## 6) 服务状态
+aos-goald=active
+aos-inference=active
+aos-agent-runtime=active
+aos-tui@tty1=active
+dropbear=active
+wpa_supplicant@wlp0s20f3=active

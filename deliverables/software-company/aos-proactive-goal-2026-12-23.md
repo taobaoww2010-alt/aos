@@ -49,9 +49,24 @@ aos-goald [--state-dir DIR] daemon [--interval S]
    - 移除自检规则后保留真实目标 `disk-low`（`disk_free_mb < 200`，`fired=0` 待触发，当前值 334MB）；
    - 六服务全 active（`aos-goald`、`aos-inference`、`aos-agent-runtime`、`aos-tui@tty1`、`dropbear`、`wpa_supplicant`）。证据 `evidence/2026-12-23/proactive-goal/realmachine.txt`。
 
+## 4.5 自然语言 → 长期目标（2026-12-23 晚续，已真机实证）
+
+TUI 直接说人话就能设立/更新/查询/取消长期目标，不经过 LLM（`Route::Goal` 直达路由）：
+
+- 实现：`compositor/crates/aos-agent-chat/src/controller.rs` 新增 `GoalCommand` / `Route::Goal` 与 `extract_goal()`（意图词 + 7 类传感器短语 + 比较词 + 阈值单位换算 GB→MiB / 负载×100 / 分钟→秒 + `持续 N 秒` 去抖 + `每 N 分钟` 冷却 + ASCII id 提取）；`main.rs` 的 `handle_direct`/`offline_reply` 落到 `execute_goal()` → `aos-goald --state-dir /var/lib/aos/goal add|list|remove`（重复 id 自动「先 remove 再 add」= 幂等更新；离线/引擎未起同样可用）。id 规则：`goal-<sensor缩写>-<op词>-<阈值>`（如 `goal-disk-free-lt-200`）。
+- 单测：`cargo test -p aos-agent-chat` 51 passed（新增 6 项：磁盘/内存/使用率/负载/运行时间单位换算、去抖/冷却解析、列表/取消意图、直达不依赖引擎、非目标话术不误触）。
+- 真机实证（192.0.2.102，`aos-agent-chat` 换为 static-pie 新版 sha256 `4c88f1ab…`，5,001,184 B；清单 28/28 + 5/5 OK；六服务 active）：
+  - TUI「提醒我：磁盘剩余少于 200MB 每小时通知我」→ 规则 `goal-disk-free-lt-200`（disk_free_mb < 200, for 0, cooldown 3600, notify）；
+  - 再说「磁盘剩余少于 200MB 每 10 分钟提醒我」→ 同一 id 更新为 cooldown 600（不产生重复规则）；
+  - 「运行时间超过 0 秒时通知我」→ 守护 5s tick 内自动触发，`events.jsonl`/`notify.jsonl` 各 +1、`fired=1`；
+  - 「查看提醒列表」→ 回显当前规则（含实时传感器值）；「取消提醒 <id>」→ 规则与状态一并移除；最终真机仅保留既有 `disk-low`。
+  - 证据：`build/real-machine/evidence/2026-12-23/proactive-goal/natural-language-goal.txt`。
+- QEMU 7.2 TCG 门禁：`verify-strict-inference-qemu.sh` 增 `QEMU_NL_GOAL_REPLY=goal-mem-avail-lt-100` / `QEMU_NL_GOAL_LIST=1` 断言；含新版 agent-chat 的 rootfs（tar sha256 `9ad6c317…`，87,121,920 B）冷启 `STRICT_INF_QEMU_RESULT: OK`。`flash-tui-rootfs-to-realmachine.sh` `TAR_SHA` 已同步。
+
 ## 5. 诚实边界（不得写成 PASS）
 
-- 本期是**规则引擎**纵切：规则由 CLI/root 写入，尚未由自然语言（TUI/LLM）解析生成；
+- 规则仍由 root 写（CLI 或 TUI 自然语言解析后调 CLI）；自然语言解析是**确定性规则解析**（关键词+数字+单位），复杂/歧义表达会回退 LLM 或不被识别；
+- 自然语言目标的增删改尚未写入 `aos-core` will 账本（无 generation 审计）；
 - `notify.jsonl` 尚未在 TUI/桌面 UI 中展示，也尚未写入 `aos-core` will 账本；
 - 感知只有上述 7 个本地传感器；无 ESP32/温度传感器真机、无手机通知通道（VISION §9 终局场景未闭环）；
 - 动作仅 `log/notify/exec`，没有能力发现/安装、无权限分级提示；
@@ -59,7 +74,7 @@ aos-goald [--state-dir DIR] daemon [--interval S]
 
 ## 6. 下一步
 
-1. 自然语言 → 规则：`aos-agent-chat` controller 增「提醒/监测」路由（TUI 说「磁盘少于 200MB 提醒我」→ 生成 `aos-goald add` 并经 will 账本审计）；
+1. ~~自然语言 → 规则~~（已完成，见 §4.5）；下一步把目标增删改接入 `aos-core` will 账本审计 + 通知在 TUI/桌面展示；
 2. 把触发事件接入 `aos-core` will 账本 + TUI 通知栏显示；
 3. 经验沉淀（G4）：`exec` 动作失败事件 → `Experience` 草稿 → 人工确认后成为修复技能；
 4. 传感器扩展（服务健康、HTTP 探针、外接传感器）与多终端（ESP32 最小身体上报）。

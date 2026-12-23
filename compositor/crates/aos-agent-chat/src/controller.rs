@@ -9,9 +9,32 @@
 //! 2. 命中已激活的低风险 skill 且能从输入解析出目标值 → 直达执行；
 //! 3. 命中已知坑 → 警告并引用账本证据；
 //! 4. 回滚指令（「回滚到第 N 代」）→ 发 `WillRollback`（一句话改系统且可回滚）；
-//! 5. 其余（歧义/新情况/需推理）→ 交给 LLM，只带相关切片。
+//! 5. 长期目标（「磁盘剩余少于 200MB 提醒我」）→ 解析成 `aos-goald` 规则并直达写入；
+//! 6. 其余（歧义/新情况/需推理）→ 交给 LLM，只带相关切片。
 
 use aos_ipc::mind::{DistilledSkill, KnowledgeStore, MindQuery};
+
+/// 长期目标（主动监测）指令：一句话让 OS 主体自己盯，执行器在 `main.rs`
+///（调 `/usr/bin/aos-goald --state-dir /var/lib/aos/goal ...`），不经过 LLM。
+#[derive(Debug, Clone, PartialEq)]
+pub enum GoalCommand {
+    /// 新增/更新一条监测规则（规则由 aos-goald 持久化并跨重启）
+    Add {
+        id: String,
+        sensor: String,
+        op: String,
+        threshold: i64,
+        for_s: i64,
+        cooldown_s: i64,
+        action: String,
+        message: String,
+        reply: String,
+    },
+    /// 列出当前长期目标
+    List,
+    /// 按 id 取消长期目标
+    Remove { id: String, reply: String },
+}
 
 /// 一条输入的处理路由
 #[derive(Debug, Clone, PartialEq)]
@@ -31,6 +54,8 @@ pub enum Route {
     Pitfall { reply: String },
     /// 回滚指令：由调用方发 `Request::WillRollback`（账本追加新条目，可再回滚）
     Rollback { to_generation: u64, reply: String },
+    /// 长期目标指令：由调用方驱动 aos-goald（新增/列表/取消），不调用模型
+    Goal { command: GoalCommand },
     /// 需要 LLM：携带相关切片作为 context
     Llm { context: String },
 }
@@ -135,6 +160,315 @@ pub fn extract_rollback_target(prompt: &str) -> Option<u64> {
         return None;
     }
     digits.parse::<u64>().ok().filter(|value| *value > 0)
+}
+
+/// 传感器数值单位（决定阈值换算到 aos-goald 内部单位）
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum GoalUnit {
+    /// MiB（disk_free_mb / mem_avail_mb，支持 GB→×1024）
+    Mb,
+    /// 百分比（disk_used_pct）
+    Percent,
+    /// 负载 ×100（load1_c）
+    Load,
+    /// 摄氏度（temp_c）
+    Temp,
+    /// 计数（procs）
+    Count,
+    /// 秒（uptime_s，支持分钟/小时/天）
+    Seconds,
+}
+
+/// 自然语言传感器短语 → (aos-goald 传感器名, 单位, 短语在文本中的字节位置)
+fn goal_sensor(text: &str) -> Option<(&'static str, GoalUnit, usize)> {
+    const TABLE: &[(&[&str], &str, GoalUnit)] = &[
+        (
+            &["磁盘使用率", "硬盘使用率", "磁盘占用率", "磁盘占用", "disk_used_pct"],
+            "disk_used_pct",
+            GoalUnit::Percent,
+        ),
+        (
+            &["磁盘", "硬盘", "根分区", "根文件系统", "剩余空间", "可用空间", "空间不足", "disk_free_mb"],
+            "disk_free_mb",
+            GoalUnit::Mb,
+        ),
+        (
+            &["可用内存", "剩余内存", "空闲内存", "内存可用", "memory", "内存", "mem_avail_mb"],
+            "mem_avail_mb",
+            GoalUnit::Mb,
+        ),
+        (&["负载", "load"], "load1_c", GoalUnit::Load),
+        (&["温度", "发热", "温控", "temp"], "temp_c", GoalUnit::Temp),
+        (&["进程数", "进程", "procs"], "procs", GoalUnit::Count),
+        (
+            &["开机时长", "开机时间", "运行时间", "运行时长", "uptime"],
+            "uptime_s",
+            GoalUnit::Seconds,
+        ),
+    ];
+    let lowered = text.to_lowercase();
+    let mut best: Option<(&'static str, GoalUnit, usize)> = None;
+    for (keys, sensor, unit) in TABLE {
+        for key in keys.iter() {
+            if let Some(pos) = lowered.find(key) {
+                match best {
+                    Some((_, _, best_pos)) if best_pos <= pos => {}
+                    _ => best = Some((sensor, *unit, pos)),
+                }
+            }
+        }
+    }
+    best
+}
+
+/// 比较词 → aos-goald 运算符；无比较词按传感器语义给缺省（剩余类盯下限，其余盯上限）
+fn goal_op(text: &str, sensor: &str) -> String {
+    const LE: &[&str] = &["小于等于", "低于等于", "不超过", "不高于", "≤", "<="];
+    const GE: &[&str] = &["大于等于", "不低于", "不少于", "至少", "≥", ">="];
+    const LT: &[&str] = &["小于", "少于", "低于", "不足", "不到", "不够", "以下", "<"];
+    const GT: &[&str] = &["大于", "超过", "高于", "超出", "多于", "以上", ">"];
+    if LE.iter().any(|key| text.contains(key)) {
+        return "<=".to_string();
+    }
+    if GE.iter().any(|key| text.contains(key)) {
+        return ">=".to_string();
+    }
+    if LT.iter().any(|key| text.contains(key)) {
+        return "<".to_string();
+    }
+    if GT.iter().any(|key| text.contains(key)) {
+        return ">".to_string();
+    }
+    match sensor {
+        "disk_free_mb" | "mem_avail_mb" => "<",
+        _ => ">",
+    }
+    .to_string()
+}
+
+/// 从文本里取第一个数字（允许一个小数点），返回 (值, 数字结束后的字节偏移)
+fn first_number(text: &str) -> Option<(f64, usize)> {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            let start = i;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            if i + 1 < bytes.len() && bytes[i] == b'.' && bytes[i + 1].is_ascii_digit() {
+                i += 1;
+                while i < bytes.len() && bytes[i].is_ascii_digit() {
+                    i += 1;
+                }
+            }
+            return text[start..i].parse::<f64>().ok().map(|value| (value, i));
+        }
+        i += 1;
+    }
+    None
+}
+
+/// 取数字后面的单位词（最长匹配优先：mb/min/gb 先于 m/g）
+fn unit_after(rest: &str) -> String {
+    let lowered = rest.trim_start().to_lowercase();
+    const UNITS: &[&str] = &[
+        "gb", "mb", "kb", "min", "小时", "分钟", "秒", "℃", "%", "度", "个", "天", "h", "g", "m",
+        "s", "k",
+    ];
+    for unit in UNITS {
+        if lowered.starts_with(unit) {
+            return (*unit).to_string();
+        }
+    }
+    String::new()
+}
+
+/// 阈值换算到 aos-goald 内部单位（MB/GB、百分比、负载×100、秒/分钟/小时/天）
+fn goal_threshold(value: f64, unit: &str, kind: GoalUnit) -> i64 {
+    let scaled = match kind {
+        GoalUnit::Mb => match unit {
+            "gb" | "g" => value * 1024.0,
+            "kb" | "k" => value / 1024.0,
+            _ => value,
+        },
+        GoalUnit::Load => value * 100.0,
+        GoalUnit::Seconds => match unit {
+            "分钟" | "min" => value * 60.0,
+            "小时" | "h" => value * 3600.0,
+            "天" => value * 86400.0,
+            _ => value,
+        },
+        GoalUnit::Percent | GoalUnit::Temp | GoalUnit::Count => value,
+    };
+    scaled.round() as i64
+}
+
+/// 时间长度换算（只认时间单位；「持续低于 200MB」这种阈值表达不算时长）
+fn duration_seconds(value: f64, unit: &str) -> Option<i64> {
+    let scaled = match unit {
+        "秒" | "s" => value,
+        "分钟" | "min" => value * 60.0,
+        "小时" | "h" => value * 3600.0,
+        "天" => value * 86400.0,
+        _ => return None,
+    };
+    Some(scaled.round() as i64)
+}
+
+/// 「持续 10 秒 / 连续 2 分钟」→ for_s（去抖窗口）
+fn goal_for_seconds(text: &str) -> i64 {
+    for marker in ["持续", "连续"] {
+        if let Some(pos) = text.find(marker) {
+            let rest = &text[pos + marker.len()..];
+            if let Some((value, end)) = first_number(rest) {
+                let unit = unit_after(&rest[end..]);
+                if let Some(seconds) = duration_seconds(value, &unit) {
+                    return seconds;
+                }
+            }
+        }
+    }
+    0
+}
+
+/// 「每小时 / 每 5 分钟 / 每天」→ cooldown_s；缺省 600s
+fn goal_cooldown_seconds(text: &str) -> i64 {
+    const DEFAULT_COOLDOWN_S: i64 = 600;
+    let Some(pos) = text.find('每') else {
+        return DEFAULT_COOLDOWN_S;
+    };
+    let rest = text[pos + '每'.len_utf8()..].trim_start();
+    for (word, seconds) in [
+        ("小时", 3600i64),
+        ("分钟", 60),
+        ("天", 86400),
+        ("周", 604800),
+        ("秒", 1),
+    ] {
+        if rest.starts_with(word) {
+            return seconds;
+        }
+    }
+    if let Some((value, end)) = first_number(rest) {
+        let unit = unit_after(&rest[end..]);
+        if let Some(seconds) = duration_seconds(value, &unit) {
+            return seconds;
+        }
+    }
+    DEFAULT_COOLDOWN_S
+}
+
+/// 从「取消提醒 goal-xxx」里取 id（含 - 或 _ 的 ASCII 标识符）
+fn ascii_id_token(text: &str) -> Option<String> {
+    text.split(|ch: char| {
+        ch.is_whitespace()
+            || matches!(ch, '，' | '。' | '：' | ':' | ',' | '！' | '!' | '"' | '「' | '」' | '“' | '”')
+    })
+    .find(|token| {
+        token.len() >= 3
+            && token
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+            && (token.contains('-') || token.contains('_'))
+    })
+    .map(str::to_string)
+}
+
+fn goal_sensor_abbrev(sensor: &str) -> &'static str {
+    match sensor {
+        "disk_free_mb" => "disk-free",
+        "disk_used_pct" => "disk-used",
+        "mem_avail_mb" => "mem-avail",
+        "load1_c" => "load",
+        "temp_c" => "temp",
+        "procs" => "procs",
+        _ => "uptime",
+    }
+}
+
+fn goal_op_word(op: &str) -> &'static str {
+    match op {
+        "<" => "lt",
+        "<=" => "le",
+        ">" => "gt",
+        ">=" => "ge",
+        "==" => "eq",
+        _ => "ne",
+    }
+}
+
+/// 自然语言 → 长期目标指令。非目标话术一律返回 None（继续后面的路由，fail-closed）。
+pub fn extract_goal(prompt: &str) -> Option<GoalCommand> {
+    let text = prompt.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let nouns = ["提醒", "目标", "规则", "监测", "监控", "守护"];
+
+    // 1) 列表：「查看提醒列表」「有哪些监测规则」
+    let list_verbs = [
+        "有哪些", "列表", "列出", "列一下", "查看", "看看", "所有", "清单", "有什么", "多少",
+    ];
+    if nouns.iter().any(|noun| text.contains(noun))
+        && list_verbs.iter().any(|verb| text.contains(verb))
+    {
+        return Some(GoalCommand::List);
+    }
+
+    // 2) 取消：「取消提醒 goal-disk-free-lt-200」（无明确 id 不猜，交给后续路由）
+    let remove_verbs = ["取消", "删除", "删掉", "移除", "去掉"];
+    if remove_verbs.iter().any(|verb| text.contains(verb))
+        && nouns.iter().any(|noun| text.contains(noun))
+    {
+        return ascii_id_token(text).map(|id| GoalCommand::Remove {
+            reply: format!("已取消长期目标「{id}」（aos-goald 规则与冷却状态一并移除）。"),
+            id,
+        });
+    }
+
+    // 3) 新增：必须有意图词 + 传感器 + 数字阈值
+    let intent = [
+        "提醒", "通知", "告警", "报警", "预警", "监测", "监控", "盯着", "守护", "关注",
+    ];
+    if !intent.iter().any(|word| text.contains(word)) {
+        return None;
+    }
+    let (sensor, kind, sensor_pos) = goal_sensor(text)?;
+    // 阈值优先取传感器短语之后的第一个数字（避免「每天 9 点磁盘低于 200MB」误取 9）
+    let tail = &text[sensor_pos..];
+    let (value, end) = first_number(tail).or_else(|| first_number(text))?;
+    let unit = unit_after(&tail[end..]);
+    let threshold = goal_threshold(value, &unit, kind);
+    let op = goal_op(text, sensor);
+    let for_s = goal_for_seconds(text);
+    let cooldown_s = goal_cooldown_seconds(text);
+    let action = if ["只记录", "记日志", "日志里", "log"].iter().any(|word| text.contains(word)) {
+        "log".to_string()
+    } else {
+        "notify".to_string()
+    };
+    let id = format!(
+        "goal-{}-{}-{}",
+        goal_sensor_abbrev(sensor),
+        goal_op_word(&op),
+        threshold
+    );
+    let message: String = text.replace(['\n', '\r'], " ").chars().take(100).collect();
+    let reply = format!(
+        "已设置长期目标「{id}」：{sensor} {op} {threshold}（持续 {for_s}s 才触发，冷却 {cooldown_s}s，动作 {action}）。aos-goald 会持续监测并在触发时写通知；未调用模型。"
+    );
+    Some(GoalCommand::Add {
+        id,
+        sensor: sensor.to_string(),
+        op,
+        threshold,
+        for_s,
+        cooldown_s,
+        action,
+        message,
+        reply,
+    })
 }
 
 /// 组装给 LLM 的相关切片（不放全量）
@@ -263,12 +597,17 @@ pub fn classify_with_known(
         };
     }
 
-    // 5) 已沉淀问答：把上次学到的答案直接带回
+    // 5) 长期目标（主动监测）：一句话让 OS 主体自己盯，执行器写 aos-goald（不调用模型）
+    if let Some(command) = extract_goal(prompt) {
+        return Route::Goal { command };
+    }
+
+    // 6) 已沉淀问答：把上次学到的答案直接带回
     if let Some(reply) = known.and_then(known_reply) {
         return Route::KnownAnswer { reply };
     }
 
-    // 6) 兜底：LLM 逻辑单元
+    // 7) 兜底：LLM 逻辑单元
     Route::Llm {
         context: build_context(knowledge),
     }
@@ -608,5 +947,130 @@ mod tests {
         );
         assert_eq!(extract_rollback_target("回滚一下"), None);
         assert_eq!(extract_rollback_target("今天天气不错"), None);
+    }
+
+    // ===== 长期目标（自然语言 → aos-goald 规则） =====
+
+    fn goal_command(prompt: &str) -> GoalCommand {
+        let knowledge = KnowledgeStore::from_parts(Some(mind()), vec![], vec![]);
+        match classify_with_known(prompt, &knowledge, None) {
+            Route::Goal { command } => command,
+            other => panic!("「{prompt}」应为 Goal，实际 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn goal_disk_free_nl_creates_rule() {
+        match goal_command("提醒我：磁盘剩余少于 200MB 时通知我") {
+            GoalCommand::Add {
+                id,
+                sensor,
+                op,
+                threshold,
+                for_s,
+                cooldown_s,
+                action,
+                ..
+            } => {
+                assert_eq!(id, "goal-disk-free-lt-200");
+                assert_eq!(sensor, "disk_free_mb");
+                assert_eq!(op, "<");
+                assert_eq!(threshold, 200);
+                assert_eq!(for_s, 0);
+                assert_eq!(cooldown_s, 600);
+                assert_eq!(action, "notify");
+            }
+            other => panic!("应为 Add，实际 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn goal_unit_conversions_match_goald_units() {
+        match goal_command("内存低于 1GB 时提醒我") {
+            GoalCommand::Add { sensor, op, threshold, .. } => {
+                assert_eq!(sensor, "mem_avail_mb");
+                assert_eq!(op, "<");
+                assert_eq!(threshold, 1024, "GB 应换算为 MiB");
+            }
+            other => panic!("应为 Add，实际 {other:?}"),
+        }
+        match goal_command("磁盘使用率超过 80% 提醒我") {
+            GoalCommand::Add { sensor, op, threshold, .. } => {
+                assert_eq!(sensor, "disk_used_pct");
+                assert_eq!(op, ">");
+                assert_eq!(threshold, 80);
+            }
+            other => panic!("应为 Add，实际 {other:?}"),
+        }
+        match goal_command("负载超过 4 提醒我") {
+            GoalCommand::Add { sensor, op, threshold, .. } => {
+                assert_eq!(sensor, "load1_c");
+                assert_eq!(op, ">");
+                assert_eq!(threshold, 400, "负载阈值按 aos-goald 的 ×100 内部单位");
+            }
+            other => panic!("应为 Add，实际 {other:?}"),
+        }
+        match goal_command("运行时间超过 1 小时提醒我") {
+            GoalCommand::Add { sensor, op, threshold, .. } => {
+                assert_eq!(sensor, "uptime_s");
+                assert_eq!(op, ">");
+                assert_eq!(threshold, 3600);
+            }
+            other => panic!("应为 Add，实际 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn goal_debounce_and_cooldown_are_parsed() {
+        match goal_command("磁盘剩余少于 200MB 持续 10 秒提醒我") {
+            GoalCommand::Add { for_s, threshold, .. } => {
+                assert_eq!(for_s, 10, "持续 10 秒应进 for_s");
+                assert_eq!(threshold, 200, "阈值仍是 200 而非 10");
+            }
+            other => panic!("应为 Add，实际 {other:?}"),
+        }
+        match goal_command("内存低于 100MB 每小时提醒我") {
+            GoalCommand::Add { cooldown_s, for_s, .. } => {
+                assert_eq!(cooldown_s, 3600, "每小时 → 3600s 冷却");
+                assert_eq!(for_s, 0);
+            }
+            other => panic!("应为 Add，实际 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn goal_list_and_remove_intents() {
+        assert_eq!(goal_command("查看提醒列表"), GoalCommand::List);
+        assert_eq!(goal_command("有哪些监测规则"), GoalCommand::List);
+        match goal_command("取消提醒 goal-disk-free-lt-200") {
+            GoalCommand::Remove { id, .. } => assert_eq!(id, "goal-disk-free-lt-200"),
+            other => panic!("应为 Remove，实际 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn goal_route_is_direct_and_never_needs_engine() {
+        let knowledge = KnowledgeStore::from_parts(Some(mind()), vec![], vec![]);
+        let route = classify_with_known("磁盘剩余少于 200MB 提醒我", &knowledge, None);
+        assert!(route.is_direct(), "长期目标不应调用模型: {route:?}");
+        assert!(!requires_engine(&route));
+    }
+
+    #[test]
+    fn non_goal_prompts_are_not_hijacked() {
+        let knowledge = KnowledgeStore::from_parts(Some(mind()), vec![], vec![]);
+        for prompt in [
+            "今天天气不错",
+            "当前主题是什么？",
+            "第 3 个问题怎么解决",
+            "帮我回滚一下",
+            "磁盘现在剩多少",
+        ] {
+            let route = classify_with_known(prompt, &knowledge, None);
+            assert!(
+                !matches!(route, Route::Goal { .. }),
+                "「{prompt}」不应误入长期目标路由: {route:?}"
+            );
+        }
     }
 }

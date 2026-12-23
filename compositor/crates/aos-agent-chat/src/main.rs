@@ -551,11 +551,100 @@ fn offline_reply(
                 "已回滚到 generation {to_generation}（账本追加新条目，可再回滚）。"
             ));
         }
+        controller::Route::Goal { command } => {
+            // 长期目标是本地守护进程操作，离线（引擎不可用）同样可执行
+            lines.push(execute_goal(command));
+        }
         _ => {
             lines.push("（离线状态下无法推理新问题；配置与知识仍可查询。）".to_string());
         }
     }
     lines.join("\n")
+}
+
+/// 长期目标状态目录（与 aos-goald.service 的 `--state-dir` 一致；可用环境变量覆盖）
+fn goald_state_dir() -> String {
+    std::env::var("AOS_GOALD_STATE_DIR").unwrap_or_else(|_| "/var/lib/aos/goal".to_string())
+}
+
+/// 执行 aos-goald 子命令（纯本地进程，不经过 LLM / 网络）
+fn run_goald(args: &[&str]) -> std::result::Result<String, String> {
+    let bin = std::env::var("AOS_GOALD_BIN").unwrap_or_else(|_| "/usr/bin/aos-goald".to_string());
+    let output = std::process::Command::new(&bin)
+        .arg("--state-dir")
+        .arg(goald_state_dir())
+        .args(args)
+        .output()
+        .map_err(|error| format!("无法执行 {bin}：{error}"))?;
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if output.status.success() {
+        Ok(stdout)
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        Err(if stderr.is_empty() { stdout } else { stderr })
+    }
+}
+
+/// 把自然语言解析出的长期目标指令落到 aos-goald，并返回给用户看的回执
+fn execute_goal(command: controller::GoalCommand) -> String {
+    use controller::GoalCommand;
+    match command {
+        GoalCommand::Add {
+            id,
+            sensor,
+            op,
+            threshold,
+            for_s,
+            cooldown_s,
+            action,
+            message,
+            reply,
+        } => {
+            let threshold_s = threshold.to_string();
+            let for_s_s = for_s.to_string();
+            let cooldown_s_s = cooldown_s.to_string();
+            let args = [
+                "add",
+                "--id",
+                &id,
+                "--sensor",
+                &sensor,
+                "--op",
+                &op,
+                "--threshold",
+                &threshold_s,
+                "--for",
+                &for_s_s,
+                "--cooldown",
+                &cooldown_s_s,
+                "--action",
+                &action,
+                "--message",
+                &message,
+            ];
+            match run_goald(&args) {
+                Ok(_) => reply,
+                Err(error) if error.contains("duplicate id") => {
+                    // 同一目标再说一次 = 更新：先移除旧规则再写入新参数
+                    let _ = run_goald(&["remove", &id]);
+                    match run_goald(&args) {
+                        Ok(_) => reply.replacen("已设置", "已更新", 1),
+                        Err(error) => format!("更新长期目标失败：{error}"),
+                    }
+                }
+                Err(error) => format!("设置长期目标失败：{error}"),
+            }
+        }
+        GoalCommand::List => match run_goald(&["list"]) {
+            Ok(out) if !out.is_empty() => format!("当前长期目标：\n{out}"),
+            Ok(_) => "当前没有任何长期目标。".to_string(),
+            Err(error) => format!("读取长期目标失败：{error}"),
+        },
+        GoalCommand::Remove { id, reply } => match run_goald(&["remove", &id]) {
+            Ok(_) => reply,
+            Err(error) => format!("取消长期目标失败：{error}"),
+        },
+    }
 }
 
 /// 知识直达分支的落地：只发 IPC 回复 / WillPatch，完全不触碰引擎
@@ -650,6 +739,15 @@ fn handle_direct(
             copilot.mode = "busy".into();
             copilot.task = format!("回滚 generation {to_generation}");
             copilot.detail = format!("回滚到 generation {to_generation}");
+            copilot.report(ipc);
+        }
+        controller::Route::Goal { command } => {
+            info!("知识直达：长期目标（aos-goald）");
+            let reply = execute_goal(command);
+            send(ipc, &Request::AgentReply { text: reply });
+            copilot.mode = "idle".into();
+            copilot.task.clear();
+            copilot.detail = "长期目标（未调用模型）".into();
             copilot.report(ipc);
         }
         // 非直达路由不会走到这里
