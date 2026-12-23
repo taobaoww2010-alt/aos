@@ -1,0 +1,22 @@
+# 2026-12-23T05:38Z  test-opencode-bridge.py --url http://127.0.0.1:14096 --config --timeout 180
+# 经 SSH 本地端口转发（14096 -> 真机严格链 127.0.0.1:4096）对 aos-strict-inference 实测，全绿
+[PASS] GET /global/health 返回 200 | status=200
+[PASS] POST /session 返回含 id 的 JSON | id='ses_82d4a75b74d0582c'
+[PASS] GET /event 先收到 server.connected
+[PASS] POST /session/{id}/prompt_async 发送真实 prompt
+[PASS] prompt_async 后 GET /session 可 JSON 序列化且含当前会话
+[PASS] prompt_async 后 GET /session/{id} 可 JSON 序列化
+[PASS] GET /session/{unknown_id} 按需补建（桥接重启恢复兼容）
+[PASS] 带 sessionID 的事件均属于当前 session（belongs 过滤） | checked=11, mismatches=[]
+[PASS] session.status busy
+[PASS] message.updated 声明 role=assistant 的 message id | ids=['msg_7bb466cb10a78eb2']
+[PASS] message.part.updated 满足 part() 三条件并推导出 AgentReply | parts=1
+[PASS] session.idle
+[PASS] 事件序列按 busy -> assistant -> AgentReply -> idle 顺序出现 | expect=busy -> assistant -> reply -> idle | actual=session.status busy -> message.updated role=assistant -> message.part.updated -> AgentReply -> session.idle
+[PASS] SSE 流无异常断开/引擎错误
+[PASS] 推导出 AgentReply 文本 | text='You are a man.'
+[PASS] AgentReply 非离线文案
+[PASS] AgentReply 非纯空白且长度 > 4 | len=14
+AGENT_REPLY: You are a man.
+[PASS] GET /config 模型身份 | model='aos-strict/SmolLM2-360M-Instruct-Q3_K_M'
+BRIDGE_CONTRACT_OK

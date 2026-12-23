@@ -1,0 +1,14 @@
+# T04 QEMU 门禁串口摘录 2026-12-23T05:36:33Z
+## 启动/TUI
+[    0.000000] Linux version 6.18.67 (ubuntu@aos-build) (x86_64-unknown-linux-gnu-gcc (GCC) 15.2.0, GNU ld (GNU Binutils) 2.41) #2 SMP PREEMPT_DYNAMIC Mon Dec 21 09:16:29 UTC 2026
+[    4.934287] EXT4-fs (nvme0n1p7): mounted filesystem 858cd591-59b3-43ea-a624-fb249bdce1c0 r/w with ordered data mode. Quota mode: none.
+|  AOS  ::  Boot-to-Agent                                    |
+aos> QEMU_INF_STATE=activating
+## QEMU 推理检查服务输出
+aos> QEMU_INF_STATE=activating
+QEMU_LISTEN_COUNT=0
+QEMU_LISTEN_WILDCARD=0
+Illegal instruction (core dumped)
+QEMU_CONFIG=wget: can't connect to remote host (127.0.0.1): Connection refused
+QEMU_HEALTH=wget: can't connect to remote host (127.0.0.1): Connection refused
+QEMU_CHECK_DONE

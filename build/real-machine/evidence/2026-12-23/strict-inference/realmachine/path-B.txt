@@ -1,8 +1,8 @@
 # 路径 B 去宿主对照 2026-12-23T05:29:08Z
 ## 1) 宿主推理可用性实测（必须为不可用，否则本对照不成立）
-real->host: Warning: Permanently added '192.168.31.102' (ED25519) to the list of known hosts.
-real->host: Connecting to 192.168.31.160:4096 (192.168.31.160:4096)
-real->host: wget: can't connect to remote host (192.168.31.160): Connection refused
+real->host: Warning: Permanently added '192.0.2.102' (ED25519) to the list of known hosts.
+real->host: Connecting to 192.0.2.160:4096 (192.0.2.160:4096)
+real->host: wget: can't connect to remote host (192.0.2.160): Connection refused
 real->host: host_http_rc=0
 dev->host: http=502 rc=0 body=upstream connect failed: Connection refused (os error 61) 
 ollama_11434=UP
@@ -23,7 +23,7 @@ THREADS=8
 RSS_KB=4016
 WIRE_REAL_OK: --status 自校通过（MODEL_SHA_OK / READY=1 / aos-strict/<id>）
 
-Warning: Permanently added '192.168.31.102' (ED25519) to the list of known hosts.
+Warning: Permanently added '192.0.2.102' (ED25519) to the list of known hosts.
 WIRE_REAL_OK: 无宿主残留：配置/单元/监听/进程/日志均无 192\.168\.31\.160|192\.0\.2\.160，仅回环 127.0.0.1:4096
 [wire-real] 已临时隔离知识库（退出时自动恢复，确保本轮必走 LLM）
 [wire-real] 通过 aos-tui 发真实 prompt 并读取 AgentReply / :model ...

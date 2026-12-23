@@ -34,7 +34,7 @@ ssh_real(){
   SSHPASS="$AOS_REALMACHINE_ROOT_PW" sshpass -e ssh \
     -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
     -o IdentitiesOnly=yes -o PreferredAuthentications=password -o PubkeyAuthentication=no \
-    -o ConnectTimeout=8 -o NumberOfPasswordPrompts=1 \
+    -o LogLevel=ERROR -o ConnectTimeout=8 -o NumberOfPasswordPrompts=1 \
     root@"$REALMACHINE_HOST" "$@"
 }
 

@@ -56,7 +56,8 @@ git rev-parse --short HEAD   # 应显示本分支最新提交（如 1ac8e67）�
 | P8 S5c/S6、P6 Wi-Fi、D1/D3、A1–A7 | ✅ 构建机/QEMU 已过 | systemd-boot 重编、GPT 双 slot A/B + 真实损坏回落、OVMF 并入 sysroot3、Wi-Fi WPA2-PSK 关联、换 HTTP 后端身份不变等，证据见 `build/p8-formal/evidence/2026-12-20/` |
 | **真机严格链完整落地**（2026-12-23） | ✅ 真机实证 | 产品级持久账本跨两次自主重启（`/var/lib/aos`，`LEDGER_VERIFY_PASS entries=2`）、TUI 输入链路真机端到端、开机自动联网 `NET_PROBE_OK`、清单 22/22、tar `3239510b…` QEMU 全链 RC=0 |
 | **真实推理后端宿主侧接入**（2026-12-23） | ✅ 真机端到端全绿（**诚实边界：宿主侧**） | 宿主 ollama + Python 桥接，真机连续两次 `ACTION=verify`：`74+30`→`104`、`55+72`→`127`；协议一致性 17/17 PASS；证据 `2026-12-23/real-inference-integration/` |
-| **推理后端纳入严格链 · 配方 + 本地离线准备**（2026-12-23） | 🔄 配方完成、本地实证通过，**严格链 ELF / 真机去宿主未做** | PRD + 529 行架构 + T01–T05 分解；严格链单 C++ 二进制 `aos-strict-inference` 配方；本机 macOS native 诊断编译 + 质量门 + 协议 18/18 PASS；证据 `2026-12-23/strict-inference-local-prep/` |
+| **推理后端纳入严格链 · 配方 + 本地离线准备**（2026-12-23） | ✅ 配方/质量门/协议 18/18 | PRD + 529 行架构 + T01–T05 分解；严格链单 C++ 二进制 `aos-strict-inference` 配方；本机 macOS native 诊断编译 + 质量门 + 协议 18/18 PASS；证据 `2026-12-23/strict-inference-local-prep/` |
+| **推理后端纳入严格链 · 严格链 ELF + 注入本机化 + T05 真机去宿主**（2026-12-23） | ✅ 真机全链实证通过（T03/T05），**T04 QEMU 推理执行受 TCG 无 AVX2 限制** | 构建机 GCC 15.2.0 重编 ELF `996f8124…`（360M Q3_K_M 默认，NEEDED 仅 glibc）；rootfs 注入 + 双清单 + 模型单份落 `/aos/models`（tar `b92a4d9b…`）；真机 TUI 真实问答 `58+49 = 137`、`:model aos-strict/SmolLM2-360M-Instruct-Q3_K_M [ready]`、`--status` MODEL_SHA_OK/BINARY_SHA_OK/READY=1、verify 零宿主残留、rollback 回 `127.0.0.1:1`（mask 停用推理）再恢复；OSS 隧道协议契约 18/18 `BRIDGE_CONTRACT_OK`；证据 `2026-12-23/strict-inference/{realmachine,contract,qemu}/` |
 
 ---
 
@@ -115,16 +116,14 @@ git rev-parse --short HEAD   # 应显示本分支最新提交（如 1ac8e67）�
 
 ---
 
-## 7. 下一步行动清单（按顺序，不可跳步）
+## 7. 下一步行动清单（2026-12-23 更新）
 
-> 全部属「推理后端纳入严格链」主线，用户已授权全速推进；每一步都要落证据 + SHA 自校，不得用宿主/QEMU 结论替代真机严格链结论。
+> T03 注入/写盘/wire 本机化、T05 真机 A/B/C 实证已完成并落证据；真机当前运行严格链 + `aos-strict` 本机回环推理。剩余：
 
-1. **切换默认模型 135M → 360M**：更新 `pins.env` 的 `MODEL_DEFAULT_ID`/`MODEL_SHA256`/`MODEL_BYTES`/`MODEL_FILE`/`MODEL_HF_*` 与 `model-registry.json`；p7 可用 295.4M，先清理 p7 旧备份（`.pre-tui*` 等）保证余量；`fetch-strict-model.sh` 支持 `MODEL_VARIANT=default|fallback`，切换后重跑质量门确认 ≥6/8。
-2. **完成 T03 本机化注入**：`inject-tui-network.sh`、`flash-tui-rootfs-to-realmachine.sh` 把 `aos-strict-inference` ELF + `/aos/models/<model>.gguf` + `/etc/aos/inference/model-manifest.json` + `aos-inference.service` 纳入注入配方与清单校验；`wire-real-inference.sh` 本机化（不再写宿主 IP drop-in）；`settings.rs` 去掉宿主 fallback。
-3. **构建机编译严格链 ELF**（`aos-builder`）：`build-strict-inference.sh`，验证 `.comment=15.2.0`、`NEEDED` 仅 glibc 白名单、无 `libstdc++.so.6`/`libgcc_s.so.1`/`libssl`/`libcurl`，产 `SHA256SUMS`。
-4. **T04 QEMU 门禁**：严格链 rootfs + 模型冷启，`aos-strict-inference` 仅监听 `127.0.0.1:4096`，跑 `--status`、`--quality-gate` 与 `test-opencode-bridge.py --config`，清单自校。
-5. **T05 真机去宿主对照（核心验收）**：写盘/注入后，**停宿主 `ollama serve` 与 `aos-opencode-bridge.py`、屏蔽 `192.0.2.160:4096`**，真机仍 ≥2 轮真实问答正确；`:model` 严格链自带模型 `[ready]`；配置/监听/进程/日志无 `192.0.2.160`；组件自编译、SHA 自校。
-6. **收尾**：落证据目录、同步 `CHANGELOG.md` / `README.md` / `HANDOFF.md`、提交推送。不要求用户反复重启，仅必要时一次性 `BootNext=0002`。
+1. **T04 QEMU 门禁收尾（环境受限）**：构建机 QEMU 6.2 TCG 无 AVX2（CPU 无 AVX2、无 `/dev/kvm`），严格链 `-march=x86-64-v3` ELF 在 TCG 内 `Illegal instruction`。QEMU 冷启/TUI/双清单/配置门禁已通过；若需 QEMU 内实跑推理，需换 KVM/AVX2 宿主，或用 `BUILD_MODE=native` 非严格 QEMU 诊断件（须明确标注非严格链产物）。
+2. **p7 余量**：真机 p7 973M 已用 ~93%（模型 223.9MiB + 二进制 8.3MiB 落盘后仅剩 ~63M），低于架构 Q7 的 ≥140MiB 余量目标；需清理旧备份/评估存储。
+3. **凭据轮换仍未做**：见 `SECURITY-ROTATION.md`（Wi-Fi PSK、root/aos 口令、VNC、构建机账号等），仓库脱敏不能替代轮换。
+4. **收尾同步**：`CHANGELOG.md` / `HANDOFF.md` / README 状态与已知限制同步；旧栈 fallback（`192.0.2.160` 宿主桥）仅保留作开发对照，不参与严格链。
 
 **仍未闭环的其它边界（不得写成 PASS）**：真机 bless 的 efivars 持久化、跨机真实 AP 的 SAE/DHCP 数据面、ESP32 runtime、BTF/CO-RE、systemd bpf-framework、物理坏道、GUI 图形桌面、tty1 物理键盘真人按键二次拍屏。
 

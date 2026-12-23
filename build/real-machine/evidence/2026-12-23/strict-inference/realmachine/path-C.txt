@@ -12,12 +12,12 @@ etc/aos/inference/model-manifest.json: OK
 aos/models/SmolLM2-360M-Instruct-Q3_K_M.gguf: OK
 ## 2) ACTION=rollback（停用 aos-inference.service + 回离线 mock 127.0.0.1:1）
 [wire-real] 停用 aos-inference.service 并恢复离线 mock（http://127.0.0.1:1）...
-Warning: Permanently added '192.168.31.102' (ED25519) to the list of known hosts.
+Warning: Permanently added '192.0.2.102' (ED25519) to the list of known hosts.
 WIRE_REAL_OK: 已回到离线 mock（AOS_OPENCODE_URL=http://127.0.0.1:1，aos-inference.service=，drop-in=/etc/systemd/system/aos-agent-runtime.service.d/override.conf）
 post-rollback effective_url=http://127.0.0.1:1
 post-rollback inference=inactive
 ## 3) 恢复严格链本机推理（ACTION=apply + verify）
-[wire-real] 目标真机=192.168.31.102 后端=http://127.0.0.1:4096（严格链本机回环）
+[wire-real] 目标真机=192.0.2.102 后端=http://127.0.0.1:4096（严格链本机回环）
 [wire-real] 确认 aos-inference.service 已启用且 active ...
 [wire-real] 写 drop-in /etc/systemd/system/aos-agent-runtime.service.d/override.conf ...
 [wire-real] daemon-reload + restart aos-agent-runtime.service ...

@@ -61,7 +61,7 @@ ssh_rm(){
         -o IdentitiesOnly=yes \
         -o PreferredAuthentications=password \
         -o PubkeyAuthentication=no \
-        -o ConnectTimeout=8 \
+        -o LogLevel=ERROR -o ConnectTimeout=8 \
         root@"$REALMACHINE_HOST" "$@" 2>"$errfile"); then
       printf '%s\n' "$out"
       rm -f "$errfile"

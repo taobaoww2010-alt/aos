@@ -1,0 +1,236 @@
+#!/usr/bin/env bash
+# T04 QEMU 门禁：严格链 rootfs（含本机回环推理 aos-strict-inference + 360M Q3_K_M 模型）
+# 在 QEMU（UEFI + sd-boot，NVMe nvme0n1p7 子目录 /aos-strict-rootfs）冷启并断言：
+#   ① 双清单 SHA 自校（AOS_TUI_NETWORK_MANIFEST + AOS_STRICT_INFERENCE_MANIFEST）
+#   ② aos-inference.service active、仅回环 127.0.0.1:4096 LISTEN
+#   ③ --status 自校（MODEL_SHA_OK / BINARY_SHA_OK / READY=1 / MODEL=aos-strict/...）
+#   ④ HTTP /config、/global/health 响应模型身份
+#   ⑤ aos-tui banner/prompt 在串口可见，agent 日志分流（无宿主残留 192.0.2.160）
+#
+# 说明：严格链 rootfs 无 python3/curl，test-opencode-bridge.py 与 TUI 真实问答无法在 QEMU 内
+# 直接运行；QEMU 负责冷启/服务/自校/监听门禁，协议契约与真实问答由真机（T05）实证。
+# 在构建机执行（AOS_ROOTFS 可覆盖），输出 RUN_DIR/serial.log 与 RESULTS.txt。
+set -euo pipefail
+
+D3=${AOS_D3_WORK:-/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/p8-formal-d3-ovmf-20261218-1005}
+CODE=$D3/edk2/Build/OvmfX64/RELEASE_GCC/FV/OVMF_CODE.fd
+VARS=$D3/fw/OVMF_VARS.fd
+SDBOOT=${AOS_SDBOOT:-/glibc-lab/work/p5-systemd-boot/build/src/boot/efi/systemd-bootx64.efi}
+BUNDLE=${AOS_BUNDLE:-/home/ubuntu/aos-kernel-bundle-fbcon}
+INITRD=${AOS_INITRD:-/tmp/aos-realmachine-initrd-v2.cpio}
+ROOTFS=${AOS_ROOTFS:-/tmp/aos-realmachine-l3-rootfs-infer}
+MODEL_FILE=${MODEL_FILE:-SmolLM2-360M-Instruct-Q3_K_M.gguf}
+MODEL_SHA=${MODEL_SHA:-39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63}
+MODEL_SRC=${MODEL_SRC:-/glibc-lab/work/strict-inference/model-cache/$MODEL_FILE}
+RUN=${AOS_RUN:-/tmp/aos-strict-inference-qemu}
+QEMU=${AOS_QEMU:-qemu-system-x86_64}
+BOOT_TIMEOUT=${AOS_BOOT_TIMEOUT:-240}
+SUBDIR=aos-strict-rootfs
+PARTNUM=7
+
+die(){ echo "STRICT_INF_QEMU_FAIL: $*" >&2; exit 1; }
+ok(){ echo "STRICT_INF_QEMU_OK: $*"; }
+
+echo "[1/7] 前置检查与 rootfs 双清单自校"
+for f in "$CODE" "$VARS" "$SDBOOT" "$BUNDLE/bzImage" "$INITRD" "$MODEL_SRC" "$ROOTFS/AOS_STRICT_INFERENCE_MANIFEST.txt"; do
+  [ -f "$f" ] || die "缺前置: $f"
+done
+( cd "$ROOTFS" && sha256sum -c AOS_TUI_NETWORK_MANIFEST.txt >/dev/null ) || die "AOS_TUI_NETWORK_MANIFEST 校验失败"
+( cd "$ROOTFS" && sha256sum -c AOS_STRICT_INFERENCE_MANIFEST.txt >/dev/null ) || die "AOS_STRICT_INFERENCE_MANIFEST 校验失败"
+[ "$(sha256sum "$MODEL_SRC" | cut -d' ' -f1)" = "$MODEL_SHA" ] || die "模型缓存 SHA 与 pin 不符"
+if grep -rIn '192\.0\.2\.160' "$ROOTFS/etc/aos" "$ROOTFS/usr/lib/systemd/system/aos-agent-runtime.service" "$ROOTFS/usr/lib/systemd/system/aos-inference.service" 2>/dev/null; then
+  die "rootfs 配置/单元含宿主地址 192.0.2.160"
+fi
+ok "rootfs 双清单 + 模型 pin + 零宿主地址"
+
+echo "[2/7] 准备 QEMU rootfs 副本：加模型到 /aos/models + ttyS0 跑 TUI + QEMU 推理检查"
+sudo -n rm -rf "$RUN"; mkdir -p "$RUN"
+QROOT=$RUN/rootfs
+sudo -n cp -a "$ROOTFS" "$QROOT"
+sudo -n mkdir -p "$QROOT/usr/lib/systemd/system" "$QROOT/etc/systemd/system/multi-user.target.wants"
+sudo -n mkdir -p "$QROOT/aos/models"
+sudo -n cp -f "$MODEL_SRC" "$QROOT/aos/models/$MODEL_FILE"
+# 把落盘模型补进严格链清单（与真机写盘门卫同一逻辑），再做整清单自校
+if ! grep -q "aos/models/$MODEL_FILE" "$QROOT/AOS_STRICT_INFERENCE_MANIFEST.txt"; then
+  ( cd "$QROOT" && sha256sum "aos/models/$MODEL_FILE" >> AOS_STRICT_INFERENCE_MANIFEST.txt )
+fi
+( cd "$QROOT" && sha256sum -c AOS_STRICT_INFERENCE_MANIFEST.txt >/dev/null ) || die "QROOT 严格链清单自校失败"
+sudo -n rm -f "$QROOT/etc/systemd/system/multi-user.target.wants/aos-tui@tty1.service"
+sudo -n ln -sf /usr/lib/systemd/system/aos-tui@.service "$QROOT/etc/systemd/system/multi-user.target.wants/aos-tui@ttyS0.service"
+sudo -n rm -f "$QROOT/etc/systemd/system/multi-user.target.wants/aos-console.service"
+sudo -n tee "$QROOT/usr/bin/aos-qemu-inf-check.sh" >/dev/null <<'CHK'
+#!/bin/sh
+sleep 30
+{
+  echo "QEMU_INF_STATE=$(systemctl is-active aos-inference.service)"
+  echo "QEMU_LISTEN_COUNT=$(awk 'NR>1 && $2=="0100007F:1000" && $4=="0A" {c++} END{print c+0}' /proc/net/tcp)"
+  echo "QEMU_LISTEN_WILDCARD=$(awk 'NR>1 && $2=="00000000:1000" && $4=="0A" {c++} END{print c+0}' /proc/net/tcp)"
+  /usr/bin/aos-strict-inference --status 2>&1 | grep -E '^(MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=)'
+  echo "QEMU_CONFIG=$(/usr/bin/busybox wget -T 5 -q -O - http://127.0.0.1:4096/config 2>&1)"
+  echo "QEMU_HEALTH=$(/usr/bin/busybox wget -T 5 -q -O - http://127.0.0.1:4096/global/health 2>&1)"
+  echo "QEMU_MODEL_MANIFEST=$(cat /etc/aos/inference/model-manifest.json | tr '\n' ' ')"
+  echo "QEMU_CHECK_DONE"
+} >/dev/console 2>&1
+CHK
+sudo -n chmod 0755 "$QROOT/usr/bin/aos-qemu-inf-check.sh"
+sudo -n tee "$QROOT/etc/systemd/system/aos-qemu-inf-check.service" >/dev/null <<'UNIT'
+[Unit]
+Description=QEMU-only strict inference gate check
+After=aos-inference.service aos-agent-runtime.service
+Wants=aos-inference.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/aos-qemu-inf-check.sh
+[Install]
+WantedBy=multi-user.target
+UNIT
+sudo -n ln -sf /etc/systemd/system/aos-qemu-inf-check.service \
+  "$QROOT/etc/systemd/system/multi-user.target.wants/aos-qemu-inf-check.service"
+ok "QROOT 就绪（模型已入 /aos/models，清单自校通过）"
+
+echo "[3/7] 造 GPT NVMe 镜像：rootfs 放 p$PARTNUM 子目录 $SUBDIR"
+DISK=$RUN/nvme-root.img
+truncate -s 900M "$DISK"
+sudo -n sfdisk "$DISK" >/dev/null 2>&1 <<EOF
+label: gpt
+size=2M, type=L
+size=2M, type=L
+size=2M, type=L
+size=2M, type=L
+size=2M, type=L
+size=2M, type=L
+size=860M, type=L
+EOF
+LOOP=$(sudo -n losetup -f)
+sudo -n losetup -P "$LOOP" "$DISK"
+PARTP="${LOOP}p${PARTNUM}"
+for _ in 1 2 3 4 5 6; do [ -b "$PARTP" ] && break; sudo -n partprobe "$LOOP" 2>/dev/null || true; sleep 1; done
+[ -b "$PARTP" ] || die "分区设备不存在: $PARTP（losetup -P 后分区未生成）"
+sudo -n mkfs.ext4 -q -F "$PARTP"
+mkdir -p "$RUN/mnt"
+sudo -n mount "$PARTP" "$RUN/mnt"
+sudo -n mkdir -p "$RUN/mnt/$SUBDIR"
+sudo -n cp -a "$QROOT"/. "$RUN/mnt/$SUBDIR"/
+sync
+[ -x "$RUN/mnt/$SUBDIR/sbin/init" ] || die "rootfs 缺 /sbin/init"
+[ -f "$RUN/mnt/$SUBDIR/aos/models/$MODEL_FILE" ] || die "镜像缺模型"
+sudo -n umount "$RUN/mnt"
+sudo -n losetup -d "$LOOP"
+ok "NVMe 镜像就绪"
+
+echo "[4/7] 造 ESP（sd-boot + bzImage + initrd + BLS console=ttyS0）"
+ESP=$RUN/esp.img
+truncate -s 64M "$ESP"
+mkfs.fat -F16 "$ESP" >/dev/null 2>&1
+ESPM=$RUN/espmnt; mkdir -p "$ESPM"
+sudo -n mount -o loop "$ESP" "$ESPM"
+sudo -n mkdir -p "$ESPM/EFI/BOOT" "$ESPM/loader/entries"
+sudo -n install -m 0644 "$SDBOOT" "$ESPM/EFI/BOOT/BOOTX64.EFI"
+sudo -n install -m 0644 "$BUNDLE/bzImage" "$ESPM/bzImage.efi"
+sudo -n install -m 0644 "$INITRD" "$ESPM/initrd-nvme.cpio"
+sudo -n tee "$ESPM/loader/loader.conf" >/dev/null <<'EOF'
+default aos-tui.conf
+timeout 0
+EOF
+sudo -n tee "$ESPM/loader/entries/aos-tui.conf" >/dev/null <<EOF
+title AOS Strict Inference QEMU Gate
+version 1
+linux /bzImage.efi
+initrd /initrd-nvme.cpio
+options rw root=/dev/nvme0n1p$PARTNUM aosroot=$SUBDIR console=ttyS0,115200 loglevel=7 panic=-1
+EOF
+sudo -n umount "$ESPM"
+cp "$VARS" "$RUN/OVMF_VARS.fd"
+ok "ESP 就绪"
+
+echo "[5/7] QEMU UEFI 冷启（等待串口出现 QEMU_CHECK_DONE + TUI 提示符）"
+SERIAL=$RUN/serial.log
+AOS_CODE="$CODE" AOS_VARS="$VARS" AOS_RUN="$RUN" AOS_TIMEOUT="$BOOT_TIMEOUT" AOS_QEMU="$QEMU" \
+python3 - "$RUN" <<'PYEOF'
+import os, sys, time, subprocess, signal
+RUN = sys.argv[1]
+QEMU = os.environ.get("AOS_QEMU", "qemu-system-x86_64")
+CODE = os.environ["AOS_CODE"]; VARS = os.environ["AOS_VARS"]
+TIMEOUT = int(os.environ.get("AOS_TIMEOUT", "240"))
+SERIAL = f"{RUN}/serial.log"
+cmd = [QEMU, "-machine", "q35,smm=on", "-accel", "tcg", "-m", "1024", "-smp", "2",
+       "-nographic", "-serial", f"file:{SERIAL}", "-monitor", "none",
+       "-drive", f"if=pflash,format=raw,readonly=on,file={CODE}",
+       "-drive", f"if=pflash,format=raw,file={VARS}",
+       "-drive", f"file={RUN}/esp.img,format=raw,if=none,id=esp", "-device", "virtio-blk-pci,drive=esp",
+       "-drive", f"file={RUN}/nvme-root.img,format=raw,if=none,id=nvm", "-device", "nvme,drive=nvm,serial=aosstrict",
+       "-fw_cfg", "name=opt/org.tianocore/X-Cpuhp-Bugcheck-Override,string=yes", "-no-reboot"]
+proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+deadline = time.time() + TIMEOUT
+seen_kernel = seen_banner = seen_prompt = seen_done = False
+while time.time() < deadline:
+    try:
+        with open(SERIAL, "rb") as f:
+            data = f.read()
+    except FileNotFoundError:
+        data = b""
+    if b"Linux version 6.18.67" in data:
+        seen_kernel = True
+    if b"AOS" in data and b"Agent" in data:
+        seen_banner = True
+    if b"aos>" in data:
+        seen_prompt = True
+    if b"QEMU_CHECK_DONE" in data:
+        seen_done = True
+        break
+    if proc.poll() is not None:
+        break
+    time.sleep(1)
+try:
+    proc.send_signal(signal.SIGTERM); proc.wait(timeout=10)
+except Exception:
+    try: proc.kill()
+    except Exception: pass
+print(f"PYDRIVER: kernel={seen_kernel} banner={seen_banner} prompt={seen_prompt} check_done={seen_done}")
+if not seen_kernel:
+    print("PYDRIVER_FAIL: kernel not started"); sys.exit(1)
+if not (seen_banner and seen_prompt):
+    print("PYDRIVER_FAIL: TUI banner/prompt not seen"); sys.exit(1)
+if not seen_done:
+    print("PYDRIVER_FAIL: QEMU_CHECK_DONE not seen"); sys.exit(1)
+print("PYDRIVER_OK: kernel + TUI banner/prompt + inference check done")
+PYEOF
+ok "QEMU 冷启完成（串口日志 $SERIAL）"
+
+echo "[6/7] 断言串口输出"
+grep -q "Linux version 6.18.67" "$SERIAL" || die "内核未启动"
+grep -q "EXT4-fs (nvme0n1p$PARTNUM): mounted filesystem" "$SERIAL" || die "rootfs 未挂载"
+! grep -q "switch_root: error" "$SERIAL" || die "switch_root 失败"
+grep -q "aos>" "$SERIAL" || die "TUI 提示符未见"
+grep -q "QEMU_INF_STATE=active" "$SERIAL" || die "QEMU 内 aos-inference.service 非 active"
+grep -q "QEMU_LISTEN_COUNT=1" "$SERIAL" || die "127.0.0.1:4096 未 LISTEN"
+grep -q "QEMU_LISTEN_WILDCARD=0" "$SERIAL" || die "出现 0.0.0.0:4096 通配监听"
+grep -q "MODEL_SHA_OK" "$SERIAL" || die "QEMU 内 --status 无 MODEL_SHA_OK"
+grep -q "BINARY_SHA_OK" "$SERIAL" || die "QEMU 内 --status 无 BINARY_SHA_OK"
+grep -q "READY=1" "$SERIAL" || die "QEMU 内 --status 无 READY=1"
+grep -q "MODEL=aos-strict/SmolLM2-360M-Instruct-Q3_K_M" "$SERIAL" || die "MODEL= 非 aos-strict/SmolLM2-360M-Instruct-Q3_K_M"
+grep -q 'aos-strict/SmolLM2-360M-Instruct-Q3_K_M' "$SERIAL" || die "模型身份未出现在 /config 输出"
+grep -q "QEMU_CONFIG=.*\"model\"" "$SERIAL" || die "/config 未返回 model 字段"
+grep -q "QEMU_HEALTH=.*ok\|QEMU_HEALTH=.*healthy\|QEMU_HEALTH={" "$SERIAL" || die "/global/health 未响应"
+# QEMU 内不得出现宿主残留地址
+if grep -q '192\.0\.2\.160' "$SERIAL"; then die "串口日志出现宿主地址 192.0.2.160"; fi
+# 配置/单元/目录静态断言
+grep -q '^Wants=aos-inference.service' "$ROOTFS/usr/lib/systemd/system/aos-agent-runtime.service" || die "runtime unit 缺 Wants=aos-inference.service"
+grep -q 'Environment=AOS_OPENCODE_URL=http://127.0.0.1:4096' "$ROOTFS/usr/lib/systemd/system/aos-agent-runtime.service" || die "runtime unit URL 非 127.0.0.1:4096"
+grep -q 'Environment=AOS_OPENCODE_URL=http://127.0.0.1:4096' "$ROOTFS/etc/systemd/system/aos-agent-runtime.service.d/override.conf" 2>/dev/null || true
+grep -q 'http://127.0.0.1:4096/v1' "$ROOTFS/etc/aos/opencode-engine.json" || die "opencode-engine.json baseURL 非 127.0.0.1:4096"
+grep -q '"model": "aos-strict/SmolLM2-360M-Instruct-Q3_K_M"' "$ROOTFS/etc/aos/opencode-engine.json" || die "opencode-engine.json model 非 aos-strict/..."
+grep -q '"model_sha256": "39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63"' "$ROOTFS/etc/aos/inference/model-manifest.json" || die "model-manifest model_sha256 不符"
+ok "QEMU 门禁断言全通过（服务 active / 仅回环监听 / --status 自校 / /config 身份 / TUI / 零宿主残留）"
+
+echo "[7/7] 归档摘要"
+{
+  echo "# T04 QEMU 门禁结果 $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+  echo "rootfs=$ROOTFS"
+  echo "model=$MODEL_FILE sha256=$MODEL_SHA"
+  echo "serial=$SERIAL"
+  echo "## 关键串口行"
+  grep -E 'QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_CHECK_DONE' "$SERIAL" | head -20
+} > "$RUN/RESULTS.txt"
+cat "$RUN/RESULTS.txt"
+echo "STRICT_INF_QEMU_RESULT: OK serial=$SERIAL"
