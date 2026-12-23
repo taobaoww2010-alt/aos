@@ -11,7 +11,7 @@
 #   G-L3-4 一句话改系统可回滚  「回滚到第 1 代」→ 知识直达回滚 → will.jsonl 追加 system 条目、
 #                          投影 generation 3 theme=nord，再问确认「当前 theme=nord（generation 3）」
 #
-# A/B（D-L3-A 回归）：同时用修复前 aos-comp（4c1f254 源码，ipc_bridge.rs sha256 e0536838…）
+# A/B（D-L3-A 回归）：同时用修复前 aos-comp（e5f05e4 源码，ipc_bridge.rs sha256 e0536838…）
 #   跑同一探针 → 0 事件（AgentPrompt 被 poll_headless `_ => {}` 丢弃）→ 对照修复后。
 #
 # 载体与降级范围（必须写进证据）：
@@ -35,7 +35,7 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 LAB=${AOS_GLIBC_LAB:-/glibc-lab}
 PROBE=${AOS_L3_PROBE:-$HOME/aos-l3-probe}
 WS=${AOS_L3_WS:-$PROBE/ws}
-EXPECT_COMMIT=${AOS_L3_COMMIT:-88a999aab5a3580c2a424cd2e6db9836c115e605}
+EXPECT_COMMIT=${AOS_L3_COMMIT:-aa9b6d9ab4e3f8c4d69396b07132e2e15a099a53}
 EXPECT_IPC_SHA=be74cbbc541e540fc13599e80b36353601a46b44a39493293366c7df1a610f86
 EXPECT_IPC_PRE_SHA=e05368380ad8ff9a7f68aa78b2a4b8c14f3d852867748ae942cbaba0d5ef32b8
 LD=${AOS_L3_LD:-$LAB/sysroot-p7/lib/ld-linux-x86-64.so.2}
@@ -70,7 +70,7 @@ CHAT=$WS/target/release/aos-agent-chat
 # ---------- 1. 源码与 HEAD 同源核对（PROVENANCE 钉 commit） ----------
 [ -f "$WS/crates/aos-comp/src/ipc_bridge.rs" ] || die "缺 $WS/crates/aos-comp/src/ipc_bridge.rs"
 IPC_SHA=$(sha256sum "$WS/crates/aos-comp/src/ipc_bridge.rs" | awk '{print $1}')
-[ "$IPC_SHA" = "$EXPECT_IPC_SHA" ] || die "探针工作区 ipc_bridge.rs($IPC_SHA) 不等于预期 $EXPECT_IPC_SHA（期望 HEAD 88a999a）——请先同步修复版再跑"
+[ "$IPC_SHA" = "$EXPECT_IPC_SHA" ] || die "探针工作区 ipc_bridge.rs($IPC_SHA) 不等于预期 $EXPECT_IPC_SHA（期望 HEAD aa9b6d9）——请先同步修复版再跑"
 
 # ---------- 2. 编译（宿主 cargo；非严格链，仅 harness） ----------
 if [ "$SKIP_BUILD" = 0 ]; then
@@ -188,7 +188,7 @@ if [ -n "$ABI_COMP" ] && [ -x "$ABI_COMP" ]; then
     kill $A2 2>/dev/null || true; sleep 0.3; kill $C2 2>/dev/null || true
   )
   N_EV=$(grep -c "^EVENT" "$RA/p1.out" || true)
-  [ "$N_EV" = 0 ] || die "A/B 负控失败：修复前 aos-comp 竟收到 $N_EV 个事件（非 4c1f254 源码？）"
+  [ "$N_EV" = 0 ] || die "A/B 负控失败：修复前 aos-comp 竟收到 $N_EV 个事件（非 e5f05e4 源码？）"
   printf 'abi_comp_sha256=%s\nevents=%s\n' "$ABI_SHA" "$N_EV" > "$RA/summary.txt"
   AB_STATUS="PASS (修复前 sha256=$ABI_SHA 事件=0；修复后 sha256=$COMP_SHA 事件>0)"
   ok "D-L3-A 回归 A/B：修复前 0 事件 → 修复后 AgentReply 可观测"
@@ -226,8 +226,8 @@ fi
   echo
   echo "## D-L3-A 回归（A/B）"
   echo
-  echo "- 修复前 aos-comp（4c1f254 源码 ipc_bridge.rs sha256 \`$EXPECT_IPC_PRE_SHA\`）：同一探针 0 事件（AgentPrompt 被 \`poll_headless\` 的 \`_ => {}\` 丢弃）。"
-  echo "- 修复后 aos-comp（88a999a，sha256 \`$COMP_SHA\`）：AgentReply/AgentStatus/CopilotState 均到。"
+  echo "- 修复前 aos-comp（e5f05e4 源码 ipc_bridge.rs sha256 \`$EXPECT_IPC_PRE_SHA\`）：同一探针 0 事件（AgentPrompt 被 \`poll_headless\` 的 \`_ => {}\` 丢弃）。"
+  echo "- 修复后 aos-comp（aa9b6d9，sha256 \`$COMP_SHA\`）：AgentReply/AgentStatus/CopilotState 均到。"
   echo "- A/B: $AB_STATUS"
   echo
   echo "## 边界与降级（必须连同结论阅读）"

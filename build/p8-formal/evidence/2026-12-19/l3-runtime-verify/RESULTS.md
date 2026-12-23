@@ -14,8 +14,8 @@
 
 ## D-L3-A 回归（A/B）
 
-- 修复前 aos-comp（4c1f254 源码 ipc_bridge.rs sha256 `e05368380ad8ff9a7f68aa78b2a4b8c14f3d852867748ae942cbaba0d5ef32b8`）：同一探针 0 事件（AgentPrompt 被 `poll_headless` 的 `_ => {}` 丢弃）。
-- 修复后 aos-comp（88a999a，sha256 `67ec616c3909e6fb7c7c6aca82d458eac5de9d0ab86e36184223a7664e4fd399`）：AgentReply/AgentStatus/CopilotState 均到。
+- 修复前 aos-comp（e5f05e4 源码 ipc_bridge.rs sha256 `e05368380ad8ff9a7f68aa78b2a4b8c14f3d852867748ae942cbaba0d5ef32b8`）：同一探针 0 事件（AgentPrompt 被 `poll_headless` 的 `_ => {}` 丢弃）。
+- 修复后 aos-comp（aa9b6d9，sha256 `67ec616c3909e6fb7c7c6aca82d458eac5de9d0ab86e36184223a7664e4fd399`）：AgentReply/AgentStatus/CopilotState 均到。
 - A/B: PASS (修复前 sha256=53dedff54d0caae5d5e103243c834650e6512f6cfe0cfb6f75870521f88a408c 事件=0；修复后 sha256=67ec616c3909e6fb7c7c6aca82d458eac5de9d0ab86e36184223a7664e4fd399 事件>0)
 
 ## 边界与降级（必须连同结论阅读）
