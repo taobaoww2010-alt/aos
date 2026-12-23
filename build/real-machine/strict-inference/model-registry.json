@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "provider_id": "aos-strict",
-  "default_model": "SmolLM2-135M-Instruct-Q8_0",
-  "fallback_model": "SmolLM2-360M-Instruct-Q3_K_M",
+  "default_model": "SmolLM2-360M-Instruct-Q3_K_M",
+  "fallback_model": "SmolLM2-135M-Instruct-Q8_0",
   "listen": {
     "addr": "127.0.0.1",
     "port": 4096
@@ -53,7 +53,8 @@
       "chat_template": "smollm2-chatml",
       "install_path": "/aos/models/SmolLM2-135M-Instruct-Q8_0.gguf",
       "aim_font_size": null,
-      "role": "default"
+      "role": "quality-gate-fallback",
+      "note": "2026-12-23 本地质量门 arith=5/8 FAIL，仅作体积兜底/离线对照，不再作默认"
     },
     {
       "id": "SmolLM2-360M-Instruct-Q3_K_M",
@@ -70,8 +71,7 @@
       "chat_template": "smollm2-chatml",
       "install_path": "/aos/models/SmolLM2-360M-Instruct-Q3_K_M.gguf",
       "aim_font_size": null,
-      "role": "quality-gate-fallback",
-      "note": "仅在 135M Q8_0 未通过 T02 质量门时启用；p7 需清理旧备份以容纳 223.8 MiB 单份模型"
+      "role": "default"
     }
   ]
 }

@@ -41,18 +41,16 @@ fn default_config() -> PathBuf {
     PathBuf::from("/etc/aos/opencode-engine.json")
 }
 
-/// 兜底设置：AOS 局域网内的自建推理服务
+/// 兜底设置：严格链本机推理引擎（aos-strict-inference，仅回环 127.0.0.1:4096）
 ///
-/// 用户与系统配置都缺失时用它，保证新装机器开箱即有可用模型。
-///
-/// 默认指向本机端口：镜像里不写内网推理服务地址，部署时按实际环境改
-/// `/etc/aos/opencode-engine.json` 或用户配置。
+/// 用户与系统配置都缺失时用它，保证新装机器开箱即有本机模型可用；
+/// 不再指向任何局域网/宿主推理地址（宿主桥仅作开发对照，不进严格链镜像）。
 fn fallback() -> ModelSettings {
     ModelSettings {
         preset: "openai-compatible".into(),
-        provider: "aos-local".into(),
-        model: "Bonsai-2-27B".into(),
-        base_url: "http://127.0.0.1:8092/v1".into(),
+        provider: "aos-strict".into(),
+        model: "SmolLM2-360M-Instruct-Q3_K_M".into(),
+        base_url: "http://127.0.0.1:4096/v1".into(),
         api_key: String::new(),
     }
 }
