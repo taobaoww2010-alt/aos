@@ -219,8 +219,13 @@ grep -q "ip route show default" "$ROOTFS/usr/bin/aos-net-probe.sh" || die "探�
 grep -q "NET_PROBE_OK" "$ROOTFS/usr/bin/aos-net-probe.sh" || die "探针缺结果标记 NET_PROBE_OK"
 grep -q "aos-net-probe.lock" "$ROOTFS/usr/bin/aos-net-probe.sh" || die "探针缺并发锁"
 grep -q 'kill -0 "\$OLDPID"' "$ROOTFS/usr/bin/aos-net-probe.sh" || die "探针缺 PID 自恢复锁（wpa Restart 会留下死锁）"
+grep -q 'ping -4 -c 2 -W 2 www.baidu.com' "$ROOTFS/usr/bin/aos-net-probe.sh" || die "探针域名 ping 未强制 IPv4（IPv6 RA 路由不稳会假阴性）"
 grep -q '^hosts:.*dns' "$ROOTFS/etc/nsswitch.conf" || die "nsswitch.conf hosts 缺 dns（域名解析不生效）"
 grep -q "etc/nsswitch.conf" "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" || die "nsswitch.conf 未进清单"
+# 扩展版 aos-tools（含 willget/willpatch，产品级意志账本真机可读写）
+[ -x "$ROOTFS/usr/bin/aos-tools" ] || die "缺 aos-tools"
+grep -aq "WillSnapshot" "$ROOTFS/usr/bin/aos-tools" || die "aos-tools 非扩展版（缺 willget/willpatch）"
+grep -q "usr/bin/aos-tools" "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" || die "aos-tools 未进清单"
 ok "Wi-Fi 自动拉起/匹配修复就位（wl* 匹配 + udev 拉起 wpa_supplicant@ + ip 探针）"
 # 5) 严格链 SSH（dropbear）：二进制/unit/开机 enable/root 密码哈希
 [ -x "$ROOTFS/usr/sbin/dropbear" ] || die "缺 dropbear 二进制"

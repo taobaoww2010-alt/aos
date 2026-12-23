@@ -14,7 +14,7 @@ set -euo pipefail
 [ "${AOS_REALMACHINE_FLASH_CONFIRM:-}" = YES ] || { echo "REFUSE: need AOS_REALMACHINE_FLASH_CONFIRM=YES" >&2; exit 1; }
 
 IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
-TAR_SHA=1de4dea0f9734012c97b8303c208488c05549e19279cfe1174511151ef56f867
+TAR_SHA=3239510b404213ebe9c3fc963ef4409617d4e9b861ca5a4ea24c1c2ae2d957d9
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new
@@ -62,7 +62,10 @@ grep -q 'aos-net-probe.sh' "$STAGE/usr/lib/systemd/system/wpa_supplicant@.servic
 grep -q 'ip -4 addr show' "$STAGE/usr/bin/aos-net-probe.sh" || die "探针未用 ip（rootfs 无 ifconfig/route）"
 ! grep -qE '^[^#]*(ifconfig|route -n)' "$STAGE/usr/bin/aos-net-probe.sh" || die "探针仍调用不存在的 ifconfig/route"
 grep -q 'kill -0 "\$OLDPID"' "$STAGE/usr/bin/aos-net-probe.sh" || die "探针缺 PID 自恢复锁"
+grep -q 'ping -4 -c 2 -W 2 www.baidu.com' "$STAGE/usr/bin/aos-net-probe.sh" || die "探针域名 ping 未强制 IPv4"
 grep -q '^hosts:.*dns' "$STAGE/etc/nsswitch.conf" || die "nsswitch.conf hosts 缺 dns（域名解析不生效）"
+[ -x "$STAGE/usr/bin/aos-tools" ] || die "缺 aos-tools"
+grep -aq 'WillSnapshot' "$STAGE/usr/bin/aos-tools" || die "aos-tools 非扩展版（缺 willget/willpatch）"
 # 严格链 SSH（dropbear）门卫：二进制/unit/enable/root 哈希/无 -E
 [ -x "$STAGE/usr/sbin/dropbear" ] || die "新 rootfs 缺 dropbear"
 [ -d "$STAGE/etc/dropbear" ] || die "新 rootfs 缺 /etc/dropbear 目录（-R 生成主机密钥失败，SSH 握手即断）"

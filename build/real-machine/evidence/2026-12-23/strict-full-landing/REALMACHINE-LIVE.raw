@@ -1,0 +1,51 @@
+Warning: Permanently added '192.0.2.102' (ED25519) to the list of known hosts.
+=== LIVE 2026-12-23T00:56:32Z
+=== CMDLINE
+initrd=\EFI\aos-strict\initrd-v3.cpio rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs
+=== UPTIME
+50.55 598.60
+=== TOOLS
+5ec3a916893f75831cfcbfb9f7ef75c9ed90d65436714dd56da87ae98ba3dd66  /usr/bin/aos-tools
+95976acb0a19f6fa907297429ec50486748f8369bd61979fb565ca7a1fd6dcc5  /usr/bin/aos-net-probe.sh
+=== MANIFEST
+sha256sum: can't open 'usr/bin/aos-tools': No such file or directory
+usr/bin/aos-tools: FAILED
+sha256sum: WARNING: 22 of 22 computed checksums did NOT match
+=== MANIFEST_COUNT
+22 /AOS_TUI_NETWORK_MANIFEST.txt
+=== WILLGET
+WILLGET_PASS Event|WillSnapshot|2|theme.package|Nord
+=== LEDGER_VERIFY
+LEDGER_VERIFY_PASS entries=2
+=== WILL_JSONL
+{"schema_version":2,"generation":1,"ts":1797987138248,"ts_kind":"abs","body_id":"3563383038633132366438373630306331306438326231386332613962343133","actor":"agent","path":"theme.package","old":"default","new":"Tokyo Night","reason":"realmachine-live-persist","prev_hash":"0000000000000000","hash":"7003161c504e38f4"}
+{"schema_version":2,"generation":2,"ts":1797987336935,"ts_kind":"abs","body_id":"3563383038633132366438373630306331306438326231386332613962343133","actor":"agent","path":"theme.package","old":"Tokyo Night","new":"Nord","reason":"realmachine-gen2","prev_hash":"7003161c504e38f4","hash":"b3872974a11d00bf"}
+=== STATE_TOML
+# AOS portable core state (intent document)
+theme.package = "Nord"
+=== AUTO_PROBE
+=== aos-net-probe start 2026-12-23T00:53:02Z ===
+=== aos-net-probe start 2026-12-23T00:53:05Z ===
+NET_PROBE_FAIL
+=== aos-net-probe start 2026-12-23T00:55:27Z ===
+NET_PROBE_OK
+=== aos-net-probe start 2026-12-23T00:55:43Z ===
+=== aos-net-probe start 2026-12-23T00:55:46Z ===
+NET_PROBE_OK
+=== TUI_INPUT
+Model: aos-local/Bonsai-2-27B [ready]
+aos>   [ERROR] OpenCode engine not running
+:: I am atlas (AOS . agent): engine not running, check aos-opencode service.
+(offline: no inference; config and knowledge still queryable.)
+aos> Model: aos-local/Bonsai-2-27B [ready]
+aos> 
+=== NET
+    inet 127.0.0.1/8 scope host lo
+    inet 192.0.2.102/24 brd 192.0.2.0 scope global dynamic wlp0s20f3
+default via 192.0.2.1 dev wlp0s20f3  src 192.0.2.102  metric 100 
+192.0.2.0/24 dev wlp0s20f3 scope link  src 192.0.2.102  metric 100 
+192.0.2.1 dev wlp0s20f3 scope link  src 192.0.2.102  metric 100 
+nameserver 192.0.2.1
+=== LOCK
+ls: /run/aos-net-probe.lock: No such file or directory
+NO_LOCK

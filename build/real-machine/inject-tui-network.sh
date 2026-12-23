@@ -21,6 +21,7 @@ SSID=${AOS_WIFI_SSID:-803}
 PSK=${AOS_WIFI_PSK:-CHANGE-ME-WIFI-PSK}
 INJECT_FW=${INJECT_FW:-YES}        # D4 已授权"接受固件例外"，默认注入
 DROPBEAR_BIN=${DROPBEAR_BIN:-/tmp/dropbear-build/dropbear}   # 严格链自编 dropbear（build/network-strict/build-dropbear-strict.sh）
+AOS_TOOLS_BIN=${AOS_TOOLS_BIN:-/tmp/aos-tools-extended/aos-tools}   # 严格链扩展版 aos-tools（含 willget/willpatch，build/agent-core/build-tools-extended.sh）
 AOS_SSH_AUTHKEY=${AOS_SSH_AUTHKEY:-}   # 可选：root authorized_keys 公钥文件（本地路径）
 # root 密码设为 <见安全交接渠道>（与旧栈一致；sha512crypt 哈希，salt=REDACTED）
 AOS_ROOT_PWHASH=${AOS_ROOT_PWHASH:-'$6$REDACTED$REDACTED'}
@@ -33,6 +34,7 @@ ok(){ echo "INJECT_OK: $*"; }
 [ -x "$PROBE_WS/target/release/aos-comp-headless" ] || die "缺 aos-comp-headless"
 [ -x "$PROBE_WS/target/release/aos-agent-chat" ] || die "缺 aos-agent-chat"
 [ -f "$REGDB" ] || die "缺 regulatory.db $REGDB"
+[ -x "$AOS_TOOLS_BIN" ] || die "缺扩展版 aos-tools $AOS_TOOLS_BIN"
 
 # 幂等：重复执行先清掉上次注入的件
 for f in \
@@ -43,6 +45,7 @@ for f in \
   usr/lib/systemd/system/wpa_supplicant@.service \
   usr/sbin/dropbear \
   usr/lib/systemd/system/dropbear.service \
+  usr/bin/aos-tools \
   etc/systemd/system/getty@tty1.service.d/override.conf \
   etc/systemd/system/aos-l3-guest.service.d/override.conf \
   etc/wpa_supplicant/wpa_supplicant.conf \
@@ -63,6 +66,9 @@ echo "=== 1/4 注入静态二进制 ==="
 install -m 0755 "$TUI" "$ROOTFS/usr/bin/aos-tui"
 install -m 0755 "$PROBE_WS/target/release/aos-comp-headless" "$ROOTFS/usr/bin/aos-comp-headless"
 install -m 0755 "$PROBE_WS/target/release/aos-agent-chat" "$ROOTFS/usr/bin/aos-agent-chat"
+# 扩展版 aos-tools（含 willget/willpatch，让产品级意志账本可在真机读写/校验）
+install -m 0755 "$AOS_TOOLS_BIN" "$ROOTFS/usr/bin/aos-tools"
+readelf -p .comment "$AOS_TOOLS_BIN" | grep -q "15.2.0" || die "aos-tools 非 GCC 15.2.0 严格链产物"
 for f in aos-tui aos-comp-headless aos-agent-chat; do
   file "$ROOTFS/usr/bin/$f" | grep -q static || die "$f 非静态件"
 done
@@ -263,7 +269,10 @@ ping -c 2 -W 2 223.5.5.5; [ $? -eq 0 ] || OK=0
 echo "--- getent hosts www.baidu.com ---"
 getent hosts www.baidu.com || OK=0
 echo "--- ping www.baidu.com ---"
-ping -c 2 -W 2 www.baidu.com || OK=0
+# 强制 IPv4：严格链的 IPv6 默认路由来自 RA（expires 0sec，不稳定），
+# DNS 返回 AAAA 时双栈 ping 偶发 "Network is unreachable" 造成假阴性；
+# IPv4 数据面才是本机已验证的稳定通路。
+ping -4 -c 2 -W 2 www.baidu.com || OK=0
 if [ "$OK" = 1 ]; then
   echo "NET_PROBE_OK"
 else
@@ -415,6 +424,7 @@ echo "=== 6/5 生成注入清单（相对路径，rootfs 内任意位置可校�
   echo "usr/lib/systemd/system/wpa_supplicant@.service"
   echo "usr/sbin/dropbear"
   echo "usr/lib/systemd/system/dropbear.service"
+  echo "usr/bin/aos-tools"
   echo "etc/systemd/system/getty@tty1.service.d/override.conf"
   echo "etc/systemd/system/aos-l3-guest.service.d/override.conf"
   echo "etc/wpa_supplicant/wpa_supplicant.conf"
