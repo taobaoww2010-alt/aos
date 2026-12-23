@@ -3,6 +3,7 @@
 > 权威状态截至 **2026-12-23** · 版本 `2.1.0`（tag `v2.1.0` → `39b12c7`）· 当前开发分支 `workbuddy/p8-strict-chain-bootstrap-da10b7a7`（HEAD `7bcb08a`）
 > 面向**接手本项目的另一台机器上的 Agent**：只凭本报告 + 仓库即可无损接手，不必重读全部历史对话。
 > 历史细节见 [`HANDOFF.md`](HANDOFF.md)、[`CHANGELOG.md`](CHANGELOG.md)、[`README.md`](README.md)。
+> **终极目标与研发对齐锚见 [`docs/VISION.md`](docs/VISION.md)**（G1–G8、主体/器官判据、终局验收场景）——接手开发前先读它，再看本报告。
 
 ---
 
@@ -103,7 +104,7 @@ git rev-parse --short HEAD   # 应显示本分支最新提交（如 7bcb08a）�
 
 ## 6. 关键文件索引（按序读）
 
-1. 本报告 `PROGRESS-REPORT.md` + `HANDOFF.md` §1–2、§6（铁律）
+1. `docs/VISION.md`（终极目标纲领、G1–G8、主体/器官判据、终局验收场景）→ 本报告 `PROGRESS-REPORT.md` + `HANDOFF.md` §1–2、§6（铁律）
 2. `README.md`（项目定位、分层状态表、诚实边界）
 3. `CHANGELOG.md` 顶部三条（2026-12-23 完整落地 / 真实推理接入 / 严格链推理本地实证）
 4. 当前主线 PRD + 架构：`deliverables/software-company/aos-strict-inference-{prd,architecture}-2026-12-23.md`
