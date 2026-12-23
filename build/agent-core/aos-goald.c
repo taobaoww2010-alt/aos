@@ -35,6 +35,9 @@
  *                 例：svc:aos-inference（缺 .service 后缀自动补）
  *   http:<port><path>  回环 HTTP 探针，返回状态码（200 等）；连不上/超时=0
  *                 例：http:4096/global/health（仅 127.0.0.1，不发外网请求）
+ *   body_temp_c   外部身体（ESP32 最小身体）上报温度 ℃；读 $AOS_BODY_DIR/temp_c
+ *                 （默认 /run/aos/body），mtime 超过 120s 视为遥测过期=传感器不可用
+ *   body_hum_pct  外部身体上报湿度 %RH；读 $AOS_BODY_DIR/hum_pct（同上新鲜度）
  *
  * 动作：log（只记账）、notify（写 notify.jsonl + 记账）、exec（/bin/sh -c CMD，
  * 退出码入事件；单次超时 10s）。规则文件由 root 持有，exec 属于等价 root 授权。
@@ -227,7 +230,7 @@ static void state_paths(const char *dir, char *rules, char *events, char *notify
 
 static const char *known_sensors[] = {
     "disk_free_mb", "disk_used_pct", "mem_avail_mb", "load1_c",
-    "temp_c", "procs", "uptime_s", NULL
+    "temp_c", "procs", "uptime_s", "body_temp_c", "body_hum_pct", NULL
 };
 
 /* svc:<unit>：unit 仅允许 [A-Za-z0-9@._-]，1..40 字符 */
@@ -388,6 +391,27 @@ static int sensor_read(const char *name, long long *out)
         }
         if (best < 0) return -1;
         *out = best;
+        return 0;
+    }
+    if (strcmp(name, "body_temp_c") == 0 || strcmp(name, "body_hum_pct") == 0) {
+        /* 外部身体遥测（aos-body-bridge 原子落盘）：文件缺失/过期/非整数 = 传感器不可用 */
+        const char *bd = getenv("AOS_BODY_DIR");
+        const char *file = strcmp(name, "body_temp_c") == 0 ? "temp_c" : "hum_pct";
+        char path[256];
+        char buf[64];
+        char *end = NULL;
+        struct stat st;
+        long long v = 0;
+        time_t now = 0;
+        if (bd == NULL || bd[0] == '\0') bd = "/run/aos/body";
+        if (snprintf(path, sizeof(path), "%s/%s", bd, file) >= (int)sizeof(path)) return -1;
+        if (stat(path, &st) != 0) return -1;
+        now = time(NULL);
+        if (now > 0 && st.st_mtime > 0 && now - st.st_mtime > 120) return -1;
+        if (read_first_line(path, buf, sizeof(buf)) != 0) return -1;
+        v = strtoll(buf, &end, 10);
+        if (end == buf) return -1;
+        *out = v;
         return 0;
     }
     if (strcmp(name, "procs") == 0) {
@@ -952,7 +976,7 @@ static int cmd_add(int argc, char **argv, const char *dir)
     char auto_id[GOAL_ID_LEN];
 
     if (sensor == NULL || !sensor_known(sensor)) {
-        fprintf(stderr, "GOALD_FAIL: unknown or missing --sensor (known: disk_free_mb disk_used_pct mem_avail_mb load1_c temp_c procs uptime_s svc:<unit> http:<port><path>)\n");
+        fprintf(stderr, "GOALD_FAIL: unknown or missing --sensor (known: disk_free_mb disk_used_pct mem_avail_mb load1_c temp_c procs uptime_s body_temp_c body_hum_pct svc:<unit> http:<port><path>)\n");
         return 2;
     }
     if (op == NULL || !op_valid(op)) die("invalid or missing --op (< <= > >= == !=)");

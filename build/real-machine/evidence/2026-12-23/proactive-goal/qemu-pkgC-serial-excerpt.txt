@@ -1,0 +1,15 @@
+QEMU_DISTILL_DRAFT=SKILL name=aos-fix-goal-exec-qemu-fix subject=goal.exec.qemu-fix status=draft risk=low success=0 failure=1 streak=0 gate=hold:feedback approved=0 invalidated=0 will_invalidate=none
+QEMU_WILL_VERIFY2=LEDGER_VERIFY_PASS entries=19
+QEMU_BODY_STATE=active
+QEMU_BODY_ID=esp32c3-01
+QEMU_BODY_TEMP_PRE=31
+QEMU_BODY_HUM_PRE=58
+QEMU_BODY_RULE=goal-body-temp-gt-35
+QEMU_BODY_LIST=1
+QEMU_BODY_PRE_FIRED=0
+QEMU_BODY_TEMP_POST=36
+QEMU_BODY_SAMPLE_POST=83
+QEMU_BODY_FIRED=1
+QEMU_BODY_NOTIFY=[NOTIFY] id=goal-body-temp-gt-35 body_temp_c=36>35 action=notify t=1798019271 msg=. 35.
+QEMU_BODY_WILL=1
+QEMU_CHECK_DONE

@@ -1,0 +1,12 @@
+[Unit]
+Description=AOS minimal body telemetry (ESP32 firmware source host-sim board + bridge -> /run/aos/body)
+After=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/bin/sh -c 'exec /usr/bin/aos-body-sim --period-ms 1000 | /usr/bin/aos-body-bridge --out /run/aos/body'
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

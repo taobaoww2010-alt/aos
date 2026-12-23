@@ -1,0 +1,11 @@
+BODY_RV32_ELF_SHA=96c7e10874353bc08df30fe9b0842254f14e0346774e0479650a85fcd7e8e91d
+BODY_RV32_ISA=  Tag_RISCV_arch: "rv32i2p1_m2p0_c2p0_zicsr2p0_zmmul1p0_zca1p0"
+BODY_RV32_QEMU=QEMU emulator version 6.2.0 (Debian 1:6.2+dfsg-2ubuntu6.32)
+BODY_RV32_BOOT=AOS_BODY boot board=qemu-virt isa=rv32imc abi=1 body=esp32c3-01
+BODY_RV32_CORE=AOS_BODY core aos-core ABI=1 ready generation=0 body_id=657370333263332d3031 state=/aos
+BODY_RV32_WILL=AOS_BODY will Event|WillApplied|boot-1|1|1|
+BODY_RV32_FRAME1=AOS_BODY telemetry temp_c=30 hum_pct=58 sample=1 body=esp32c3-01 core=abi1
+BODY_RV32_FRAME3=AOS_BODY telemetry temp_c=36 hum_pct=58 sample=3 body=esp32c3-01 core=abi1
+BODY_RV32_HOT_FRAMES=38
+BODY_RV32_SAMPLE_MAX=40
+BODY_RV32_RESULT: OK

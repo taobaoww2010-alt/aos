@@ -1,0 +1,11 @@
+AOS_BODY boot board=qemu-virt isa=rv32imc abi=1 body=esp32c3-01
+AOS_BODY core aos-core ABI=1 ready generation=0 body_id=657370333263332d3031 state=/aos
+AOS_BODY will Event|WillApplied|boot-1|1|1|
+AOS_BODY telemetry temp_c=30 hum_pct=58 sample=1 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=33 hum_pct=58 sample=2 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=3 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=4 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=5 body=esp32c3-01 core=abi1
+...
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=39 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=40 body=esp32c3-01 core=abi1

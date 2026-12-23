@@ -133,6 +133,24 @@ sleep 30
   echo "QEMU_DISTILL_RETIRED_STATUS=$(sed -n 's/^status: //p' /var/lib/aos/skills-drafts/aos-fix-goal-exec-qemu-fix/SKILL.md 2>/dev/null | head -1)"
   echo "QEMU_DISTILL_AUDIT=$(grep -c '"event":"auto_invalidate","name":"aos-fix-goal-exec-qemu-fix"' /var/lib/aos/mind/distill.jsonl 2>/dev/null || true)"
   echo "QEMU_WILL_VERIFY2=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)"
+  # 包 C：ESP32 最小身体（同源固件宿主仿真板 → 遥测桥 → body_temp_c 传感器 → 自然语言目标 → 通知）
+  echo "QEMU_BODY_STATE=$(systemctl is-active aos-body.service)"
+  echo "QEMU_BODY_ID=$(cat /run/aos/body/body 2>/dev/null || echo none)"
+  echo "QEMU_BODY_TEMP_PRE=$(cat /run/aos/body/temp_c 2>/dev/null || echo none)"
+  echo "QEMU_BODY_HUM_PRE=$(cat /run/aos/body/hum_pct 2>/dev/null || echo none)"
+  TUI_BODY=$(/usr/bin/busybox timeout 25 sh -c "printf '以后阳台温度超过 35℃，就通过手机提醒我\n' | XDG_RUNTIME_DIR=/run/aos /usr/bin/aos-tui 2>&1" 2>&1)
+  echo "QEMU_BODY_RULE=$(printf '%s' "$TUI_BODY" | grep -o 'goal-body-temp-gt-35' | head -1)"
+  echo "QEMU_BODY_LIST=$(/usr/bin/aos-goald --state-dir /var/lib/aos/goal list 2>&1 | grep -c 'id=goal-body-temp-gt-35 .*sensor=body_temp_c .*op=> .*threshold=35 .*action=notify')"
+  echo "QEMU_BODY_PRE_FIRED=$(grep -c '"id":"goal-body-temp-gt-35"' /var/lib/aos/goal/events.jsonl 2>/dev/null || true)"
+  /usr/bin/busybox mkdir -p /run/aos/body-input
+  echo 36 > /run/aos/body-input/temp_c
+  sleep 9
+  echo "QEMU_BODY_TEMP_POST=$(cat /run/aos/body/temp_c 2>/dev/null || echo none)"
+  echo "QEMU_BODY_SAMPLE_POST=$(cat /run/aos/body/sample 2>/dev/null || echo none)"
+  echo "QEMU_BODY_FIRED=$(grep '"id":"goal-body-temp-gt-35"' /var/lib/aos/goal/events.jsonl 2>/dev/null | grep -c '"sensor":"body_temp_c".*"value":36.*"action":"notify"')"
+  TUI_BODY_NOTIFY=$(/usr/bin/busybox timeout 20 sh -c "printf ':notify\n' | XDG_RUNTIME_DIR=/run/aos /usr/bin/aos-tui 2>&1" 2>&1)
+  echo "QEMU_BODY_NOTIFY=$(printf '%s' "$TUI_BODY_NOTIFY" | grep -m1 'id=goal-body-temp-gt-35' | cut -c1-160)"
+  echo "QEMU_BODY_WILL=$(grep -c 'goal.event.goal-body-temp-gt-35' /var/lib/aos/will.jsonl 2>/dev/null || true)"
   echo "QEMU_CHECK_DONE"
 } >/dev/console 2>&1
 CHK
@@ -307,6 +325,18 @@ grep -q 'QEMU_DISTILL_INVALIDATED=reason: too_many_failures' "$SERIAL" || die "Q
 grep -q 'QEMU_DISTILL_RETIRED_STATUS=retired' "$SERIAL" || die "QEMU 内失效后 SKILL.md 非 retired"
 grep -qE 'QEMU_DISTILL_AUDIT=[1-9]' "$SERIAL" || die "QEMU 内 mind/distill.jsonl 缺自动失效审计"
 grep -q 'QEMU_WILL_VERIFY2=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内包 B 事件后 will 账本哈希链校验失败"
+# 包 C：ESP32 最小身体（同源仿真板 → 遥测桥 → body_temp_c → 自然语言目标 → [NOTIFY]）
+grep -q 'QEMU_BODY_STATE=active' "$SERIAL" || die "QEMU 内 aos-body.service 非 active"
+grep -q 'QEMU_BODY_ID=esp32c3-01' "$SERIAL" || die "QEMU 内遥测桥未写出身体身份 esp32c3-01"
+grep -q 'QEMU_BODY_TEMP_PRE=31' "$SERIAL" || die "QEMU 内身体默认遥测温度非 31"
+grep -q 'QEMU_BODY_HUM_PRE=58' "$SERIAL" || die "QEMU 内身体默认遥测湿度非 58"
+grep -q 'QEMU_BODY_RULE=goal-body-temp-gt-35' "$SERIAL" || die "QEMU 内「阳台温度超过 35℃」未创建目标规则"
+grep -q 'QEMU_BODY_LIST=1' "$SERIAL" || die "QEMU 内目标规则未落 body_temp_c > 35 notify"
+grep -q 'QEMU_BODY_PRE_FIRED=0' "$SERIAL" || die "QEMU 内 31℃ 时规则不应触发"
+grep -q 'QEMU_BODY_TEMP_POST=36' "$SERIAL" || die "QEMU 内写入 36℃ 后遥测桥未更新 temp_c"
+grep -q 'QEMU_BODY_FIRED=1' "$SERIAL" || die "QEMU 内 body_temp_c > 35 规则未触发"
+grep -q 'QEMU_BODY_NOTIFY=\[NOTIFY\] id=goal-body-temp-gt-35 ' "$SERIAL" || die "QEMU 内 TUI 未展示身体温度 [NOTIFY]"
+grep -qE 'QEMU_BODY_WILL=[1-9]' "$SERIAL" || die "QEMU 内 will 账本缺 goal.event.goal-body-temp-gt-35"
 # QEMU 内不得出现宿主残留地址
 if grep -q '192\.0\.2\.160' "$SERIAL"; then die "串口日志出现宿主地址 192.0.2.160"; fi
 # 配置/单元/目录静态断言
@@ -325,7 +355,7 @@ echo "[7/7] 归档摘要"
   echo "model=$MODEL_FILE sha256=$MODEL_SHA"
   echo "serial=$SERIAL"
   echo "## 关键串口行"
-  grep -E 'QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_SVC_HTTP=|QEMU_TRIG_RULE=|QEMU_NOTIFY_LINE=|QEMU_WILL_|QEMU_DISTILL_|QEMU_MIND_SKILL=|QEMU_APPROVE=|QEMU_SKILL_APPROVED=|QEMU_CHECK_DONE' "$SERIAL" | head -56
+  grep -E 'QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_SVC_HTTP=|QEMU_TRIG_RULE=|QEMU_NOTIFY_LINE=|QEMU_WILL_|QEMU_DISTILL_|QEMU_MIND_SKILL=|QEMU_APPROVE=|QEMU_SKILL_APPROVED=|QEMU_BODY_|QEMU_CHECK_DONE' "$SERIAL" | head -72
 } > "$RUN/RESULTS.txt"
 cat "$RUN/RESULTS.txt"
 echo "STRICT_INF_QEMU_RESULT: OK serial=$SERIAL"

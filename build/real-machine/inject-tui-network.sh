@@ -38,6 +38,8 @@ source "$STRICT_DIR/pins.env"
 STRICT_BIN=${STRICT_BIN:-/tmp/aos-strict-inference-out/aos-strict-inference}   # 严格链交叉编译单二进制
 GOALD_BIN=${GOALD_BIN:-/tmp/aos-goald-out/aos-goald}   # 主动目标守护（build/agent-core/build-goald.sh，严格链 GCC 15.2.0）
 DISTILL_BIN=${DISTILL_BIN:-/tmp/aos-distill-out/aos-distill}   # 经验归纳/失效修正（build/agent-core/build-distill.sh，严格链 GCC 15.2.0）
+BODY_SIM_BIN=${BODY_SIM_BIN:-/tmp/aos-body-out/aos-body-sim}   # ESP32 最小身体宿主同源仿真板（build/agent-core/build-body.sh，严格链 GCC 15.2.0）
+BODY_BRIDGE_BIN=${BODY_BRIDGE_BIN:-/tmp/aos-body-out/aos-body-bridge}   # 身体遥测桥（同上）
 CORE_BIN=${CORE_BIN:-/tmp/aos-core-out/aos-core}   # 可选：严格链 aos-core（build/agent-core/build.sh strict；含 goal.* 账本白名单）
 # root 密码设为 <见安全交接渠道>（与旧栈一致；sha512crypt 哈希，salt=REDACTED）
 AOS_ROOT_PWHASH=${AOS_ROOT_PWHASH:-'$6$REDACTED$REDACTED'}
@@ -55,6 +57,8 @@ ok(){ echo "INJECT_OK: $*"; }
 [ -f "$STRICT_DIR/aos-inference.service" ] || die "缺 $STRICT_DIR/aos-inference.service"
 [ -x "$GOALD_BIN" ] || die "缺 aos-goald ${GOALD_BIN}（先跑 build/agent-core/build-goald.sh）"
 [ -x "$DISTILL_BIN" ] || die "缺 aos-distill ${DISTILL_BIN}（先跑 build/agent-core/build-distill.sh）"
+[ -x "$BODY_SIM_BIN" ] || die "缺 aos-body-sim ${BODY_SIM_BIN}（先跑 build/agent-core/build-body.sh）"
+[ -x "$BODY_BRIDGE_BIN" ] || die "缺 aos-body-bridge ${BODY_BRIDGE_BIN}（先跑 build/agent-core/build-body.sh）"
 
 # 幂等：重复执行先清掉上次注入的件
 for f in \
@@ -66,6 +70,9 @@ for f in \
   usr/bin/aos-distill \
   usr/lib/systemd/system/aos-distill.service \
   usr/lib/systemd/system/aos-distill.timer \
+  usr/bin/aos-body-sim \
+  usr/bin/aos-body-bridge \
+  usr/lib/systemd/system/aos-body.service \
   etc/aos/opencode-engine.json etc/aos/inference/model-manifest.json \
   usr/bin/aos-net-probe.sh \
   usr/lib/systemd/system/aos-tui@.service \
@@ -161,6 +168,24 @@ done
 install -m 0755 "$DISTILL_BIN" "$ROOTFS/usr/bin/aos-distill"
 DISTILL_BIN_SHA=$(sha256sum "$DISTILL_BIN" | awk '{print $1}')
 ok "aos-distill 已注入（sha256=${DISTILL_BIN_SHA:0:16}…）"
+
+# ESP32 最小身体：宿主同源仿真板 + 遥测桥（纯 libc，GCC 15.2.0 严格链 ELF）
+for pair in "BODY_SIM:$BODY_SIM_BIN:aos-body-sim" "BODY_BRIDGE:$BODY_BRIDGE_BIN:aos-body-bridge"; do
+  tag=${pair%%:*}; rest=${pair#*:}; bin=${rest%:*}; name=${rest##*:}
+  [ -x "$bin" ] || die "缺 $bin"
+  file "$bin" | grep -q 'ELF 64-bit' || die "$name 非 ELF64"
+  readelf -p .comment "$bin" | grep -q "15.2.0" || die "$name 非 GCC 15.2.0 严格链产物"
+  NEEDED_BODY=$(readelf -d "$bin" 2>/dev/null | grep '(NEEDED)' | sed -E 's/.*\[([^]]+)\].*/\1/' | sort -u || true)
+  for lib in $NEEDED_BODY; do
+    case "$lib" in
+      libc.so.6|libm.so.6|libpthread.so.0|libdl.so.2|librt.so.1|ld-linux-x86-64.so.2) ;;
+      *) die "$name NEEDED 含非白名单库: $lib" ;;
+    esac
+  done
+  install -m 0755 "$bin" "$ROOTFS/usr/bin/$name"
+  BODY_SHA=$(sha256sum "$bin" | awk '{print $1}')
+  ok "$name 已注入（sha256=${BODY_SHA:0:16}…）"
+done
 
 # 可选：严格链 aos-core（will 账本 goal.* 审计命名空间）。未设置 CORE_BIN 时保留 rootfs 内既有件。
 if [ -n "$CORE_BIN" ] && [ -x "$CORE_BIN" ]; then
@@ -310,6 +335,21 @@ Unit=aos-distill.service
 WantedBy=timers.target
 UNIT
 ok "aos-distill.service + aos-distill.timer 已注入"
+
+# ESP32 最小身体遥测服务：同源固件宿主仿真板 | 遥测桥 → /run/aos/body（body_temp_c/body_hum_pct）
+cat > "$ROOTFS/usr/lib/systemd/system/aos-body.service" <<'UNIT'
+[Unit]
+Description=AOS minimal body telemetry (ESP32 firmware source host-sim board + bridge -> /run/aos/body)
+After=local-fs.target
+[Service]
+Type=simple
+ExecStart=/bin/sh -c 'exec /usr/bin/aos-body-sim --period-ms 1000 | /usr/bin/aos-body-bridge --out /run/aos/body'
+Restart=on-failure
+RestartSec=2
+[Install]
+WantedBy=multi-user.target
+UNIT
+ok "aos-body.service 已注入"
 
 # wpa_supplicant 实例服务（网络接口由 %i 指定，如 wlp0s20f3）
 # 真机拍屏后查证：旧栈无线接口名为 wlp0s20f3（不是 wlan0），且原配置
@@ -467,7 +507,9 @@ ln -sf /usr/lib/systemd/system/aos-distill.service \
 mkdir -p "$ROOTFS/etc/systemd/system/timers.target.wants"
 ln -sf /usr/lib/systemd/system/aos-distill.timer \
   "$ROOTFS/etc/systemd/system/timers.target.wants/aos-distill.timer"
-ok "systemd unit 已注入并 enable（agent-runtime + tui@tty1 + wpa_supplicant@wlp0s20f3 + aos-inference + aos-goald + aos-distill.timer）"
+ln -sf /usr/lib/systemd/system/aos-body.service \
+  "$ROOTFS/etc/systemd/system/multi-user.target.wants/aos-body.service"
+ok "systemd unit 已注入并 enable（agent-runtime + tui@tty1 + wpa_supplicant@wlp0s20f3 + aos-inference + aos-goald + aos-distill.timer + aos-body）"
 
 echo "=== 3/4 注入 Wi-Fi 配置 ==="
 mkdir -p "$ROOTFS/etc/wpa_supplicant" "$ROOTFS/etc/systemd/network" "$ROOTFS/usr/lib/firmware"
@@ -642,6 +684,9 @@ echo "=== 7/7 生成注入清单（相对路径，rootfs 内任意位置可校�
   echo "usr/bin/aos-distill"
   echo "usr/lib/systemd/system/aos-distill.service"
   echo "usr/lib/systemd/system/aos-distill.timer"
+  echo "usr/bin/aos-body-sim"
+  echo "usr/bin/aos-body-bridge"
+  echo "usr/lib/systemd/system/aos-body.service"
   echo "etc/aos/opencode-engine.json"
   echo "etc/aos/inference/model-manifest.json"
   echo "etc/systemd/system/getty@tty1.service.d/override.conf"

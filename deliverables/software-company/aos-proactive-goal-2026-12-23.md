@@ -78,12 +78,20 @@ TUI 直接说人话就能设立/更新/查询/取消长期目标，不经过 LLM
 - **TUI / 周期任务**：`aos-tui` 新增 `:mind`、`:approve <name>`（全 ASCII 输出）；`aos-distill.service` + `aos-distill.timer`（25s 首跑、15s 周期）；注入清单 28→31。
 - **门禁**：`test-aos-distill.sh` 7 组 PASS；真机全生命周期实证 `LEDGER_VERIFY_PASS entries=24`（证据 `packageB-knowledge-lifecycle.txt`）；QEMU 7.2 增 12 项断言 `STRICT_INF_QEMU_RESULT: OK`（tar `662e27bd…` 87,377,920 B，`qemu-pkgB-*`）。
 
+## 4.8 包 C：ESP32 最小身体（2026-12-23 晚续 4，已真机实证）
+
+- **工具链**：`build/agent-core/build-riscv32-toolchain.sh` 从源码自建 `riscv32-unknown-elf`（binutils 2.44 + GCC 15.2.0 内嵌 gmp/mpfr/mpc/zlib + picolibc 1.8.6，`-march=rv32imc_zicsr -mabi=ilp32`），产物 `/tmp/aos-riscv32-toolchain` 约 1.6 GiB（不提交）。binutils 2.41 不识 GCC 15 的 `zca` 前缀 ISA 属性 → 换 2.44；picolibc 的 riscv crt0 需 zicsr → `rv32imc_zicsr`。
+- **同一主体，不同身体**：`esp32_body.c` + `port_bare.c`（ABI 1 裸机端口，RAM 账本/内存回环/xorshift）+ 板级 HAL（`board_qemu_virt.c` UART 0x10000000/CLINT/虚拟温度；`board_host.c` stdout/CLOCK_MONOTONIC/读 `AOS_BODY_SENSOR_DIR`）；`aos_core.c` 不改一行，RV32 与 x86 两具身体都跑通 `aos_core_init` + `WillApplied` + 遥测输出。
+- **桥与传感器**：`aos-body-bridge.c` 原子写 `/run/aos/body/{temp_c,hum_pct,sample,body,last_report}`；`aos-goald` 增 `body_temp_c`/`body_hum_pct`（缺失/非整数/mtime > 120s → `skipped_sensor`）；`aos-agent-chat` 增阳台/环境/室外/外部/空气/机身/传感器温度与湿度短语（53 passed，不劫持「温度」→`temp_c`）。
+- **门禁**：`verify-body-rv32-qemu.sh`（qemu-system-riscv32 6.2 virt）`BODY_RV32_RESULT: OK`（40 帧遥测 38 帧 36℃）；`verify-strict-inference-qemu.sh` 增 12 项包 C 断言 `STRICT_INF_QEMU_RESULT: OK`；`cargo test -p aos-agent-chat` 53 passed。
+- **真机实证**（192.0.2.102，增量部署；`aos-goald 4741778f…`、`aos-agent-chat ce86ebc9…`、`aos-body-sim bba83b83…`、`aos-body-bridge 1450c663…`，旧版 `.bak-pkgC`）：TUI「以后阳台温度超过 35℃，就通过手机提醒我」→ `goal-body-temp-gt-35`；31℃ 不触发；写 36℃/62% → 事件/通知/TUI `[NOTIFY] id=goal-body-temp-gt-35 body_temp_c=36>35`/will gen25 `goal.rule`+gen26 `goal.event`，`LEDGER_VERIFY_PASS entries=26`；关键实验 mask `aos-inference`+`aos-tui@tty1`、重启 `aos-goald` 后 `body-rise`(cooldown 5) 30℃ 不触发、37℃ 触发并写通知/账本（gen30）；清理恢复后 7 服务 active、`LEDGER_VERIFY_PASS entries=31`、4 条长期目标保留（含阳台目标 fired=1、当前值 31）、`state.toml` 仍仅 `theme.package = "Nord"`。证据：`build/real-machine/evidence/2026-12-23/proactive-goal/packageC-esp32-body-realmachine.txt`、`packageC-toolchain-rv32.txt`、`packageC-rv32-qemu-RESULTS.txt`、`qemu-pkgC-*`。
+
 ## 5. 诚实边界（不得写成 PASS）
 
 - 规则仍由 root 写（CLI 或 TUI 自然语言解析后调 CLI）；自然语言解析是**确定性规则解析**（关键词+数字+单位），复杂/歧义表达会回退 LLM 或不被识别；
 - `goal.*` 账本为追加审计（不回滚规则文件）；通知仅 TUI 文本展示（无桌面弹窗/声音/手机推送）；`svc:` 以 cgroup 进程存在为判据；`http:` 仅回环地址；
 - `notify.jsonl` 尚未在 TUI/桌面 UI 中展示，也尚未写入 `aos-core` will 账本；
-- 感知只有上述 7 个本地传感器；无 ESP32/温度传感器真机、无手机通知通道（VISION §9 终局场景未闭环）；
+- 感知含本地 7 传感器 + `svc:`/`http:` + 包 C 外部身体 `body_temp_c`/`body_hum_pct`（VISION §9「阳台温度 > 35℃ 提醒」已真机闭环，但身体是**同一固件源码的 x86_64 宿主仿真板**：虚拟传感器输入，**无真实 ESP32-C3 硅片/ESP-IDF Wi-Fi 协议栈/物理传感器/flash 持久化验证**）；"手机提醒"落 TUI `[NOTIFY]`，无手机推送网关；
 - 动作仅 `log/notify/exec`，没有能力发现/安装、无权限分级提示；
 - 未做长稳（多小时）运行与 exec 失败重试策略；
 - `aos-distill` 为确定性账本归纳（不调用 LLM），阈值固定（修复技能失败≥1、成功≥3 且失败≤1）；人工 `--approve` 与 Rust `promote` 同口径只校验 `APPROVED`+`risk=low`，未过门①的草稿也可被人工放行（门状态仅展示）；`aos-agentd` Rust distill 未替换、未部署（同一契约双实现，真机只跑 C 路径）；Active 技能尚未被 Agent 回复路径消费（仅 `:mind` 可读）；真机为增量部署，尚未用包 B tar 重刷（包 D）。
@@ -93,4 +101,4 @@ TUI 直接说人话就能设立/更新/查询/取消长期目标，不经过 LLM
 1. ~~自然语言 → 规则~~（已完成，见 §4.5）；
 2. ~~目标增删改/触发事件入 `aos-core` will 账本 + TUI 通知展示 + svc/http 传感器~~（已完成，见 §4.6）；
 3. ~~经验沉淀（G4）：exec 失败事件 → `Experience` 草稿 → 人工确认成修复技能 + 失效修正~~（已完成，见 §4.7）；
-4. 下一步：ESP32 最小身体上报（包 C，VISION §9 终局场景）；规则权限模型 + 真机重刷回归 + 真实回滚（包 D）。
+4. ~~ESP32 最小身体上报（包 C，VISION §9 终局场景）~~（已完成，见 §4.8）；下一步（包 D）：规则权限模型 + 真机重刷回归 + 真实回滚。

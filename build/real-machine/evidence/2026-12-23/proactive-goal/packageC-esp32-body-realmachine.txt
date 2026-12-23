@@ -1,0 +1,88 @@
+# 包 C · ESP32 最小身体（VISION §9 终局场景：阳台温度 > 35℃ 提醒）真机实证（2026-12-23）
+
+主机：aos-base（严格链真机，root，SSH）；以下命令均为真机实际输出（仅把主机地址脱敏为 192.0.2.102）。
+架构：同一主体（aos_core.c ABI 1，未改一行）换身体：
+- 身体固件 `build/agent-core/esp32_body.c` + `port_bare.c`（ABI 1 裸机端口）+ 板级 HAL：
+  * RV32IMC ELF `esp32-body-rv32.elf`（自建 riscv32-unknown-elf 工具链 GCC 15.2.0 + binutils 2.41 + picolibc 1.8.6，QEMU 门禁另见 body-rv32 证据）
+  * 宿主同源仿真板 `aos-body-sim`（同一固件源码，-DAOS_BOARD_HOST，x86_64 严格链 GCC 15.2.0 纯 libc）
+- 遥测桥 `aos-body-bridge`：读身体 stdout 的 `AOS_BODY telemetry ...` 帧 → 原子写 /run/aos/body/{temp_c,hum_pct,sample,body,last_report}
+- `aos-goald` 新增传感器 `body_temp_c` / `body_hum_pct`（读 /run/aos/body，mtime > 120s 视为过期 → skipped_sensor）
+- `aos-agent-chat` 新增自然语言传感器短语：阳台/环境/室外/外部/空气/机身/传感器温度 → body_temp_c；*湿度 → body_hum_pct
+- `aos-body.service`：`aos-body-sim --period-ms 1000 | aos-body-bridge --out /run/aos/body`（enable，multi-user.target）
+
+部署方式：增量部署本包新件（包 D 再做 slim tar 真机重刷 + 全链回归）。
+- /usr/bin/aos-goald：严格链 GCC 15.2.0 纯 libc ELF，40,776 B，sha256=4741778fdbb36980e6a5d5c36fb0b24d741fe510f2bf7968a915453fa1d60fd3（旧版备份 .bak-pkgC=f87f5275…，40,704 B）
+- /usr/bin/aos-agent-chat：static-pie，5,004,288 B，sha256=ce86ebc9129c1410ba5f5a6e1d3c848a4139553d09678ea74f276d4146d1317e（旧版备份 .bak-pkgC=45420dbd…，5,002,744 B）
+- /usr/bin/aos-body-sim：严格链 GCC 15.2.0 纯 libc ELF，30,960 B，sha256=bba83b83fbd2b2f979cccfac323d3ba5127aae52d4389179d007aa6d53eba897
+- /usr/bin/aos-body-bridge：严格链 GCC 15.2.0 纯 libc ELF，16,848 B，sha256=1450c66317ddc58f4d7dda16139cbc2de401e84dc103b45677da89c92276e847
+- /usr/lib/systemd/system/aos-body.service：340 B，sha256=0427bc17c2b612e9f788469d7995b5f48ec330d98d9dc5ef1ab9a8d7772fa90a
+- 未改动：aos-core / aos-inference / aos-distill / aos-tui 二进制，既有 3 条真实长期目标
+
+## 0) 部署后身体服务自动上报（默认虚拟传感器输入缺失 → 31℃/58%）
+$ systemctl is-active aos-body.service -> active
+$ ls -la /run/aos/body/ -> body hum_pct last_report sample temp_c（root:root，原子 rename 落盘）
+$ cat /run/aos/body/temp_c /run/aos/body/hum_pct /run/aos/body/body
+31
+58
+esp32c3-01
+（遥测帧由 aos-body-sim 输出：`AOS_BODY boot board=host-sim isa=rv32imc abi=1 body=esp32c3-01` → `AOS_BODY core aos-core ABI=1 ready ...` → `AOS_BODY will Event|WillApplied|boot-1|1|1|` → `AOS_BODY telemetry temp_c=31 hum_pct=58 sample=N body=esp32c3-01 core=abi1`；见 QEMU 门禁）
+
+## 1) 自然语言设目标：「以后阳台温度超过 35℃，就通过手机提醒我」（不调用模型）
+$ printf '以后阳台温度超过 35℃，就通过手机提醒我\n' | XDG_RUNTIME_DIR=/run/aos /usr/bin/aos-tui
+aos> .goal-body-temp-gt-35.body_temp_c > 35. 0s . 600s. notify.aos-goald .
+（ASCII 折叠后仍可读 goal-body-temp-gt-35；路由 Route::Goal 直达 aos-goald）
+$ /usr/bin/aos-goald --state-dir /var/lib/aos/goal list
+GOALS count=4 dir=/var/lib/aos/goal
+GOAL id=goal-body-temp-gt-35 enabled=1 sensor=body_temp_c value=31 op=> threshold=35 for_s=0 cooldown_s=600 action=notify fired=0 last_fired=0 arg= message=以后阳台温度超过 35℃，就通过手机提醒我
+$ mkdir -p /run/aos/body-input; echo 31 > /run/aos/body-input/temp_c; echo 58 > /run/aos/body-input/hum_pct
+$ sleep 7; grep -c "goal-body-temp-gt-35" /var/lib/aos/goal/events.jsonl -> 0
+$ /usr/bin/aos-goald --state-dir /var/lib/aos/goal status
+GOALD_STATUS dir=/var/lib/aos/goal rules=4 events=6 notify=5 daemon_pid=7884 daemon_alive=yes will_socket=/run/aos/aos-core.sock
+（31℃ 低于阈值，规则不触发）
+
+## 2) 身体上报 36℃ → 规则触发 → TUI [NOTIFY] → will 账本留痕
+$ echo 36 > /run/aos/body-input/temp_c; echo 62 > /run/aos/body-input/hum_pct; sleep 8
+$ cat /run/aos/body/temp_c /run/aos/body/hum_pct /run/aos/body/sample -> 36 / 62 / 37
+$ grep goal-body-temp-gt-35 /var/lib/aos/goal/events.jsonl
+{"ts":1798017885,"id":"goal-body-temp-gt-35","sensor":"body_temp_c","value":36,"op":">","threshold":35,"action":"notify","arg":"","exit":0,"ok":true,"fired":1,"message":"以后阳台温度超过 35℃，就通过手机提醒我"}
+$ grep goal-body-temp-gt-35 /var/lib/aos/goal/notify.jsonl
+{"ts":1798017885,"id":"goal-body-temp-gt-35","message":"以后阳台温度超过 35℃，就通过手机提醒我","sensor":"body_temp_c","op":">","threshold":35,"action":"notify","value":36}
+$ printf ':notify\n' | XDG_RUNTIME_DIR=/run/aos /usr/bin/aos-tui 2>&1 | grep body-temp
+[NOTIFY] id=goal-body-temp-gt-35 body_temp_c=36>35 action=notify t=1798017885 msg=. 35.
+$ grep goal-body-temp-gt-35 /var/lib/aos/will.jsonl（节选字段）
+generation=25 actor=agent  path=goal.rule.goal-body-temp-gt-35  new=sensor=body_temp_c op=> threshold=35 for_s=0 cooldown_s=600 action=notify
+generation=26 actor=system path=goal.event.goal-body-temp-gt-35 new=fired sensor=body_temp_c value=36 op=> threshold=35 action=notify exit=0 ok=1 fired=1
+$ /usr/bin/aos-tools ledger-verify /var/lib/aos | tail -1 -> LEDGER_VERIFY_PASS entries=26
+
+## 3) 关键实验：停 LLM + 关 UI + 重启 goadd 后，规则仍自主触发（非 LLM 驱动）
+$ systemctl mask --now aos-inference.service aos-tui@tty1.service
+$ systemctl is-active aos-inference.service aos-tui@tty1.service -> inactive / inactive
+$ systemctl restart aos-goald; systemctl is-active aos-goald.service -> active
+$ echo 30 > /run/aos/body-input/temp_c
+$ /usr/bin/aos-goald --state-dir /var/lib/aos/goal add --id body-rise --sensor body_temp_c --op '>' --threshold 35 --cooldown 5 --action notify --message 'body hot no llm restarted' --actor root --reason pkgC-no-llm-restart
+GOAL_WILL path=goal.rule.body-rise gen=29
+GOAL_ADDED id=body-rise sensor=body_temp_c op=> threshold=35 for_s=0 cooldown_s=5 action=notify
+$ sleep 7; cat /run/aos/body/temp_c -> 30 ; grep -c '"id":"body-rise"' events.jsonl -> 0
+$ echo 37 > /run/aos/body-input/temp_c; sleep 8; cat /run/aos/body/temp_c -> 37
+$ grep '"id":"body-rise"' /var/lib/aos/goal/events.jsonl
+{"ts":1798017923,"id":"body-rise","sensor":"body_temp_c","value":37,"op":">","threshold":35,"action":"notify","arg":"","exit":0,"ok":true,"fired":1,"message":"body hot no llm restarted"}
+$ grep '"id":"body-rise"' /var/lib/aos/goal/notify.jsonl
+{"ts":1798017923,"id":"body-rise","message":"body hot no llm restarted","sensor":"body_temp_c","op":">","threshold":35,"action":"notify","value":37}
+（LLM 停止、UI 停止、goald 进程重启后，身体遥测 → 规则判定 → 通知 全链仍生效；旁证：mask 推理时既有规则、gen 27/28 记录 svc:aos-inference/http:4096/global/health 触发）
+
+## 4) 清理与恢复（保留阳台温度目标作为首条跨身体真实长期目标）
+$ /usr/bin/aos-goald --state-dir /var/lib/aos/goal remove body-rise
+GOAL_WILL path=goal.rule.body-rise gen=31 ; GOAL_REMOVED id=body-rise
+$ echo 31 > /run/aos/body-input/temp_c; echo 58 > /run/aos/body-input/hum_pct
+$ systemctl unmask aos-inference.service aos-tui@tty1.service; systemctl start aos-inference.service; systemctl start aos-tui@tty1.service
+$ systemctl is-active aos-core aos-goald aos-inference aos-agent-runtime aos-distill.timer aos-body aos-tui@tty1 -> 7×active
+$ cat /run/aos/body/temp_c /run/aos/body/hum_pct /run/aos/body/body -> 31 / 58 / esp32c3-01
+$ /usr/bin/aos-goald --state-dir /var/lib/aos/goal list | grep -c '^GOAL id=' -> 4（disk-low / goal-svc-infer-lt-1 / goal-infer-health-ne-200 / goal-body-temp-gt-35，后者 fired=1、当前值 31）
+$ /usr/bin/aos-tools ledger-verify /var/lib/aos | tail -1 -> LEDGER_VERIFY_PASS entries=31
+$ cat /var/lib/aos/state.toml -> theme.package = "Nord"（未变）
+
+## 5) 诚实边界（本包未验证项）
+- 真实 ESP32-C3 硅片烧录/外设驱动/功耗/Wi-Fi 与 BLE 协议栈（ESP-IDF 预编译 .a 二进制库）未验证：本包固件与核心在 QEMU riscv32 virt 板验证（同 RV32IMC ISA），真机集成用同一源码的宿主仿真板。
+- 物理温度传感器为虚拟输入（/run/aos/body-input/temp_c 文件模拟传感器读数）；"手机提醒"落在 TUI [NOTIFY] 通道（无手机推送网关）。
+- 身体 RAM 账本掉电不持久（ESP32 flash 持久化未覆盖）；真实 ESP32 的墙钟/NTP 与 TLS 通信未覆盖。
+- 身体默认 1s 上报；aos-goald 对 body_temp_c 读数做 120s mtime 新鲜度门卫，过期按 skipped_sensor 处理（不在真机演示中伪造过期）。

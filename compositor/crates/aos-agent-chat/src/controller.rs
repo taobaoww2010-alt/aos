@@ -198,6 +198,19 @@ fn goal_sensor(text: &str) -> Option<(&'static str, GoalUnit, usize)> {
             GoalUnit::Mb,
         ),
         (&["负载", "load"], "load1_c", GoalUnit::Load),
+        (
+            &[
+                "阳台温度", "环境温度", "室外温度", "外部温度", "空气温度", "机身温度",
+                "传感器温度", "body_temp_c", "body_temp",
+            ],
+            "body_temp_c",
+            GoalUnit::Temp,
+        ),
+        (
+            &["阳台湿度", "环境湿度", "室外湿度", "空气湿度", "body_hum_pct", "body_hum", "湿度"],
+            "body_hum_pct",
+            GoalUnit::Percent,
+        ),
         (&["温度", "发热", "温控", "temp"], "temp_c", GoalUnit::Temp),
         (&["进程数", "进程", "procs"], "procs", GoalUnit::Count),
         (
@@ -397,6 +410,8 @@ fn goal_sensor_abbrev(sensor: &str) -> &'static str {
         "mem_avail_mb" => "mem-avail",
         "load1_c" => "load",
         "temp_c" => "temp",
+        "body_temp_c" => "body-temp",
+        "body_hum_pct" => "body-hum",
         "procs" => "procs",
         "svc:aos-inference" => "svc-infer",
         "http:4096/global/health" => "infer-health",
@@ -1058,6 +1073,47 @@ mod tests {
                 assert_eq!(op, "!=");
                 assert_eq!(threshold, 200);
                 assert_eq!(id, "goal-infer-health-ne-200");
+            }
+            other => panic!("应为 Add，实际 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn goal_balcony_body_temp_and_humidity_parse() {
+        // VISION §9 终局场景：「以后阳台温度超过 35℃，就通过手机提醒我」
+        match goal_command("以后阳台温度超过 35℃，就通过手机提醒我") {
+            GoalCommand::Add {
+                id,
+                sensor,
+                op,
+                threshold,
+                cooldown_s,
+                action,
+                ..
+            } => {
+                assert_eq!(sensor, "body_temp_c", "阳台温度应指向 ESP32 身体上报的外部温度");
+                assert_eq!(op, ">");
+                assert_eq!(threshold, 35);
+                assert_eq!(id, "goal-body-temp-gt-35");
+                assert_eq!(cooldown_s, 600);
+                assert_eq!(action, "notify");
+            }
+            other => panic!("应为 Add，实际 {other:?}"),
+        }
+        // 不带「阳台/环境」前缀的「温度」仍指本机热区 temp_c（不劫持原有语义）
+        match goal_command("温度超过 80 度提醒我") {
+            GoalCommand::Add { sensor, threshold, .. } => {
+                assert_eq!(sensor, "temp_c");
+                assert_eq!(threshold, 80);
+            }
+            other => panic!("应为 Add，实际 {other:?}"),
+        }
+        match goal_command("环境湿度超过 80% 时提醒我") {
+            GoalCommand::Add { id, sensor, op, threshold, .. } => {
+                assert_eq!(sensor, "body_hum_pct");
+                assert_eq!(op, ">");
+                assert_eq!(threshold, 80);
+                assert_eq!(id, "goal-body-hum-gt-80");
             }
             other => panic!("应为 Add，实际 {other:?}"),
         }
