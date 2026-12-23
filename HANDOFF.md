@@ -20,11 +20,11 @@ git checkout p8/strict-chain-bootstrap
 git pull origin p8/strict-chain-bootstrap
 ```
 **为什么**：当前所有 P8 工作（BPF 配方、产品设计与开发计划、spike 工具链）都在这条新分支上。
-`main` 停在旧提交 `6c76386`，**没有本轮任何工作**。默认 clone 会落在 `main`——如果你在 main 上开发，等于从旧地基重新开始。
-核对：`git rev-parse --short HEAD` 应显示 `828187d`（或后续新提交），不是 `6c76386`。
+`main` 停在旧提交 `04813c4`，**没有本轮任何工作**。默认 clone 会落在 `main`——如果你在 main 上开发，等于从旧地基重新开始。
+核对：`git rev-parse --short HEAD` 应显示 `e84126e`（或后续新提交），不是 `04813c4`。
 
 ### 1.3 版本基点
-- `VERSION` = `2.1.0`，tag `v2.1.0` 指向发布提交 `10d9fe5`。
+- `VERSION` = `2.1.0`，tag `v2.1.0` 指向发布提交 `c51c07d`。
 - 当前分支 HEAD 在 `v2.1.0` 之后又有若干文档提交（产品计划、交接说明），属正常。
 
 ---
@@ -48,7 +48,7 @@ git pull origin p8/strict-chain-bootstrap
 | D3 OVMF 首编门 | ✅ 构建机已过（构建门） | `D3_OVMF_BUILD_OK` + `D3_OVMF_VERIFY_OK`：严格链首编 `OvmfPkgX64.dsc`，A2..A14 全过，1929 C `.obj` 纯度 + 55 NASM 豁免；**未并入 sysroot3** |
 | D3 UEFI 冷启门（G3） | ✅ 构建机已过（QEMU 运行时门） | `D3_UEFI_COLDBOOT_OK`：QEMU 从加电冷启严格链 OVMF + 自编 Shell.efi 到 UEFI Shell，串口实证 BDS→Shell→FS0:→AOS 标记；**cpuhp override 绕过宿主 QEMU 6.2 bug；内核/systemd-boot/A-B/真机未验** |
 | 证据 | ✅ 已落库 | `build/p8-spike/evidence/2026-12-17/`、`build/p8-formal/evidence/2026-12-17/`（D1）、`build/p8-formal/evidence/2026-12-18/`（BaseTools + `ovmf/` 首编门 + `uefi-coldboot/` 冷启门）、`build/p8-formal/evidence/2026-12-19/l3-runtime-verify/`（L3 四门宿主级 harness）、`build/minimal-vm/evidence/2026-12-19/`（B 网络闭环 QEMU 门）|
-| L3 缺陷 D-L3-A 修复 | ✅ 已落库（`aa9b6d9`） | `aos-comp` `poll_headless` 补 AgentPrompt/AgentStatus/AgentReply/CopilotState/AgentStep 转发放行 + 回归单测；修复前探针 0 事件 → 修复后 AgentReply 可观测 |
+| L3 缺陷 D-L3-A 修复 | ✅ 已落库（`e101088`） | `aos-comp` `poll_headless` 补 AgentPrompt/AgentStatus/AgentReply/CopilotState/AgentStep 转发放行 + 回归单测；修复前探针 0 事件 → 修复后 AgentReply 可观测 |
 | agent L3 四门（G-L3-1..4） | ⚠️ 宿主级 harness 通过，非 QEMU/镜像内 | 知识直达（dracula gen2）/ 换 endpoint 知识不变（弱形式）/ 离线 `offline_reply` 含身份 atlas / 回滚 gen3 nord；脚本 `build/p8-formal/evidence/2026-12-19/l3-runtime-verify/l3-runtime-verify.sh`；**aos-comp 动态链宿主图形库，不能进严格链镜像** |
 
 **关键纪律：配方 ≠ 产物 ≠ 运行时。** 改了配置不等于内核支持，写了脚本不等于编译成功。spike 过的是**可行性 PoC**，不是严格链交付物；内核 BPF 已推进到产物 + QEMU 运行时（bpffs/cgroup2），但 systemd bpf-framework、BTF、固件、A/B、真机仍不得写成 PASS。
@@ -132,7 +132,7 @@ sync-to-builder.sh → fetch-sources.sh → apply-pins.sh → LLVM 验签
 - ~~D3 OVMF 二阶段~~ **首编门已完成**：`build/p8-formal/d3-ovmf.sh` 得 `D3_OVMF_BUILD_OK` + `D3_OVMF_VERIFY_OK`（A2..A14 全过、RC=0）——严格链 cross2 GCC 15.2.0 + sysroot3 首编 `OvmfPkgX64.dsc`（`-t GCC`），1929 个 C `.obj` 的 `.comment`=15.2.0、55 个 NASM 汇编 `.obj` 按 GNUmakefile 规则豁免，6 个 dsc 真实宏显式 FALSE、无 iPXE/UefiPxeBcDxe/E1000 blob。证据 `build/p8-formal/evidence/2026-12-18/ovmf/`（含 `RESULTS.md` 与纠错记录），契约 `OVMF-GATE-SPEC.md`。脚本新增 `v` 阶段可对已有产物独立重跑 verify（免重编）。**这只是构建门结果，不是 D3=B 全链 PASS**：OVMF.fd 未并入 sysroot3、14 submodule 仅核 OpenSSL 一项、iasl/NASM 固件链/systemd-boot/A-B/真机/ESP32 均未验证。
 - ~~UEFI 冷启门~~ **已完成（用户拍板"先 A"）**：`build/p8-formal/d3-uefi-coldboot.sh` 得 `D3_UEFI_COLDBOOT_OK`——QEMU 6.2 TCG 把严格链 OVMF_CODE/VARS + 同链自编 Shell.efi（BOOTX64.EFI）从加电冷启到 UEFI Shell，串口实证 `BdsDxe loading/starting` → `UEFI Interactive Shell v2.2 / EDK II / UEFI v2.70` → `FS0:` → `startup.nsh` 输出 `AOS_UEFI_COLD_BOOT_SHELL_OK`，无 deadloop。排错用 RIP 采样+栈回溯+addr2line 定位到 `PlatformCpuCountBugCheck`（tianocore bug 4250，宿主 QEMU 6.2 拓扑触发，固件正确主动挂起），按源码官方开关加 `-fw_cfg ...X-Cpuhp-Bugcheck-Override,string=yes` + `q35,smm=on` + pflash 分离后通过。证据 `build/p8-formal/evidence/2026-12-18/uefi-coldboot/`。**边界**：cpuhp override 是宿主 bug 绕过；内核引导/systemd-boot/A-B/SecureBoot 运行时/真机均未验。
 - 用户已拍板冷启门后**转 B（网络闭环 / agent 主体闭环）**；systemd-boot → A/B → 真机为后续候选，非当前路径。
-- **B 线 · agent 主体闭环（进行中）**：L3 四门宿主级 harness 已跑通并入库证据 `build/p8-formal/evidence/2026-12-19/l3-runtime-verify/`（D-L3-A 修复 `aa9b6d9`）。下一步（按序）：① 把动态 aos-comp 改为 headless-only 静态（或补清单）以便进严格链镜像/QEMU 内复跑 L3 四门；② G-L3-2 补真·换模型权重的不变断言；③ P6 真机网络闭环（构建机无 Wi-Fi 设备 `ens3` 只有有线，需真机/硬件）；④ C 线排后：OVMF 并入 sysroot3、systemd bpf-framework、BTF/pahole。
+- **B 线 · agent 主体闭环（进行中）**：L3 四门宿主级 harness 已跑通并入库证据 `build/p8-formal/evidence/2026-12-19/l3-runtime-verify/`（D-L3-A 修复 `e101088`）。下一步（按序）：① 把动态 aos-comp 改为 headless-only 静态（或补清单）以便进严格链镜像/QEMU 内复跑 L3 四门；② G-L3-2 补真·换模型权重的不变断言；③ P6 真机网络闭环（构建机无 Wi-Fi 设备 `ens3` 只有有线，需真机/硬件）；④ C 线排后：OVMF 并入 sysroot3、systemd bpf-framework、BTF/pahole。
 - 内核 BPF bundle 重编与 QEMU 运行时门**已完成**（`build/minimal-vm/evidence/2026-12-17/RESULTS.md`：3/3 冷启 + `BPF_RUNTIME_PASS`）。接下来是 systemd bpf-framework、BTF（需严格链 `pahole` + 重编内核）、systemd-boot、A/B QEMU 门、真机与固件，不得用 spike PASS 顶替。
 
 ---
