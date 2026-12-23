@@ -1,6 +1,6 @@
 # AOS 真实推理后端纳入严格链（简单 PRD）
 
-> 项目代号：`aos_strict_inference` · 语言：中文 · 阶段：p8 strict-chain bootstrap · 上游基线：commit `e0fa8c0`
+> 项目代号：`aos_strict_inference` · 语言：中文 · 阶段：p8 strict-chain bootstrap · 上游基线：commit `a39e914`
 
 ## 1. 产品目标
 

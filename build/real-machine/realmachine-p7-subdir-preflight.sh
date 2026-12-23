@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# 真机精确形态预演（2026-12-21）：把 5b700bf 的 NVMe 预演从「p1 分区根」
+# 真机精确形态预演（2026-12-21）：把 4b660fd 的 NVMe 预演从「p1 分区根」
 # 升级为真机将采用的「p7 分区 + 子目录 aos-strict-rootfs」形态，零真机风险。
 #
 # 为什么需要这一步：
-#   - 5b700bf 只证明 initrd 能从 /dev/nvme0n1p1 的 ext4 **根** mount rootfs
+#   - 4b660fd 只证明 initrd 能从 /dev/nvme0n1p1 的 ext4 **根** mount rootfs
 #   - 真机方案是把 rootfs 放到 /boot(nvme0n1p7) 的 **子目录** /aos-strict-rootfs/
 #     （真机无空闲分区，/boot 有 766M 空闲），BLS 用 root=/dev/nvme0n1p7
 #     aosroot=aos-strict-rootfs

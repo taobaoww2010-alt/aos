@@ -1,6 +1,6 @@
 # AOS 研发进度报告（交接专用）
 
-> 权威状态截至 **2026-12-23** · 版本 `2.1.0`（tag `v2.1.0` → `39b12c7`）· 当前开发分支 `workbuddy/p8-strict-chain-bootstrap-da10b7a7`（HEAD `7bcb08a`）
+> 权威状态截至 **2026-12-23** · 版本 `2.1.0`（tag `v2.1.0` → `10d9fe5`）· 当前开发分支 `workbuddy/p8-strict-chain-bootstrap-da10b7a7`（HEAD 以 `git log -1 --format=%h` 为准，脱敏重写后哈希已刷新；凭据处置见 [`SECURITY-ROTATION.md`](SECURITY-ROTATION.md)）
 > 面向**接手本项目的另一台机器上的 Agent**：只凭本报告 + 仓库即可无损接手，不必重读全部历史对话。
 > 历史细节见 [`HANDOFF.md`](HANDOFF.md)、[`CHANGELOG.md`](CHANGELOG.md)、[`README.md`](README.md)。
 > **终极目标与研发对齐锚见 [`docs/VISION.md`](docs/VISION.md)**（G1–G8、主体/器官判据、终局验收场景）——接手开发前先读它，再看本报告。
@@ -15,13 +15,13 @@ cd aos
 git fetch origin
 git checkout workbuddy/p8-strict-chain-bootstrap-da10b7a7
 git pull origin workbuddy/p8-strict-chain-bootstrap-da10b7a7
-git rev-parse --short HEAD   # 应显示本分支最新提交（如 7bcb08a），不是 10ccdaa
+git rev-parse --short HEAD   # 应显示本分支最新提交（如 e62210a），不是 6c76386
 ```
 
 - **仓库地址**：`https://github.com/taobaoww2010-alt/aos.git`（公开，无需凭据）
 - **当前开发分支**：`workbuddy/p8-strict-chain-bootstrap-da10b7a7`（含 2026-12-21 ~ 12-23 全部工作）
-- **P8 长期集成分支**：`p8/strict-chain-bootstrap`（另一条线，停在 `fe0a777`）
-- **`main` 停在旧提交 `10ccdaa`，没有任何本轮工作**——在 main 上开发等于从旧地基重来。
+- **P8 长期集成分支**：`p8/strict-chain-bootstrap`（另一条线，停在 `9822407`）
+- **`main` 停在旧提交 `6c76386`，没有任何本轮工作**——在 main 上开发等于从旧地基重来。
 - 工作区与 HEAD 真实状态以 `git status` / `git log -1` 为准；被 `.gitignore` 忽略的构建产物（内核 bundle、busybox、target 缓存、`reference/`）是资产，不要删。
 
 ---
@@ -98,7 +98,7 @@ git rev-parse --short HEAD   # 应显示本分支最新提交（如 7bcb08a）�
 | **宿主侧推理** | `192.0.2.160`；ollama `127.0.0.1:11434` + `deepseek-coder:6.7b`；桥接 `:4096` | 当前真机真实推理依赖，待严格链推理后端替换后停用 |
 | **本地 Mac（出差机）** | `/path/to/aos-local-build/`（arm64 macOS，不进仓库） | 断网可改代码、重编译 native 诊断二进制、跑质量门与协议测试；**不能产严格链 ELF** |
 
-> 凭据与历史拓扑细节均已在 `HANDOFF.md` §4、`CHANGELOG.md` 记录；本表仅列入口拓扑，不新增敏感信息。
+> 凭据与历史拓扑细节已在 2026-12-23 全历史脱敏中移除，真实口令仅经安全交接渠道提供；处置与轮换步骤见 [`SECURITY-ROTATION.md`](SECURITY-ROTATION.md)。
 
 ---
 
@@ -148,7 +148,7 @@ git rev-parse --short HEAD   # 应显示本分支最新提交（如 7bcb08a）�
 
 ```sh
 git rev-parse --abbrev-ref HEAD   # workbuddy/p8-strict-chain-bootstrap-da10b7a7
-git rev-parse --short HEAD        # 本分支最新提交（非 10ccdaa）
+git rev-parse --short HEAD        # 本分支最新提交（非 6c76386）
 test -f PROGRESS-REPORT.md && echo REPORT_OK
 test -f build/real-machine/strict-inference/pins.env && echo STRICT_INFERENCE_RECIPE_OK
 ```

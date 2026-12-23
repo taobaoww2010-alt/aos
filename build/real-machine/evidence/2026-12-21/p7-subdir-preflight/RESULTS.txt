@@ -1,14 +1,14 @@
 AOS_REALMACHINE_P7_SUBDIR_PREFLIGHT_OK 2026-12-21T13:25:00+08:00
 
 === 目的 ===
-消除 5b700bf NVMe 预演与真机落盘方案之间的最后一个形态差异：
-- 5b700bf：rootfs 放 /dev/nvme0n1p1 的 ext4 **分区根**
+消除 4b660fd NVMe 预演与真机落盘方案之间的最后一个形态差异：
+- 4b660fd：rootfs 放 /dev/nvme0n1p1 的 ext4 **分区根**
 - 真机方案：rootfs 放 /boot(nvme0n1p7) 的 **子目录 /aos-strict-rootfs/**
   （真机无空闲分区，/boot p7 有 766M 空闲；不动 Windows NTFS p3/p4/p5、不动分区表）
 - BLS: options rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs console=ttyS0
 
 === 关键发现：aosroot 子目录 switch_root 会 kernel panic（已修） ===
-首跑（用 5b700bf 的 initrd SHA 4f8f7426…）在子目录形态下失败：
+首跑（用 4b660fd 的 initrd SHA 4f8f7426…）在子目录形态下失败：
   EXT4-fs (nvme0n1p7): mounted filesystem ... r/w
   switch_root: error moving root: Invalid argument
   Kernel panic - not syncing: Attempted to kill init!
@@ -43,7 +43,7 @@ initramfs to subdir 报 Invalid argument）。
 === 结论 ===
 真机精确形态（NVMe p7 + 子目录 aos-strict-rootfs + sd-boot + 严格链内核/rootfs）
 在 QEMU 冷启到 Agent 全链可行。写盘前最大技术不确定性（子目录 switch_root）已用
-修复版 initrd 消除。产物 SHA 与 5b700bf 严格链一致（内核 ac155380，sd-boot 117760B）。
+修复版 initrd 消除。产物 SHA 与 4b660fd 严格链一致（内核 ac155380，sd-boot 117760B）。
 
 === 真机落盘仍需用户确认（不可逆授权门） ===
 写 ESP / 写 /boot p7 子目录 / efibootmgr 改启动顺序 / 真机重启 —— 未执行。

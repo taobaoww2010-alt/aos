@@ -84,7 +84,7 @@
 ## 6. 落盘方案 v2（2026-12-21 追加：形态已实测，写盘仍待授权）
 
 ### 6.1 为什么是 v2：写盘前实测抓到一个会让真机起不来的 bug
-5b700bf 的 NVMe 预演把 rootfs 放在 **p1 分区根**，但真机无空闲分区，方案是把 rootfs 放到
+4b660fd 的 NVMe 预演把 rootfs 放在 **p1 分区根**，但真机无空闲分区，方案是把 rootfs 放到
 `/boot`（nvme0n1p7）的**子目录** `/aos-strict-rootfs/`，BLS 用
 `options rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs`。子目录形态此前从未实测。
 2026-12-21 用 QEMU 复刻真机精确形态后首跑失败：
