@@ -11,6 +11,10 @@
 |---|---|
 | 真机 Wi-Fi PSK（SSID 803） | 全历史替换为 `CHANGE-ME-WIFI-PSK`；`inject-tui-network.sh` 仍支持 `AOS_WIFI_PSK` 环境变量注入真实值 |
 | 真机严格链 root 口令 | 文档/证据中出现"密码 `...`"的明文替换为「密码（见安全交接渠道）」 |
+| 真机严格链 root 口令哈希（sha512crypt，旧口令可离线爆破） | `AOS_ROOT_PWHASH` 默认值替换为 `$6$REDACTED$REDACTED`；脚本改为必须经环境变量传入 |
+| 真机 `aos` 用户 sudo 口令（写盘脚本硬编码） | `SUDO_PW` 的硬编码口令替换为 `${AOS_SUDO_PW:?set AOS_SUDO_PW}` |
+| 旧栈内核 cmdline 中的 `aos.password=...` | 替换为 `aos.password=<REDACTED>` |
+| QEMU 开发 rootfs 的 `aostest` 口令哈希、installer 测试口令 | 哈希与旧测试口令串替换为占位值 |
 | Windows / AOS 默认开发账号表格 | 口令列替换为 `REDACTED`；`sshpass -p ...` 替换为 `sshpass -p REDACTED` |
 | 真机 VNC 口令 | 替换为 `REDACTED-VNC-PW` |
 | 内网拓扑地址 | 映射到 RFC 5737 文档地址段 `192.0.2.0/24`（`.102` 真机 / `.160` 宿主推理 / `.164` 构建机 / `.113` 旧栈） |
@@ -23,6 +27,7 @@
 
 - **所有提交哈希已改变**（包括 tag `v2.1.0`）。重写前克隆的本地副本仍含旧对象，请重新 clone 或 `git reset --hard origin/<branch>` 后再 `git gc --prune=now`。
 - 历史提交内的证据清单是重写前快照对应的哈希，只有各分支最新提交内的清单保证自校；脱敏属有意改动，不影响证据结论本身。
+- 2026-12-23 进行了两轮全历史重写（第二轮补清：root 口令哈希、写盘脚本 sudo 口令、旧栈 cmdline 口令、开发镜像测试口令哈希），提交哈希以第二次重写后为准。
 - `aos/aos` 作为 AOS 默认开发账号在 compositor 规格/任务文档中仍按产品默认值出现（不属于本仓库的私密凭据），**真机上必须改掉**（见第 3 节）。
 - GitHub 侧缓存/不可达对象可能短期仍可访问：已通知仓库管理员向 GitHub Support 申请清理缓存视图；如无法清理，以凭据轮换为准。
 

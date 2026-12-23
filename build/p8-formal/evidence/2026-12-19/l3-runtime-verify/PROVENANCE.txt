@@ -1,5 +1,5 @@
 # L3 runtime verify harness (host-level, headless stack, offline model)
-# commit=aa9b6d9ab4e3f8c4d69396b07132e2e15a099a53 (probe ws crates == repo HEAD; ipc_bridge.rs sha256=be74cbbc541e540fc13599e80b36353601a46b44a39493293366c7df1a610f86)
+# commit=e101088882261e16bba7408b0edeb04f896566d9 (probe ws crates == repo HEAD; ipc_bridge.rs sha256=be74cbbc541e540fc13599e80b36353601a46b44a39493293366c7df1a610f86)
 # probe_ws=/home/ubuntu/aos-l3-probe/ws cargo=cargo 1.91.0 (ea2d97820 2025-10-10)
 # loader=/glibc-lab/sysroot-p7/lib/ld-linux-x86-64.so.2 (sysroot-p7 glibc 2.40, host-level)
 # library_path=/glibc-lab/sysroot-p7/lib:/glibc-lab/cross2/x86_64-unknown-linux-gnu/lib64

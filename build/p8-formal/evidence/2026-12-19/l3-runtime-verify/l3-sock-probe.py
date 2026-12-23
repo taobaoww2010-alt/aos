@@ -3,7 +3,7 @@
 
 最小化复现：「订阅 → 发 AgentPrompt → 等 Agent 事件」。用于 A/B 回归：
   - 修复前 aos-comp（poll_headless 不转发 AgentPrompt）：0 事件（缺陷 D-L3-A）
-  - 修复后 aos-comp（aa9b6d9）：收到 AgentReply / AgentStatus / CopilotState
+  - 修复后 aos-comp（e101088）：收到 AgentReply / AgentStatus / CopilotState
 
 用法：l3-sock-probe.py <ipc.sock> "<提示词>" [等待秒数=6]
 输出：每行 `EVENT <json截断600字符>`，只打印 Agent* 事件。

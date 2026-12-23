@@ -2,7 +2,7 @@
 
 > 架构师：高见远（Gao）· 架构师 · 团队 `software-aos-strict-inference` · 主理人：齐活林（Qi）
 > 上游 PRD：`deliverables/software-company/aos-strict-inference-prd-2026-12-23.md`（产品经理许清楚）
-> 基线 commit：`a39e914` · 日期：2026-12-23 · 语言：中文
+> 基线 commit：`b43eb0f` · 日期：2026-12-23 · 语言：中文
 > 阶段约束：**本文件仅为设计文档与任务列表，不含实现代码、不改构建产物、不动真机分区/引导**
 
 ---
