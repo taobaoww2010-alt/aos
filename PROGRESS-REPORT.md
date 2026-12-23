@@ -1,0 +1,155 @@
+# AOS 研发进度报告（交接专用）
+
+> 权威状态截至 **2026-12-23** · 版本 `2.1.0`（tag `v2.1.0` → `39b12c7`）· 当前开发分支 `workbuddy/p8-strict-chain-bootstrap-da10b7a7`（HEAD `7bcb08a`）
+> 面向**接手本项目的另一台机器上的 Agent**：只凭本报告 + 仓库即可无损接手，不必重读全部历史对话。
+> 历史细节见 [`HANDOFF.md`](HANDOFF.md)、[`CHANGELOG.md`](CHANGELOG.md)、[`README.md`](README.md)。
+
+---
+
+## 1. 拿到代码（第一要务，别停在 main）
+
+```sh
+git clone https://github.com/taobaoww2010-alt/aos.git
+cd aos
+git fetch origin
+git checkout workbuddy/p8-strict-chain-bootstrap-da10b7a7
+git pull origin workbuddy/p8-strict-chain-bootstrap-da10b7a7
+git rev-parse --short HEAD   # 应显示本分支最新提交（如 7bcb08a），不是 10ccdaa
+```
+
+- **仓库地址**：`https://github.com/taobaoww2010-alt/aos.git`（公开，无需凭据）
+- **当前开发分支**：`workbuddy/p8-strict-chain-bootstrap-da10b7a7`（含 2026-12-21 ~ 12-23 全部工作）
+- **P8 长期集成分支**：`p8/strict-chain-bootstrap`（另一条线，停在 `fe0a777`）
+- **`main` 停在旧提交 `10ccdaa`，没有任何本轮工作**——在 main 上开发等于从旧地基重来。
+- 工作区与 HEAD 真实状态以 `git status` / `git log -1` 为准；被 `.gitignore` 忽略的构建产物（内核 bundle、busybox、target 缓存、`reference/`）是资产，不要删。
+
+---
+
+## 2. 项目定位与铁律（违反会让结果作废）
+
+**AOS = 从源码自建的操作系统，开机即 Agent。** 不是任何发行版的定制版。交付一台从 256B hex0 文本种子自举、自主完整编译发布、开机即 Agent 的机器。
+
+| # | 铁律 |
+|---|---|
+| 1 | **完全开源可控 + 自主完整编译发布**是地基，最高优先级；不拼装任何现成预编译二进制。唯一有限例外：AX211 Wi-Fi 4 件闭源 microcode（用户 D4 明确授权，标注于 `AOS_D4_FIRMWARE_EXCEPTION.txt`）。 |
+| 2 | **配方 ≠ 产物 ≠ 运行时**，本阶段目标升级为「配方 = 产物 = 运行时」；**CI 绿 ≠ 严格链绿 ≠ 真机绿**。`.github/workflows/agent-core-ci.yml` 只跑 host mock 门，strict 门必须在 Linux 构建机手工编译。 |
+| 3 | **hash pin 必须来自官方一手**，不估算、不猜；缺精确来源就写「待获取」。 |
+| 4 | **fail-closed**：预检不过就停，不用宿主件冒充严格链产物，不用 QEMU 结论或宿主后台进程替代真机严格链结论。 |
+| 5 | **多终端是「同一主体，不同身体」**：核心用可移植 C；x86/ARM 跑 Linux 全量，ESP32 跑最小身体。 |
+| 6 | **网络 > 文本界面 > 图形桌面**；GUI 不是验收前置。 |
+| 7 | **LLM 只是逻辑单元**，不是 agent 本身；知识/状态/意志账本属于 OS 且跨模型持久。 |
+| 8 | **用户已授权全速开发、无需逐项确认**；但**不要反复让用户重启机器**，尽量经真机 SSH 自主闭环。 |
+| 9 | **遇到技术问题先上网查证**（官方一手资料 / WebSearch），不许先自己推理下判断。 |
+
+**当前阶段主方向（用户已拍板）**：把真实推理后端**纳入严格链**（自编译、开机即用、零宿主 IP 依赖），消除「真机依赖宿主 `192.0.2.160:4096`」这条最大诚实边界。
+
+---
+
+## 3. 里程碑总览（诚实状态）
+
+| 阶段 | 状态 | 一句话 |
+|---|---|---|
+| P1 信任根 / P2 glibc / P3 systemd / P5 地基归一 | ✅ 已完成 | 256B hex0 → gcc 15.2.0 静态自举（149 步 / 412 分钟）；glibc pass1/2；systemd 255 |
+| P4 安装器 / P7 Agent 核心 | ✅ 代码/运行时已落地 | A/B 槽位状态机；agent 核心 + 知识直达 + Will 意志账本；P7 可移植收口 `P7_PORTABILITY_CLOSEOUT_OK` |
+| P8 内核 BPF / QEMU 全链冷启 G4 | ✅ 构建机 + QEMU 已过 | 6.18.67 严格链内核；`FULLCHAIN_OK`（固件→内核→systemd→Agent）；BTF/CO-RE 与 systemd bpf-framework 按 A6 决策默认不做 |
+| P8 S5c/S6、P6 Wi-Fi、D1/D3、A1–A7 | ✅ 构建机/QEMU 已过 | systemd-boot 重编、GPT 双 slot A/B + 真实损坏回落、OVMF 并入 sysroot3、Wi-Fi WPA2-PSK 关联、换 HTTP 后端身份不变等，证据见 `build/p8-formal/evidence/2026-12-20/` |
+| **真机严格链完整落地**（2026-12-23） | ✅ 真机实证 | 产品级持久账本跨两次自主重启（`/var/lib/aos`，`LEDGER_VERIFY_PASS entries=2`）、TUI 输入链路真机端到端、开机自动联网 `NET_PROBE_OK`、清单 22/22、tar `3239510b…` QEMU 全链 RC=0 |
+| **真实推理后端宿主侧接入**（2026-12-23） | ✅ 真机端到端全绿（**诚实边界：宿主侧**） | 宿主 ollama + Python 桥接，真机连续两次 `ACTION=verify`：`74+30`→`104`、`55+72`→`127`；协议一致性 17/17 PASS；证据 `2026-12-23/real-inference-integration/` |
+| **推理后端纳入严格链 · 配方 + 本地离线准备**（2026-12-23） | 🔄 配方完成、本地实证通过，**严格链 ELF / 真机去宿主未做** | PRD + 529 行架构 + T01–T05 分解；严格链单 C++ 二进制 `aos-strict-inference` 配方；本机 macOS native 诊断编译 + 质量门 + 协议 18/18 PASS；证据 `2026-12-23/strict-inference-local-prep/` |
+
+---
+
+## 4. 当前状态详解（2026-12-23 三项重大进展）
+
+### 4.1 真机严格链完整落地
+- 真机严格链 root SSH 可达（`root@192.0.2.102`，密码（见安全交接渠道）；Wi-Fi SSID `803`；DNS/网关 `192.0.2.1`）。
+- 扩展版 `aos-tools`（`5ec3a916…`，含 `willget`/`willpatch`）进真机；产品级持久账本在 `/var/lib/aos` 跨两次自主重启实证（gen1/Tokyo Night → gen2/Nord，`LEDGER_VERIFY_PASS entries=2`，`will.jsonl` 哈希不变）。
+- TUI 输入链路真机端到端：`aos-tui` 管道模式 `报个到` → IPC AgentPrompt → AgentReply → ascii_reply。
+- 开机自动联网：修 `ping -4` 假阴性（IPv6 RA 默认路由 `expires 0sec` 不稳 + AAAA 双栈 ping unreachable）后稳定 `NET_PROBE_OK`，六核心 service active。
+- 证据：`build/real-machine/evidence/2026-12-23/strict-full-landing/`（SHA 自校）。
+
+### 4.2 真实推理后端宿主侧接入（可回退）
+- 三模块：`aos-opencode-bridge.py`（Python 3 stdlib，OpenAI 兼容后端 → OpenCode HTTP/SSE 协议）+ `start-aos-inference-backend.sh`（启停/自检）+ `wire-real-inference.sh`（`apply`/`verify`/`rollback`）+ `test-opencode-bridge.py`（协议一致性测试）。
+- 后端：宿主 `ollama serve` `127.0.0.1:11434` + `deepseek-coder:6.7b`；桥接 `0.0.0.0:4096`；真机 systemd drop-in `AOS_OPENCODE_URL=http://192.0.2.160:4096`，`/etc/aos/opencode-engine.json` 对齐 `:model`。
+- 修复四个真实缺陷：① `threading.Event` 混入 `SESSIONS` 致 `GET /session` 500（`ABORT_EVENTS` 独立字典 + `_json(default=str)`）；② 桥接重启丢会话致真机恢复 404（`SESSION_FILE` 原子持久化 + 未知 id 按需补建）；③ AOS 知识库相似度命中历史自测沉淀回放绕过 LLM（verify 临时隔离知识库、退出恢复、随机化操作数 + 唯一 nonce）；④ verify 假阳性（`[BUSY] .` 当正文、`MIN_ANSWER=24` 短答不沉淀、全角括号紧跟 `$nonce` 变量展开 bug）。
+- **诚实边界**：桥接与 ollama 运行在宿主侧后台进程，真机经 drop-in 指向宿主 IP；未纳入严格链自编译/发布形态，未配宿主开机自启；`ACTION=rollback` 可一键回离线 mock。
+- 证据：`build/real-machine/evidence/2026-12-23/real-inference-integration/`（SHA 自校）。
+
+### 4.3 推理后端纳入严格链（当前主线，配方 + 本地实证已完成）
+- **产品/架构**：`deliverables/software-company/aos-strict-inference-{prd,architecture}-2026-12-23.md` + `docs/{class,sequence}-diagram.mermaid`，T01–T05 任务分解。
+- **唯一版本锚**：`build/real-machine/strict-inference/pins.env` —— llama.cpp `b580dc116e822c85138c7dfcfc396ec60645cb23`（MIT）；默认模型 `SmolLM2-135M-Instruct-Q8_0.gguf`（144,811,360 B，SHA `5a139571…`）；备选 `SmolLM2-360M-Instruct-Q3_K_M.gguf`（234,686,880 B，SHA `39683fe5…`，Apache-2.0）；工具链 GCC 15.2.0 + sysroot-p6；仅监听 `127.0.0.1:4096`；模型落 p7 `/aos/models/`（不进 rootfs tar）。
+- **严格链配方**：`aos-strict-inference.cpp`（单 C++ 二进制，11 端点 + SSE + manifest 自校 + 质量门）、`aos_strict_protocol.hpp`、`CMakeLists.txt`、`llama-aos.patch`、`aos-inference.service`、`model-manifest.schema.json`、`model-registry.json`；构建/下载脚本 `build-strict-inference.sh`、`fetch-strict-model.sh`。
+- **本地出差离线环境**（`/path/to/aos-local-build/`，不进仓库）：pinned llama.cpp 源码 + 两份 pinned GGUF + `build-local.sh` + `test-local-protocol.sh` + `LOCAL-OFFLINE-GUIDE.md`。本机 clang++ 编译出 macOS native 诊断二进制，**不是严格链 ELF**。
+- **关键实测结论**：
+  - 修复 `llama-aos.patch` 新建文件 hunk 声明 `+1,56` 实际 55 行致 `patch: malformed patch`（构建机同样会失败）→ 改 `+1,55` 后一次性完整应用。
+  - 模型质量门（8 道随机算术 ≥6 + 2 文本）：**135M `arith=5/8` `QUALITY_GATE_FAIL`；360M 三轮 `6/8`、`7/8`、`6/8` 全 `QUALITY_GATE_PASS`** → **严格链默认模型应从 135M 切到 360M**（查证 HF 官方 360M-Instruct GSM8K 5-shot 7.43、Apache-2.0；p7 可用 295.4M，需先清旧备份）。
+  - 本地 native 二进制 HTTP/SSE 协议一致性 **18/18 PASS**，`BRIDGE_CONTRACT_OK`，真实推理 `37 + 48 = 85`。
+- 证据：`build/real-machine/evidence/2026-12-23/strict-inference-local-prep/`（SHA 自校）。
+
+---
+
+## 5. 环境与入口（接手后先核对）
+
+| 环境 | 入口 | 用途 / 说明 |
+|---|---|---|
+| **Linux 构建机** `aos-builder` | `192.0.2.164:2222`，用户 `ubuntu`；`/glibc-lab/cross2`、`/glibc-lab/sysroot-p6`、`/glibc-lab/sysroot3`、`/glibc-lab/work/strict-inference/llama.cpp` | **唯一能产严格链 ELF 的地方**（GCC 15.2.0 + sysroot-p6）。同步脚本 `build/real-machine/sync-to-builder.sh`（`REMOTE=aos-builder`，勿塞 `ssh -p`；带 `--delete`，勿同步到旧目录 `DEST=aos`） |
+| **真机（严格链）** | `root@192.0.2.102`，密码（见安全交接渠道）；Wi-Fi `803`；rootfs rw，p7 持久目录 `/var/lib/aos` | 真机端到端实证。当前严格链在线可 SSH |
+| **宿主侧推理** | `192.0.2.160`；ollama `127.0.0.1:11434` + `deepseek-coder:6.7b`；桥接 `:4096` | 当前真机真实推理依赖，待严格链推理后端替换后停用 |
+| **本地 Mac（出差机）** | `/path/to/aos-local-build/`（arm64 macOS，不进仓库） | 断网可改代码、重编译 native 诊断二进制、跑质量门与协议测试；**不能产严格链 ELF** |
+
+> 凭据与历史拓扑细节均已在 `HANDOFF.md` §4、`CHANGELOG.md` 记录；本表仅列入口拓扑，不新增敏感信息。
+
+---
+
+## 6. 关键文件索引（按序读）
+
+1. 本报告 `PROGRESS-REPORT.md` + `HANDOFF.md` §1–2、§6（铁律）
+2. `README.md`（项目定位、分层状态表、诚实边界）
+3. `CHANGELOG.md` 顶部三条（2026-12-23 完整落地 / 真实推理接入 / 严格链推理本地实证）
+4. 当前主线 PRD + 架构：`deliverables/software-company/aos-strict-inference-{prd,architecture}-2026-12-23.md`
+5. 严格链推理配方：`build/real-machine/strict-inference/`（先读 `pins.env`）+ `build-strict-inference.sh` + `fetch-strict-model.sh`
+6. 真机接入/回退：`build/real-machine/wire-real-inference.sh`、`aos-opencode-bridge.py`、`test-opencode-bridge.py`
+7. 协议契约源头：`compositor/crates/aos-agent-chat/src/{engine.rs,bridge.rs}`（`part()` 三条件、`belongs()`）
+8. 证据总览：`build/real-machine/evidence/2026-12-23/`（各目录 `RESULTS.md` + `EVIDENCE.SHA256SUMS`）
+
+---
+
+## 7. 下一步行动清单（按顺序，不可跳步）
+
+> 全部属「推理后端纳入严格链」主线，用户已授权全速推进；每一步都要落证据 + SHA 自校，不得用宿主/QEMU 结论替代真机严格链结论。
+
+1. **切换默认模型 135M → 360M**：更新 `pins.env` 的 `MODEL_DEFAULT_ID`/`MODEL_SHA256`/`MODEL_BYTES`/`MODEL_FILE`/`MODEL_HF_*` 与 `model-registry.json`；p7 可用 295.4M，先清理 p7 旧备份（`.pre-tui*` 等）保证余量；`fetch-strict-model.sh` 支持 `MODEL_VARIANT=default|fallback`，切换后重跑质量门确认 ≥6/8。
+2. **完成 T03 本机化注入**：`inject-tui-network.sh`、`flash-tui-rootfs-to-realmachine.sh` 把 `aos-strict-inference` ELF + `/aos/models/<model>.gguf` + `/etc/aos/inference/model-manifest.json` + `aos-inference.service` 纳入注入配方与清单校验；`wire-real-inference.sh` 本机化（不再写宿主 IP drop-in）；`settings.rs` 去掉宿主 fallback。
+3. **构建机编译严格链 ELF**（`aos-builder`）：`build-strict-inference.sh`，验证 `.comment=15.2.0`、`NEEDED` 仅 glibc 白名单、无 `libstdc++.so.6`/`libgcc_s.so.1`/`libssl`/`libcurl`，产 `SHA256SUMS`。
+4. **T04 QEMU 门禁**：严格链 rootfs + 模型冷启，`aos-strict-inference` 仅监听 `127.0.0.1:4096`，跑 `--status`、`--quality-gate` 与 `test-opencode-bridge.py --config`，清单自校。
+5. **T05 真机去宿主对照（核心验收）**：写盘/注入后，**停宿主 `ollama serve` 与 `aos-opencode-bridge.py`、屏蔽 `192.0.2.160:4096`**，真机仍 ≥2 轮真实问答正确；`:model` 严格链自带模型 `[ready]`；配置/监听/进程/日志无 `192.0.2.160`；组件自编译、SHA 自校。
+6. **收尾**：落证据目录、同步 `CHANGELOG.md` / `README.md` / `HANDOFF.md`、提交推送。不要求用户反复重启，仅必要时一次性 `BootNext=0002`。
+
+**仍未闭环的其它边界（不得写成 PASS）**：真机 bless 的 efivars 持久化、跨机真实 AP 的 SAE/DHCP 数据面、ESP32 runtime、BTF/CO-RE、systemd bpf-framework、物理坏道、GUI 图形桌面、tty1 物理键盘真人按键二次拍屏。
+
+---
+
+## 8. 已知坑与教训（避免重踩）
+
+- **AOS 知识直达会掩盖 LLM 链路真假**：`/var/lib/aos/agent/aos/agents/atlas/knowledge.jsonl` 被 `controller::classify` 相似度检索命中即回放 `KnownAnswer`，绕过 LLM；`learn::MIN_ANSWER=24` 短答按设计不沉淀。任何推理验证必须隔离知识库 + 随机化 prompt + 唯一 nonce，且过滤 `[BUSY] .` 动画假阳性。
+- **bash 全角标点紧跟变量**：`"...（$VAR）"` 中全角 `）` 被当变量名字符 → `VAR）：unbound variable`。一律写 `${VAR}`。
+- **统一 diff 补丁行数头必须与实际一致**：`@@ -0,0 +1,N @@` 的 N 要逐行数准，否则 `patch: malformed patch`。
+- **`sync-to-builder.sh` 带 `--delete`**：同步后需重跑 `apply-pins.sh`（会把远端 `sources.lock` 覆盖回本地 45 行版）；勿同步到旧目录 `DEST=aos`。
+- **严格链探针 ping 必须 `-4`**：IPv6 RA 默认路由 `expires 0sec` 不稳 + AAAA 双栈 ping unreachable。
+- **BusyBox `switch_root` 不能切到挂载点下子目录**（`mount --move` EINVAL → kernel panic），须 `mount --bind` 提升为独立挂载点。
+- **真机无串口、含 Windows 双系统**：写盘/改启动顺序是高风险授权门，BootOrder/Windows/分区表/ESP 内核不要乱动，保留回退备份。
+- **本地 Mac 是 arm64 macOS**：只能产 native Mach-O 诊断二进制；严格链 ELF 必须在 `aos-builder` 编译。
+- **HuggingFace 直连限速 + HTTP/2 CANCEL**：改用 `https://hf-mirror.com/...` + `curl --http1.1`。
+
+---
+
+## 9. 如何确认你拿到的是正确代码
+
+```sh
+git rev-parse --abbrev-ref HEAD   # workbuddy/p8-strict-chain-bootstrap-da10b7a7
+git rev-parse --short HEAD        # 本分支最新提交（非 10ccdaa）
+test -f PROGRESS-REPORT.md && echo REPORT_OK
+test -f build/real-machine/strict-inference/pins.env && echo STRICT_INFERENCE_RECIPE_OK
+```
+
+若以上全部 OK，即可从第 7 节第 1 步开始接手开发。
