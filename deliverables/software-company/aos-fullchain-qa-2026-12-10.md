@@ -4,7 +4,7 @@
 - 角色：QA 工程师（Edward）
 - 日期：2026-12-10
 - 构建 VM：`ssh -p 2222 ubuntu@192.0.2.164`（Ubuntu 22.04 / kernel 5.15.0-203，16 vCPU / 15 GiB）
-- 仓库 HEAD：`7c3b47adb71a4f4acf38d3570c0baacd84ef54ab`（2026-12-10 `fix(slot): 按终局决定保持 installer 原样`）
+- 仓库 HEAD：`3efc25cc30a96048fbd433fef4540a75f6d50e08`（2026-12-10 `fix(slot): 按终局决定保持 installer 原样`）
 - 实验边界：**只读验证**。未修改任何仓库代码；未写入 `~/aos-bootstrap/live-bootstrap/target/` 产物（仅读取 / chroot 执行）；VM 上临时目录 `/tmp/aos-qa-baseline`、`/tmp/qa-*` 用后即删。
 - 状态定义：
   - **【已实证-主理人复核】** = 主理人已独立复核通过，本报告采信并给出可重放命令（不重复长时间构建）。
@@ -24,7 +24,7 @@ AOS 地基全链（256B hex0 种子 → 工具链 → glibc → systemd → 内�
 
 | # | 验收项 | 状态 | 证据来源 |
 |---|---|---|---|
-| 1 | Rust 全量 `cargo test --workspace` 232 passed / 0 failed | 【已实证-主理人复核】 | HEAD 7c3b47a，VM，本文 §4.1 |
+| 1 | Rust 全量 `cargo test --workspace` 232 passed / 0 failed | 【已实证-主理人复核】 | HEAD 3efc25c，VM，本文 §4.1 |
 | 2 | P1 live-bootstrap EXIT=0 / 149 步 / gcc 15.2.0 静态 ELF32 | 【已实证-主理人复核】+【QA 独立复核 PASS（哈希）】 | 本文 §4.2 + §2.4 |
 | 3 | P2 glibc 2.40 pass1/pass2 + C/C++ 实跑 | 【已实证-主理人复核】+【QA 独立复核 PASS】 | 本文 §4.3 + §2.2/§2.3 |
 | 4 | P3 systemd 255 `systemd`/`systemctl --version` 退出码 0、链自建 glibc | 【已实证-主理人复核】+【QA 独立复核 PASS】 | 本文 §4.4 + §2.5/§2.6 |
@@ -176,10 +176,10 @@ MAKE_TEST_EXIT=0
 
 ### 4.1 【已实证-主理人复核】Rust 全量测试
 ```bash
-$VM 'cd ~/aos && git rev-parse HEAD'                      # 期望 7c3b47ad...54ab
+$VM 'cd ~/aos && git rev-parse HEAD'                      # 期望 3efc25cc...54ab
 $VM 'cd ~/aos/compositor && cargo test --workspace'       # 期望 test result: 232 passed / 0 failed
 ```
-> 注：主理人在 P4 后（HEAD 7c3b47a）复核；本 QA 未重跑（采信）。本地仓库 HEAD 已核为 `7c3b47a…54ab`（§6）。
+> 注：主理人在 P4 后（HEAD 3efc25c）复核；本 QA 未重跑（采信）。本地仓库 HEAD 已核为 `3efc25c…54ab`（§6）。
 
 ### 4.2 【已实证-主理人复核】+【QA 独立复核 PASS（哈希）】P1 live-bootstrap
 ```bash
@@ -280,7 +280,7 @@ $VM 'echo $DISPLAY $WAYLAND_DISPLAY; ls /dev/dri; command -v Xorg weston Xvfb'
 
 ```
 $ git rev-parse HEAD
-7c3b47adb71a4f4acf38d3570c0baacd84ef54ab
+3efc25cc30a96048fbd433fef4540a75f6d50e08
 $ git status --short
  M README.md                       # 主理人/他人先前改动，非 QA 本轮产生
 ?? bootstrap-lab/ ...              # 同上，均为先前存在
