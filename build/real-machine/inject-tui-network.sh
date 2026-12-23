@@ -6,8 +6,13 @@
 #   4) AX211 固件 ucode（D4 决策：用户已授权"接受固件例外"）注入：
 #      从真机 linux-firmware 拷来、解压为明文（严格链内核 CONFIG_FW_LOADER_COMPRESS
 #      not set，不能加载 .xz）。这是闭源 blob 例外，明确标注非严格链自编译件。
+#   5) 严格链本机推理：注入 aos-strict-inference ELF、aos-inference.service、
+#      /etc/aos/opencode-engine.json（127.0.0.1:4096）、
+#      /etc/aos/inference/model-manifest.json；agent-runtime 默认 URL 同为本机；
+#      AOS_STRICT_INFERENCE_MANIFEST.txt 自校。全链零宿主地址 192.0.2.160。
 #
 # 输入是 rootfs 目录（不是真机），全程在构建机，零真机风险。
+# 模型 GGUF 不进 rootfs tar（由 flash 脚本单份落 p7 /boot/aos/models/）。
 # 用法：ROOTFS=/tmp/aos-realmachine-l3-rootfs TUI=/tmp/aos-tui-build/aos-tui \
 #       REGDB=/path/regulatory.db FWDIR=/tmp/aos-tui-fw ./inject-tui-network.sh
 set -euo pipefail
@@ -23,6 +28,11 @@ INJECT_FW=${INJECT_FW:-YES}        # D4 已授权"接受固件例外"，默认�
 DROPBEAR_BIN=${DROPBEAR_BIN:-/tmp/dropbear-build/dropbear}   # 严格链自编 dropbear（build/network-strict/build-dropbear-strict.sh）
 AOS_TOOLS_BIN=${AOS_TOOLS_BIN:-/tmp/aos-tools-extended/aos-tools}   # 严格链扩展版 aos-tools（含 willget/willpatch，build/agent-core/build-tools-extended.sh）
 AOS_SSH_AUTHKEY=${AOS_SSH_AUTHKEY:-}   # 可选：root authorized_keys 公钥文件（本地路径）
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+STRICT_DIR="$SCRIPT_DIR/strict-inference"
+# shellcheck source=strict-inference/pins.env
+source "$STRICT_DIR/pins.env"
+STRICT_BIN=${STRICT_BIN:-/tmp/aos-strict-inference-out/aos-strict-inference}   # 严格链交叉编译单二进制
 # root 密码设为 <见安全交接渠道>（与旧栈一致；sha512crypt 哈希，salt=REDACTED）
 AOS_ROOT_PWHASH=${AOS_ROOT_PWHASH:-'$6$REDACTED$REDACTED'}
 
@@ -35,10 +45,15 @@ ok(){ echo "INJECT_OK: $*"; }
 [ -x "$PROBE_WS/target/release/aos-agent-chat" ] || die "缺 aos-agent-chat"
 [ -f "$REGDB" ] || die "缺 regulatory.db $REGDB"
 [ -x "$AOS_TOOLS_BIN" ] || die "缺扩展版 aos-tools $AOS_TOOLS_BIN"
+[ -x "$STRICT_BIN" ] || die "缺严格链推理 ELF $STRICT_BIN（先跑 build/real-machine/build-strict-inference.sh）"
+[ -f "$STRICT_DIR/aos-inference.service" ] || die "缺 $STRICT_DIR/aos-inference.service"
 
 # 幂等：重复执行先清掉上次注入的件
 for f in \
   usr/bin/aos-tui usr/bin/aos-comp-headless usr/bin/aos-agent-chat \
+  usr/bin/aos-strict-inference \
+  usr/lib/systemd/system/aos-inference.service \
+  etc/aos/opencode-engine.json etc/aos/inference/model-manifest.json \
   usr/bin/aos-net-probe.sh \
   usr/lib/systemd/system/aos-tui@.service \
   usr/lib/systemd/system/aos-agent-runtime.service \
@@ -58,7 +73,8 @@ for f in \
   usr/lib/firmware/iwlwifi-so-a0-gf-a0.pnvm \
   usr/lib/firmware/iwlwifi-ty-a0-gf-a0.pnvm \
   usr/lib/firmware/AOS_D4_FIRMWARE_EXCEPTION.txt \
-  AOS_TUI_NETWORK_PATHS.txt AOS_TUI_NETWORK_MANIFEST.txt; do
+  AOS_TUI_NETWORK_PATHS.txt AOS_TUI_NETWORK_MANIFEST.txt \
+  AOS_STRICT_INFERENCE_MANIFEST.txt; do
   rm -f "$ROOTFS/$f" 2>/dev/null || true
 done
 
@@ -74,13 +90,28 @@ for f in aos-tui aos-comp-headless aos-agent-chat; do
 done
 ok "三个静态件已注入"
 
+# 严格链本机推理 ELF（动态依赖仅 glibc 系列；.comment 必须 15.2.0；非静态件但自编）
+file "$STRICT_BIN" | grep -q 'ELF 64-bit' || die "aos-strict-inference 非 ELF64"
+readelf -p .comment "$STRICT_BIN" | grep -q "15.2.0" || die "aos-strict-inference 非 GCC 15.2.0 严格链产物"
+NEEDED_INF=$(readelf -d "$STRICT_BIN" 2>/dev/null | grep '(NEEDED)' | sed -E 's/.*\[([^]]+)\].*/\1/' | sort -u || true)
+for lib in $NEEDED_INF; do
+  case "$lib" in
+    libc.so.6|libm.so.6|libpthread.so.0|libdl.so.2|librt.so.1|ld-linux-x86-64.so.2) ;;
+    *) die "aos-strict-inference NEEDED 含非白名单库: $lib" ;;
+  esac
+done
+install -m 0755 "$STRICT_BIN" "$ROOTFS/usr/bin/aos-strict-inference"
+STRICT_BIN_SHA=$(sha256sum "$STRICT_BIN" | awk '{print $1}')
+ok "aos-strict-inference 已注入（sha256=${STRICT_BIN_SHA:0:16}…）"
+
 echo "=== 2/4 注入 systemd unit ==="
 # 常驻 agent runtime：headless 网关 + chat（离线 mock 后端，知识/身份仍在）。
 # 环境变量与 L3 guest 一致，保证 IPC socket 路径 /run/aos/ipc.sock 对 TUI 可见。
 cat > "$ROOTFS/usr/lib/systemd/system/aos-agent-runtime.service" <<'UNIT'
 [Unit]
 Description=AOS Agent runtime (headless IPC gateway + chat backend)
-After=network.target
+After=network.target aos-inference.service
+Wants=aos-inference.service
 Before=aos-tui@tty1.service
 
 [Service]
@@ -89,7 +120,7 @@ Environment=XDG_RUNTIME_DIR=/run/aos
 Environment=XDG_STATE_HOME=/var/lib/aos/agent
 Environment=XDG_CONFIG_HOME=/etc/aos
 Environment=AOS_WILL_DIR=/var/lib/aos/will
-Environment=AOS_OPENCODE_URL=http://127.0.0.1:1
+Environment=AOS_OPENCODE_URL=http://127.0.0.1:4096
 # 日志写文件，不占 framebuffer console（真机屏幕要与 TUI 交互，不能被日志刷屏）
 Environment=RUST_LOG=warn
 ExecStartPre=/usr/bin/mkdir -p /run/aos /var/lib/aos/agent /var/lib/aos/will /var/log/aos
@@ -156,6 +187,11 @@ ExecStart=
 ExecStart=/bin/sh -c "/usr/bin/aos-l3-guest-run.sh >/run/aos-l3/result.txt 2>&1"
 UNIT
 ok "L3 guest console 输出已分流到文件（drop-in）"
+
+# 严格链本机推理服务（单二进制，仅监听 127.0.0.1:4096；配方原样注入）
+install -m 0644 "$STRICT_DIR/aos-inference.service" \
+  "$ROOTFS/usr/lib/systemd/system/aos-inference.service"
+ok "aos-inference.service 已注入"
 
 # wpa_supplicant 实例服务（网络接口由 %i 指定，如 wlp0s20f3）
 # 真机拍屏后查证：旧栈无线接口名为 wlp0s20f3（不是 wlan0），且原配置
@@ -304,7 +340,9 @@ ln -sf /usr/lib/systemd/system/aos-tui@.service \
 # 若接口名不同，udev 规则仍会按实际名字拉起。同一 unit 由 systemd 去重。
 ln -sf /usr/lib/systemd/system/wpa_supplicant@.service \
   "$ROOTFS/etc/systemd/system/multi-user.target.wants/wpa_supplicant@wlp0s20f3.service"
-ok "systemd unit 已注入并 enable（agent-runtime + tui@tty1 + wpa_supplicant@wlp0s20f3）"
+ln -sf /usr/lib/systemd/system/aos-inference.service \
+  "$ROOTFS/etc/systemd/system/multi-user.target.wants/aos-inference.service"
+ok "systemd unit 已注入并 enable（agent-runtime + tui@tty1 + wpa_supplicant@wlp0s20f3 + aos-inference）"
 
 echo "=== 3/4 注入 Wi-Fi 配置 ==="
 mkdir -p "$ROOTFS/etc/wpa_supplicant" "$ROOTFS/etc/systemd/network" "$ROOTFS/usr/lib/firmware"
@@ -413,7 +451,54 @@ if [ -n "$AOS_SSH_AUTHKEY" ] && [ -f "$AOS_SSH_AUTHKEY" ]; then
 fi
 ok "dropbear SSH 已注入（:22，root 密码（见安全交接渠道），-R 首次启动自生成主机密钥）"
 
-echo "=== 6/5 生成注入清单（相对路径，rootfs 内任意位置可校验）==="
+echo "=== 6/6 注入严格链推理配置（仅本机回环 ${LISTEN_ADDR}:${LISTEN_PORT}）==="
+mkdir -p "$ROOTFS/etc/aos/inference"
+python3 - "$ROOTFS$ENGINE_CONFIG_INSTALL_PATH" "$PROVIDER_ID" "$MODEL_DEFAULT_ID" \
+  "http://${LISTEN_ADDR}:${LISTEN_PORT}/v1" <<'PY'
+import json, sys
+path, provider, model, base_url = sys.argv[1:5]
+doc = {
+    "$schema": "https://opencode.ai/config.json",
+    "model": f"{provider}/{model}",
+    "provider": {
+        provider: {
+            "name": "aos-strict",
+            "npm": "@ai-sdk/openai-compatible",
+            "options": {"baseURL": base_url},
+            "models": {model: {"id": model, "tool_call": True}},
+        }
+    },
+}
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(doc, f, ensure_ascii=False, indent=2)
+    f.write("\n")
+PY
+ORIGIN="$(printf '%s (%s) via %s GGUF' "$MODEL_BASE_MODEL" "$MODEL_LICENSE" "${MODEL_HF_REPO%%/*}")"
+python3 - "$ROOTFS$MANIFEST_INSTALL_PATH" "$PROVIDER_ID" "$MODEL_DEFAULT_ID" \
+  "$MODEL_INSTALL_DIR/$MODEL_FILE" "$MODEL_BYTES" "$MODEL_SHA256" "$STRICT_BIN_SHA" \
+  "$LLAMA_COMMIT" "$MODEL_LICENSE" "$ORIGIN" <<'PY'
+import json, sys
+(path, provider, model_id, model_path, model_bytes, model_sha, bin_sha,
+ llama_commit, license_, origin) = sys.argv[1:11]
+doc = {
+    "schema": 1,
+    "provider_id": provider,
+    "model_id": model_id,
+    "model_path": model_path,
+    "model_bytes": int(model_bytes),
+    "model_sha256": model_sha,
+    "binary_sha256": bin_sha,
+    "llama_commit": llama_commit,
+    "license": license_,
+    "origin": origin,
+}
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(doc, f, ensure_ascii=False, indent=2)
+    f.write("\n")
+PY
+ok "opencode-engine.json（model=${PROVIDER_ID}/${MODEL_DEFAULT_ID} baseURL=http://${LISTEN_ADDR}:${LISTEN_PORT}/v1）与 model-manifest.json 已注入"
+
+echo "=== 7/7 生成注入清单（相对路径，rootfs 内任意位置可校验）==="
 {
   echo "usr/bin/aos-tui"
   echo "usr/bin/aos-comp-headless"
@@ -425,6 +510,10 @@ echo "=== 6/5 生成注入清单（相对路径，rootfs 内任意位置可校�
   echo "usr/sbin/dropbear"
   echo "usr/lib/systemd/system/dropbear.service"
   echo "usr/bin/aos-tools"
+  echo "usr/bin/aos-strict-inference"
+  echo "usr/lib/systemd/system/aos-inference.service"
+  echo "etc/aos/opencode-engine.json"
+  echo "etc/aos/inference/model-manifest.json"
   echo "etc/systemd/system/getty@tty1.service.d/override.conf"
   echo "etc/systemd/system/aos-l3-guest.service.d/override.conf"
   echo "etc/wpa_supplicant/wpa_supplicant.conf"
@@ -436,5 +525,16 @@ echo "=== 6/5 生成注入清单（相对路径，rootfs 内任意位置可校�
   [ -n "$FW_MANIFEST" ] && printf '%s\n' "$FW_MANIFEST"
 } > "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt"
 ( cd "$ROOTFS" && sha256sum $(cat AOS_TUI_NETWORK_PATHS.txt) ) > "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt"
+# 严格链推理清单：ELF + unit + 引擎配置 + 运行时模型清单（模型本体在 p7 /aos/models，由写盘门卫校验）
+INF_STRICT_FILES="usr/bin/aos-strict-inference usr/lib/systemd/system/aos-inference.service etc/aos/opencode-engine.json etc/aos/inference/model-manifest.json"
+( cd "$ROOTFS" && sha256sum $INF_STRICT_FILES ) > "$ROOTFS/AOS_STRICT_INFERENCE_MANIFEST.txt"
 cat "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt"
-ok "注入完成（清单为相对路径）"
+cat "$ROOTFS/AOS_STRICT_INFERENCE_MANIFEST.txt"
+# 全链零宿主残留门卫（严格链文件/配置不得出现宿主推理地址）
+if grep -rIn '192\.0\.2\.160' \
+    "$ROOTFS/etc/aos" \
+    "$ROOTFS/usr/lib/systemd/system/aos-agent-runtime.service" \
+    "$ROOTFS/usr/lib/systemd/system/aos-inference.service"; then
+  die "严格链配置/单元仍含宿主地址 192.0.2.160"
+fi
+ok "注入完成（清单为相对路径；严格链零宿主地址 192.0.2.160）"

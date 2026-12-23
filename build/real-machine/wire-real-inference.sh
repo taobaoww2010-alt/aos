@@ -1,36 +1,40 @@
 #!/usr/bin/env bash
-# 真机接入真实推理后端 + 端到端验证（只做 systemd drop-in 覆盖 + 服务重启，可回滚）
+# 真机接入严格链本机推理后端 + 端到端验证（只做 systemd drop-in 覆盖 + 服务重启，可回滚）
 #
-# 真机严格链 rootfs 的 / 即持久 p7（rw）。本脚本通过
+# 严格链 rootfs 的 / 即持久 p7（rw）。本脚本通过
 #   /etc/systemd/system/aos-agent-runtime.service.d/override.conf
-# 覆盖 AOS_OPENCODE_URL（原单元为 http://127.0.0.1:1 离线 mock），再 daemon-reload +
-# restart aos-agent-runtime.service，让 aos-tui 的真实输入得到真实 LLM 回复。
-# 不改 BootOrder / 分区表 / ESP / 内核；rollback 删除 drop-in 回到离线状态。
+# 覆盖 AOS_OPENCODE_URL，并校验本机回环推理服务 aos-inference.service（127.0.0.1:4096）。
+# **严格链镜像内不依赖任何宿主推理地址（192.0.2.160 / ollama / aos-opencode-bridge）**：
+#   apply    -> 确认本机 aos-inference.service active + 写 drop-in 到本机 127.0.0.1:4096
+#   verify   -> 断言真实问答/模型身份/账本/联网/服务 + 无宿主残留（配置/监听/进程/日志）
+#   rollback -> 停用 aos-inference.service，恢复 AOS_OPENCODE_URL=http://127.0.0.1:1 离线 mock
 #
 # 用法：
-#   ACTION=apply    BACKEND_URL=http://192.0.2.160:4096 ./wire-real-inference.sh
-#   ACTION=verify   BACKEND_URL=http://192.0.2.160:4096 ./wire-real-inference.sh
-#   ACTION=rollback ./wire-real-inference.sh
+#   AOS_REALMACHINE_ROOT_PW=<root 口令> ACTION=apply    ./wire-real-inference.sh
+#   AOS_REALMACHINE_ROOT_PW=<root 口令> ACTION=verify   ./wire-real-inference.sh
+#   AOS_REALMACHINE_ROOT_PW=<root 口令> ACTION=rollback ./wire-real-inference.sh
 # 也可用位置参数：./wire-real-inference.sh apply|verify|rollback
-# 可选：REALMACHINE_HOST=192.0.2.102（默认）、PROMPT（默认简短算术题，避免长推理超时）、
-#       EXPECT_MODEL（如 provider/model，指定后 :model 必须精确包含该身份）、
-#       WAIT_EVENT_SEC=60（apply 等后端 /event 可达的超时秒数）。
+# 可选：REALMACHINE_HOST=192.0.2.102（默认）、EXPECT_MODEL（如 provider/model）、
+#       WAIT_EVENT_SEC=60（apply 等 /event 可达的超时秒数）。
 set -euo pipefail
 
-BACKEND_URL=${BACKEND_URL:-http://192.0.2.160:4096}
+BACKEND_URL=${BACKEND_URL:-http://127.0.0.1:4096}
 REALMACHINE_HOST=${REALMACHINE_HOST:-192.0.2.102}
 ACTION=${ACTION:-${1:-}}
-PROMPT=${PROMPT:-2+3等于几？请只回答数字}
 EXPECT_MODEL=${EXPECT_MODEL:-}
 WAIT_EVENT_SEC=${WAIT_EVENT_SEC:-60}
+# 真机严格链 root SSH 口令：只从环境变量注入，不落仓库（安全轮换见 SECURITY-ROTATION.md）
+AOS_REALMACHINE_ROOT_PW=${AOS_REALMACHINE_ROOT_PW:-}
+HOST_RESIDUE_RE=${HOST_RESIDUE_RE:-192\.0\.2\.160}
 
 DROPIN_DIR=/etc/systemd/system/aos-agent-runtime.service.d
 DROPIN=$DROPIN_DIR/override.conf
 MODEL_CFG=/etc/aos/opencode-engine.json
 UNIT=aos-agent-runtime.service
+INF_UNIT=aos-inference.service
 OFFLINE_URL=http://127.0.0.1:1
 CHAT_LOG=/var/log/aos/chat.log
-CORE_SERVICES="aos-agent-runtime.service aos-core.service aos-tui@tty1.service dropbear.service systemd-networkd.service wpa_supplicant@wlp0s20f3.service"
+CORE_SERVICES="aos-agent-runtime.service aos-inference.service aos-core.service aos-tui@tty1.service dropbear.service systemd-networkd.service wpa_supplicant@wlp0s20f3.service"
 # AOS 知识直达：agent-chat 每次 AgentPrompt 都实时 load_knowledge() 并按相似度检索，
 # 历史沉淀的同类问答会命中回放而不走 LLM。verify 需临时隔离知识库并在退出时恢复。
 AOS_KB_PATH=/var/lib/aos/agent/aos/agents/atlas/knowledge.jsonl
@@ -43,14 +47,15 @@ restore_kb(){
   ssh_rm "if [ -f '$AOS_KB_BAK' ]; then mv -f '$AOS_KB_BAK' '$AOS_KB_PATH'; else : > '$AOS_KB_PATH'; fi" >/dev/null 2>&1 || true
 }
 
-# 所有真机 SSH 命令统一走此函数（严格链 dropbear，密码认证）
+# 所有真机 SSH 命令统一走此函数（严格链 dropbear，密码认证；口令来自环境变量）
 ssh_rm(){
+  [ -n "$AOS_REALMACHINE_ROOT_PW" ] || die "未设置 AOS_REALMACHINE_ROOT_PW（真机 root SSH 口令由环境变量提供）"
   local i out errfile
   errfile=$(mktemp)
   for i in 1 2 3; do
     # stderr 单独收集：UserKnownHostsFile=/dev/null 下 ssh 每次都会打印
     # "Warning: Permanently added ..."，不能混入 stdout 断言
-    if out=$(sshpass -p REDACTED ssh \
+    if out=$(SSHPASS="$AOS_REALMACHINE_ROOT_PW" sshpass -e ssh \
         -o StrictHostKeyChecking=no \
         -o UserKnownHostsFile=/dev/null \
         -o IdentitiesOnly=yes \
@@ -89,9 +94,9 @@ effective_url(){
 }
 
 assert_unit_active(){
-  local st
-  st=$(ssh_rm systemctl is-active "$UNIT") || die "systemctl is-active $UNIT 失败"
-  [ "$st" = active ] || die "$UNIT 状态为 ${st}（期望 active）"
+  local unit=$1 st
+  st=$(ssh_rm systemctl is-active "$unit") || die "systemctl is-active $unit 失败（期望 active）"
+  [ "$st" = active ] || die "$unit 状态为 ${st}（期望 active）"
 }
 
 # 从后端 /config 读取真实模型身份（provider/model）；失败则空
@@ -110,17 +115,26 @@ except Exception:
 PY
 }
 
+write_dropin(){
+  local url=$1
+  printf '[Service]\nEnvironment="AOS_OPENCODE_URL=%s"\n' "$url" \
+    | ssh_rm "mkdir -p '$DROPIN_DIR' && cat > '$DROPIN.tmp' && mv '$DROPIN.tmp' '$DROPIN'" >/dev/null \
+    || die "写入 $DROPIN 失败"
+}
+
 rollback(){
-  info "删除 drop-in 与模型配置并重启 $UNIT ..."
-  ssh_rm "rm -f '$DROPIN' '$MODEL_CFG' && rmdir '$DROPIN_DIR' 2>/dev/null || true" >/dev/null \
-    || die "删除 $DROPIN / $MODEL_CFG 失败"
+  info "停用 $INF_UNIT 并恢复离线 mock（$OFFLINE_URL）..."
+  ssh_rm "systemctl disable --now '$INF_UNIT'" >/dev/null 2>&1 || true
+  write_dropin "$OFFLINE_URL"
   ssh_rm "systemctl daemon-reload && systemctl restart '$UNIT'" >/dev/null \
     || die "daemon-reload / restart 失败"
-  assert_unit_active
-  local cur
+  assert_unit_active "$UNIT"
+  local cur ist
   cur=$(effective_url)
   [ "$cur" = "$OFFLINE_URL" ] || die "回滚后 AOS_OPENCODE_URL='$cur'（期望离线 mock ${OFFLINE_URL}）"
-  ok "已回到离线 mock 状态（AOS_OPENCODE_URL=${OFFLINE_URL}，无 drop-in）"
+  ist=$(ssh_rm systemctl is-active "$INF_UNIT" || true)
+  [ "$ist" != active ] || die "回滚后 $INF_UNIT 仍为 active（期望已停用）"
+  ok "已回到离线 mock（AOS_OPENCODE_URL=${OFFLINE_URL}，${INF_UNIT}=${ist}，drop-in=$DROPIN）"
 }
 
 # 探测后端 /event：从真机做 TCP 连接（chat 的 SSE 线程同样从真机出网），
@@ -146,45 +160,77 @@ except Exception as e:
 PY
 }
 
+# 断言真机严格链无宿主残留：配置/单元/监听/进程/日志都不含 HOST_RESIDUE_IP
+assert_no_host_residue(){
+  local hit
+  # 1) 配置与 drop-in
+  hit=$(ssh_rm "grep -rInE '$HOST_RESIDUE_RE' /etc/aos /etc/systemd/system 2>/dev/null | head -5" || true)
+  [ -z "$hit" ] || die "配置/单元仍含宿主地址 $HOST_RESIDUE_RE：$hit"
+  # 2) 监听：必须有回环 127.0.0.1:4096 的 LISTEN（/proc/net/tcp 十六进制 0100007F:1000），
+  #    且不得出现 0.0.0.0:4096 的通配监听
+  ssh_rm "awk 'NR>1 && \$2==\"0100007F:1000\" && \$4==\"0A\" {found=1} END {exit !found}' /proc/net/tcp" \
+    || die "本机未监听 127.0.0.1:4096（aos-inference 未就绪）"
+  if ssh_rm "awk 'NR>1 && \$2==\"00000000:1000\" && \$4==\"0A\" {found=1} END {exit !found}' /proc/net/tcp"; then
+    die "检测到 0.0.0.0:4096 通配监听（严格要求仅回环 127.0.0.1:4096）"
+  fi
+  # 3) 进程命令行
+  hit=$(ssh_rm "for p in /proc/[0-9]*; do tr '\\0' ' ' < \$p/cmdline 2>/dev/null; echo; done | grep -E '$HOST_RESIDUE_RE' | head -3" || true)
+  [ -z "$hit" ] || die "进程命令行仍含宿主地址 $HOST_RESIDUE_RE：$hit"
+  # 4) 日志（/var/log/aos 下近期运行日志）
+  hit=$(ssh_rm "grep -rIlE '$HOST_RESIDUE_RE' /var/log/aos/*.log 2>/dev/null | head -3" || true)
+  [ -z "$hit" ] || die "运行日志仍含宿主地址 $HOST_RESIDUE_RE：$hit"
+  ok "无宿主残留：配置/单元/监听/进程/日志均无 $HOST_RESIDUE_RE，仅回环 127.0.0.1:4096"
+}
+
 do_apply(){
   parse_backend
-  info "目标真机=$REALMACHINE_HOST 后端=$BACKEND_URL"
+  case "$BHOST" in
+    127.0.0.1|localhost) ;;
+    *) die "严格链只允许本机回环推理（BACKEND_URL 主机必须 127.0.0.1/localhost，当前=$BHOST）" ;;
+  esac
+  info "目标真机=$REALMACHINE_HOST 后端=$BACKEND_URL（严格链本机回环）"
+  info "确认 $INF_UNIT 已启用且 active ..."
+  ssh_rm "systemctl enable --now '$INF_UNIT'" >/dev/null 2>&1 || true
+  assert_unit_active "$INF_UNIT"
   info "写 drop-in $DROPIN ..."
-  # 通过 stdin 传文件内容，避免多层引号注入；原子落盘
-  printf '[Service]\nEnvironment="AOS_OPENCODE_URL=%s"\n' "$BACKEND_URL" \
-    | ssh_rm "mkdir -p '$DROPIN_DIR' && cat > '$DROPIN.tmp' && mv '$DROPIN.tmp' '$DROPIN'" >/dev/null \
-    || die "写入 $DROPIN 失败"
+  write_dropin "$BACKEND_URL"
 
   # 落真实模型身份配置：aos-agent-chat 的 :model 从 /etc/aos/opencode-engine.json
-  # 读取（settings::load，缺失回退 aos-local/Bonsai-2-27B）。与后端 /config 对齐，
-  # 使 :model 显示真实推理模型而非离线默认身份。
+  # 读取（settings::load，缺失回退 aos-strict/默认模型）。与后端 /config 对齐。
   local model_id
   model_id=$(backend_model)
   if [ -n "$model_id" ]; then
-    info "写模型身份 $MODEL_CFG -> $model_id ..."
+    info "写模型身份 $MODEL_CFG -> $model_id (baseURL=$BACKEND_URL/v1) ..."
     python3 - "$BACKEND_URL" "$model_id" <<'PY' \
       | ssh_rm "mkdir -p /etc/aos && cat > '$MODEL_CFG.tmp' && mv '$MODEL_CFG.tmp' '$MODEL_CFG'" >/dev/null \
       || die "写入 $MODEL_CFG 失败"
 import json, sys
 url, model = sys.argv[1], sys.argv[2]
-provider = model.split("/", 1)[0] if "/" in model else "aos"
+provider = model.split("/", 1)[0] if "/" in model else "aos-strict"
+model_id = model.split("/", 1)[1] if "/" in model else model
 print(json.dumps({
     "$schema": "https://opencode.ai/config.json",
     "model": model,
-    "provider": {provider: {"name": provider, "options": {"baseURL": url + "/v1"}}},
-}, ensure_ascii=False))
+    "provider": {provider: {
+        "name": "aos-strict",
+        "npm": "@ai-sdk/openai-compatible",
+        "options": {"baseURL": url + "/v1"},
+        "models": {model_id: {"id": model_id, "tool_call": True}},
+    }},
+}, ensure_ascii=False, indent=2))
 PY
   fi
 
   info "daemon-reload + restart $UNIT ..."
   ssh_rm "systemctl daemon-reload && systemctl restart '$UNIT'" >/dev/null \
     || { rollback; die "daemon-reload / restart 失败，已自动回滚"; }
-  assert_unit_active || { rollback; die "$UNIT 未 active，已自动回滚"; }
+  assert_unit_active "$UNIT" || { rollback; die "$UNIT 未 active，已自动回滚"; }
+  assert_unit_active "$INF_UNIT" || { rollback; die "$INF_UNIT 未 active，已自动回滚"; }
 
   local cur
   cur=$(effective_url)
   [ "$cur" = "$BACKEND_URL" ] || { rollback; die "生效 URL='$cur' != '$BACKEND_URL'，已自动回滚"; }
-  ok "drop-in 生效：$DROPIN -> AOS_OPENCODE_URL=${cur}（$UNIT active）"
+  ok "drop-in 生效：$DROPIN -> AOS_OPENCODE_URL=${cur}（$UNIT active，$INF_UNIT active）"
 
   info "等待真机侧 /event 可达（$BHOST:${BPORT}，最多 ${WAIT_EVENT_SEC}s）..."
   local waited=0 ready=0
@@ -201,7 +247,7 @@ PY
   local st
   st=$(event_http_status)
   [ -n "$st" ] && info "/event HTTP 诊断：$st"
-  ok "apply 完成（真机已切到真实推理后端；运行 ACTION=verify 断言真实回复）"
+  ok "apply 完成（真机已切到本机回环推理；运行 ACTION=verify 断言真实回复）"
 }
 
 do_verify(){
@@ -210,9 +256,25 @@ do_verify(){
   cur=$(effective_url)
   [ "$cur" = "$BACKEND_URL" ] \
     || die "当前生效 AOS_OPENCODE_URL='$cur' != '$BACKEND_URL'，请先执行 ACTION=apply"
-  assert_unit_active
+  assert_unit_active "$UNIT"
+  assert_unit_active "$INF_UNIT"
   event_probe || die "真机无法连接后端 $BHOST:${BPORT}（/event 不通）"
-  ok "drop-in 生效且 $UNIT active（${cur}）"
+  ok "drop-in 生效且 $UNIT/$INF_UNIT active（${cur}）"
+
+  # 推理服务自校：--status 必须 MODEL_SHA_OK / READY=1 / MODEL=aos-strict/<id>
+  local status_out
+  status_out=$(ssh_rm '/usr/bin/aos-strict-inference --status') || die "aos-strict-inference --status 失败"
+  printf '%s\n' "$status_out"
+  printf '%s\n' "$status_out" | grep -q 'MODEL_SHA_OK' || die "--status 未报告 MODEL_SHA_OK"
+  printf '%s\n' "$status_out" | grep -q 'READY=1' || die "--status 未报告 READY=1"
+  printf '%s\n' "$status_out" | grep -q '^MODEL=aos-strict/' || die "--status 的 MODEL 非 aos-strict/<id>"
+  if [ -n "$EXPECT_MODEL" ]; then
+    printf '%s\n' "$status_out" | grep -Fq "$EXPECT_MODEL" || die "--status MODEL 不含 EXPECT_MODEL='$EXPECT_MODEL'"
+  fi
+  ok "--status 自校通过（MODEL_SHA_OK / READY=1 / aos-strict/<id>）"
+
+  # 无宿主残留（配置/单元/监听/进程/日志）
+  assert_no_host_residue
 
   # 隔离知识库：备份 -> 清空 -> trap 退出恢复；避免相似度检索命中历史沉淀回放，
   # 同时不污染产品状态（退出后原知识库原样恢复）。
@@ -335,19 +397,19 @@ PY
     || die "net-probe.log 缺 NET_PROBE_OK（开机联网探针未通过）"
   ok "NET_PROBE_OK 仍在"
 
-  # 6) 六个核心 service 全 active
+  # 6) 核心 service 全 active（含 aos-inference.service）
   local svc st
   for svc in $CORE_SERVICES; do
     st=$(ssh_rm "systemctl is-active '$svc'") || die "systemctl is-active $svc 失败"
     [ "$st" = active ] || die "核心 service $svc 状态=${st}（期望 active）"
   done
-  ok "六个核心 service 全 active：$CORE_SERVICES"
-  ok "verify 全链通过（真实推理 + 模型身份 + 账本 + 联网 + 服务状态）"
+  ok "核心 service 全 active：$CORE_SERVICES"
+  ok "verify 全链通过（本机真实推理 + 模型身份 + 账本 + 联网 + 服务状态 + 零宿主残留）"
 }
 
 case "$ACTION" in
   apply)    do_apply ;;
   verify)   do_verify ;;
   rollback) rollback ;;
-  *) echo "用法：ACTION=apply|verify|rollback BACKEND_URL=http://192.0.2.160:4096 $0" >&2; exit 2 ;;
+  *) echo "用法：ACTION=apply|verify|rollback AOS_REALMACHINE_ROOT_PW=<root口令> $0" >&2; exit 2 ;;
 esac
