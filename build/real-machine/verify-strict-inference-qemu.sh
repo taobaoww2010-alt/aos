@@ -10,6 +10,9 @@
 # 说明：严格链 rootfs 无 python3/curl，test-opencode-bridge.py 与 TUI 真实问答无法在 QEMU 内
 # 直接运行；QEMU 负责冷启/服务/自校/监听门禁，协议契约与真实问答由真机（T05）实证。
 # 在构建机执行（AOS_ROOTFS 可覆盖），输出 RUN_DIR/serial.log 与 RESULTS.txt。
+# QEMU 版本要求：>= 7.2（TCG 支持 AVX2；AOS_QEMU 指向新版 qemu-system-x86_64）。
+# Ubuntu 22.04 自带 6.2 TCG 不支持 AVX2 → 严格链 v3 ELF 直接 Illegal instruction（环境限制非镜像缺陷）：
+#   /tmp/qemu-new/qemu-7.2.0/build/qemu-system-x86_64（本机源码编，见 README 说明）
 set -euo pipefail
 
 D3=${AOS_D3_WORK:-/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/p8-formal-d3-ovmf-20261218-1005}
@@ -23,7 +26,18 @@ MODEL_FILE=${MODEL_FILE:-SmolLM2-360M-Instruct-Q3_K_M.gguf}
 MODEL_SHA=${MODEL_SHA:-39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63}
 MODEL_SRC=${MODEL_SRC:-/glibc-lab/work/strict-inference/model-cache/$MODEL_FILE}
 RUN=${AOS_RUN:-/tmp/aos-strict-inference-qemu}
-QEMU=${AOS_QEMU:-qemu-system-x86_64}
+QEMU=${AOS_QEMU:-}
+if [ -z "$QEMU" ]; then
+  if [ -x /glibc-lab/work/qemu-7.2-tcg/qemu-system-x86_64 ]; then
+    QEMU=/glibc-lab/work/qemu-7.2-tcg/qemu-system-x86_64
+  else
+    QEMU=qemu-system-x86_64
+  fi
+fi
+QEMU_DATA=${AOS_QEMU_DATA:-}
+if [ -z "$QEMU_DATA" ] && [ -d /glibc-lab/work/qemu-7.2-tcg/data ]; then
+  QEMU_DATA=/glibc-lab/work/qemu-7.2-tcg/data
+fi
 BOOT_TIMEOUT=${AOS_BOOT_TIMEOUT:-240}
 SUBDIR=aos-strict-rootfs
 PARTNUM=7
@@ -146,14 +160,19 @@ ok "ESP 就绪"
 echo "[5/7] QEMU UEFI 冷启（等待串口出现 QEMU_CHECK_DONE + TUI 提示符）"
 SERIAL=$RUN/serial.log
 AOS_CODE="$CODE" AOS_VARS="$VARS" AOS_RUN="$RUN" AOS_TIMEOUT="$BOOT_TIMEOUT" AOS_QEMU="$QEMU" \
+AOS_QEMU_DATA="$QEMU_DATA" \
 python3 - "$RUN" <<'PYEOF'
 import os, sys, time, subprocess, signal
 RUN = sys.argv[1]
 QEMU = os.environ.get("AOS_QEMU", "qemu-system-x86_64")
+QEMU_CPU = os.environ.get("AOS_QEMU_CPU", "max")  # TCG 下需 max 才暴露 AVX2（严格链 -march=x86-64-v3）；KVM 用 host
+QEMU_DATA = os.environ.get("AOS_QEMU_DATA", "")   # 自编 QEMU 的 ROM/BIOS 目录（-L；需含 vgabios/bios 资源）
 CODE = os.environ["AOS_CODE"]; VARS = os.environ["AOS_VARS"]
 TIMEOUT = int(os.environ.get("AOS_TIMEOUT", "240"))
 SERIAL = f"{RUN}/serial.log"
-cmd = [QEMU, "-machine", "q35,smm=on", "-accel", "tcg", "-m", "1024", "-smp", "2",
+cmd = [QEMU] + (["-L", QEMU_DATA] if QEMU_DATA else []) + [
+       "-machine", "q35,smm=on", "-accel", "tcg", "-cpu", QEMU_CPU, "-m", "1024", "-smp", "2",
+       "-nic", "none",  # 无网卡：QEMU 门禁无需网络，也避开自编 QEMU 缺 iPXE option ROM 依赖
        "-nographic", "-serial", f"file:{SERIAL}", "-monitor", "none",
        "-drive", f"if=pflash,format=raw,readonly=on,file={CODE}",
        "-drive", f"if=pflash,format=raw,file={VARS}",

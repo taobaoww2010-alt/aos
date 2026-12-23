@@ -57,7 +57,7 @@ git rev-parse --short HEAD   # 应显示本分支最新提交（如 1ac8e67）�
 | **真机严格链完整落地**（2026-12-23） | ✅ 真机实证 | 产品级持久账本跨两次自主重启（`/var/lib/aos`，`LEDGER_VERIFY_PASS entries=2`）、TUI 输入链路真机端到端、开机自动联网 `NET_PROBE_OK`、清单 22/22、tar `3239510b…` QEMU 全链 RC=0 |
 | **真实推理后端宿主侧接入**（2026-12-23） | ✅ 真机端到端全绿（**诚实边界：宿主侧**） | 宿主 ollama + Python 桥接，真机连续两次 `ACTION=verify`：`74+30`→`104`、`55+72`→`127`；协议一致性 17/17 PASS；证据 `2026-12-23/real-inference-integration/` |
 | **推理后端纳入严格链 · 配方 + 本地离线准备**（2026-12-23） | ✅ 配方/质量门/协议 18/18 | PRD + 529 行架构 + T01–T05 分解；严格链单 C++ 二进制 `aos-strict-inference` 配方；本机 macOS native 诊断编译 + 质量门 + 协议 18/18 PASS；证据 `2026-12-23/strict-inference-local-prep/` |
-| **推理后端纳入严格链 · 严格链 ELF + 注入本机化 + T05 真机去宿主**（2026-12-23） | ✅ 真机全链实证通过（T03/T05），**T04 QEMU 推理执行受 TCG 无 AVX2 限制** | 构建机 GCC 15.2.0 重编 ELF `996f8124…`（360M Q3_K_M 默认，NEEDED 仅 glibc）；rootfs 注入 + 双清单 + 模型单份落 `/aos/models`（tar `b92a4d9b…`）；真机 TUI 真实问答 `58+49 = 137`、`:model aos-strict/SmolLM2-360M-Instruct-Q3_K_M [ready]`、`--status` MODEL_SHA_OK/BINARY_SHA_OK/READY=1、verify 零宿主残留、rollback 回 `127.0.0.1:1`（mask 停用推理）再恢复；OSS 隧道协议契约 18/18 `BRIDGE_CONTRACT_OK`；证据 `2026-12-23/strict-inference/{realmachine,contract,qemu}/` |
+| **推理后端纳入严格链 · 严格链 ELF + 注入本机化 + T04 QEMU 门禁 + T05 真机去宿主**（2026-12-23） | ✅ **T03/T04/T05 全通过**（真机 + QEMU 7.2 TCG AVX2） | 构建机 GCC 15.2.0 重编 ELF `996f8124…`（360M Q3_K_M 默认，NEEDED 仅 glibc）；rootfs 注入 + 双清单 + 模型单份落 `/aos/models`（tar `b92a4d9b…`）；真机 TUI 真实问答 `58+49 = 137`、`:model aos-strict/SmolLM2-360M-Instruct-Q3_K_M [ready]`、`--status` MODEL_SHA_OK/BINARY_SHA_OK/READY=1、verify 零宿主残留、rollback 回 `127.0.0.1:1`（mask 停用推理）再恢复；OSS 隧道协议契约 18/18 `BRIDGE_CONTRACT_OK`；**T04**：构建机自编 QEMU 7.2.0（`build-qemu72-tcg.sh`，`-cpu max` 提供 AVX2）冷启严格链 rootfs → 服务 active、仅 127.0.0.1:4096 LISTEN、`--status` 自校、`/config`+`/health` 模型身份、TUI banner/prompt、零宿主残留全过（`STRICT_INF_QEMU_RESULT: OK`）；证据 `2026-12-23/strict-inference/{realmachine,contract,qemu}/` |
 
 ---
 
@@ -118,12 +118,11 @@ git rev-parse --short HEAD   # 应显示本分支最新提交（如 1ac8e67）�
 
 ## 7. 下一步行动清单（2026-12-23 更新）
 
-> T03 注入/写盘/wire 本机化、T05 真机 A/B/C 实证已完成并落证据；真机当前运行严格链 + `aos-strict` 本机回环推理。剩余：
+> T03 注入/写盘/wire 本机化、T04 QEMU 门禁（QEMU 7.2 TCG AVX2）、T05 真机 A/B/C 实证全部通过并落证据；真机当前运行严格链 + `aos-strict` 本机回环推理。PRD P0-01–P0-07 工程侧已闭环。剩余：
 
-1. **T04 QEMU 门禁收尾（环境受限）**：构建机 QEMU 6.2 TCG 无 AVX2（CPU 无 AVX2、无 `/dev/kvm`），严格链 `-march=x86-64-v3` ELF 在 TCG 内 `Illegal instruction`。QEMU 冷启/TUI/双清单/配置门禁已通过；若需 QEMU 内实跑推理，需换 KVM/AVX2 宿主，或用 `BUILD_MODE=native` 非严格 QEMU 诊断件（须明确标注非严格链产物）。
-2. **p7 余量**：真机 p7 973M 已用 ~93%（模型 223.9MiB + 二进制 8.3MiB 落盘后仅剩 ~63M），低于架构 Q7 的 ≥140MiB 余量目标；需清理旧备份/评估存储。
-3. **凭据轮换仍未做**：见 `SECURITY-ROTATION.md`（Wi-Fi PSK、root/aos 口令、VNC、构建机账号等），仓库脱敏不能替代轮换。
-4. **收尾同步**：`CHANGELOG.md` / `HANDOFF.md` / README 状态与已知限制同步；旧栈 fallback（`192.0.2.160` 宿主桥）仅保留作开发对照，不参与严格链。
+1. **p7 余量（已缓解）**：2026-12-23 在真机就地清理构建残留 `/usr/include`、`/usr/share/i18n`、`/usr/share/doc`、`/usr/lib/*.a`（约 43MiB；不在两份注入清单内，清理后 6 个核心服务 active + `/global/health` 正常 + 严格链清单自校 OK）。p7 973MiB 现用约 801MiB、空闲约 **173MiB**（root 可用约 106MiB），达到 ≥140MiB 余量目标。仍待做（非阻塞）：p7 子目录外旧 rootfs 备份 `.pre-tui*`（运行期 rootfs 内不可见）可回旧栈（BootNext=0004）清理并保留最近一份回退；下次重建 rootfs 时建议把上述构建残留从构图脚本剔除（否则新 tar 会带回，并需更新 tar SHA）。
+2. **凭据轮换仍未做**：见 `SECURITY-ROTATION.md`（Wi-Fi PSK、root/aos 口令、VNC、构建机账号等），仓库脱敏不能替代轮换。
+3. **收尾同步**：`CHANGELOG.md` / `HANDOFF.md` / README 已同步 T03/T04/T05 状态与已知限制；旧栈 fallback（`192.0.2.160` 宿主桥）仅保留作开发对照，不参与严格链。
 
 **仍未闭环的其它边界（不得写成 PASS）**：真机 bless 的 efivars 持久化、跨机真实 AP 的 SAE/DHCP 数据面、ESP32 runtime、BTF/CO-RE、systemd bpf-framework、物理坏道、GUI 图形桌面、tty1 物理键盘真人按键二次拍屏。
 
@@ -139,6 +138,7 @@ git rev-parse --short HEAD   # 应显示本分支最新提交（如 1ac8e67）�
 - **BusyBox `switch_root` 不能切到挂载点下子目录**（`mount --move` EINVAL → kernel panic），须 `mount --bind` 提升为独立挂载点。
 - **真机无串口、含 Windows 双系统**：写盘/改启动顺序是高风险授权门，BootOrder/Windows/分区表/ESP 内核不要乱动，保留回退备份。
 - **本地 Mac 是 arm64 macOS**：只能产 native Mach-O 诊断二进制；严格链 ELF 必须在 `aos-builder` 编译。
+- **Ubuntu 22.04 自带 QEMU 6.2 TCG 不支持 AVX2**：严格链 v3 ELF 会 `Illegal instruction`。用 `build/real-machine/build-qemu72-tcg.sh` 编 QEMU 7.2.0 到 `/glibc-lab/work/qemu-7.2-tcg`（源码来自 TUNA Debian 镜像，ROM 资源取自 `qemu-system-data`+`vgabios` deb）。门禁须 `-cpu max`（暴露 AVX2）、`-nic none`（避开未提取的 iPXE ROM）且保留 `-fw_cfg ... X-Cpuhp-Bugcheck-Override`（本 OVMF 变体缺它不出串口）。
 - **HuggingFace 直连限速 + HTTP/2 CANCEL**：改用 `https://hf-mirror.com/...` + `curl --http1.1`。
 
 ---
