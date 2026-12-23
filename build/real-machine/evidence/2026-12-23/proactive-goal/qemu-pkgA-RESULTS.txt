@@ -1,0 +1,30 @@
+# T04 QEMU 门禁结果 2026-12-23T08:47:09Z
+rootfs=/tmp/aos-realmachine-l3-rootfs-infer
+model=SmolLM2-360M-Instruct-Q3_K_M.gguf sha256=39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63
+serial=/tmp/aos-strict-inference-qemu-pkgA/serial.log
+## 关键串口行
+aos> QEMU_INF_STATE=active
+QEMU_LISTEN_COUNT=1
+QEMU_LISTEN_WILDCARD=0
+MODEL_SHA_OK 39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63
+BINARY_SHA_OK 996f81241fddad7e29e027c883bb7e71880fdc76a872ac0bbb2ebbc107b3b346
+MODEL_SHA_OK
+MODEL=aos-strict/SmolLM2-360M-Instruct-Q3_K_M
+LLAMA_COMMIT=b580dc116e822c85138c7dfcfc396ec60645cb23
+READY=1
+LISTEN=127.0.0.1:4096
+QEMU_CONFIG={"model":"aos-strict/SmolLM2-360M-Instruct-Q3_K_M"}
+QEMU_HEALTH={"healthy":true,"model":"aos-strict/SmolLM2-360M-Instruct-Q3_K_M","ready":true,"version":"aos-strict-inference"}
+QEMU_GOALD_STATE=active
+QEMU_GOALD_RUN=GOAL_WILL path=goal.event.qemu-demo gen=2 GOAL_FIRED id=qemu-demo sensor=uptime_s value=79 op=> threshold=0 action=notify exit=0 RUN_ONCE evaluated=1 fired=1 skipped_sensor=0 skipped_cooldown=0 
+QEMU_GOALD_STATUS=GOALD_STATUS dir=/run/goald-qemu rules=1 events=1 notify=1 daemon_pid=0 daemon_alive=no will_socket=/run/aos/aos-core.sock
+QEMU_NL_GOAL_REPLY=goal-mem-avail-lt-100
+QEMU_NL_GOAL_LIST=1
+QEMU_SVC_HTTP=GOAL_WILL path=goal.event.qemu-svc gen=6 GOAL_FIRED id=qemu-svc sensor=svc:aos-inference value=1 op=== threshold=1 action=log exit=0 GOAL_WILL path=goal.event.qemu-http gen=7 GOAL_FIRED id=qemu-http sensor=http:4096/global/health value=200 op=== threshold=200 action=log exit=0 RUN_ONCE evaluated=2 fired=2 skipped_sensor=0 skipped_cooldown=0 
+QEMU_TRIG_RULE=goal-uptime-gt-0
+QEMU_NOTIFY_LINE=[NOTIFY] id=goal-uptime-gt-0 uptime_s=86>0 action=notify t=1798015622 msg=. 0 .
+QEMU_WILL_VERIFY=LEDGER_VERIFY_PASS entries=9
+QEMU_WILL_RULE_ROWS=2
+QEMU_WILL_EVENT_ROWS=1
+QEMU_WILL_ACTOR="actor":"agent"
+QEMU_CHECK_DONE

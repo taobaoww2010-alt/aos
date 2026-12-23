@@ -566,6 +566,36 @@ static uint32_t aos_split_tabs(char *line, char **fields, uint32_t cap)
     return count;
 }
 
+/* Goal namespace allowlist for the proactive goal loop (aos-goald):
+ *   goal.rule.<id>   rule added / removed   (new = compact rule summary or "removed")
+ *   goal.event.<id>  rule fired            (new = fired sensor/value/action/exit)
+ * The id suffix is restricted to ASCII [A-Za-z0-9._-], 1..48 chars, so a ledger
+ * row can never smuggle control bytes or escape its namespace.  These paths are
+ * audit-only: they never touch state.toml (the single intent document keeps
+ * theme.package as its only writable field). */
+static int aos_goal_path_ok(const char *path)
+{
+    const char *rest = NULL;
+    uint32_t n = 0u;
+    if (strncmp(path, "goal.rule.", 10u) == 0) {
+        rest = path + 10u;
+    } else if (strncmp(path, "goal.event.", 11u) == 0) {
+        rest = path + 11u;
+    } else {
+        return 0;
+    }
+    while (rest[n] != '\0') {
+        char c = rest[n];
+        int ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                 (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.';
+        if (!ok || n >= 48u) {
+            return 0;
+        }
+        n++;
+    }
+    return n > 0u;
+}
+
 static void aos_handle_patch(struct aos_core *core, int handle,
                              char **fields, uint32_t count)
 {
@@ -584,8 +614,11 @@ static void aos_handle_patch(struct aos_core *core, int handle,
                        request_id, (unsigned long long)gen);
         return;
     }
-    /* WillPath allowlist: only theme.package is owned by this skeleton. */
-    if (strcmp(path, "theme.package") != 0 || new_value[0] == '\0' ||
+    /* WillPath allowlist: theme.package (intent) + goal.rule.* / goal.event.*
+     * (audit-only rows written by aos-goald; state.toml is not touched). */
+    int is_theme = (strcmp(path, "theme.package") == 0);
+    int is_goal = aos_goal_path_ok(path);
+    if ((!is_theme && !is_goal) || new_value[0] == '\0' ||
         strlen(new_value) >= AOS_VALUE_MAX) {
         (void)aos_send(core, handle,
                        "Event|WillApplied|%s|0|%llu|path not allowed\n",
@@ -599,19 +632,31 @@ static void aos_handle_patch(struct aos_core *core, int handle,
         return;
     }
 
-    memcpy(old_value, core->theme, strlen(core->theme) + 1u);
-    core->generation++;
-    /* Apply the new value before persisting so state.toml and the ledger row
-     * both describe the committed generation; roll back on any I/O failure. */
-    memcpy(core->theme, new_value, strlen(new_value) + 1u);
-    if (aos_append_ledger(core, actor, path, old_value, new_value, reason) != 0 ||
-        aos_write_state(core) != AOS_OK) {
-        core->generation = gen;
-        memcpy(core->theme, old_value, strlen(old_value) + 1u);
-        (void)aos_send(core, handle,
-                       "Event|WillApplied|%s|0|%llu|persist failed\n",
-                       request_id, (unsigned long long)gen);
-        return;
+    if (is_theme) {
+        memcpy(old_value, core->theme, strlen(core->theme) + 1u);
+        core->generation++;
+        /* Apply the new value before persisting so state.toml and the ledger row
+         * both describe the committed generation; roll back on any I/O failure. */
+        memcpy(core->theme, new_value, strlen(new_value) + 1u);
+        if (aos_append_ledger(core, actor, path, old_value, new_value, reason) != 0 ||
+            aos_write_state(core) != AOS_OK) {
+            core->generation = gen;
+            memcpy(core->theme, old_value, strlen(old_value) + 1u);
+            (void)aos_send(core, handle,
+                           "Event|WillApplied|%s|0|%llu|persist failed\n",
+                           request_id, (unsigned long long)gen);
+            return;
+        }
+    } else {
+        old_value[0] = '\0';
+        core->generation++;
+        if (aos_append_ledger(core, actor, path, old_value, new_value, reason) != 0) {
+            core->generation = gen;
+            (void)aos_send(core, handle,
+                           "Event|WillApplied|%s|0|%llu|persist failed\n",
+                           request_id, (unsigned long long)gen);
+            return;
+        }
     }
     aos_broadcast(core, "Event|WillChanged|%llu|%s|%s|%s\n",
                   (unsigned long long)core->generation, actor, path, reason);

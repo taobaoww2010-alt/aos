@@ -14,7 +14,8 @@
 //!   XDG_RUNTIME_DIR=/run/aos /usr/bin/aos-tui        # 正常运行（systemd 拉起）
 //!   echo "报个到" | XDG_RUNTIME_DIR=/run/aos aos-tui  # 非交互管道（QEMU 验证用）
 
-use std::io::{self, BufRead, Write};
+use std::fs;
+use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -34,6 +35,7 @@ const HELP: &str = "\
 Commands:
   :help    show this help
   :model   show current model identity
+  :notify  show new notifications (proactive goals / aos-goald)
   :quit    exit (systemd will restart me)
 Any other text is sent to the Agent as a prompt.";
 
@@ -121,6 +123,8 @@ fn ascii_reply(text: &str) -> String {
         ("（离线状态下无法推理新问题；配置与知识仍可查询。）", "(offline: no inference; config and knowledge still queryable.)"),
         ("引擎未运行", "engine not running"),
         ("离线", "offline"),
+        ("磁盘剩余低于 200MB，请清理", "disk free below 200MB - clean up"),
+        ("aos-goald 真机自检：主动感知触发", "aos-goald self-check fired"),
     ];
     let mut out = text.to_string();
     for (from, to) in RULES {
@@ -139,6 +143,128 @@ fn ascii_reply(text: &str) -> String {
         }
     }
     folded
+}
+
+/// 主动目标守护状态目录（与 aos-goald service 的 `--state-dir` 一致；可覆盖）
+fn goald_state_dir() -> PathBuf {
+    std::env::var_os("AOS_GOALD_STATE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/var/lib/aos/goal"))
+}
+
+/// notify.jsonl 的已读游标（按字节偏移，只追加不改写）
+fn notify_paths() -> (PathBuf, PathBuf) {
+    let dir = goald_state_dir();
+    (dir.join("notify.jsonl"), dir.join(".tui-notify-seen"))
+}
+
+/// 从一行扁平 JSON 取字符串字段（支持 \" \\ \n \r \t 转义）
+fn json_field_str(line: &str, key: &str) -> Option<String> {
+    let pat = format!("\"{key}\":\"");
+    let start = line.find(&pat)? + pat.len();
+    let bytes = line.as_bytes();
+    let mut out: Vec<u8> = Vec::new();
+    let mut i = start;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'\\' && i + 1 < bytes.len() {
+            i += 1;
+            out.push(match bytes[i] {
+                b'n' => b'\n',
+                b't' => b'\t',
+                b'r' => b'\r',
+                other => other,
+            });
+            i += 1;
+        } else if b == b'"' {
+            return Some(String::from_utf8_lossy(&out).into_owned());
+        } else {
+            out.push(b);
+            i += 1;
+        }
+    }
+    None
+}
+
+/// 从一行扁平 JSON 取整数字段
+fn json_field_ll(line: &str, key: &str) -> Option<i64> {
+    let pat = format!("\"{key}\":");
+    let start = line.find(&pat)? + pat.len();
+    let rest = line[start..].trim_start();
+    let end = rest
+        .find(|c: char| !(c.is_ascii_digit() || c == '-'))
+        .unwrap_or(rest.len());
+    rest[..end].parse::<i64>().ok()
+}
+
+/// 显示并消费 aos-goald 尚未读过的通知（跨重启 / 跨会话的主动触发结果）。
+/// 返回本次显示的条数；只消费完整行（半行留给下一轮），游标写回 `.tui-notify-seen`。
+fn show_new_notifications() -> usize {
+    let (notify, cursor_path) = notify_paths();
+    let mut offset: u64 = fs::read_to_string(&cursor_path)
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0);
+    let mut file = match fs::File::open(&notify) {
+        Ok(f) => f,
+        Err(_) => return 0,
+    };
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    if offset > len {
+        offset = 0; /* 账本被轮转/重建：从头读 */
+    }
+    if file.seek(SeekFrom::Start(offset)).is_err() {
+        return 0;
+    }
+    let mut buf = Vec::new();
+    if file.read_to_end(&mut buf).is_err() {
+        return 0;
+    }
+    let Some(last_nl) = buf.iter().rposition(|&b| b == b'\n') else {
+        return 0; /* 还没有完整行 */
+    };
+    let complete = &buf[..=last_nl];
+    let text = String::from_utf8_lossy(complete);
+    let mut shown = 0usize;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let id = json_field_str(line, "id").unwrap_or_else(|| "?".to_string());
+        let sensor = json_field_str(line, "sensor").unwrap_or_default();
+        let op = json_field_str(line, "op").unwrap_or_default();
+        let action = json_field_str(line, "action").unwrap_or_default();
+        let message = json_field_str(line, "message").unwrap_or_default();
+        let value = json_field_ll(line, "value");
+        let threshold = json_field_ll(line, "threshold");
+        let ts = json_field_ll(line, "ts").unwrap_or(0);
+        let mut detail = String::new();
+        if !sensor.is_empty() {
+            detail.push_str(&format!(" {sensor}"));
+            if let Some(v) = value {
+                detail.push_str(&format!("={v}"));
+            }
+            if !op.is_empty() {
+                detail.push_str(&op);
+            }
+            if let Some(t) = threshold {
+                detail.push_str(&format!("{t}"));
+            }
+        }
+        if !action.is_empty() {
+            detail.push_str(&format!(" action={action}"));
+        }
+        println!(
+            "[NOTIFY] id={id}{detail} t={ts} msg={}",
+            ascii_reply(&message)
+        );
+        shown += 1;
+    }
+    let new_offset = offset + complete.len() as u64;
+    let _ = fs::write(&cursor_path, format!("{new_offset}\n"));
+    let _ = io::stdout().flush();
+    shown
 }
 
 fn socket_path() -> PathBuf {
@@ -189,11 +315,17 @@ fn main() {
         None => println!("Model: not reported (offline/chat not ready; knowledge+identity intact)"),
     }
     println!("Type :help for commands.");
-    println!();
+    let startup_notifications = show_new_notifications();
+    if startup_notifications > 0 {
+        println!();
+    } else {
+        println!();
+    }
 
     let stdin = io::stdin();
     let mut lines = stdin.lock().lines();
     loop {
+        let _ = show_new_notifications();
         print!("aos> ");
         let _ = io::stdout().flush();
 
@@ -221,6 +353,11 @@ fn main() {
                 match query_model(&mut client, 3) {
                     Some(id) => println!("Model: {}", id.label()),
                     None => println!("Model: not ready."),
+                }
+            }
+            ":notify" | ":n" => {
+                if show_new_notifications() == 0 {
+                    println!("No new notifications.");
                 }
             }
             _ => match ask(&mut client, text, 30) {

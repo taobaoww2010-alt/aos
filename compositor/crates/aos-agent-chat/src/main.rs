@@ -603,6 +603,7 @@ fn execute_goal(command: controller::GoalCommand) -> String {
             let threshold_s = threshold.to_string();
             let for_s_s = for_s.to_string();
             let cooldown_s_s = cooldown_s.to_string();
+            // --actor/--reason：规则增删改写入 aos-core will 账本时留下「谁为了什么改了哪条目标」
             let args = [
                 "add",
                 "--id",
@@ -621,12 +622,23 @@ fn execute_goal(command: controller::GoalCommand) -> String {
                 &action,
                 "--message",
                 &message,
+                "--actor",
+                "agent",
+                "--reason",
+                "nl-goal",
             ];
             match run_goald(&args) {
                 Ok(_) => reply,
                 Err(error) if error.contains("duplicate id") => {
                     // 同一目标再说一次 = 更新：先移除旧规则再写入新参数
-                    let _ = run_goald(&["remove", &id]);
+                    let _ = run_goald(&[
+                        "remove",
+                        &id,
+                        "--actor",
+                        "agent",
+                        "--reason",
+                        "nl-goal-update",
+                    ]);
                     match run_goald(&args) {
                         Ok(_) => reply.replacen("已设置", "已更新", 1),
                         Err(error) => format!("更新长期目标失败：{error}"),
@@ -640,7 +652,14 @@ fn execute_goal(command: controller::GoalCommand) -> String {
             Ok(_) => "当前没有任何长期目标。".to_string(),
             Err(error) => format!("读取长期目标失败：{error}"),
         },
-        GoalCommand::Remove { id, reply } => match run_goald(&["remove", &id]) {
+        GoalCommand::Remove { id, reply } => match run_goald(&[
+            "remove",
+            &id,
+            "--actor",
+            "agent",
+            "--reason",
+            "nl-goal-remove",
+        ]) {
             Ok(_) => reply,
             Err(error) => format!("取消长期目标失败：{error}"),
         },

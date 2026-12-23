@@ -205,6 +205,16 @@ fn goal_sensor(text: &str) -> Option<(&'static str, GoalUnit, usize)> {
             "uptime_s",
             GoalUnit::Seconds,
         ),
+        (
+            &["推理健康", "推理接口", "健康检查", "health"],
+            "http:4096/global/health",
+            GoalUnit::Count,
+        ),
+        (
+            &["推理服务", "模型服务", "aos-inference", "inference"],
+            "svc:aos-inference",
+            GoalUnit::Count,
+        ),
     ];
     let lowered = text.to_lowercase();
     let mut best: Option<(&'static str, GoalUnit, usize)> = None;
@@ -225,8 +235,12 @@ fn goal_sensor(text: &str) -> Option<(&'static str, GoalUnit, usize)> {
 fn goal_op(text: &str, sensor: &str) -> String {
     const LE: &[&str] = &["小于等于", "低于等于", "不超过", "不高于", "≤", "<="];
     const GE: &[&str] = &["大于等于", "不低于", "不少于", "至少", "≥", ">="];
+    const NE: &[&str] = &["不等于", "不是", "不为", "!="];
     const LT: &[&str] = &["小于", "少于", "低于", "不足", "不到", "不够", "以下", "<"];
     const GT: &[&str] = &["大于", "超过", "高于", "超出", "多于", "以上", ">"];
+    if NE.iter().any(|key| text.contains(key)) {
+        return "!=".to_string();
+    }
     if LE.iter().any(|key| text.contains(key)) {
         return "<=".to_string();
     }
@@ -241,6 +255,7 @@ fn goal_op(text: &str, sensor: &str) -> String {
     }
     match sensor {
         "disk_free_mb" | "mem_avail_mb" => "<",
+        s if s.starts_with("svc:") || s.starts_with("http:") => "==",
         _ => ">",
     }
     .to_string()
@@ -383,6 +398,8 @@ fn goal_sensor_abbrev(sensor: &str) -> &'static str {
         "load1_c" => "load",
         "temp_c" => "temp",
         "procs" => "procs",
+        "svc:aos-inference" => "svc-infer",
+        "http:4096/global/health" => "infer-health",
         _ => "uptime",
     }
 }
@@ -1015,6 +1032,32 @@ mod tests {
                 assert_eq!(sensor, "uptime_s");
                 assert_eq!(op, ">");
                 assert_eq!(threshold, 3600);
+            }
+            other => panic!("应为 Add，实际 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn goal_service_and_http_sensors_parse() {
+        match goal_command("推理服务状态低于 1 时提醒我") {
+            GoalCommand::Add {
+                id, sensor, op, threshold, ..
+            } => {
+                assert_eq!(sensor, "svc:aos-inference");
+                assert_eq!(op, "<");
+                assert_eq!(threshold, 1);
+                assert_eq!(id, "goal-svc-infer-lt-1");
+            }
+            other => panic!("应为 Add，实际 {other:?}"),
+        }
+        match goal_command("推理健康状态不等于 200 时提醒我") {
+            GoalCommand::Add {
+                id, sensor, op, threshold, ..
+            } => {
+                assert_eq!(sensor, "http:4096/global/health");
+                assert_eq!(op, "!=");
+                assert_eq!(threshold, 200);
+                assert_eq!(id, "goal-infer-health-ne-200");
             }
             other => panic!("应为 Add，实际 {other:?}"),
         }

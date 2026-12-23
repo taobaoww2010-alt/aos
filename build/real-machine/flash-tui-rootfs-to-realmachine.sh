@@ -19,8 +19,8 @@ set -euo pipefail
 
 IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
 # 2026-12-23 slim 版（inject-tui-network.sh 已剔除 /usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a）：
-# 87,121,920 B（含 aos-goald 主动目标守护 + 自然语言→长期目标 agent-chat；旧版含构建残留 128,778,240 B）。
-TAR_SHA=9ad6c3174c55bed024e9a37f86368c2a6d413afc26761fd63ca1c2743a6fa051
+# 87,142,400 B（含包 A：aos-core goal.* 账本白名单 + goadd will 账本/新传感器 + TUI 通知展示 + agent-chat；旧版含构建残留 128,778,240 B）。
+TAR_SHA=c5be135b6d25bab276c0ccd0b8283d82d4e91ac2907cec2ff79b81fa158159b1
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new

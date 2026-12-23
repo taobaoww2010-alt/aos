@@ -37,6 +37,7 @@ STRICT_DIR="$SCRIPT_DIR/strict-inference"
 source "$STRICT_DIR/pins.env"
 STRICT_BIN=${STRICT_BIN:-/tmp/aos-strict-inference-out/aos-strict-inference}   # 严格链交叉编译单二进制
 GOALD_BIN=${GOALD_BIN:-/tmp/aos-goald-out/aos-goald}   # 主动目标守护（build/agent-core/build-goald.sh，严格链 GCC 15.2.0）
+CORE_BIN=${CORE_BIN:-/tmp/aos-core-out/aos-core}   # 可选：严格链 aos-core（build/agent-core/build.sh strict；含 goal.* 账本白名单）
 # root 密码设为 <见安全交接渠道>（与旧栈一致；sha512crypt 哈希，salt=REDACTED）
 AOS_ROOT_PWHASH=${AOS_ROOT_PWHASH:-'$6$REDACTED$REDACTED'}
 
@@ -141,6 +142,17 @@ done
 install -m 0755 "$GOALD_BIN" "$ROOTFS/usr/bin/aos-goald"
 GOALD_BIN_SHA=$(sha256sum "$GOALD_BIN" | awk '{print $1}')
 ok "aos-goald 已注入（sha256=${GOALD_BIN_SHA:0:16}…）"
+
+# 可选：严格链 aos-core（will 账本 goal.* 审计命名空间）。未设置 CORE_BIN 时保留 rootfs 内既有件。
+if [ -n "$CORE_BIN" ] && [ -x "$CORE_BIN" ]; then
+  file "$CORE_BIN" | grep -q 'ELF 64-bit' || die "aos-core 非 ELF64"
+  readelf -p .comment "$CORE_BIN" | grep -q "15.2.0" || die "aos-core 非 GCC 15.2.0 严格链产物"
+  install -m 0755 "$CORE_BIN" "$ROOTFS/usr/bin/aos-core"
+  CORE_BIN_SHA=$(sha256sum "$CORE_BIN" | awk '{print $1}')
+  ok "aos-core 已注入（sha256=${CORE_BIN_SHA:0:16}…）"
+elif [ -n "$CORE_BIN" ]; then
+  die "缺 aos-core ${CORE_BIN}（先跑 build/agent-core/build.sh strict）"
+fi
 
 echo "=== 2/4 注入 systemd unit ==="
 # 常驻 agent runtime：headless 网关 + chat（离线 mock 后端，知识/身份仍在）。

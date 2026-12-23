@@ -31,6 +31,10 @@
  *   temp_c        /sys/class/thermal/thermal_zoneN/temp 最大值 ℃
  *   procs         /proc 下数字目录数量
  *   uptime_s      /proc/uptime 秒
+ *   svc:<unit>    systemd 服务是否在跑（1=active 进程存在，0=未运行/失败）
+ *                 例：svc:aos-inference（缺 .service 后缀自动补）
+ *   http:<port><path>  回环 HTTP 探针，返回状态码（200 等）；连不上/超时=0
+ *                 例：http:4096/global/health（仅 127.0.0.1，不发外网请求）
  *
  * 动作：log（只记账）、notify（写 notify.jsonl + 记账）、exec（/bin/sh -c CMD，
  * 退出码入事件；单次超时 10s）。规则文件由 root 持有，exec 属于等价 root 授权。
@@ -48,23 +52,35 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/time.h>
 #include <sys/types.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
 #define GOAL_MAX_RULES   64
 #define GOAL_ID_LEN      48
-#define GOAL_SENSOR_LEN  32
+#define GOAL_SENSOR_LEN  48
 #define GOAL_OP_LEN      4
 #define GOAL_ACTION_LEN  12
 #define GOAL_ARG_LEN     256
 #define GOAL_MSG_LEN     200
 #define GOAL_LINE_LEN    1024
 #define GOAL_DEFAULT_DIR "/var/lib/aos/goal"
+#define GOAL_DEFAULT_CORE_SOCKET "/run/aos/aos-core.sock"
+#define GOAL_WILL_VALUE_MAX 255
+#define GOAL_WILL_REASON_MAX 255
 #define GOAL_EXEC_TIMEOUT_MS 10000
+
+/* aos-core will 账本（generation 审计）连接点；空串 = 关闭账本写入（测试/离线） */
+static char g_core_socket[256] = GOAL_DEFAULT_CORE_SOCKET;
+static long long g_will_generation = 0;
 
 struct rule {
     char id[GOAL_ID_LEN];
@@ -214,10 +230,62 @@ static const char *known_sensors[] = {
     "temp_c", "procs", "uptime_s", NULL
 };
 
+/* svc:<unit>：unit 仅允许 [A-Za-z0-9@._-]，1..40 字符 */
+static int svc_name_ok(const char *unit)
+{
+    size_t n = 0;
+    if (unit[0] == '\0') return 0;
+    for (const char *p = unit; *p; p++, n++) {
+        char c = *p;
+        int ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                 (c >= '0' && c <= '9') || c == '@' || c == '.' || c == '_' || c == '-';
+        if (!ok || n >= 40u) return 0;
+    }
+    return 1;
+}
+
+/* http:<port><path>：port 1..65535；path 仅 [A-Za-z0-9/._-]，缺省 "/"，<= 30 字符 */
+static int http_spec_ok(const char *spec, int *port_out, char *path_out, size_t path_cap)
+{
+    long port = 0;
+    size_t n = 0;
+    const char *p = spec;
+    if (!(*p >= '0' && *p <= '9')) return 0;
+    while (*p >= '0' && *p <= '9' && n < 5u) {
+        port = port * 10 + (*p - '0');
+        p++;
+        n++;
+    }
+    if (n == 0u || port < 1 || port > 65535) return 0;
+    if (*p == '\0') {
+        snprintf(path_out, path_cap, "/");
+    } else if (*p == '/') {
+        size_t plen = strlen(p);
+        if (plen >= path_cap || plen > 40u) return 0;
+        for (const char *q = p; *q; q++) {
+            char c = *q;
+            int ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                     (c >= '0' && c <= '9') || c == '/' || c == '.' || c == '_' || c == '-';
+            if (!ok) return 0;
+        }
+        snprintf(path_out, path_cap, "%s", p);
+    } else {
+        return 0;
+    }
+    *port_out = (int)port;
+    return 1;
+}
+
 static int sensor_known(const char *name)
 {
     for (int i = 0; known_sensors[i] != NULL; i++) {
         if (strcmp(known_sensors[i], name) == 0) return 1;
+    }
+    if (strncmp(name, "svc:", 4) == 0 && svc_name_ok(name + 4)) return 1;
+    if (strncmp(name, "http:", 5) == 0) {
+        int port = 0;
+        char path[64];
+        if (http_spec_ok(name + 5, &port, path, sizeof(path))) return 1;
     }
     return 0;
 }
@@ -342,6 +410,78 @@ static int sensor_read(const char *name, long long *out)
         up = strtod(buf, &end);
         if (end == buf) return -1;
         *out = (long long)up;
+        return 0;
+    }
+    if (strncmp(name, "svc:", 4) == 0) {
+        /* 以 cgroup v2 的 system.slice/<unit>/cgroup.procs 是否有进程作为 active 判据：
+         * 不 fork systemctl，纯只读文件探测；QEMU 与真机同一路径。 */
+        char unit[96], path[256], buf[64];
+        const char *u = name + 4;
+        FILE *f;
+        if (strchr(u, '.') == NULL) {
+            snprintf(unit, sizeof(unit), "%s.service", u);
+        } else {
+            snprintf(unit, sizeof(unit), "%s", u);
+        }
+        snprintf(path, sizeof(path), "/sys/fs/cgroup/system.slice/%s/cgroup.procs", unit);
+        f = fopen(path, "r");
+        if (f == NULL) {
+            *out = 0; /* 单元不存在或未运行 */
+            return 0;
+        }
+        if (fgets(buf, sizeof(buf), f) == NULL || buf[0] == '\n') {
+            fclose(f);
+            *out = 0;
+            return 0;
+        }
+        fclose(f);
+        *out = 1;
+        return 0;
+    }
+    if (strncmp(name, "http:", 5) == 0) {
+        /* 回环 HTTP 探针：GET <path> HTTP/1.0，读回第一行状态码；失败=0 */
+        int port = 0;
+        char path[64];
+        int fd;
+        struct sockaddr_in addr;
+        struct timeval tv;
+        char req[256], resp[256];
+        ssize_t n;
+        long code = 0;
+        if (!http_spec_ok(name + 5, &port, path, sizeof(path))) return -1;
+        fd = socket(AF_INET, SOCK_STREAM, 0);
+        if (fd < 0) { *out = 0; return 0; }
+        tv.tv_sec = 1;
+        tv.tv_usec = 0;
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+        memset(&addr, 0, sizeof(addr));
+        addr.sin_family = AF_INET;
+        addr.sin_port = htons((uint16_t)port);
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        if (connect(fd, (struct sockaddr *)&addr, (socklen_t)sizeof(addr)) != 0) {
+            close(fd);
+            *out = 0;
+            return 0;
+        }
+        snprintf(req, sizeof(req),
+                 "GET %s HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n", path);
+        if (send(fd, req, strlen(req), 0) < 0) {
+            close(fd);
+            *out = 0;
+            return 0;
+        }
+        n = recv(fd, resp, sizeof(resp) - 1u, 0);
+        close(fd);
+        if (n > 0) {
+            resp[n] = '\0';
+            /* 期望 "HTTP/1.x NNN ..." */
+            if (strncmp(resp, "HTTP/", 5) == 0) {
+                char *sp = strchr(resp, ' ');
+                if (sp != NULL) code = atol(sp + 1);
+            }
+        }
+        *out = code;
         return 0;
     }
     return -1;
@@ -516,6 +656,137 @@ static int append_line(const char *path, const char *line)
     return 0;
 }
 
+/* ---------- will 账本（aos-core generation 审计，best-effort） ---------- */
+
+/* 把账本字段压成单行：制表符/换行/控制字符换空格，并按 UTF-8 字符边界截断 */
+static void will_sanitize(const char *in, char *out, size_t cap, size_t max_bytes)
+{
+    size_t o = 0;
+    const unsigned char *p = (const unsigned char *)in;
+    if (cap == 0) return;
+    while (*p != '\0' && o + 1 < cap && o < max_bytes) {
+        unsigned char c = *p;
+        out[o++] = (c == '\t' || c == '\n' || c == '\r' || c < 0x20) ? ' ' : (char)c;
+        p++;
+    }
+    /* 截断落在多字节字符中间时退到字符边界，避免账本出现非法 UTF-8 */
+    if (*p != '\0') {
+        while (o > 0 && (((unsigned char)out[o - 1] & 0xC0u) == 0x80u)) o--;
+        if (o > 0 && ((unsigned char)out[o - 1] & 0xC0u) == 0xC0u) o--;
+    }
+    out[o] = '\0';
+}
+
+/* 规则 id → 账本路径后缀（只保留 [A-Za-z0-9._-]，<=48） */
+static void will_id_sanitize(const char *id, char *out, size_t cap)
+{
+    size_t o = 0;
+    if (cap == 0) return;
+    for (const unsigned char *p = (const unsigned char *)id; *p && o + 1 < cap && o < 48u; p++) {
+        unsigned char c = *p;
+        int ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                 (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.';
+        out[o++] = ok ? (char)c : '_';
+    }
+    out[o] = '\0';
+    if (o == 0) snprintf(out, cap, "unnamed");
+}
+
+/* 向 aos-core 发一条 WillPatch（goal.rule.<id> / goal.event.<id>）；成功返回 0 并
+ * 把回执里的 generation 写入 g_will_generation。失败不阻塞规则执行（返回 -1）。 */
+static int will_note(const char *actor, const char *path, const char *new_value, const char *reason)
+{
+    int fd;
+    struct sockaddr_un addr;
+    struct timeval tv;
+    char line[1024];
+    char val[GOAL_WILL_VALUE_MAX + 1];
+    char rsn[GOAL_WILL_REASON_MAX + 1];
+    char act[64];
+    char reqid[64];
+    char resp[512];
+    ssize_t got = 0;
+    static unsigned long seq = 0;
+    const char *p;
+    char *bar;
+
+    if (g_core_socket[0] == '\0') return 0; /* 账本显式关闭 */
+    if (strlen(g_core_socket) >= sizeof(addr.sun_path)) return -1;
+    will_sanitize(new_value, val, sizeof(val), GOAL_WILL_VALUE_MAX);
+    will_sanitize(reason, rsn, sizeof(rsn), GOAL_WILL_REASON_MAX);
+    will_sanitize(actor, act, sizeof(act), 40u);
+    if (val[0] == '\0') snprintf(val, sizeof(val), "-");
+    if (rsn[0] == '\0') snprintf(rsn, sizeof(rsn), "goald");
+    if (act[0] == '\0') snprintf(act, sizeof(act), "system");
+    seq++;
+    snprintf(reqid, sizeof(reqid), "goal-%ld-%lu", (long)getpid(), seq);
+
+    fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    tv.tv_sec = 2;
+    tv.tv_usec = 0;
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    memcpy(addr.sun_path, g_core_socket, strlen(g_core_socket) + 1u);
+    if (connect(fd, (struct sockaddr *)&addr, (socklen_t)sizeof(addr)) != 0) {
+        close(fd);
+        return -1;
+    }
+    snprintf(line, sizeof(line), "WillPatch\t%s\t%s\t%s\t%s\t%s\n",
+             reqid, act, path, val, rsn);
+    if (send(fd, line, strlen(line), 0) != (ssize_t)strlen(line)) {
+        close(fd);
+        return -1;
+    }
+    while (got + 1 < (ssize_t)sizeof(resp)) {
+        ssize_t n = recv(fd, resp + got, sizeof(resp) - 1u - (size_t)got, 0);
+        if (n <= 0) break;
+        got += n;
+        resp[got] = '\0';
+        if (strchr(resp, '\n') != NULL) break;
+    }
+    close(fd);
+    resp[got] = '\0';
+    if (strncmp(resp, "Event|WillApplied|", 18u) != 0) return -1;
+    p = resp + 18u; /* reqid|ok|generation|err */
+    bar = strchr(p, '|');
+    if (bar == NULL) return -1;
+    p = bar + 1;
+    if (p[0] != '1' || p[1] != '|') return -1;
+    p += 2;
+    g_will_generation = atoll(p);
+    return 0;
+}
+
+/* 规则摘要（<=255 B，账本 new 字段检索友好）：sensor/op/threshold/for/cooldown/action[/arg] */
+static void rule_summary(const struct rule *r, char *out, size_t cap)
+{
+    int n = snprintf(out, cap,
+                     "sensor=%s op=%s threshold=%lld for_s=%lld cooldown_s=%lld action=%s",
+                     r->sensor, r->op, r->threshold, r->for_s, r->cooldown_s, r->action);
+    if (strcmp(r->action, "exec") == 0 && r->arg[0] != '\0' && n > 0 && (size_t)n + 8 < cap) {
+        char earg[160];
+        will_sanitize(r->arg, earg, sizeof(earg), 128u);
+        snprintf(out + n, cap - (size_t)n, " arg=%s", earg);
+    }
+}
+
+/* 记一条规则变更到 will 账本；成功时 verbose 打印 GOAL_WILL，失败打印 GOAL_WILL_WARN */
+static void will_note_rule(const char *actor, const char *path, const char *new_value,
+                           const char *reason, int verbose)
+{
+    if (will_note(actor, path, new_value, reason) == 0) {
+        if (verbose && g_core_socket[0] != '\0') {
+            printf("GOAL_WILL path=%s gen=%lld\n", path, g_will_generation);
+            fflush(stdout);
+        }
+    } else if (g_core_socket[0] != '\0') {
+        fprintf(stderr, "GOAL_WILL_WARN path=%s core=%s unavailable\n", path, g_core_socket);
+    }
+}
+
 /* 评估一条规则：返回 1 表示触发一次。 */
 static int rule_eval(const struct rule *r, const char *state_dir,
                      const char *events_path, const char *notify_path,
@@ -539,8 +810,9 @@ static int rule_eval(const struct rule *r, const char *state_dir,
         char nline[GOAL_MSG_LEN * 2 + 256];
         json_escape(r->message, emsg, sizeof(emsg));
         snprintf(nline, sizeof(nline),
-                 "{\"ts\":%lld,\"id\":\"%s\",\"message\":\"%s\",\"sensor\":\"%s\",\"value\":%lld}",
-                 now, r->id, emsg, r->sensor, value);
+                 "{\"ts\":%lld,\"id\":\"%s\",\"message\":\"%s\",\"sensor\":\"%s\","
+                 "\"op\":\"%s\",\"threshold\":%lld,\"action\":\"%s\",\"value\":%lld}",
+                 now, r->id, emsg, r->sensor, r->op, r->threshold, r->action, value);
         append_line(notify_path, nline);
         exit_code = 0;
     } else {
@@ -564,6 +836,17 @@ static int rule_eval(const struct rule *r, const char *state_dir,
              now, eid, r->sensor, value, r->op, r->threshold, r->action, earg,
              exit_code, (exit_code == 0) ? "true" : "false", st.fired, emsg);
     append_line(events_path, ev);
+    {
+        char idpart[64], wpath[96], wnew[GOAL_WILL_VALUE_MAX + 1], wrsn[GOAL_WILL_REASON_MAX + 1];
+        will_id_sanitize(r->id, idpart, sizeof(idpart));
+        snprintf(wpath, sizeof(wpath), "goal.event.%s", idpart);
+        snprintf(wnew, sizeof(wnew),
+                 "fired sensor=%s value=%lld op=%s threshold=%lld action=%s exit=%d ok=%d fired=%lld",
+                 r->sensor, value, r->op, r->threshold, r->action, exit_code,
+                 (exit_code == 0) ? 1 : 0, st.fired);
+        snprintf(wrsn, sizeof(wrsn), "rule %s fired (value=%lld)", r->id, value);
+        will_note_rule("system", wpath, wnew, wrsn, 1);
+    }
     *exit_out = exit_code;
     return 1;
 }
@@ -669,7 +952,7 @@ static int cmd_add(int argc, char **argv, const char *dir)
     char auto_id[GOAL_ID_LEN];
 
     if (sensor == NULL || !sensor_known(sensor)) {
-        fprintf(stderr, "GOALD_FAIL: unknown or missing --sensor (known: disk_free_mb disk_used_pct mem_avail_mb load1_c temp_c procs uptime_s)\n");
+        fprintf(stderr, "GOALD_FAIL: unknown or missing --sensor (known: disk_free_mb disk_used_pct mem_avail_mb load1_c temp_c procs uptime_s svc:<unit> http:<port><path>)\n");
         return 2;
     }
     if (op == NULL || !op_valid(op)) die("invalid or missing --op (< <= > >= == !=)");
@@ -704,6 +987,15 @@ static int cmd_add(int argc, char **argv, const char *dir)
     if (r.cooldown_s < 0) r.cooldown_s = 0;
     rule_format(&r, line, sizeof(line));
     if (append_line(rules_path, line) != 0) die("cannot write %s", rules_path);
+    {
+        const char *actor = opt_val(argc, argv, "--actor", "root");
+        const char *reason = opt_val(argc, argv, "--reason", "goald:rule-add");
+        char idpart[64], wpath[96], summary[GOAL_WILL_VALUE_MAX + 1];
+        will_id_sanitize(r.id, idpart, sizeof(idpart));
+        snprintf(wpath, sizeof(wpath), "goal.rule.%s", idpart);
+        rule_summary(&r, summary, sizeof(summary));
+        will_note_rule(actor, wpath, summary, reason, 1);
+    }
     printf("GOAL_ADDED id=%s sensor=%s op=%s threshold=%lld for_s=%lld cooldown_s=%lld action=%s\n",
            r.id, r.sensor, r.op, r.threshold, r.for_s, r.cooldown_s, r.action);
     return 0;
@@ -715,6 +1007,7 @@ static int cmd_remove(int argc, char **argv, const char *dir)
     char tmp_path[560], line[GOAL_LINE_LEN], spath[600];
     const char *id = NULL;
     FILE *in, *out;
+    struct rule removed_rule;
     int removed = 0, i, ri = -1;
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "remove") == 0) { ri = i; break; }
@@ -734,6 +1027,7 @@ static int cmd_remove(int argc, char **argv, const char *dir)
         if (l == 0) continue;
         if (rule_parse(line, &r) == 0 && strcmp(r.id, id) == 0) {
             removed = 1;
+            removed_rule = r;
             continue;
         }
         fprintf(out, "%s\n", line);
@@ -744,6 +1038,16 @@ static int cmd_remove(int argc, char **argv, const char *dir)
     if (!removed) die("rule not found: %s", id);
     rstate_path(spath, sizeof(spath), statedir, id);
     unlink(spath);
+    {
+        const char *actor = opt_val(argc, argv, "--actor", "root");
+        const char *reason = opt_val(argc, argv, "--reason", "goald:rule-remove");
+        char idpart[64], wpath[96], summary[GOAL_WILL_VALUE_MAX + 1];
+        will_id_sanitize(id, idpart, sizeof(idpart));
+        snprintf(wpath, sizeof(wpath), "goal.rule.%s", idpart);
+        rule_summary(&removed_rule, summary, sizeof(summary));
+        will_note_rule(actor, wpath, "removed", reason, 1);
+        (void)summary;
+    }
     printf("GOAL_REMOVED id=%s\n", id);
     return 0;
 }
@@ -797,9 +1101,10 @@ static int cmd_status(int argc, char **argv, const char *dir)
         if (fscanf(f, "%lld", &pid) != 1) pid = 0;
         fclose(f);
     }
-    printf("GOALD_STATUS dir=%s rules=%d events=%d notify=%d daemon_pid=%lld daemon_alive=%s\n",
+    printf("GOALD_STATUS dir=%s rules=%d events=%d notify=%d daemon_pid=%lld daemon_alive=%s will_socket=%s\n",
            dir, n, count_lines(events_path), count_lines(notify_path), pid,
-           (pid > 0 && kill((pid_t)pid, 0) == 0) ? "yes" : "no");
+           (pid > 0 && kill((pid_t)pid, 0) == 0) ? "yes" : "no",
+           g_core_socket[0] != '\0' ? g_core_socket : "off");
     return 0;
 }
 
@@ -851,7 +1156,10 @@ static void usage(void)
             "  aos-goald [--state-dir DIR] remove <id>\n"
             "  aos-goald [--state-dir DIR] status\n"
             "  aos-goald [--state-dir DIR] run-once [--interval S]\n"
-            "  aos-goald [--state-dir DIR] daemon [--interval S]\n");
+            "  aos-goald [--state-dir DIR] daemon [--interval S]\n"
+            "  global: --core-socket PATH (default " GOAL_DEFAULT_CORE_SOCKET "; env AOS_GOALD_CORE_SOCKET;\n"
+            "          AOS_GOALD_LEDGER=0 disables will-ledger rows)\n"
+            "  add/remove: --actor WHO --reason WHY (audited in the will ledger)\n");
 }
 
 int main(int argc, char **argv)
@@ -860,7 +1168,16 @@ int main(int argc, char **argv)
     const char *cmd = NULL;
     int cmd_idx = -1;
     const char *sd = opt_val(argc, argv, "--state-dir", GOAL_DEFAULT_DIR);
+    const char *cs = opt_val(argc, argv, "--core-socket", NULL);
+    const char *cse = getenv("AOS_GOALD_CORE_SOCKET");
+    const char *ledger_off = getenv("AOS_GOALD_LEDGER");
     snprintf(dir, sizeof(dir), "%s", sd);
+    if (cs != NULL) {
+        snprintf(g_core_socket, sizeof(g_core_socket), "%s", cs);
+    } else if (cse != NULL) {
+        snprintf(g_core_socket, sizeof(g_core_socket), "%s", cse);
+    }
+    if (ledger_off != NULL && strcmp(ledger_off, "0") == 0) g_core_socket[0] = '\0';
     for (int i = 1; i < argc; i++) {
         if (argv[i][0] == '-') {
             if (strcmp(argv[i], "--state-dir") == 0 || strcmp(argv[i], "--sensor") == 0 ||
@@ -868,7 +1185,8 @@ int main(int argc, char **argv)
                 strcmp(argv[i], "--for") == 0 || strcmp(argv[i], "--cooldown") == 0 ||
                 strcmp(argv[i], "--action") == 0 || strcmp(argv[i], "--arg") == 0 ||
                 strcmp(argv[i], "--message") == 0 || strcmp(argv[i], "--id") == 0 ||
-                strcmp(argv[i], "--interval") == 0) {
+                strcmp(argv[i], "--interval") == 0 || strcmp(argv[i], "--actor") == 0 ||
+                strcmp(argv[i], "--reason") == 0 || strcmp(argv[i], "--core-socket") == 0) {
                 i++; /* 跳过选项值 */
                 continue;
             }

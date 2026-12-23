@@ -63,10 +63,18 @@ TUI 直接说人话就能设立/更新/查询/取消长期目标，不经过 LLM
   - 证据：`build/real-machine/evidence/2026-12-23/proactive-goal/natural-language-goal.txt`。
 - QEMU 7.2 TCG 门禁：`verify-strict-inference-qemu.sh` 增 `QEMU_NL_GOAL_REPLY=goal-mem-avail-lt-100` / `QEMU_NL_GOAL_LIST=1` 断言；含新版 agent-chat 的 rootfs（tar sha256 `9ad6c317…`，87,121,920 B）冷启 `STRICT_INF_QEMU_RESULT: OK`。`flash-tui-rootfs-to-realmachine.sh` `TAR_SHA` 已同步。
 
+## 4.6 包 A：will 账本审计 + TUI 通知 + svc/http 传感器（2026-12-23 晚续 2，已真机实证）
+
+- **will 账本**：`aos-core` 白名单增 `goal.rule.<id>` / `goal.event.<id>`（审计专用，不写 `state.toml`）；`aos-goald` 直连 `/run/aos/aos-core.sock` 写规则变更（actor/reason 记录；NL 为 `agent/nl-goal`）与触发事件（`system`）。真机终态 `LEDGER_VERIFY_PASS entries=13`；`goal.rule.*` 8 行、`goal.event.*` 3 行。
+- **TUI 通知**：`aos-tui` 启动/每轮提示符前显示 `notify.jsonl` 未读行（游标 `.tui-notify-seen`），`:notify` 可手动查；输出 `[NOTIFY] id=… sensor=…=value op threshold … action=… t=… msg=…`。
+- **新传感器**：`svc:<unit>`（cgroup v2 active 探测）、`http:<port><path>`（127.0.0.1 回环 GET 状态码，失败=0）；自然语言支持「推理服务状态」「推理健康/健康检查」「不等于/不是/不为」。真机保留两条真实长期目标：`goal-svc-infer-lt-1`（推理服务进程消失告警）与 `goal-infer-health-ne-200`（推理健康端点异常告警）。
+- **门禁**：`test-aos-goald.sh` 11 项 PASS、`cargo test -p aos-agent-chat` 52 passed、QEMU 7.2 门禁增 8 项断言 `STRICT_INF_QEMU_RESULT: OK`（tar `c5be135b…` 87,142,400 B）。
+- **证据**：`build/real-machine/evidence/2026-12-23/proactive-goal/packageA-will-ledger-tui-notify.txt`、`qemu-pkgA-RESULTS.txt`、`qemu-pkgA-serial-excerpt.txt`。
+
 ## 5. 诚实边界（不得写成 PASS）
 
 - 规则仍由 root 写（CLI 或 TUI 自然语言解析后调 CLI）；自然语言解析是**确定性规则解析**（关键词+数字+单位），复杂/歧义表达会回退 LLM 或不被识别；
-- 自然语言目标的增删改尚未写入 `aos-core` will 账本（无 generation 审计）；
+- `goal.*` 账本为追加审计（不回滚规则文件）；通知仅 TUI 文本展示（无桌面弹窗/声音/手机推送）；`svc:` 以 cgroup 进程存在为判据；`http:` 仅回环地址；
 - `notify.jsonl` 尚未在 TUI/桌面 UI 中展示，也尚未写入 `aos-core` will 账本；
 - 感知只有上述 7 个本地传感器；无 ESP32/温度传感器真机、无手机通知通道（VISION §9 终局场景未闭环）；
 - 动作仅 `log/notify/exec`，没有能力发现/安装、无权限分级提示；

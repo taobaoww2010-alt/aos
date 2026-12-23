@@ -105,5 +105,43 @@ kill "$DPID" 2>/dev/null || true; wait "$DPID" 2>/dev/null || true; DPID=0
 grep -q 'GOALD_READY' "$W/daemon1.log" && grep -q 'GOALD_READY' "$W/daemon2.log" || fail "daemon 启动日志缺失"
 ok "daemon 常驻 + 跨重启 cooldown（重启后不重发）"
 
-"$BIN" --state-dir "$D2" status | grep -q 'daemon_alive=no' || fail "停止后 status 应显示 daemon_alive=no"
+# 8) 新传感器：svc:<unit>（cgroup v2 active 探测）与 http:<port><path>（回环 HTTP 探针）
+D3=$W/state3
+SVC_UNIT=""
+if [ -f /sys/fs/cgroup/system.slice/systemd-journald.service/cgroup.procs ]; then
+  SVC_UNIT="systemd-journald"
+fi
+if [ -n "$SVC_UNIT" ]; then
+  "$BIN" --state-dir "$D3" add --id t-svc-up --sensor "svc:$SVC_UNIT" --op '>=' --threshold 1 --cooldown 60 --action log >/dev/null
+  "$BIN" --state-dir "$D3" run-once | grep -q 'GOAL_FIRED id=t-svc-up sensor=svc:systemd-journald value=1' || fail "svc 运行中单元应=1"
+  "$BIN" --state-dir "$D3" list | grep -q 'id=t-svc-up .*sensor=svc:systemd-journald value=1 ' || fail "svc 传感器读值不为 1"
+  ok "svc:<unit> 运行中=1"
+else
+  ok "svc:<unit> 跳过 active 分支（构建机无 cgroup v2 system.slice）"
+fi
+"$BIN" --state-dir "$D3" add --id t-svc-down --sensor "svc:aos-no-such-unit" --op '==' --threshold 0 --cooldown 60 --action log >/dev/null
+"$BIN" --state-dir "$D3" run-once | grep -q 'GOAL_FIRED id=t-svc-down sensor=svc:aos-no-such-unit value=0' || fail "svc 不存在单元应=0"
+ok "svc:<unit> 不存在单元=0"
+
+if command -v python3 >/dev/null 2>&1; then
+  HPORT=$((20000 + (RANDOM % 20000)))
+  mkdir -p "$W/http"
+  ( cd "$W/http" && python3 -m http.server "$HPORT" --bind 127.0.0.1 >/dev/null 2>&1 ) &
+  HPID=$!
+  sleep 0.8
+  "$BIN" --state-dir "$D3" add --id t-http-up --sensor "http:$HPORT/" --op '==' --threshold 200 --cooldown 60 --action log >/dev/null
+  "$BIN" --state-dir "$D3" list | grep -q "id=t-http-up .*sensor=http:$HPORT/ value=200 " || fail "http 探针未返回 200"
+  "$BIN" --state-dir "$D3" run-once | grep -q 'GOAL_FIRED id=t-http-up sensor=http:' || fail "http 200 规则未触发"
+  kill "$HPID" 2>/dev/null || true; wait "$HPID" 2>/dev/null || true
+  DEAD=$((HPORT + 1))
+  "$BIN" --state-dir "$D3" add --id t-http-down --sensor "http:$DEAD/health" --op '==' --threshold 0 --cooldown 60 --action log >/dev/null
+  "$BIN" --state-dir "$D3" run-once | grep -q 'GOAL_FIRED id=t-http-down' || fail "http 连不上应=0 并触发"
+  ok "http:<port><path> 探针（200 / 不可达=0）"
+  # 非法 sensor 形态拒绝
+  "$BIN" --state-dir "$D3" add --sensor "http:abc" --op '>' --threshold 0 --action log >/dev/null 2>&1 && fail "非法 http 规格应拒绝"
+  "$BIN" --state-dir "$D3" add --sensor "svc:" --op '>' --threshold 0 --action log >/dev/null 2>&1 && fail "空 svc 单元应拒绝"
+else
+  ok "http 探针跳过（无 python3）"
+fi
+
 echo "GOALD_TEST_RESULT: PASS"

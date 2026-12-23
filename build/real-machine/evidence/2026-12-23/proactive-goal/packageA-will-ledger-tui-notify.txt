@@ -1,0 +1,81 @@
+# 2026-12-23 包 A 真机实证：目标/触发入 will 账本 + TUI 通知展示 + 新传感器（严格链 192.0.2.102）
+
+## 0) 版本与清单
+aos-core=ced92de940873eb4d43b3f23038ceb151e29af421ce7c51347f5d5bde9540b92
+aos-goald=f87f5275b1663109920c3c660ef94b4bb555ebb1403869ee779731f73c734648
+aos-tui=4d0bd470be47848990bc8ef9f64bfb4433b9770038181d67c2a56be7b9fc9a2a
+aos-agent-chat=45420dbd7a7ceffb994f5f945fd40209dcb537a1b7c863ce397f1b70073475aa
+tui_manifest_ok=28/28
+strict_manifest_ok=5/5
+aos-core=active
+aos-goald=active
+aos-inference=active
+aos-agent-runtime=active
+aos-tui@tty1=active
+dropbear=active
+wpa_supplicant@wlp0s20f3=active
+ledger_before=LEDGER_VERIFY_PASS entries=6
+
+## 1) TUI 自然语言：推理健康探针规则（http:4096/global/health != 200）
+$ aos-tui <<< 推理健康不等于 200 时提醒我
+aos> .goal-infer-health-ne-200.http:4096/global/health != 200. 0s . 600s. notify.aos-goald .
+aos> 
+$ echo 查看提醒列表 | aos-tui
+GOALS count=3 dir=/var/lib/aos/goal
+GOAL id=disk-low enabled=1 sensor=disk_free_mb value=322 op=< threshold=200 for_s=0 cooldown_s=3600 action=notify fired=0 last_fired=0 arg= message=disk free below 200MB - clean up
+GOAL id=goal-svc-infer-lt-1 enabled=1 sensor=svc:aos-inference value=1 op=< threshold=1 for_s=0 cooldown_s=600 action=notify fired=0 last_fired=0 arg= message=. 1 .
+GOAL id=goal-infer-health-ne-200 enabled=1 sensor=http:4096/global/health value=200 op=!= threshold=200 for_s=0 cooldown_s=600 action=notify fired=0 last_fired=0 arg= message=. 200 .
+$ tail -1 will.jsonl
+{"schema_version":2,"generation":7,"ts":1798015518255,"ts_kind":"abs","body_id":"3563383038633132366438373630306331306438326231386332613962343133","actor":"agent","path":"goal.rule.goal-infer-health-ne-200","old":"","new":"sensor=http:4096/global/health op=!= threshold=200 for_s=0 cooldown_s=600 action=notify","reason":"nl-goal","prev_hash":"b23a1eb376bacdf0","hash":"d7858cb61d890f02"}
+
+## 2) TUI 自然语言：可立即触发的目标 → 自动触发 + will 账本 + 通知
+$ aos-tui <<< 运行时间超过 0 秒时通知我
+aos> .goal-uptime-gt-0.uptime_s > 0. 0s . 600s. notify.aos-goald .
+aos> 
+$ tail -2 will.jsonl
+{"schema_version":2,"generation":8,"ts":1798015520275,"ts_kind":"abs","body_id":"3563383038633132366438373630306331306438326231386332613962343133","actor":"agent","path":"goal.rule.goal-uptime-gt-0","old":"","new":"sensor=uptime_s op=> threshold=0 for_s=0 cooldown_s=600 action=notify","reason":"nl-goal","prev_hash":"d7858cb61d890f02","hash":"02f731aabbc4c18a"}
+{"schema_version":2,"generation":9,"ts":1798015524090,"ts_kind":"abs","body_id":"3563383038633132366438373630306331306438326231386332613962343133","actor":"system","path":"goal.event.goal-uptime-gt-0","old":"","new":"fired sensor=uptime_s value=28182 op=> threshold=0 action=notify exit=0 ok=1 fired=1","reason":"rule goal-uptime-gt-0 fired (value=28182)","prev_hash":"02f731aabbc4c18a","hash":"228587fc8e98981d"}
+$ tail -1 events.jsonl / notify.jsonl
+{"ts":1798015524,"id":"goal-uptime-gt-0","sensor":"uptime_s","value":28182,"op":">","threshold":0,"action":"notify","arg":"","exit":0,"ok":true,"fired":1,"message":"运行时间超过 0 秒时通知我"}
+{"ts":1798015524,"id":"goal-uptime-gt-0","message":"运行时间超过 0 秒时通知我","sensor":"uptime_s","op":">","threshold":0,"action":"notify","value":28182}
+
+## 3) TUI 通知展示（无 LLM / 无桌面，纯文本前端读 notify.jsonl 未读游标）
+$ echo :notify | aos-tui
+[NOTIFY] id=goal-uptime-gt-0 uptime_s=28182>0 action=notify t=1798015524 msg=. 0 .
+aos> No new notifications.
+aos> 
+
+## 4) TUI 取消测试目标（账本记 removed 行）
+$ aos-tui <<< 取消提醒 goal-uptime-gt-0
+aos> .goal-uptime-gt-0 (aos-goald .
+aos> 
+{"schema_version":2,"generation":10,"ts":1798015531408,"ts_kind":"abs","body_id":"3563383038633132366438373630306331306438326231386332613962343133","actor":"agent","path":"goal.rule.goal-uptime-gt-0","old":"","new":"removed","reason":"nl-goal-remove","prev_hash":"228587fc8e98981d","hash":"13cfc8b0b73949c5"}
+
+## 5) CLI 验证 http 探针不可达=0（http:1/ == 0 触发并记账）
+GOAL_WILL path=goal.rule.t-http-dead gen=11
+GOAL_ADDED id=t-http-dead sensor=http:1/ op=== threshold=0 for_s=0 cooldown_s=600 action=log
+{"schema_version":2,"generation":12,"ts":1798015534079,"ts_kind":"abs","body_id":"3563383038633132366438373630306331306438326231386332613962343133","actor":"system","path":"goal.event.t-http-dead","old":"","new":"fired sensor=http:1/ value=0 op=== threshold=0 action=log exit=0 ok=1 fired=1","reason":"rule t-http-dead fired (value=0)","prev_hash":"2bc72a8838f8628a","hash":"4f980f1bd8aa1076"}
+GOAL_WILL path=goal.rule.t-http-dead gen=13
+GOAL_REMOVED id=t-http-dead
+
+## 6) 最终账本校验 / 状态文档 / 目标清单 / 服务
+LEDGER_VERIFY_PASS entries=13
+will_rows=13
+--- state.toml（goal.* 行不改单一意图文档）
+# AOS portable core state (intent document)
+theme.package = "Nord"
+--- goal.rule / goal.event 行数
+rule_rows=8 event_rows=3
+--- 仍保留的长期目标
+GOALS count=3 dir=/var/lib/aos/goal
+GOAL id=disk-low enabled=1 sensor=disk_free_mb value=322 op=< threshold=200 for_s=0 cooldown_s=3600 action=notify fired=0 last_fired=0 arg= message=磁盘剩余低于 200MB，请清理
+GOAL id=goal-svc-infer-lt-1 enabled=1 sensor=svc:aos-inference value=1 op=< threshold=1 for_s=0 cooldown_s=600 action=notify fired=0 last_fired=0 arg= message=推理服务状态低于 1 时提醒我
+GOAL id=goal-infer-health-ne-200 enabled=1 sensor=http:4096/global/health value=200 op=!= threshold=200 for_s=0 cooldown_s=600 action=notify fired=0 last_fired=0 arg= message=推理健康不等于 200 时提醒我
+--- 服务
+aos-core=active
+aos-goald=active
+aos-inference=active
+aos-agent-runtime=active
+aos-tui@tty1=active
+dropbear=active
+wpa_supplicant@wlp0s20f3=active
