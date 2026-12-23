@@ -1,0 +1,18 @@
+# T04 QEMU 门禁结果 2026-12-23T07:24:03Z
+rootfs=/tmp/aos-realmachine-l3-rootfs-infer
+model=SmolLM2-360M-Instruct-Q3_K_M.gguf sha256=39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63
+serial=/tmp/aos-strict-inference-qemu-slim/serial.log
+## 关键串口行
+aos> QEMU_INF_STATE=active
+QEMU_LISTEN_COUNT=1
+QEMU_LISTEN_WILDCARD=0
+MODEL_SHA_OK 39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63
+BINARY_SHA_OK 996f81241fddad7e29e027c883bb7e71880fdc76a872ac0bbb2ebbc107b3b346
+MODEL_SHA_OK
+MODEL=aos-strict/SmolLM2-360M-Instruct-Q3_K_M
+LLAMA_COMMIT=b580dc116e822c85138c7dfcfc396ec60645cb23
+READY=1
+LISTEN=127.0.0.1:4096
+QEMU_CONFIG={"model":"aos-strict/SmolLM2-360M-Instruct-Q3_K_M"}
+QEMU_HEALTH={"healthy":true,"model":"aos-strict/SmolLM2-360M-Instruct-Q3_K_M","ready":true,"version":"aos-strict-inference"}
+QEMU_CHECK_DONE

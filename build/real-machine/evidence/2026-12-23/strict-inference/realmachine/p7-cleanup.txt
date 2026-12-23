@@ -1,0 +1,34 @@
+# 2026-12-23 p7 旧备份清理 + 构建残留裁剪复验（真机 192.0.2.102 严格链）
+
+== df -k / (清理前 819868 used / 108100 avail；清理后) ==
+Filesystem           1K-blocks      Used Available Use% Mounted on
+/dev/nvme0n1p7          996780    585544    342424  63% /
+
+== p7 子目录外备份（保留最近一份回退 .pre-tui-wifi）==
+/mnt/aos-strict-rootfs
+/mnt/aos-strict-rootfs.pre-tui-wifi
+310.4M	/mnt/aos-strict-rootfs
+120.5M	/mnt/aos-strict-rootfs.pre-tui-wifi
+
+== 服务 ==
+aos-inference=active
+aos-agent-runtime=active
+aos-tui@tty1=active
+wpa_supplicant@wlp0s20f3=active
+dropbear=active
+
+== --status ==
+MODEL_SHA_OK 39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63
+BINARY_SHA_OK 996f81241fddad7e29e027c883bb7e71880fdc76a872ac0bbb2ebbc107b3b346
+MODEL_SHA_OK
+MODEL=aos-strict/SmolLM2-360M-Instruct-Q3_K_M
+READY=1
+LISTEN=127.0.0.1:4096
+
+== manifest ==
+5
+26
+== health ==
+{"healthy":true,"model":"aos-strict/SmolLM2-360M-Instruct-Q3_K_M","ready":true,"version":"aos-strict-inference"}
+== net ==
+round-trip min/avg/max = 3.295/3.295/3.295 ms

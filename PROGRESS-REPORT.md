@@ -79,7 +79,7 @@ git rev-parse --short HEAD   # 应显示本分支最新提交（如 1ac8e67）�
 
 ### 4.3 推理后端纳入严格链（当前主线，配方 + 本地实证已完成）
 - **产品/架构**：`deliverables/software-company/aos-strict-inference-{prd,architecture}-2026-12-23.md` + `docs/{class,sequence}-diagram.mermaid`，T01–T05 任务分解。
-- **唯一版本锚**：`build/real-machine/strict-inference/pins.env` —— llama.cpp `b580dc116e822c85138c7dfcfc396ec60645cb23`（MIT）；默认模型 `SmolLM2-135M-Instruct-Q8_0.gguf`（144,811,360 B，SHA `5a139571…`）；备选 `SmolLM2-360M-Instruct-Q3_K_M.gguf`（234,686,880 B，SHA `39683fe5…`，Apache-2.0）；工具链 GCC 15.2.0 + sysroot-p6；仅监听 `127.0.0.1:4096`；模型落 p7 `/aos/models/`（不进 rootfs tar）。
+- **唯一版本锚**：`build/real-machine/strict-inference/pins.env` —— llama.cpp `b580dc116e822c85138c7dfcfc396ec60645cb23`（MIT）；默认模型 `SmolLM2-360M-Instruct-Q3_K_M.gguf`（234,686,880 B，SHA `39683fe5…`，Apache-2.0，质量门三轮 PASS）；降级备选 `SmolLM2-135M-Instruct-Q8_0.gguf`（144,811,360 B，SHA `5a139571…`，质量门 FAIL）；工具链 GCC 15.2.0 + sysroot-p6；仅监听 `127.0.0.1:4096`；模型落 p7 `/aos/models/`（不进 rootfs tar）。
 - **严格链配方**：`aos-strict-inference.cpp`（单 C++ 二进制，11 端点 + SSE + manifest 自校 + 质量门）、`aos_strict_protocol.hpp`、`CMakeLists.txt`、`llama-aos.patch`、`aos-inference.service`、`model-manifest.schema.json`、`model-registry.json`；构建/下载脚本 `build-strict-inference.sh`、`fetch-strict-model.sh`。
 - **本地出差离线环境**（`/path/to/aos-local-build/`，不进仓库）：pinned llama.cpp 源码 + 两份 pinned GGUF + `build-local.sh` + `test-local-protocol.sh` + `LOCAL-OFFLINE-GUIDE.md`。本机 clang++ 编译出 macOS native 诊断二进制，**不是严格链 ELF**。
 - **关键实测结论**：
@@ -120,7 +120,7 @@ git rev-parse --short HEAD   # 应显示本分支最新提交（如 1ac8e67）�
 
 > T03 注入/写盘/wire 本机化、T04 QEMU 门禁（QEMU 7.2 TCG AVX2）、T05 真机 A/B/C 实证全部通过并落证据；真机当前运行严格链 + `aos-strict` 本机回环推理。PRD P0-01–P0-07 工程侧已闭环。剩余：
 
-1. **p7 余量（已缓解）**：2026-12-23 在真机就地清理构建残留 `/usr/include`、`/usr/share/i18n`、`/usr/share/doc`、`/usr/lib/*.a`（约 43MiB；不在两份注入清单内，清理后 6 个核心服务 active + `/global/health` 正常 + 严格链清单自校 OK）。p7 973MiB 现用约 801MiB、空闲约 **173MiB**（root 可用约 106MiB），达到 ≥140MiB 余量目标。仍待做（非阻塞）：p7 子目录外旧 rootfs 备份 `.pre-tui*`（运行期 rootfs 内不可见）可回旧栈（BootNext=0004）清理并保留最近一份回退；下次重建 rootfs 时建议把上述构建残留从构图脚本剔除（否则新 tar 会带回，并需更新 tar SHA）。
+1. **p7 余量 + 旧备份清理（已完成）**：2026-12-23 真机就地清理构建残留 `/usr/include`、`/usr/share/i18n`、`/usr/share/doc`、`/usr/lib{64}/*.a`（约 43MiB）后，再通过同设备二次挂载（`busybox mount -t ext4 /dev/nvme0n1p7 /mnt`，只读查看后删过期目录）清理 p7 子目录外两份过期备份 `aos-strict-rootfs-pre-diag`、`aos-strict-rootfs.pre-tui`，保留最近一份回退 `aos-strict-rootfs.pre-tui-wifi`（120.5M）；p7 由 800.7MiB used / 105.6MiB avail → **572MiB used / 334MiB avail（63%）**。清理后 5 服务 active、`--status` MODEL_SHA_OK/BINARY_SHA_OK/READY=1、`/global/health` 正常、双清单 5+26 项 OK、网关 ping 通（证据 `evidence/2026-12-23/strict-inference/realmachine/p7-cleanup.txt`）。**配方同步**：`inject-tui-network.sh` 增 `SLIM_ROOTFS`（默认 YES）裁剪构建残留；构建机重跑注入（沿用真实凭据参数）得 slim rootfs 84M，新 tar 87,040,000 B、sha256 `3b5b094b…`（旧 `b92a4d9b…` 128,778,240 B 含残留），`flash-tui-rootfs-to-realmachine.sh` `TAR_SHA` 已更新；slim rootfs 重跑 QEMU 7.2 门禁 `STRICT_INF_QEMU_RESULT: OK`（`qemu/RESULTS-slim.txt`、`serial-excerpt-slim.txt`）。真机当前 rootfs 内容与 slim tar 等价（同一清理项），无需重刷。
 2. **凭据轮换仍未做**：见 `SECURITY-ROTATION.md`（Wi-Fi PSK、root/aos 口令、VNC、构建机账号等），仓库脱敏不能替代轮换。
 3. **收尾同步**：`CHANGELOG.md` / `HANDOFF.md` / README 已同步 T03/T04/T05 状态与已知限制；旧栈 fallback（`192.0.2.160` 宿主桥）仅保留作开发对照，不参与严格链。
 

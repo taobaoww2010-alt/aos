@@ -28,3 +28,7 @@
 - QEMU 内不做真实问答/SSE 契约（无 python3/curl，且 TCG 性能不适合多轮推理）：协议契约 18/18 与真实问答
   由 T05 真机（`../realmachine/`、`../contract/bridge-contract.txt`）实证。
 - 复跑：`bash build/real-machine/verify-strict-inference-qemu.sh`（默认自动选择 `/glibc-lab/work/qemu-7.2-tcg`）。
+
+## slim rootfs 复跑（2026-12-23 晚）
+
+`inject-tui-network.sh` 新增 `SLIM_ROOTFS` 步骤（默认 YES）：注入前剔除 `/usr/include`、`/usr/share/{doc,i18n,man,locale}`、`/usr/lib{64}/**/*.a`（与真机 p7 就地清理对齐），重跑注入后 rootfs 目录 128M→84M，新 tar 87,040,000 B、sha256 `3b5b094bd77d84b0f4d025d154c6ddb3f09b81354ece81e53786334755879f90`（旧版 `b92a4d9b…` 128,778,240 B 含构建残留）。对 slim rootfs 重跑本门禁：`STRICT_INF_QEMU_RESULT: OK`（`RESULTS-slim.txt`、`serial-excerpt-slim.txt`，2026-12-23T07:24:03Z）。`flash-tui-rootfs-to-realmachine.sh` 的 `TAR_SHA` 已同步为 slim 值。

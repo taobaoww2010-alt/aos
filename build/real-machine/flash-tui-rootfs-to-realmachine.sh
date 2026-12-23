@@ -18,7 +18,9 @@ set -euo pipefail
 [ "${AOS_REALMACHINE_FLASH_CONFIRM:-}" = YES ] || { echo "REFUSE: need AOS_REALMACHINE_FLASH_CONFIRM=YES" >&2; exit 1; }
 
 IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
-TAR_SHA=b92a4d9b7d49502e540e6ed67603485d0894a72d095d706afeb8575e68671ce6
+# 2026-12-23 slim 版（inject-tui-network.sh 已剔除 /usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a）：
+# 87,040,000 B（旧版含构建残留 128,778,240 B）；真机 p7 已于同日就地清理并对齐。
+TAR_SHA=3b5b094bd77d84b0f4d025d154c6ddb3f09b81354ece81e53786334755879f90
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new

@@ -11,6 +11,8 @@
 #      /etc/aos/inference/model-manifest.json；agent-runtime 默认 URL 同为本机；
 #      AOS_STRICT_INFERENCE_MANIFEST.txt 自校。全链零宿主地址 192.0.2.160。
 #
+# 0) 注入前裁剪构建残留（/usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a，
+#    约 43MiB；SLIM_ROOTFS=NO 可跳过，2026-12-23 起默认开启）。
 # 输入是 rootfs 目录（不是真机），全程在构建机，零真机风险。
 # 模型 GGUF 不进 rootfs tar（由 flash 脚本单份落 p7 /boot/aos/models/）。
 # 用法：ROOTFS=/tmp/aos-realmachine-l3-rootfs TUI=/tmp/aos-tui-build/aos-tui \
@@ -78,6 +80,23 @@ for f in \
   AOS_STRICT_INFERENCE_MANIFEST.txt; do
   rm -f "$ROOTFS/$f" 2>/dev/null || true
 done
+
+# 构造残留裁剪（2026-12-23 真机 p7 就地清理对齐）：基础 rootfs 带编译器头文件/文档/静态库，
+# 运行期用不到却占 ~43MiB；在注入前统一剔除，避免下次重建 tar 又带回。可用 SLIM_ROOTFS=NO 跳过。
+SLIM_ROOTFS=${SLIM_ROOTFS:-YES}
+if [ "$SLIM_ROOTFS" = YES ]; then
+  echo "=== 0/7 裁剪构建残留（/usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a）==="
+  rm -rf "$ROOTFS/usr/include" "$ROOTFS/usr/share/doc" "$ROOTFS/usr/share/i18n" \
+         "$ROOTFS/usr/share/man" "$ROOTFS/usr/share/locale"
+  find "$ROOTFS/usr/lib" "$ROOTFS/usr/lib64" -type f -name '*.a' -delete 2>/dev/null || true
+  for d in usr/include usr/share/doc usr/share/i18n usr/share/man usr/share/locale; do
+    [ ! -e "$ROOTFS/$d" ] || die "裁剪残留未清除: $d"
+  done
+  [ -z "$(find "$ROOTFS/usr/lib" "$ROOTFS/usr/lib64" -type f -name '*.a' -print -quit 2>/dev/null)" ] || die "裁剪残留未清除: usr/lib(64)/**/*.a"
+  ok "构建残留已剔除（与真机 p7 清理项一致）"
+else
+  echo "=== 0/7 跳过构建残留裁剪（SLIM_ROOTFS=$SLIM_ROOTFS）==="
+fi
 
 echo "=== 1/4 注入静态二进制 ==="
 install -m 0755 "$TUI" "$ROOTFS/usr/bin/aos-tui"
