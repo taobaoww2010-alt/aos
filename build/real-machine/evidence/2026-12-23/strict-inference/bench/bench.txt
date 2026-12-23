@@ -1,0 +1,6 @@
+# bench url=http://127.0.0.1:14096 health={"healthy": true, "model": "aos-strict/SmolLM2-360M-Instruct-Q3_K_M", "ready": true, "version": "aos-strict-inference"} config={"model": "aos-strict/SmolLM2-360M-Instruct-Q3_K_M"}
+[run 1] idle=389ms reply=388ms busy=38ms accept=24ms chars=13 cps=33.55 tok=54/13 correct=True reply='74 + 30 = 104'
+[run 1] idle=432ms reply=432ms busy=24ms accept=24ms chars=13 cps=30.06 tok=54/13 correct=True reply='55 + 72 = 127'
+[run 1] idle=500ms reply=499ms busy=19ms accept=18ms chars=31 cps=62.07 tok=65/31 correct=None reply='def add(a, b):\n    return a + b'
+BENCH_SUMMARY: {"runs": 3, "idle_ms_median": 432, "reply_ms_median": 432, "idle_ms_max": 500, "chars_per_s_median": 33.55, "correct": 3}
+BENCH_OK

@@ -16,6 +16,7 @@
 | T05 真机去宿主实证 | ✅ 路径 A 全链 verify（TUI 真实问答 `58+49=137`、`:model aos-strict/SmolLM2-360M-Instruct-Q3_K_M [ready]`、账本/联网/服务 active）；路径 B 宿主推理不可用对照仍 PASS；路径 C 双清单自校 → rollback 回离线 mock → 恢复 | `build/real-machine/evidence/2026-12-23/strict-inference/realmachine/` |
 | 协议契约 | ✅ 经 SSH 隧道对真机严格链服务 `test-opencode-bridge.py` 18/18 PASS（`BRIDGE_CONTRACT_OK`） | `.../evidence/2026-12-23/strict-inference/contract/` |
 | T04 QEMU 门禁 | ✅ 构建机自编 QEMU 7.2.0 TCG（`build-qemu72-tcg.sh`，`-cpu max` 提供 AVX2）冷启：内核/TUI/双清单/服务 active/仅回环监听/`--status`/`/config`+`/health`/零宿主残留全过 `STRICT_INF_QEMU_RESULT: OK` | `.../evidence/2026-12-23/strict-inference/qemu/` |
+| 基准与资源（P2-02/P1-04） | ✅ 真机 3 题单轮总时延 389/432/500ms（中位 432ms ≪ ≤15s 目标），算术与代码题全对；推理进程 RSS≈487MiB、12 线程、NRestarts=0 | `.../evidence/2026-12-23/strict-inference/bench/` |
 
 **诚实边界**：① **p7 余量已缓解**——曾在模型落盘后仅剩 ~62M；2026-12-23 就地清理构建残留（`/usr/include`、`/usr/share/i18n`、`/usr/share/doc`、`/usr/lib/*.a` 约 43MiB）后 p7 空闲 ~173MiB（root 可用 ~106MiB），达到 ≥140MiB 目标；子目录外旧 rootfs 备份 `.pre-tui*` 仍待回旧栈清理；② **凭据轮换未执行**——公开仓库已两轮全历史脱敏，但旧凭据必须人工轮换，见 [`SECURITY-ROTATION.md`](SECURITY-ROTATION.md)；③ QEMU 门禁验证到冷启/服务/监听/`--status`/HTTP 身份，真实问答与 SSE 契约由真机（T05）实证；④ 旧栈宿主桥（`192.0.2.160`）仅保留为开发对照，不参与严格链。
 

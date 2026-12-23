@@ -1,0 +1,68 @@
+{
+  "model": "aos-strict/SmolLM2-360M-Instruct-Q3_K_M",
+  "health": {
+    "healthy": true,
+    "model": "aos-strict/SmolLM2-360M-Instruct-Q3_K_M",
+    "ready": true,
+    "version": "aos-strict-inference"
+  },
+  "summary": {
+    "runs": 3,
+    "idle_ms_median": 432,
+    "reply_ms_median": 432,
+    "idle_ms_max": 500,
+    "chars_per_s_median": 33.55,
+    "correct": 3
+  },
+  "runs": [
+    {
+      "session": "ses_a6368b931d8c6708",
+      "prompt_chars": 11,
+      "accept_ms": 24,
+      "busy_ms": 38,
+      "reply_ms": 388,
+      "idle_ms": 389,
+      "reply_chars": 13,
+      "chars_per_s": 33.55,
+      "tokens_in": 54,
+      "tokens_out": 13,
+      "reply": "74 + 30 = 104",
+      "expected": "104",
+      "correct": true,
+      "run": 1,
+      "prompt": "74 + 30 = ?"
+    },
+    {
+      "session": "ses_7b5d423115c011a5",
+      "prompt_chars": 11,
+      "accept_ms": 24,
+      "busy_ms": 24,
+      "reply_ms": 432,
+      "idle_ms": 432,
+      "reply_chars": 13,
+      "chars_per_s": 30.06,
+      "tokens_in": 54,
+      "tokens_out": 13,
+      "reply": "55 + 72 = 127",
+      "expected": "127",
+      "correct": true,
+      "run": 1,
+      "prompt": "55 + 72 = ?"
+    },
+    {
+      "session": "ses_197c71fd424f10c9",
+      "prompt_chars": 73,
+      "accept_ms": 18,
+      "busy_ms": 19,
+      "reply_ms": 499,
+      "idle_ms": 500,
+      "reply_chars": 31,
+      "chars_per_s": 62.07,
+      "tokens_in": 65,
+      "tokens_out": 31,
+      "reply": "def add(a, b):\n    return a + b",
+      "run": 1,
+      "prompt": "Write a Python function add(a, b) that returns the sum. Output only code."
+    }
+  ]
+}

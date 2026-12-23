@@ -1,0 +1,47 @@
+# 真机严格链推理资源占用 2026-12-23T06:44:58Z
+## uptime/loadavg
+ 06:44:58 up  5:49,  0 users,  load average: 0.00, 0.00, 0.00
+0.00 0.00 0.00 1/171 6673
+## meminfo
+MemTotal:       16105100 kB
+MemFree:        15346704 kB
+MemAvailable:   15496032 kB
+Buffers:            7536 kB
+Cached:           291780 kB
+SwapCached:            0 kB
+SReclaimable:      17996 kB
+## df
+/dev/nvme0n1p7          996780    819868    108100  88% /
+## inference process
+pid=5571
+VmSize:	 1565264 kB
+VmHWM:	  498616 kB
+VmRSS:	  498616 kB
+Threads:	12
+utime_s=17.44 stime_s=0.51
+## systemd
+MainPID=5571
+NRestarts=0
+MemoryCurrent=[not set]
+CPUUsageNSec=18146970000
+ActiveEnterTimestamp=Wed 2026-12-23 05:30:16 UTC
+## service states
+active
+active
+active
+## model & binary sha
+39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63  /aos/models/SmolLM2-360M-Instruct-Q3_K_M.gguf
+996f81241fddad7e29e027c883bb7e71880fdc76a872ac0bbb2ebbc107b3b346  /usr/bin/aos-strict-inference
+## manifest
+{
+  "schema": 1,
+  "provider_id": "aos-strict",
+  "model_id": "SmolLM2-360M-Instruct-Q3_K_M",
+  "model_path": "/aos/models/SmolLM2-360M-Instruct-Q3_K_M.gguf",
+  "model_bytes": 234686880,
+  "model_sha256": "39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63",
+  "binary_sha256": "996f81241fddad7e29e027c883bb7e71880fdc76a872ac0bbb2ebbc107b3b346",
+  "llama_commit": "b580dc116e822c85138c7dfcfc396ec60645cb23",
+  "license": "apache-2.0",
+  "origin": "HuggingFaceTB/SmolLM2-360M-Instruct (apache-2.0) via bartowski GGUF"
+}
