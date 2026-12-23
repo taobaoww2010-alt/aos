@@ -37,6 +37,7 @@ STRICT_DIR="$SCRIPT_DIR/strict-inference"
 source "$STRICT_DIR/pins.env"
 STRICT_BIN=${STRICT_BIN:-/tmp/aos-strict-inference-out/aos-strict-inference}   # 严格链交叉编译单二进制
 GOALD_BIN=${GOALD_BIN:-/tmp/aos-goald-out/aos-goald}   # 主动目标守护（build/agent-core/build-goald.sh，严格链 GCC 15.2.0）
+DISTILL_BIN=${DISTILL_BIN:-/tmp/aos-distill-out/aos-distill}   # 经验归纳/失效修正（build/agent-core/build-distill.sh，严格链 GCC 15.2.0）
 CORE_BIN=${CORE_BIN:-/tmp/aos-core-out/aos-core}   # 可选：严格链 aos-core（build/agent-core/build.sh strict；含 goal.* 账本白名单）
 # root 密码设为 <见安全交接渠道>（与旧栈一致；sha512crypt 哈希，salt=REDACTED）
 AOS_ROOT_PWHASH=${AOS_ROOT_PWHASH:-'$6$REDACTED$REDACTED'}
@@ -53,6 +54,7 @@ ok(){ echo "INJECT_OK: $*"; }
 [ -x "$STRICT_BIN" ] || die "缺严格链推理 ELF ${STRICT_BIN}（先跑 build/real-machine/build-strict-inference.sh）"
 [ -f "$STRICT_DIR/aos-inference.service" ] || die "缺 $STRICT_DIR/aos-inference.service"
 [ -x "$GOALD_BIN" ] || die "缺 aos-goald ${GOALD_BIN}（先跑 build/agent-core/build-goald.sh）"
+[ -x "$DISTILL_BIN" ] || die "缺 aos-distill ${DISTILL_BIN}（先跑 build/agent-core/build-distill.sh）"
 
 # 幂等：重复执行先清掉上次注入的件
 for f in \
@@ -61,6 +63,9 @@ for f in \
   usr/lib/systemd/system/aos-inference.service \
   usr/bin/aos-goald \
   usr/lib/systemd/system/aos-goald.service \
+  usr/bin/aos-distill \
+  usr/lib/systemd/system/aos-distill.service \
+  usr/lib/systemd/system/aos-distill.timer \
   etc/aos/opencode-engine.json etc/aos/inference/model-manifest.json \
   usr/bin/aos-net-probe.sh \
   usr/lib/systemd/system/aos-tui@.service \
@@ -142,6 +147,20 @@ done
 install -m 0755 "$GOALD_BIN" "$ROOTFS/usr/bin/aos-goald"
 GOALD_BIN_SHA=$(sha256sum "$GOALD_BIN" | awk '{print $1}')
 ok "aos-goald 已注入（sha256=${GOALD_BIN_SHA:0:16}…）"
+
+# 经验归纳/失效修正 aos-distill（纯 libc，GCC 15.2.0 严格链 ELF；NEEDED 仅 glibc 系列）
+file "$DISTILL_BIN" | grep -q 'ELF 64-bit' || die "aos-distill 非 ELF64"
+readelf -p .comment "$DISTILL_BIN" | grep -q "15.2.0" || die "aos-distill 非 GCC 15.2.0 严格链产物"
+NEEDED_DISTILL=$(readelf -d "$DISTILL_BIN" 2>/dev/null | grep '(NEEDED)' | sed -E 's/.*\[([^]]+)\].*/\1/' | sort -u || true)
+for lib in $NEEDED_DISTILL; do
+  case "$lib" in
+    libc.so.6|libm.so.6|libpthread.so.0|libdl.so.2|librt.so.1|ld-linux-x86-64.so.2) ;;
+    *) die "aos-distill NEEDED 含非白名单库: $lib" ;;
+  esac
+done
+install -m 0755 "$DISTILL_BIN" "$ROOTFS/usr/bin/aos-distill"
+DISTILL_BIN_SHA=$(sha256sum "$DISTILL_BIN" | awk '{print $1}')
+ok "aos-distill 已注入（sha256=${DISTILL_BIN_SHA:0:16}…）"
 
 # 可选：严格链 aos-core（will 账本 goal.* 审计命名空间）。未设置 CORE_BIN 时保留 rootfs 内既有件。
 if [ -n "$CORE_BIN" ] && [ -x "$CORE_BIN" ]; then
@@ -263,6 +282,34 @@ StandardError=journal
 WantedBy=multi-user.target
 UNIT
 ok "aos-goald.service 已注入"
+
+# 经验归纳/失效修正：oneshot 服务 + 15s 周期 timer（读 will 账本 → mind/skills-drafts）
+cat > "$ROOTFS/usr/lib/systemd/system/aos-distill.service" <<'UNIT'
+[Unit]
+Description=AOS knowledge distill (will ledger -> experiences / skill drafts / invalidation)
+Documentation=file:///AOS_TUI_NETWORK_MANIFEST.txt
+After=aos-core.service local-fs.target
+Wants=local-fs.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/aos-distill --state-dir /var/lib/aos --apply
+StandardOutput=journal
+StandardError=journal
+[Install]
+WantedBy=multi-user.target
+UNIT
+cat > "$ROOTFS/usr/lib/systemd/system/aos-distill.timer" <<'UNIT'
+[Unit]
+Description=AOS knowledge distill timer (periodic sediment + invalidation)
+[Timer]
+OnBootSec=25s
+OnUnitActiveSec=15s
+AccuracySec=5s
+Unit=aos-distill.service
+[Install]
+WantedBy=timers.target
+UNIT
+ok "aos-distill.service + aos-distill.timer 已注入"
 
 # wpa_supplicant 实例服务（网络接口由 %i 指定，如 wlp0s20f3）
 # 真机拍屏后查证：旧栈无线接口名为 wlp0s20f3（不是 wlan0），且原配置
@@ -415,7 +462,12 @@ ln -sf /usr/lib/systemd/system/aos-inference.service \
   "$ROOTFS/etc/systemd/system/multi-user.target.wants/aos-inference.service"
 ln -sf /usr/lib/systemd/system/aos-goald.service \
   "$ROOTFS/etc/systemd/system/multi-user.target.wants/aos-goald.service"
-ok "systemd unit 已注入并 enable（agent-runtime + tui@tty1 + wpa_supplicant@wlp0s20f3 + aos-inference + aos-goald）"
+ln -sf /usr/lib/systemd/system/aos-distill.service \
+  "$ROOTFS/etc/systemd/system/multi-user.target.wants/aos-distill.service"
+mkdir -p "$ROOTFS/etc/systemd/system/timers.target.wants"
+ln -sf /usr/lib/systemd/system/aos-distill.timer \
+  "$ROOTFS/etc/systemd/system/timers.target.wants/aos-distill.timer"
+ok "systemd unit 已注入并 enable（agent-runtime + tui@tty1 + wpa_supplicant@wlp0s20f3 + aos-inference + aos-goald + aos-distill.timer）"
 
 echo "=== 3/4 注入 Wi-Fi 配置 ==="
 mkdir -p "$ROOTFS/etc/wpa_supplicant" "$ROOTFS/etc/systemd/network" "$ROOTFS/usr/lib/firmware"
@@ -587,6 +639,9 @@ echo "=== 7/7 生成注入清单（相对路径，rootfs 内任意位置可校�
   echo "usr/lib/systemd/system/aos-inference.service"
   echo "usr/bin/aos-goald"
   echo "usr/lib/systemd/system/aos-goald.service"
+  echo "usr/bin/aos-distill"
+  echo "usr/lib/systemd/system/aos-distill.service"
+  echo "usr/lib/systemd/system/aos-distill.timer"
   echo "etc/aos/opencode-engine.json"
   echo "etc/aos/inference/model-manifest.json"
   echo "etc/systemd/system/getty@tty1.service.d/override.conf"

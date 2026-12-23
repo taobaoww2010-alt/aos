@@ -1,0 +1,126 @@
+# 包 B · G4 经验沉淀 / 知识失效修正 真机实证（2026-12-23）
+
+主机：aos-base（严格链真机，root，SSH）；命令均为真机实际输出（仅把主机地址脱敏为 192.0.2.102）。
+部署方式：增量部署本包新件（包 D 再做 slim tar 真机重刷 + 全链回归）。
+- /usr/bin/aos-distill：严格链 GCC 15.2.0 纯 libc ELF，43,200 B，sha256=583c4dab0648e088fa372287b3d7728149bc2eed54269bd5cc247128cfb9e138
+- /usr/bin/aos-tui：static-pie，2,517,024 B，sha256=92a46844ab03226f88c6b5a556e6a8643c97bcd9a97ccadfad2a69123c3b4158（新增 :mind / :approve，备份旧版 aos-tui.bak-pkgB=4d0bd470be47848990bc8ef9f64bfb4433b9770038181d67c2a56be7b9fc9a2a）
+- /usr/lib/systemd/system/aos-distill.{service,timer}：oneshot + OnUnitActiveSec=15s；enable aos-distill.service / aos-distill.timer
+- 未改动：aos-core / aos-goald / aos-agent-chat / aos-inference 二进制与 3 条既有真实长期目标
+
+## 0) 部署后 timer 首次自动运行（无人工触发）
+$ systemctl is-active aos-distill.timer -> active ; is-enabled aos-distill.service -> enabled
+$ systemctl status aos-distill.service（节选）
+Dec 23 09:02:49 aos-base systemd[1]: Starting AOS knowledge distill (will ledger -> experiences / skill drafts / invalidation)...
+Dec 23 09:02:49 aos-base aos-distill[7561]: DISTILL_SUMMARY state_dir=/var/lib/aos ledger=/var/lib/aos/will.jsonl entries=13 skipped=0 subjects=1 experiences=1 skills=0
+Dec 23 09:02:49 aos-base aos-distill[7561]: EXPERIENCE id=21e818dfa3b99029 kind=success subject=theme.package layer=insight lifecycle=candidate confidence=1.0000
+Dec 23 09:02:49 aos-base aos-distill[7561]: DISTILL_APPLY state_dir=/var/lib/aos experiences=1 skills=0 active=0 retired=0 invalidated_now=0
+Dec 23 09:02:49 aos-base systemd[1]: Finished AOS knowledge distill (will ledger -> experiences / skill drafts / invalidation).
+$ /bin/busybox sha256sum /usr/bin/aos-distill /usr/bin/aos-tui
+583c4dab0648e088fa372287b3d7728149bc2eed54269bd5cc247128cfb9e138  /usr/bin/aos-distill
+92a46844ab03226f88c6b5a556e6a8643c97bcd9a97ccadfad2a69123c3b4158  /usr/bin/aos-tui
+
+## 1) exec 失败事件 → Pitfall 经验 + 修复技能草稿
+$ /usr/bin/aos-goald --state-dir /run/goald-b-test add --id fixme-real --sensor uptime_s --op '>' --threshold 0 --cooldown 0 --action exec --arg 'exit 3' --actor root --reason pkgB-real-test
+GOAL_WILL path=goal.rule.fixme-real gen=14
+GOAL_ADDED id=fixme-real sensor=uptime_s op=> threshold=0 for_s=0 cooldown_s=0 action=exec
+$ /usr/bin/aos-goald --state-dir /run/goald-b-test run-once
+GOAL_WILL path=goal.event.fixme-real gen=15
+GOAL_FIRED id=fixme-real sensor=uptime_s value=29240 op=> threshold=0 action=exec exit=3
+RUN_ONCE evaluated=1 fired=1 skipped_sensor=0 skipped_cooldown=0
+$ /usr/bin/aos-distill --state-dir /var/lib/aos --apply
+DISTILL_SUMMARY state_dir=/var/lib/aos ledger=/var/lib/aos/will.jsonl entries=15 skipped=0 subjects=2 experiences=2 skills=1
+EXPERIENCE id=21e818dfa3b99029 kind=success subject=theme.package layer=insight lifecycle=candidate confidence=1.0000
+EXPERIENCE id=98cd0a8b93c14385 kind=pitfall subject=goal.exec.fixme-real layer=reflection lifecycle=candidate confidence=0.0000
+SKILL name=aos-fix-goal-exec-fixme-real subject=goal.exec.fixme-real status=draft risk=low success=0 failure=1 streak=0 gate=hold:feedback approved=0 invalidated=0 will_invalidate=none
+DISTILL_APPLY state_dir=/var/lib/aos experiences=2 skills=1 active=0 retired=0 invalidated_now=0
+$ printf ':mind\n' | XDG_RUNTIME_DIR=/run/aos /usr/bin/aos-tui        # 真机 TUI 命令（串口/tty1 可读，全 ASCII）
+aos> DISTILL_SUMMARY state_dir=/var/lib/aos ledger=/var/lib/aos/will.jsonl entries=15 skipped=0 subjects=2 experiences=2 skills=1
+EXPERIENCE id=21e818dfa3b99029 kind=success subject=theme.package layer=insight lifecycle=candidate confidence=1.0000
+EXPERIENCE id=98cd0a8b93c14385 kind=pitfall subject=goal.exec.fixme-real layer=reflection lifecycle=candidate confidence=0.0000
+SKILL name=aos-fix-goal-exec-fixme-real subject=goal.exec.fixme-real status=draft risk=low success=0 failure=1 streak=0 gate=hold:feedback approved=0 invalidated=0 will_invalidate=none
+$ sed -n '1,12p' /var/lib/aos/skills-drafts/aos-fix-goal-exec-fixme-real/SKILL.md
+---
+name: aos-fix-goal-exec-fixme-real
+description: 修复目标规则 fixme-real 的 exec 动作失败：核对命令/权限/依赖并重新触发验证。当规则 fixme-real 告警或用户提到修复该目标时使用。
+origin: distilled
+risk: low
+status: draft
+success: 0
+failure: 1
+trigger: [fixme-real, 修复目标 fixme-real]
+source_generations: [15]
+pitfalls: [目标规则 fixme-real 的 exec 动作失败（exit=3 ok=0）]
+steps: [运行 aos-goald --state-dir /var/lib/aos/goal list 查看规则 fixme-real 与 exec 参数, 核对 events.jsonl 最近失败原因（exit 非零）与命令/权限/依赖, 修正规则后重新触发 aos-goald run-once 或等待守护下一次评估, 确认新事件 action=exec exit=0 ok=true 且 aos-distill 归纳 gate=pass, 人工确认 aos-distill --approve aos-fix-goal-exec-fixme-real]
+
+## 2) 修复验证（3 次成功）→ 四道门仅剩门② 待人确认 → TUI :approve → Active
+$ G="/usr/bin/aos-goald --state-dir /run/goald-b-test"; $G remove fixme-real; $G add --id fixme-real --sensor uptime_s --op '>' --threshold 0 --cooldown 0 --action exec --arg 'exit 0' --actor root --reason pkgB-real-fix
+GOAL_WILL path=goal.rule.fixme-real gen=16 ; GOAL_REMOVED id=fixme-real ; GOAL_WILL path=goal.rule.fixme-real gen=17 ; GOAL_ADDED ...
+$ $G run-once; $G run-once; $G run-once
+GOAL_WILL path=goal.event.fixme-real gen=18 ; GOAL_FIRED id=fixme-real ... action=exec exit=0
+GOAL_WILL path=goal.event.fixme-real gen=19 ; GOAL_FIRED id=fixme-real ... action=exec exit=0
+GOAL_WILL path=goal.event.fixme-real gen=20 ; GOAL_FIRED id=fixme-real ... action=exec exit=0
+$ /usr/bin/aos-distill --state-dir /var/lib/aos --apply
+DISTILL_SUMMARY state_dir=/var/lib/aos ledger=/var/lib/aos/will.jsonl entries=20 skipped=0 subjects=2 experiences=3 skills=1
+EXPERIENCE id=21e818dfa3b99029 kind=success subject=theme.package layer=insight lifecycle=candidate confidence=1.0000
+EXPERIENCE id=98cd0a8b93c14385 kind=pitfall subject=goal.exec.fixme-real layer=reflection lifecycle=candidate confidence=0.0000
+EXPERIENCE id=75afd82a2dad05fa kind=success subject=goal.exec.fixme-real layer=insight lifecycle=candidate confidence=0.7500
+SKILL name=aos-fix-goal-exec-fixme-real subject=goal.exec.fixme-real status=draft risk=low success=3 failure=1 streak=3 gate=hold:attribution approved=0 invalidated=0 will_invalidate=none
+DISTILL_APPLY state_dir=/var/lib/aos experiences=3 skills=1 active=0 retired=0 invalidated_now=0
+$ printf ':mind\n:approve aos-fix-goal-exec-fixme-real\n' | XDG_RUNTIME_DIR=/run/aos /usr/bin/aos-tui
+aos> DISTILL_SUMMARY ... entries=20 skipped=0 subjects=2 experiences=3 skills=1
+...
+SKILL name=aos-fix-goal-exec-fixme-real subject=goal.exec.fixme-real status=draft risk=low success=3 failure=1 streak=3 gate=hold:attribution approved=0 invalidated=0 will_invalidate=none
+aos> DISTILL_APPROVE name=aos-fix-goal-exec-fixme-real status=active approved=1 reopened=0
+$ ls /var/lib/aos/skills-drafts/aos-fix-goal-exec-fixme-real/ -> APPROVED  SKILL.md
+$ grep -E 'status|success|failure|source' SKILL.md -> status: active / success: 3 / failure: 1 / source_generations: [15, 18, 19, 20]
+$ cat APPROVED -> approved_at: 2026-12-23T09:03:08Z / approved_by: human
+$ cat /var/lib/aos/mind/distill.jsonl
+{"ts":"2026-12-23T09:03:08Z","event":"approve","name":"aos-fix-goal-exec-fixme-real","reopened":"0"}
+
+## 3) 回归失败（第 2 次失败 > MAX_FAILURE=1）→ 自动失效 retired + INVALIDATED + 成功经验降权
+$ $G remove fixme-real; $G add --id fixme-real ... --arg 'exit 9' --reason pkgB-real-regress; $G run-once
+GOAL_WILL path=goal.rule.fixme-real gen=21 ; GOAL_REMOVED id=fixme-real ; GOAL_WILL path=goal.rule.fixme-real gen=22 ; GOAL_ADDED ...
+GOAL_WILL path=goal.event.fixme-real gen=23 ; GOAL_FIRED id=fixme-real sensor=uptime_s value=29250 op=> threshold=0 action=exec exit=9
+$ /usr/bin/aos-distill --state-dir /var/lib/aos --apply
+DISTILL_SUMMARY state_dir=/var/lib/aos ledger=/var/lib/aos/will.jsonl entries=23 skipped=0 subjects=2 experiences=4 skills=1
+EXPERIENCE id=21e818dfa3b99029 kind=success subject=theme.package layer=insight lifecycle=candidate confidence=1.0000
+EXPERIENCE id=98cd0a8b93c14385 kind=pitfall subject=goal.exec.fixme-real layer=reflection lifecycle=candidate confidence=0.0000
+EXPERIENCE id=98c99c8b93be52c4 kind=pitfall subject=goal.exec.fixme-real layer=reflection lifecycle=candidate confidence=0.0000
+EXPERIENCE id=75afd82a2dad05fa kind=success subject=goal.exec.fixme-real layer=insight lifecycle=downweighted confidence=0.6000
+SKILL name=aos-fix-goal-exec-fixme-real subject=goal.exec.fixme-real status=retired risk=low success=3 failure=2 streak=0 gate=hold:feedback approved=1 invalidated=1 will_invalidate=too_many_failures
+DISTILL_APPLY state_dir=/var/lib/aos experiences=4 skills=1 active=0 retired=1 invalidated_now=1
+$ printf ':mind\n' | XDG_RUNTIME_DIR=/run/aos /usr/bin/aos-tui
+aos> DISTILL_SUMMARY ... entries=23 ...
+EXPERIENCE id=75afd82a2dad05fa kind=success subject=goal.exec.fixme-real layer=insight lifecycle=downweighted confidence=0.6000
+SKILL name=aos-fix-goal-exec-fixme-real subject=goal.exec.fixme-real status=retired risk=low success=3 failure=2 streak=0 gate=hold:feedback approved=1 invalidated=1 will_invalidate=too_many_failures
+$ ls .../aos-fix-goal-exec-fixme-real/ -> APPROVED  INVALIDATED  SKILL.md
+$ cat INVALIDATED
+invalidated_at: 2026-12-23T09:03:13Z
+reason: too_many_failures
+detail: failures=2 > 1 (last failure generation 23)
+$ cat /var/lib/aos/mind/distill.jsonl
+{"ts":"2026-12-23T09:03:08Z","event":"approve","name":"aos-fix-goal-exec-fixme-real","reopened":"0"}
+{"ts":"2026-12-23T09:03:13Z","event":"auto_invalidate","name":"aos-fix-goal-exec-fixme-real","reason":"too_many_failures"}
+
+## 4) 清理测试规则 + 终态（未破坏既有真实目标/状态/账本）
+$ $G remove fixme-real
+GOAL_WILL path=goal.rule.fixme-real gen=24 ; GOAL_REMOVED id=fixme-real
+$ /usr/bin/aos-goald --state-dir /var/lib/aos/goal list | cut -c1-150
+GOALS count=3 dir=/var/lib/aos/goal
+GOAL id=disk-low enabled=1 sensor=disk_free_mb value=317 op=< threshold=200 for_s=0 cooldown_s=3600 action=notify fired=0 last_fired=0 ...
+GOAL id=goal-svc-infer-lt-1 enabled=1 sensor=svc:aos-inference value=1 op=< threshold=1 for_s=0 cooldown_s=600 action=notify fired=0 last_fired=0 ...
+GOAL id=goal-infer-health-ne-200 enabled=1 sensor=http:4096/global/health value=200 op=!= threshold=200 for_s=0 cooldown_s=600 action=notify fired=0 ...
+$ /usr/bin/aos-tools ledger-verify /var/lib/aos | tail -1 -> LEDGER_VERIFY_PASS entries=24
+$ cat /var/lib/aos/state.toml
+# AOS portable core state (intent document)
+theme.package = "Nord"
+$ systemctl is-active: aos-core=active aos-goald=active aos-inference=active aos-agent-runtime=active aos-distill.timer=active
+$ systemctl show aos-distill.timer -p LastTriggerUSec --value -> Wed 2026-12-23 09:03:09 UTC（周期自动触发过）
+保留产物：/var/lib/aos/mind/experiences.jsonl（4 行）、mind/distill.jsonl（2 行审计）、skills-drafts/aos-fix-goal-exec-fixme-real/{SKILL.md,APPROVED,INVALIDATED}（retired 审计留档）。
+
+## 5) 离线门禁（同一份源码）
+- build/agent-core/build-distill.sh /tmp/aos-distill-out：DISTILL_BUILD_OK（GCC 15.2.0，NEEDED 仅 glibc，43,200 B）
+- BIN=/tmp/aos-distill-out/aos-distill bash build/agent-core/test-aos-distill.sh：7 组 DISTILL_TEST_OK + DISTILL_TEST_RESULT: PASS
+- 本机：cargo test -p aos-ipc -> 57 passed；cargo test -p aos-agent-chat -> 52 passed；cargo check -p aos-agentd -> Finished
+- QEMU 7.2 门禁（verify-strict-inference-qemu.sh，tar 包 B rootfs 87,377,920 B sha256=662e27bdac993fef30348f3f48e4200343310a31f7360ae599bd5b18023e0a82）：
+  STRICT_INF_QEMU_RESULT: OK（见 qemu-pkgB-RESULTS.txt / qemu-pkgB-serial-excerpt.txt；LEDGER_VERIFY_PASS entries=19）

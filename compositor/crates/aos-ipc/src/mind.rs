@@ -281,6 +281,8 @@ pub enum Verdict {
     Rollback,
     /// 被网关拒绝
     Rejected,
+    /// 执行失败（如 goal exec 动作返回非零；aos-distill 写入）
+    Failed,
 }
 
 /// 指向账本某条 generation 的证据
@@ -1062,6 +1064,35 @@ mod tests {
         assert_eq!(skill.success, 7);
         assert_eq!(skill.source_generations, vec![3, 7]);
         assert_eq!(skill.trigger, vec!["换主题".to_string(), "theme".to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// aos-distill（严格链 C 工具）产出的 SKILL.md（status: retired）与 Experience 行
+    /// （verdict: failed）必须能被同一套 Rust 契约读回；retired 映射为 Draft → 不可执行。
+    #[test]
+    fn parses_aos_distill_outputs() {
+        let dir = std::env::temp_dir().join(format!("aos-mind-distill-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let skill_dir = skills_draft_dir(&dir).join("aos-fix-goal-exec-fixme");
+        std::fs::create_dir_all(&skill_dir).unwrap();
+        let body = "---\nname: aos-fix-goal-exec-fixme\ndescription: 修复目标规则 fixme 的 exec 动作失败：核对命令/权限/依赖并重新触发验证。当规则 fixme 告警时使用。\norigin: distilled\nrisk: low\nstatus: retired\nsuccess: 3\nfailure: 2\ntrigger: [fixme, 修复目标 fixme]\nsource_generations: [2, 5, 6, 7, 10]\npitfalls: [目标规则 fixme 的 exec 动作失败（exit=3 ok=0）]\nsteps: [运行 aos-goald --state-dir /var/lib/aos/goal list, 核对 events.jsonl]\n---\n# 步骤\n";
+        std::fs::write(skill_dir.join("SKILL.md"), body).unwrap();
+        let store = KnowledgeStore::load(&dir);
+        assert_eq!(store.skills.len(), 1);
+        let skill = &store.skills[0];
+        assert_eq!(skill.name, "aos-fix-goal-exec-fixme");
+        assert_eq!(skill.status, SkillStatus::Draft, "retired 必须映射为 Draft");
+        assert!(!skill.executable(), "失效技能不得可执行");
+        assert_eq!(skill.success, 3);
+        assert_eq!(skill.failure, 2);
+        assert_eq!(skill.source_generations, vec![2, 5, 6, 7, 10]);
+        assert_eq!(skill.trigger[0], "fixme");
+
+        let exp_line = r#"{"id":"b73a996848064058","layer":"reflection","kind":"pitfall","subject":"goal.exec.fixme","situation":"目标规则 fixme 的 exec 动作失败（exit=3 ok=0）","action":"exit 3","outcome":"exec exit=3 ok=0","boundary":"仅在目标规则 fixme 的 exec 动作返回非零时适用","evidence":[{"generation":2,"verdict":"failed","ts":"2026-12-23T04:26:42Z"}],"effect_score":-1.0,"upvotes":0,"downvotes":1,"lifecycle":"candidate","valid_from_generation":2,"last_hit_generation":2,"confidence":0.0,"ts":"2026-12-23T08:57:14Z"}"#;
+        let exp: Experience = serde_json::from_str(exp_line).expect("aos-distill 经验行应可反序列化");
+        assert_eq!(exp.evidence[0].verdict, Verdict::Failed);
+        assert_eq!(exp.lifecycle, ExpLifecycle::Candidate);
+        assert_eq!(exp.kind, ExperienceKind::Pitfall);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -477,6 +477,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "aos-tui"
+version = "0.1.0"
+dependencies = [
+ "aos-ipc",
+]
+
+[[package]]
 name = "aos-update"
 version = "0.1.0"
 dependencies = [

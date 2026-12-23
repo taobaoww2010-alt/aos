@@ -17,6 +17,7 @@
 use std::fs;
 use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
+use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -36,6 +37,8 @@ Commands:
   :help    show this help
   :model   show current model identity
   :notify  show new notifications (proactive goals / aos-goald)
+  :mind    show learned experiences and skill drafts (aos-distill / G4)
+  :approve <name>  human-confirm a skill draft (APPROVED -> active)
   :quit    exit (systemd will restart me)
 Any other text is sent to the Agent as a prompt.";
 
@@ -267,6 +270,35 @@ fn show_new_notifications() -> usize {
     shown
 }
 
+/// 知识归纳命令输出：全部为 ASCII 键值行（aos-distill；framebuffer console 可直接显示）。
+/// 状态目录与二进制可用 AOS_STATE_DIR / AOS_DISTILL_BIN 覆盖（测试用）。
+fn distill_cmd(args: &[&str]) -> String {
+    let bin = std::env::var("AOS_DISTILL_BIN")
+        .unwrap_or_else(|_| "/usr/bin/aos-distill".to_string());
+    let state = std::env::var("AOS_STATE_DIR")
+        .unwrap_or_else(|_| "/var/lib/aos".to_string());
+    match Command::new(&bin)
+        .arg("--state-dir")
+        .arg(&state)
+        .args(args)
+        .output()
+    {
+        Ok(out) => {
+            let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+            let err = String::from_utf8_lossy(&out.stderr);
+            if !err.trim().is_empty() {
+                text.push_str(err.trim_end());
+                text.push('\n');
+            }
+            if !out.status.success() && text.trim().is_empty() {
+                text = format!("aos-distill failed: exit={:?}\n", out.status.code());
+            }
+            text
+        }
+        Err(e) => format!("aos-distill unavailable: {e}\n"),
+    }
+}
+
 fn socket_path() -> PathBuf {
     default_socket_path()
 }
@@ -359,6 +391,18 @@ fn main() {
                 if show_new_notifications() == 0 {
                     println!("No new notifications.");
                 }
+            }
+            ":mind" | ":m" => {
+                let out = distill_cmd(&[]);
+                print!("{out}");
+            }
+            ":approve" => {
+                println!("Usage: :approve <skill-name>");
+            }
+            _ if text.starts_with(":approve ") => {
+                let name = text.trim_start_matches(":approve ").trim();
+                let out = distill_cmd(&["--approve", name]);
+                print!("{out}");
             }
             _ => match ask(&mut client, text, 30) {
                 Ok(reply) => {

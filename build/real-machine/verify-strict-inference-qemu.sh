@@ -104,6 +104,35 @@ sleep 30
   echo "QEMU_WILL_RULE_ROWS=$(grep -c 'goal.rule.goal-' /var/lib/aos/will.jsonl 2>/dev/null || echo 0)"
   echo "QEMU_WILL_EVENT_ROWS=$(grep -c 'goal.event.goal-' /var/lib/aos/will.jsonl 2>/dev/null || echo 0)"
   echo "QEMU_WILL_ACTOR=$(grep 'goal.rule.goal-uptime-gt-0' /var/lib/aos/will.jsonl 2>/dev/null | head -1 | grep -o '"actor":"[^"]*"')"
+  # 包 B：exec 失败事件 → aos-distill 经验/修复技能草稿 → 修复验证 → TUI :mind/:approve → 回归失效
+  /usr/bin/aos-goald --state-dir /run/goald-b-qemu add --id qemu-fix --sensor uptime_s --op '>' --threshold 0 --cooldown 0 --action exec --arg 'exit 3' >/dev/null 2>&1
+  /usr/bin/aos-goald --state-dir /run/goald-b-qemu run-once >/dev/null 2>&1
+  echo "QEMU_DISTILL_DRAFT=$(/usr/bin/aos-distill --state-dir /var/lib/aos 2>&1 | grep '^SKILL name=aos-fix-goal-exec-qemu-fix ' | cut -c1-220)"
+  /usr/bin/aos-distill --state-dir /var/lib/aos --apply >/dev/null 2>&1
+  echo "QEMU_DISTILL_EXP=$(grep -c '"kind":"pitfall","subject":"goal.exec.qemu-fix"' /var/lib/aos/mind/experiences.jsonl 2>/dev/null || true)"
+  echo "QEMU_DISTILL_SKILL_STATUS=$(sed -n 's/^status: //p' /var/lib/aos/skills-drafts/aos-fix-goal-exec-qemu-fix/SKILL.md 2>/dev/null | head -1)"
+  # 修复：规则改为 exit 0，连续 3 次成功（remove 后重加，最新规则状态为存在）
+  /usr/bin/aos-goald --state-dir /run/goald-b-qemu remove qemu-fix >/dev/null 2>&1
+  /usr/bin/aos-goald --state-dir /run/goald-b-qemu add --id qemu-fix --sensor uptime_s --op '>' --threshold 0 --cooldown 0 --action exec --arg 'exit 0' >/dev/null 2>&1
+  /usr/bin/aos-goald --state-dir /run/goald-b-qemu run-once >/dev/null 2>&1
+  /usr/bin/aos-goald --state-dir /run/goald-b-qemu run-once >/dev/null 2>&1
+  /usr/bin/aos-goald --state-dir /run/goald-b-qemu run-once >/dev/null 2>&1
+  echo "QEMU_DISTILL_VERIFIED=$(/usr/bin/aos-distill --state-dir /var/lib/aos 2>&1 | grep '^SKILL name=aos-fix-goal-exec-qemu-fix ' | cut -c1-220)"
+  # TUI :mind 查看经验/草稿 + :approve 人工确认（写 APPROVED → active）
+  TUI_MIND=$(/usr/bin/busybox timeout 25 sh -c "printf ':mind\n:approve aos-fix-goal-exec-qemu-fix\n' | XDG_RUNTIME_DIR=/run/aos /usr/bin/aos-tui 2>&1" 2>&1)
+  echo "QEMU_MIND_SKILL=$(printf '%s' "$TUI_MIND" | grep -m1 'SKILL name=aos-fix-goal-exec-qemu-fix ' | cut -c1-220)"
+  echo "QEMU_APPROVE=$(printf '%s' "$TUI_MIND" | grep -o 'DISTILL_APPROVE .*' | head -1 | cut -c1-120)"
+  echo "QEMU_SKILL_APPROVED=$([ -f /var/lib/aos/skills-drafts/aos-fix-goal-exec-qemu-fix/APPROVED ] && echo 1 || echo 0)"
+  # 回归：规则改回 exit 7 → 第 2 次失败 > MAX_FAILURE=1 → 自动失效 retired + INVALIDATED
+  /usr/bin/aos-goald --state-dir /run/goald-b-qemu remove qemu-fix >/dev/null 2>&1
+  /usr/bin/aos-goald --state-dir /run/goald-b-qemu add --id qemu-fix --sensor uptime_s --op '>' --threshold 0 --cooldown 0 --action exec --arg 'exit 7' >/dev/null 2>&1
+  /usr/bin/aos-goald --state-dir /run/goald-b-qemu run-once >/dev/null 2>&1
+  echo "QEMU_DISTILL_REGRESS=$(/usr/bin/aos-distill --state-dir /var/lib/aos 2>&1 | grep '^SKILL name=aos-fix-goal-exec-qemu-fix ' | cut -c1-240)"
+  /usr/bin/aos-distill --state-dir /var/lib/aos --apply >/dev/null 2>&1
+  echo "QEMU_DISTILL_INVALIDATED=$(grep -m1 '^reason: ' /var/lib/aos/skills-drafts/aos-fix-goal-exec-qemu-fix/INVALIDATED 2>/dev/null || true)"
+  echo "QEMU_DISTILL_RETIRED_STATUS=$(sed -n 's/^status: //p' /var/lib/aos/skills-drafts/aos-fix-goal-exec-qemu-fix/SKILL.md 2>/dev/null | head -1)"
+  echo "QEMU_DISTILL_AUDIT=$(grep -c '"event":"auto_invalidate","name":"aos-fix-goal-exec-qemu-fix"' /var/lib/aos/mind/distill.jsonl 2>/dev/null || true)"
+  echo "QEMU_WILL_VERIFY2=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)"
   echo "QEMU_CHECK_DONE"
 } >/dev/console 2>&1
 CHK
@@ -265,6 +294,19 @@ grep -q "QEMU_WILL_VERIFY=LEDGER_VERIFY_PASS entries=" "$SERIAL" || die "QEMU �
 grep -qE "QEMU_WILL_RULE_ROWS=[2-9]" "$SERIAL" || die "QEMU 内 will 账本缺 goal.rule.* 行"
 grep -qE "QEMU_WILL_EVENT_ROWS=[1-9]" "$SERIAL" || die "QEMU 内 will 账本缺 goal.event.* 行"
 grep -q 'QEMU_WILL_ACTOR="actor":"agent"' "$SERIAL" || die "QEMU 内自然语言规则账本 actor 非 agent"
+# 包 B：G4 经验沉淀闭环（exec 失败 → Experience/草稿 → 修复验证 gate=pass → :mind/:approve → 回归失效）
+grep -q 'QEMU_DISTILL_DRAFT=SKILL name=aos-fix-goal-exec-qemu-fix subject=goal.exec.qemu-fix status=draft risk=low success=0 failure=1 streak=0 gate=hold:feedback approved=0 invalidated=0 will_invalidate=none' "$SERIAL" || die "QEMU 内 exec 失败未生成修复技能草稿（或门判定/状态不符）"
+grep -q 'QEMU_DISTILL_EXP=1' "$SERIAL" || die "QEMU 内 experiences.jsonl 缺 exec 失败 Pitfall 经验"
+grep -q 'QEMU_DISTILL_SKILL_STATUS=draft' "$SERIAL" || die "QEMU 内 SKILL.md 初始状态非 draft"
+grep -q 'QEMU_DISTILL_VERIFIED=SKILL name=aos-fix-goal-exec-qemu-fix subject=goal.exec.qemu-fix status=draft risk=low success=3 failure=1 streak=3 gate=hold:attribution approved=0' "$SERIAL" || die "QEMU 内修复验证 3 次成功后门判定不符（应 gate=hold:attribution 待人工）"
+grep -q 'QEMU_MIND_SKILL=.*SKILL name=aos-fix-goal-exec-qemu-fix subject=goal.exec.qemu-fix status=draft .*success=3 failure=1 streak=3 gate=hold:attribution' "$SERIAL" || die "QEMU 内 TUI :mind 未展示草稿/门状态"
+grep -q 'QEMU_APPROVE=DISTILL_APPROVE name=aos-fix-goal-exec-qemu-fix status=active approved=1 reopened=0' "$SERIAL" || die "QEMU 内 TUI :approve 未批准草稿"
+grep -q 'QEMU_SKILL_APPROVED=1' "$SERIAL" || die "QEMU 内 APPROVED 标记文件缺失"
+grep -q 'QEMU_DISTILL_REGRESS=SKILL name=aos-fix-goal-exec-qemu-fix subject=goal.exec.qemu-fix status=retired risk=low success=3 failure=2 streak=0 gate=hold:feedback approved=1 invalidated=1 will_invalidate=too_many_failures' "$SERIAL" || die "QEMU 内回归失败后未标记自动失效（retired/too_many_failures）"
+grep -q 'QEMU_DISTILL_INVALIDATED=reason: too_many_failures' "$SERIAL" || die "QEMU 内缺 INVALIDATED 原因"
+grep -q 'QEMU_DISTILL_RETIRED_STATUS=retired' "$SERIAL" || die "QEMU 内失效后 SKILL.md 非 retired"
+grep -qE 'QEMU_DISTILL_AUDIT=[1-9]' "$SERIAL" || die "QEMU 内 mind/distill.jsonl 缺自动失效审计"
+grep -q 'QEMU_WILL_VERIFY2=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内包 B 事件后 will 账本哈希链校验失败"
 # QEMU 内不得出现宿主残留地址
 if grep -q '192\.0\.2\.160' "$SERIAL"; then die "串口日志出现宿主地址 192.0.2.160"; fi
 # 配置/单元/目录静态断言
@@ -283,7 +325,7 @@ echo "[7/7] 归档摘要"
   echo "model=$MODEL_FILE sha256=$MODEL_SHA"
   echo "serial=$SERIAL"
   echo "## 关键串口行"
-  grep -E 'QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_SVC_HTTP=|QEMU_TRIG_RULE=|QEMU_NOTIFY_LINE=|QEMU_WILL_|QEMU_CHECK_DONE' "$SERIAL" | head -36
+  grep -E 'QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_SVC_HTTP=|QEMU_TRIG_RULE=|QEMU_NOTIFY_LINE=|QEMU_WILL_|QEMU_DISTILL_|QEMU_MIND_SKILL=|QEMU_APPROVE=|QEMU_SKILL_APPROVED=|QEMU_CHECK_DONE' "$SERIAL" | head -56
 } > "$RUN/RESULTS.txt"
 cat "$RUN/RESULTS.txt"
 echo "STRICT_INF_QEMU_RESULT: OK serial=$SERIAL"

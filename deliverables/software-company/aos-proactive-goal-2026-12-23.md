@@ -71,6 +71,13 @@ TUI 直接说人话就能设立/更新/查询/取消长期目标，不经过 LLM
 - **门禁**：`test-aos-goald.sh` 11 项 PASS、`cargo test -p aos-agent-chat` 52 passed、QEMU 7.2 门禁增 8 项断言 `STRICT_INF_QEMU_RESULT: OK`（tar `c5be135b…` 87,142,400 B）。
 - **证据**：`build/real-machine/evidence/2026-12-23/proactive-goal/packageA-will-ledger-tui-notify.txt`、`qemu-pkgA-RESULTS.txt`、`qemu-pkgA-serial-excerpt.txt`。
 
+## 4.7 包 B：G4 经验沉淀 / 知识失效修正（2026-12-23 晚续 3，已真机实证）
+
+- **归纳器**：`build/agent-core/aos-distill.c`（`build-distill.sh`，严格链 GCC 15.2.0 纯 libc，43,200 B，sha256 `583c4dab…`）；读 `will.jsonl` + `goal/events.jsonl`，不调 LLM；输出 `mind/experiences.jsonl`、`skills-drafts/<name>/SKILL.md`、`APPROVED`/`INVALIDATED`、`mind/distill.jsonl` 审计。Rust 契约同步：`aos-ipc` `Verdict` 增 `Failed` + 契约测试 `parses_aos_distill_outputs`（`cargo test -p aos-ipc` 57 passed）。
+- **闭环**：exec 失败（`ok=0`）→ Pitfall 经验 + 修复技能草稿 `aos-fix-goal-exec-<id>`（`gate=hold:feedback`）→ 修复后连续 3 次成功 → `gate=hold:attribution` → 人工 `--approve`（或 TUI `:approve`，写 `APPROVED` + `status: active`）→ 回归失败（失败数 > 1）/ 规则删除 → 自动 `INVALIDATED` + `status: retired`（`parse_skill_md` 映射 Draft，不可执行）+ 成功经验 `downweighted`/`retired` + 审计；人工 `--approve` 可显式重开（`reopened=1`）。
+- **TUI / 周期任务**：`aos-tui` 新增 `:mind`、`:approve <name>`（全 ASCII 输出）；`aos-distill.service` + `aos-distill.timer`（25s 首跑、15s 周期）；注入清单 28→31。
+- **门禁**：`test-aos-distill.sh` 7 组 PASS；真机全生命周期实证 `LEDGER_VERIFY_PASS entries=24`（证据 `packageB-knowledge-lifecycle.txt`）；QEMU 7.2 增 12 项断言 `STRICT_INF_QEMU_RESULT: OK`（tar `662e27bd…` 87,377,920 B，`qemu-pkgB-*`）。
+
 ## 5. 诚实边界（不得写成 PASS）
 
 - 规则仍由 root 写（CLI 或 TUI 自然语言解析后调 CLI）；自然语言解析是**确定性规则解析**（关键词+数字+单位），复杂/歧义表达会回退 LLM 或不被识别；
@@ -78,11 +85,12 @@ TUI 直接说人话就能设立/更新/查询/取消长期目标，不经过 LLM
 - `notify.jsonl` 尚未在 TUI/桌面 UI 中展示，也尚未写入 `aos-core` will 账本；
 - 感知只有上述 7 个本地传感器；无 ESP32/温度传感器真机、无手机通知通道（VISION §9 终局场景未闭环）；
 - 动作仅 `log/notify/exec`，没有能力发现/安装、无权限分级提示；
-- 未做长稳（多小时）运行与 exec 失败重试策略。
+- 未做长稳（多小时）运行与 exec 失败重试策略；
+- `aos-distill` 为确定性账本归纳（不调用 LLM），阈值固定（修复技能失败≥1、成功≥3 且失败≤1）；人工 `--approve` 与 Rust `promote` 同口径只校验 `APPROVED`+`risk=low`，未过门①的草稿也可被人工放行（门状态仅展示）；`aos-agentd` Rust distill 未替换、未部署（同一契约双实现，真机只跑 C 路径）；Active 技能尚未被 Agent 回复路径消费（仅 `:mind` 可读）；真机为增量部署，尚未用包 B tar 重刷（包 D）。
 
 ## 6. 下一步
 
-1. ~~自然语言 → 规则~~（已完成，见 §4.5）；下一步把目标增删改接入 `aos-core` will 账本审计 + 通知在 TUI/桌面展示；
-2. 把触发事件接入 `aos-core` will 账本 + TUI 通知栏显示；
-3. 经验沉淀（G4）：`exec` 动作失败事件 → `Experience` 草稿 → 人工确认后成为修复技能；
-4. 传感器扩展（服务健康、HTTP 探针、外接传感器）与多终端（ESP32 最小身体上报）。
+1. ~~自然语言 → 规则~~（已完成，见 §4.5）；
+2. ~~目标增删改/触发事件入 `aos-core` will 账本 + TUI 通知展示 + svc/http 传感器~~（已完成，见 §4.6）；
+3. ~~经验沉淀（G4）：exec 失败事件 → `Experience` 草稿 → 人工确认成修复技能 + 失效修正~~（已完成，见 §4.7）；
+4. 下一步：ESP32 最小身体上报（包 C，VISION §9 终局场景）；规则权限模型 + 真机重刷回归 + 真实回滚（包 D）。

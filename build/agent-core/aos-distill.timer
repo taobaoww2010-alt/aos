@@ -1,0 +1,11 @@
+[Unit]
+Description=AOS knowledge distill timer (periodic sediment + invalidation)
+
+[Timer]
+OnBootSec=25s
+OnUnitActiveSec=15s
+AccuracySec=5s
+Unit=aos-distill.service
+
+[Install]
+WantedBy=timers.target

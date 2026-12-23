@@ -1,0 +1,15 @@
+[Unit]
+Description=AOS knowledge distill (will ledger -> experiences / skill drafts / invalidation)
+Documentation=file:///AOS_TUI_NETWORK_MANIFEST.txt
+After=aos-core.service local-fs.target
+Wants=local-fs.target
+
+[Service]
+Type=oneshot
+# 只读 /var/lib/aos/will.jsonl 与 goal/events.jsonl，写 mind/ 与 skills-drafts/（temp+rename）
+ExecStart=/usr/bin/aos-distill --state-dir /var/lib/aos --apply
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
