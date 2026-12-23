@@ -1,0 +1,24 @@
+WIRE_REAL_OK: drop-in 生效且 aos-agent-runtime.service active（http://192.0.2.160:4096）
+[wire-real] 已临时隔离知识库（退出时自动恢复，确保本轮必走 LLM）
+[wire-real] 通过 aos-tui 发真实 prompt 并读取 AgentReply / :model ...
+[wire-real] verify_prompt=请计算 55+72，只回答数字（校验码337157000）
+[2J[H+------------------------------------------------------------+
+|  AOS  ::  Boot-to-Agent                                    |
+|  Knowledge belongs to the OS.  Model swaps, state persists.|
++------------------------------------------------------------+
+
+Model: ollama/deepseek-coder:6.7b [ready]
+Type :help for commands.
+
+aos>   [BUSY] .
+  [BUSY] .
+55 + 72 = 127
+aos> Model: ollama/deepseek-coder:6.7b [ready]
+aos> 
+WIRE_REAL_OK: TUI 回执：55 + 72 = 127
+WIRE_REAL_OK: 真实推理回复（TUI 回执，短答按设计不沉淀，nonce=337157000）：55 + 72 = 127
+WIRE_REAL_OK: :model 身份检查通过：Model: ollama/deepseek-coder:6.7b [ready]
+WIRE_REAL_OK: 账本 PASS：WILLGET_PASS Event|WillSnapshot|2|theme.package|Nord | LEDGER_VERIFY_PASS entries=2
+WIRE_REAL_OK: NET_PROBE_OK 仍在
+WIRE_REAL_OK: 六个核心 service 全 active：aos-agent-runtime.service aos-core.service aos-tui@tty1.service dropbear.service systemd-networkd.service wpa_supplicant@wlp0s20f3.service
+WIRE_REAL_OK: verify 全链通过（真实推理 + 模型身份 + 账本 + 联网 + 服务状态）

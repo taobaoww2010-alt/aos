@@ -1,0 +1,17 @@
+WIRE_REAL_OK: drop-in 生效且 aos-agent-runtime.service active（http://192.0.2.160:4096）
+[wire-real] 通过 aos-tui 发真实 prompt 并读取 AgentReply / :model ...
+[wire-real] verify_prompt=2+3等于几？请只回答数字（验证编号584692000）
+[2J[H+------------------------------------------------------------+
+|  AOS  ::  Boot-to-Agent                                    |
+|  Knowledge belongs to the OS.  Model swaps, state persists.|
++------------------------------------------------------------+
+
+Model: ollama/deepseek-coder:6.7b [ready]
+Type :help for commands.
+
+aos> .
+2+3.538366000.Python. .Python.2 + 3 = `5.`
+aos> Model: ollama/deepseek-coder:6.7b [ready]
+aos> 
+WIRE_REAL_OK: 真实推理回复：2+3.538366000.Python. .Python.2 + 3 = `5.`
+WIRE_REAL_FAIL: 知识库缺本轮 nonce=584692000 的沉淀记录，无法证明回复来自本轮推理
