@@ -1,0 +1,52 @@
+# 包 E 严格链 ELF 属性（构建机，2026-12-23）
+--- /tmp/aos-caps-out/aos-caps ---
+SIZE=44264 SHA=3346da2a79e4bbe7d02eaffe71d1232ad95869897f83c97999327fb7513cdf0e
+COMMENT=GCC: (GNU) 15.2.0
+NEEDED=libc.so.6
+--- /tmp/aos-notify-d-out/aos-notify-d ---
+SIZE=31312 SHA=92ea347cfeb265e5a5c2a387d232f84b696158fcab8f7ad6d61084eac3091846
+COMMENT=GCC: (GNU) 15.2.0
+NEEDED=libc.so.6
+--- /tmp/aos-goald-out/aos-goald ---
+SIZE=53848 SHA=4d81383c4fe750b3d4f94c8a271f7176673bd69518fab9843d7d8f9878733a5f
+COMMENT=GCC: (GNU) 15.2.0
+NEEDED=libc.so.6
+--- /tmp/aos-core-out/aos-core ---
+SIZE=35216 SHA=9f05ce32cac928bfd9f013ec6b9227adab5caa324bf5dddf6c78644de74f09f3
+COMMENT=GCC: (GNU) 15.2.0
+NEEDED=libc.so.6
+=== GOALD ===
+GOALD_TEST_INFO: 使用 sysroot 加载器运行严格链 ELF
+GOALD_TEST_OK: log 触发 + cooldown（重复 run-once 不重发）
+GOALD_TEST_OK: notify 动作写 notify.jsonl
+GOALD_TEST_OK: exec 动作执行一次且不重复
+GOALD_TEST_OK: list/remove
+GOALD_TEST_OK: 非法规则/重复 id 拒绝
+GOALD_TEST_OK: JSON 转义合法
+GOALD_TEST_OK: for_s 去抖（连续成立 2 个 interval 才触发一次）
+GOALD_TEST_OK: daemon 常驻 + 跨重启 cooldown（重启后不重发）
+GOALD_TEST_OK: svc:<unit> 运行中=1
+GOALD_TEST_OK: svc:<unit> 不存在单元=0
+GOALD_TEST_OK: http:<port><path> 探针（200 / 不可达=0）
+GOALD_TEST_OK: 规则权限模型（exec_actor 白名单 / exec_prefix 边界 / 配额 / actor 校验）
+GOALD_TEST_OK: exec 重试（attempts=3）+ 死信 dead.jsonl + dead clear 归档
+GOALD_TEST_OK: 事件账本按大小轮转（events/notify -> .1）
+GOALD_TEST_OK: 规则优先级（priority=10 先于 0）+ exec 频率上限（max_exec_per_min=1）
+GOALD_TEST_OK: 规则总数硬配额 64
+GOALD_TEST_RESULT: PASS
+=== CAPS ===
+CAPS_TEST_OK: discover（静态传感器 / body mtime / notify.phone-lan 通道）
+CAPS_TEST_OK: resolve（命中/未命中/身体桥）
+CAPS_TEST_OK: grant 幂等 + leases/grants 格式 + will 审计-only
+CAPS_TEST_OK: refcount release（归零才写释放行 + cap.release will 审计）
+CAPS_TEST_OK: policy（cap_actors / max_leases / 禁止公网端点）
+CAPS_TEST_OK: grant-auto（sensor + notify.phone-lan 双授权）
+CAPS_TEST_OK: will 账本白名单边界（非法后缀拒绝 / notify.delivery.* 接受）
+CAPS_TEST_RESULT: PASS
+=== NOTIFY_D ===
+NOTIFY_D_TEST_OK: goald notify 新字段 + add→grant-auto 联动
+NOTIFY_D_TEST_OK: HTTP/1.0 POST 成功 + delivery.jsonl + will 账本
+NOTIFY_D_TEST_OK: 重试 3 次成功 / 重试耗尽 dead.jsonl / local 通道忽略
+NOTIFY_D_TEST_OK: 重启幂等（游标 + delivery_id 去重）
+NOTIFY_D_TEST_OK: 仅回环/私网白名单限制（禁止公网 + 不可达死信 + will 审计）
+NOTIFY_D_TEST_RESULT: PASS

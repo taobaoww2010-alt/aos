@@ -104,6 +104,26 @@ pub struct Capability {
     pub origin: String,
 }
 
+/// 包 E：`aos-caps discover` 产出 `<caps>/manifest.jsonl` 的单行契约。
+/// `available` 为 C 侧 0/1 整数；与现有 `Capability` 并存，不改变其字段或调用方。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CapsManifestEntry {
+    /// 传感器/通道名，如 `body_temp_c`、`disk_free_mb`、`notify.phone-lan`
+    pub name: String,
+    /// 类别，如 `sensor` | `channel` | `service`
+    #[serde(default)]
+    pub kind: String,
+    /// 发现来源，如 `aos-body-bridge`、`statvfs`
+    #[serde(default)]
+    pub source: String,
+    /// 0=不可用，1=可用
+    #[serde(default)]
+    pub available: u8,
+    /// 可读说明
+    #[serde(default)]
+    pub detail: String,
+}
+
 /// 这台机器「是什么样」的可查询快照
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MachineMind {
@@ -1094,6 +1114,89 @@ mod tests {
         assert_eq!(exp.lifecycle, ExpLifecycle::Candidate);
         assert_eq!(exp.kind, ExperienceKind::Pitfall);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 包 E 契约：`aos-caps discover` 产出的 manifest.jsonl 每行应可反序列化，
+    /// 且可用项能投影到现有 `Capability` / `MindQuery::Capability`，不改动既有 API 语义。
+    #[test]
+    fn parses_aos_caps_manifest_jsonl() {
+        let jsonl = concat!(
+            r#"{"name":"body_temp_c","kind":"sensor","source":"aos-body-bridge","available":1,"detail":"/run/aos/body/temp_c"}"#,
+            "\n",
+            r#"{"name":"disk_free_mb","kind":"sensor","source":"statvfs","available":1,"detail":""}"#,
+            "\n",
+            r#"{"name":"notify.phone-lan","kind":"channel","source":"notify-lan.json","available":0,"detail":"not configured"}"#,
+            "\n",
+        );
+        let entries: Vec<CapsManifestEntry> = jsonl
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("manifest.jsonl 行应可反序列化"))
+            .collect();
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].name, "body_temp_c");
+        assert_eq!(entries[0].kind, "sensor");
+        assert_eq!(entries[0].source, "aos-body-bridge");
+        assert_eq!(entries[0].available, 1);
+        assert_eq!(entries[2].name, "notify.phone-lan");
+        assert_eq!(entries[2].available, 0);
+
+        let mut mind = sample_mind();
+        mind.capabilities
+            .extend(entries.iter().filter(|e| e.available == 1).map(|e| Capability {
+                name: e.name.clone(),
+                will_path: None,
+                risk: RiskLevel::Low,
+                origin: e.source.clone(),
+            }));
+        let slice = mind.query(&MindQuery::Capability("body_temp_c".into()));
+        assert_eq!(slice.facts.len(), 1);
+        assert!(slice.facts[0].contains("aos-body-bridge"));
+        assert!(mind
+            .query(&MindQuery::Capability("notify.phone-lan".into()))
+            .facts
+            .is_empty());
+    }
+
+    /// 包 E 契约：will 账本的审计-only 命名空间 `cap.grant.*` / `cap.release.*` /
+    /// `notify.delivery.*` 与 aos-core schema_version=2 行格式一致（含哈希链字段，不写 state.toml）。
+    #[test]
+    fn parses_aos_caps_will_ledger_rows() {
+        let rows = [
+            (r#"{"schema_version":2,"generation":31,"ts":1766500000,"ts_kind":"abs","body_id":"657370333263332d3031","actor":"root","path":"cap.grant.disk_free_mb","old":"","new":"rule=qemu-e-rule","reason":"qemu-e","prev_hash":"0000000000000000","hash":"a1b2c3d4e5f60718"}"#, "cap.grant.disk_free_mb"),
+            (r#"{"schema_version":2,"generation":32,"ts":1766500001,"ts_kind":"abs","body_id":"657370333263332d3031","actor":"root","path":"cap.release.disk_free_mb","old":"","new":"rule=qemu-e-rule","reason":"qemu-e","prev_hash":"a1b2c3d4e5f60718","hash":"1122334455667788"}"#, "cap.release.disk_free_mb"),
+            (r#"{"schema_version":2,"generation":33,"ts":1766500002,"ts_kind":"abs","body_id":"657370333263332d3031","actor":"system","path":"notify.delivery.dlv-1766500002-1","old":"","new":"status=delivered","reason":"phone-lan","prev_hash":"1122334455667788","hash":"8877665544332211"}"#, "notify.delivery.dlv-1766500002-1"),
+            // 含冒号的 cap 名映射为下划线（svc:aos-inference → cap.grant.svc_aos-inference）
+            (r#"{"schema_version":2,"generation":34,"ts":1766500003,"ts_kind":"abs","body_id":"657370333263332d3031","actor":"agent","path":"cap.grant.svc_aos-inference","old":"","new":"rule=qemu-svc","reason":"auto","prev_hash":"8877665544332211","hash":"0011223344556677"}"#, "cap.grant.svc_aos-inference"),
+        ];
+        let prefixes = ["cap.grant.", "cap.release.", "notify.delivery."];
+        for (line, expected_path) in rows {
+            let v: serde_json::Value =
+                serde_json::from_str(line).expect("will.jsonl 审计行应为 JSON");
+            assert_eq!(v["schema_version"], 2);
+            assert_eq!(v["path"], expected_path);
+            let path = v["path"].as_str().unwrap();
+            assert!(prefixes.iter().any(|p| path.starts_with(p)));
+            let suffix = &path[path.rfind('.').unwrap() + 1..];
+            assert!(!suffix.is_empty() && suffix.len() <= 48);
+            assert!(suffix.bytes().all(|b| {
+                b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')
+            }));
+            assert_eq!(v["prev_hash"].as_str().unwrap().len(), 16);
+            assert_eq!(v["hash"].as_str().unwrap().len(), 16);
+            assert!(v["actor"].as_str().is_some() && v["reason"].as_str().is_some());
+        }
+    }
+
+    /// 包 E 契约：`aos-notify-d --once` 产出 delivery.jsonl 的投递结果行。
+    #[test]
+    fn parses_aos_notify_delivery_row() {
+        let line = r#"{"delivery_id":"dlv-qemu-e-1","channel":"phone-lan","status":"delivered","attempts":1,"http_status":200,"ts":1766500002,"rule":"qemu-e-rule"}"#;
+        let v: serde_json::Value =
+            serde_json::from_str(line).expect("delivery.jsonl 行应为 JSON");
+        assert_eq!(v["status"], "delivered");
+        assert_eq!(v["channel"], "phone-lan");
+        assert_eq!(v["http_status"], 200);
+        assert_eq!(v["attempts"], 1);
     }
 
     #[test]

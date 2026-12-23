@@ -1,0 +1,47 @@
+# T04 QEMU 7.2 TCG 门禁结果（包 E，2026-12-23，构建机 aos-builder）
+rootfs=/tmp/aos-realmachine-l3-rootfs-infer
+tar=/tmp/aos-rootfs-tui-infer-pkgE.tar sha256=0ecaeac89673124ecf8eeeaf0c83c8eb5435993cf3ea4dd07e6f16af34a3a8ab
+model=SmolLM2-360M-Instruct-Q3_K_M.gguf sha256=39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63
+serial=/tmp/aos-strict-inference-qemu-pkgE/serial.log
+## 门禁日志关键行
+[1/7] 前置检查与 rootfs 双清单自校
+STRICT_INF_QEMU_OK: rootfs 双清单 + 模型 pin + 零宿主地址
+[2/7] 准备 QEMU rootfs 副本：加模型到 /aos/models + ttyS0 跑 TUI + QEMU 推理检查
+STRICT_INF_QEMU_OK: QROOT 就绪（模型已入 /aos/models，清单自校通过）
+[3/7] 造 GPT NVMe 镜像：rootfs 放 p7 子目录 aos-strict-rootfs
+STRICT_INF_QEMU_OK: NVMe 镜像就绪
+[4/7] 造 ESP（sd-boot + bzImage + initrd + BLS console=ttyS0）
+STRICT_INF_QEMU_OK: ESP 就绪
+[5/7] QEMU UEFI 冷启（等待串口出现 QEMU_CHECK_DONE + TUI 提示符）
+STRICT_INF_QEMU_OK: QEMU 冷启完成（串口日志 /tmp/aos-strict-inference-qemu-pkgE/serial.log）
+[6/7] 断言串口输出
+STRICT_INF_QEMU_OK: QEMU 门禁断言全通过（服务 active / 仅回环监听 / --status 自校 / /config 身份 / TUI / 零宿主残留）
+[7/7] 归档摘要
+STRICT_INF_QEMU_RESULT: OK serial=/tmp/aos-strict-inference-qemu-pkgE/serial.log
+## 新增 QEMU_E_* 断言明细（无 degraded 降级）
+QEMU_E_CAPS_DISCOVER_RC=0
+QEMU_E_CAPS_DISCOVER=CAP_DISCOVER total=14 available=12
+QEMU_E_CAPS_MANIFEST=1
+QEMU_E_CAPS_RESOLVE_RC=0
+QEMU_E_CAPS_RESOLVE=CAP_RESOLVE name=disk_free_mb available=1
+QEMU_E_CAPS_RESOLVE_BAD_RC=1
+QEMU_E_CAPS_RESOLVE_BAD=CAP_RESOLVE name=nonexistent_cap available=0
+QEMU_E_CAPS_GRANT_RC=0
+QEMU_E_CAPS_LEASES=leases=1
+QEMU_E_CAPS_LEASE=CAP_LEASE cap=disk_free_mb rule=qemu-e-rule actor=root
+QEMU_E_CAPS_GRANT_WILL=1
+QEMU_E_GRANT_LEDGER=LEDGER_VERIFY_PASS entries=34
+QEMU_E_NOTIFY_RECEIVER=1
+QEMU_E_NOTIFY_ONCE_RC=0
+QEMU_E_NOTIFY_DELIVERED=1
+QEMU_E_NOTIFY_RECV=1
+QEMU_E_NOTIFY_WILL=1
+QEMU_E_NOTIFY_ONCE2_RC=0
+QEMU_E_NOTIFY_DELIVERED2=1
+QEMU_E_NOTIFY_RECV2=1
+QEMU_E_CAPS_RELEASE_RC=0
+QEMU_E_CAPS_LEASES_AFTER=leases=0
+QEMU_E_CAPS_LEASE_GONE=0
+QEMU_E_CAPS_RELEASE_WILL=1
+QEMU_E_RELEASE_LEDGER=LEDGER_VERIFY_PASS entries=36
+QEMU_E_FINAL_LEDGER=LEDGER_VERIFY_PASS entries=36

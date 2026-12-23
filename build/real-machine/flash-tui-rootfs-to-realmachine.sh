@@ -13,14 +13,22 @@
 #   - 门卫：AOS_REALMACHINE_FLASH_CONFIRM=YES；tar SHA；模型 SHA/字节数；
 #     双清单自校（AOS_TUI_NETWORK_MANIFEST + AOS_STRICT_INFERENCE_MANIFEST）；
 #     严格链零宿主地址 192.0.2.160
+#   包 E 门卫说明（2026-12-23 已随新 tar 启用）：
+#     usr/bin/aos-caps、usr/bin/aos-notify-d、usr/lib/systemd/system/aos-notify-d.service
+#     （ExecStart=/usr/bin/aos-notify-d --daemon，After=aos-goald.service，Restart=always，
+#     multi-user.target.wants 已 enable）；aos-core 白名单扩 cap.grant.* / cap.release.* /
+#     notify.delivery.*；AOS_TUI_NETWORK_PATHS 由 35 项增至 38 项，
+#     严格链推理清单仍为 4 项。TAR_SHA 对应包 E 重打 tar。
 # 在真机上以 aos 用户执行（内部 sudo），全程不自动重启。
 set -euo pipefail
 [ "${AOS_REALMACHINE_FLASH_CONFIRM:-}" = YES ] || { echo "REFUSE: need AOS_REALMACHINE_FLASH_CONFIRM=YES" >&2; exit 1; }
 
 IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
 # 2026-12-23 slim 版（inject-tui-network.sh 已剔除 /usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a）：
-# 87,470,080 B（含包 A/B/C/D：goald 权限/重试死信/轮转/优先级 + 严格链 core WillRollback + 身体遥测 + aos-recipe 事务回滚；旧版含构建残留 128,778,240 B）。
-TAR_SHA=606c0cf2b70935e5bf6b74e7fdd41d97f7eaff21318677bf54de076e5efdd2b9
+# 87,562,240 B（含包 A/B/C/D/E：goald 权限/重试死信/轮转/优先级 + 严格链 core WillRollback 及
+# cap.grant.*/cap.release.*/notify.delivery.* 白名单 + 身体遥测 + aos-recipe 事务回滚 +
+# aos-caps 能力租约 + aos-notify-d 出箱投递；旧版含构建残留 128,778,240 B）。
+TAR_SHA=0ecaeac89673124ecf8eeeaf0c83c8eb5435993cf3ea4dd07e6f16af34a3a8ab
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new
@@ -124,7 +132,19 @@ grep -q 'http://127.0.0.1:4096/v1' "$STAGE/etc/aos/opencode-engine.json" || die 
 if grep -rIn '192\.0\.2\.160' "$STAGE/etc/aos" "$STAGE/usr/lib/systemd/system/aos-agent-runtime.service" "$STAGE/usr/lib/systemd/system/aos-inference.service" 2>/dev/null; then
   die "新 rootfs 仍含宿主地址 192.0.2.160"
 fi
-# 清单 SHA 自校（网络/TUI 清单 + 严格链推理清单）
+# 包 E 可执行门卫：能力发现/授权租约（aos-caps）+ 出箱通知投递（aos-notify-d）+ unit/enable + core 白名单
+[ -x "$STAGE/usr/bin/aos-caps" ] || die "新 rootfs 缺 aos-caps"
+[ -x "$STAGE/usr/bin/aos-notify-d" ] || die "新 rootfs 缺 aos-notify-d"
+[ -f "$STAGE/usr/lib/systemd/system/aos-notify-d.service" ] || die "新 rootfs 缺 aos-notify-d.service"
+grep -q '^ExecStart=/usr/bin/aos-notify-d --daemon' "$STAGE/usr/lib/systemd/system/aos-notify-d.service" || die "aos-notify-d.service ExecStart 不符"
+grep -q '^After=aos-goald.service' "$STAGE/usr/lib/systemd/system/aos-notify-d.service" || die "aos-notify-d.service 缺 After=aos-goald.service"
+grep -q '^Restart=always' "$STAGE/usr/lib/systemd/system/aos-notify-d.service" || die "aos-notify-d.service 缺 Restart=always"
+[ -L "$STAGE/etc/systemd/system/multi-user.target.wants/aos-notify-d.service" ] || die "aos-notify-d.service 未 enable"
+grep -aq 'cap.grant.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 cap.grant.* 白名单"
+grep -aq 'cap.release.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 cap.release.* 白名单"
+grep -aq 'notify.delivery.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 notify.delivery.* 白名单"
+[ "$(wc -l < "$STAGE/AOS_TUI_NETWORK_PATHS.txt")" = 38 ] || die "AOS_TUI_NETWORK_PATHS 非 38 项"
+# 清单 SHA 自校（网络/TUI 清单 38 项 + 严格链推理清单 4 项）
 ( cd "$STAGE" && su_run sha256sum -c AOS_TUI_NETWORK_MANIFEST.txt ) || die "新 rootfs 清单 SHA 校验失败（AOS_TUI_NETWORK_MANIFEST）"
 ( cd "$STAGE" && su_run sha256sum -c AOS_STRICT_INFERENCE_MANIFEST.txt ) || die "新 rootfs 清单 SHA 校验失败（AOS_STRICT_INFERENCE_MANIFEST）"
 ok "新 rootfs 解包 + 双清单自校通过（含 aos-tui + 固件 + 本机严格链推理）"

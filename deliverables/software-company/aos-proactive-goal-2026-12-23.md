@@ -95,13 +95,26 @@ TUI 直接说人话就能设立/更新/查询/取消长期目标，不经过 LLM
 - **slim tar**：清单 35 项（新增 `usr/bin/aos-recipe`）+ 严格链 4 项；tar `606c0cf2…`（87,470,080 B）；`flash` `TAR_SHA` 与包 C/D 门卫已更新；真机重刷未做。
 - **真机实证**（192.0.2.102，增量部署 + `.bak-pkgD`）：7 服务 active；`GOAL_POLICY … exec_actors=root exec_prefixes=* … exec_retries=1`；agent 设 exec 拒 rc=2；`exec_retries=2` 失败规则 `attempts=3 dead=true` + `dead.jsonl` + `dead clear`；账本 gen32 `PkgD-Rollback-Test` → gen33 rollback `Nord`（重启 `aos-core` 后仍 `Nord`，`entries=33` → 终态 `entries=35`）；recipe apply 500 生效（cmdline `--period-ms 500`）、人工回滚 1000、非法 99999/88888 自动回滚 rc=3、`history=4`。证据：`packageD-realmachine.txt`、`packageD-tar.txt`、`qemu-pkgD-*`、`packageD-rv32-*`。
 
+## 4.10 包 E：能力发现与授权租约 + 通知出箱投递（QEMU/RV32 门禁 + C 单测，真机 BLOCKED）
+
+- **目标与机制**：覆盖 `docs/VISION.md` §9 第 2/3/4/6 步 + G6 能力可塑 + G8 受控演进；主链「能力发现 → 授权租约 → 通知出箱投递 → 取消释放」，复用 `aos-goald` / `aos-core` will 账本 / `notify.jsonl` / `aos-recipe`，不另起状态库。
+- **严格链 C `aos-caps`（`build/agent-core/aos-caps.c`，44,264 B，sha256 `3346da2a79e4bbe7d02eaffe71d1232ad95869897f83c97999327fb7513cdf0e`，`.comment=15.2.0`、`NEEDED=libc.so.6`）**：`discover` / `resolve` / `grant` / `grant-auto` / `release` / `status`；落盘 `manifest.jsonl`、`grants.jsonl`、`leases.jsonl`；`policy.conf` 增 `cap_actors` / `max_leases` 策略；`notify-lan.json` 仅允许回环或策略私网白名单（禁公网）；授权/释放写 `cap.grant.*` / `cap.release.*` WillPatch（审计-only，不写 `state.toml`，不影响 WillRollback）。
+- **严格链 C `aos-notify-d`（`build/agent-core/aos-notify-d.c`，31,312 B，sha256 `92ea347cfeb265e5a5c2a387d232f84b696158fcab8f7ad6d61084eac3091846`，`.comment=15.2.0`、`NEEDED=libc.so.6`）**：以 `notify.outbox.seen` 字节游标消费 `notify.jsonl`，仅处理 `channel=phone-lan`；HTTP/1.0 POST JSON 到授权回环端点（5s 超时、仅 2xx 成功、不执行返回内容）；失败 3 次尝试后置 dead 并写 `dead.jsonl`；投递结果落 `delivery.jsonl` + WillPatch `notify.delivery.<id>`，以 `delivery_id` 去重保证幂等。`aos-notify-d.service`（231 B，sha256 `f6aa3812ade0bb76be0bda0265f6657789fa0a11f42b5c5b65eb73cfa9f8554f`）：`ExecStart=/usr/bin/aos-notify-d --daemon`，`After/Wants=aos-goald.service`，`Restart=always`。
+- **重编 `aos-goald`（53,848 B，sha256 `4d81383c4fe750b3d4f94c8a271f7176673bd69518fab9843d7d8f9878733a5f`）与 `aos-core`（35,216 B，sha256 `9f05ce32cac928bfd9f013ec6b9227adab5caa324bf5dddf6c78644de74f09f3`）**：notify 行增 `channel` / `delivery_id`（`dlv-<epoch>-<seq>` 持久化计数），`rules.jsonl` 增 `notify_channel`；`cmd_add` 按 `--cap` / `--notify-channel phone-lan` 联动 `grant`，`cmd_remove` 联动 `release`（`AOS_CAPS_BIN` 缺失静默跳过）；`aos-core` WillPatch 白名单仅追加 `cap.grant.<cap>` / `cap.release.<cap>` / `notify.delivery.<id>`（`[A-Za-z0-9._-]` 1..48，审计-only，不写 `state.toml`，不影响 WillRollback）。
+- **单测与 Rust 契约**：`test-aos-goald.sh` 13 组/16 项、`test-aos-caps.sh` 7 项、`test-aos-notify-d.sh` 5 项全 PASS；`cargo test -p aos-ipc` **60 passed**（`mind.rs` 新增 `CapsManifestEntry` + 3 项契约测试）。
+- **QEMU 7.2 TCG 门禁**：`STRICT_INF_QEMU_RESULT: OK`，26 项 `QEMU_E_*` 全通过、无 degraded：`discover total=14 available=12`、`resolve` 正/负例、`grant leases=1` + `cap.grant.disk_free_mb` 入账 `LEDGER_VERIFY_PASS entries=34`、回环 HTTP CGI `127.0.0.1:18888` 实收 1 条且二次 `--once` 不重发、`release leases=0` + `cap.release.disk_free_mb` 入账 `LEDGER_VERIFY_PASS entries=36`。RV32 `BODY_RV32_RESULT: OK`（HOT_FRAMES=35、SAMPLE_MAX=37、ELF SHA `84ac5720…`）。
+- **清单与 slim tar**：注入清单 35→**38 项**（+2 ELF +1 unit，`EXPECTED_PATHS=38` 计数门卫），严格链清单仍 4 项、零宿主 `192.0.2.160` 残留；slim tar **87,562,240 B**，sha256 `0ecaeac89673124ecf8eeeaf0c83c8eb5435993cf3ea4dd07e6f16af34a3a8ab`（解包复核 38/38 + 4/4 OK）；`flash-tui-rootfs-to-realmachine.sh` `TAR_SHA` 已同步并补包 E 可执行门卫，`BootCurrent=0004` 旧栈写盘门卫保留。
+- **构建坑**：构建机 `/tmp/aos-core-out/aos-core` 原为包 D 旧件（sha `d386b35d…`），不含新白名单；已按 `build.sh strict` 重编并给 `inject-tui-network.sh` 显式传 `CORE_BIN=/tmp/aos-core-out/aos-core`；后续重打镜像必须先重编 `aos-core`。
+- **证据**：`build/real-machine/evidence/2026-12-23/proactive-goal/` 下 `packageE-qemu-RESULTS.txt`、`packageE-qemu-serial-excerpt.txt`、`packageE-rv32.txt`、`packageE-tar.txt`、`packageE-c-tests.txt`、`EVIDENCE.SHA256SUMS`（5/5 SHA 自校 OK）。
+- **诚实边界（BLOCKED / UNVERIFIED，不得写成 PASS）**：真机增量验证 **BLOCKED**（缺 `AOS_REALMACHINE_ROOT_PW`，未登录/未部署/未伪造真机证据）；「手机提醒」为受控本机回环 HTTP 通道，非真实手机推送网关；真实 ESP32-C3 硅片/ESP-IDF/物理传感器未验证；actor 非内核级隔离；无多小时长稳；真机 p7 全量重刷待授权（旧栈 `BootCurrent=0004` + 新 `TAR_SHA`）；凭据轮换仍未做。
+
 ## 5. 诚实边界（不得写成 PASS）
 
 - 规则仍由 root 写（CLI 或 TUI 自然语言解析后调 CLI）；自然语言解析是**确定性规则解析**（关键词+数字+单位），复杂/歧义表达会回退 LLM 或不被识别；
-- `goal.*` 账本为追加审计（不回滚规则文件）；通知仅 TUI 文本展示（无桌面弹窗/声音/手机推送）；`svc:` 以 cgroup 进程存在为判据；`http:` 仅回环地址；
-- `notify.jsonl` 尚未在 TUI/桌面 UI 中展示，也尚未写入 `aos-core` will 账本；
+- `goal.*` 账本为追加审计（不回滚规则文件）；通知仍以 TUI 文本展示为主（无桌面弹窗/声音/真实手机推送；包 E 新增的受控本机回环 HTTP 出箱投递见 §4.10，仅 QEMU 门禁通过、真机 BLOCKED）；`svc:` 以 cgroup 进程存在为判据；`http:` 仅回环地址；
+- `notify.jsonl` 尚未在桌面 UI 中展示（TUI 已展示）；`notify.delivery.*` / `cap.grant.*` / `cap.release.*` 为审计-only 账本行，不写 `state.toml`；
 - 感知含本地 7 传感器 + `svc:`/`http:` + 包 C 外部身体 `body_temp_c`/`body_hum_pct`（VISION §9「阳台温度 > 35℃ 提醒」已真机闭环，但身体是**同一固件源码的 x86_64 宿主仿真板**：虚拟传感器输入，**无真实 ESP32-C3 硅片/ESP-IDF Wi-Fi 协议栈/物理传感器/flash 持久化验证**）；"手机提醒"落 TUI `[NOTIFY]`，无手机推送网关；
-- 动作仅 `log/notify/exec`，没有能力发现/安装；权限模型已补（`policy.conf` 的 exec actor/前缀白名单、配额、频率闸、重试死信、优先级、日志轮转），但 `actor` 是 CLI 声明身份（真实权限边界仍由状态目录/服务属主决定），非内核级隔离；未做多小时长稳运行；
+- 动作仅 `log/notify/exec`；包 E 已补能力发现 → 授权租约 → 通知出箱投递（见 §4.10），但没有能力安装/自动下载；权限模型已补（`policy.conf` 的 exec actor/前缀白名单、配额、频率闸、重试死信、优先级、日志轮转），但 `actor` 是 CLI 声明身份（真实权限边界仍由状态目录/服务属主决定），非内核级隔离；未做多小时长稳运行；
 - 真机 p7 rootfs 重刷未做（当前运行严格链、`BootCurrent` 非旧栈 0004，写盘门禁要求旧栈）：slim tar `606c0cf2…` 与门卫已就绪，待用户明确授权回旧栈 + 重启后执行 `flash-tui-rootfs-to-realmachine.sh` 并全链回归；当前真机为等价增量部署 + `.bak-pkgD` 回退；`aos-recipe` 的「重编」在真机为配方落盘 + 重启服务；两套 will 账本并存（Rust 网关 `/var/lib/aos/will` 空目录 vs 严格链 `aos-core` `/var/lib/aos/will.jsonl`）；
 - `aos-distill` 为确定性账本归纳（不调用 LLM），阈值固定（修复技能失败≥1、成功≥3 且失败≤1）；人工 `--approve` 与 Rust `promote` 同口径只校验 `APPROVED`+`risk=low`，未过门①的草稿也可被人工放行（门状态仅展示）；`aos-agentd` Rust distill 未替换、未部署（同一契约双实现，真机只跑 C 路径）；Active 技能尚未被 Agent 回复路径消费（仅 `:mind` 可读）；真机为增量部署，尚未用包 B tar 重刷（包 D）。
 
@@ -112,3 +125,4 @@ TUI 直接说人话就能设立/更新/查询/取消长期目标，不经过 LLM
 3. ~~经验沉淀（G4）：exec 失败事件 → `Experience` 草稿 → 人工确认成修复技能 + 失效修正~~（已完成，见 §4.7）；
 4. ~~ESP32 最小身体上报（包 C，VISION §9 终局场景）~~（已完成，见 §4.8）；
 5. ~~包 D 地基收尾：规则权限模型 + 严格链 `WillRollback` + `aos-recipe` 事务回滚 + slim tar 重打~~（已完成，见 §4.9）。**唯一遗留**：真机 p7 重刷（需用户授权回旧栈 `BootCurrent=0004` 后执行写盘 + 全链回归）；新增/修改目标用 `aos-goald add --actor <name>`，需要 exec 的自动化须在 `policy.conf` 显式列入 `exec_actor=`。
+6. **包 E 真机增量实证 + 后续真实手机通道 / 能力自动发现**：包 E 能力发现/授权租约/通知出箱投递已完成 QEMU/RV32 门禁 + C 单测（见 §4.10），但**真机增量验证 BLOCKED**（缺 `AOS_REALMACHINE_ROOT_PW`，未登录/未部署/未伪造真机证据）；待凭据到位后增量部署并复验 `QEMU_E_*` 对应真机链 + 新 tar 38 项清单，随后再推进真实手机推送网关与基于 manifest 的能力自动发现/安装（当前仅回环 HTTP 通道 + 显式授权租约）；真机 p7 全量重刷仍待授权。

@@ -1,0 +1,25 @@
+# 包 E slim rootfs tar 重打与校验（2026-12-23，构建机 /tmp）
+inject：bash inject-tui-network.sh（沿用现有 rootfs-infer 中真实 Wi-Fi PSK 与 root 密码哈希，
+        凭据仅经构建机进程环境变量传递、未打印；AOS_WIFI_DNS=192.168.31.1 保持真机配置）
+包 E 新增/更新件：
+  usr/bin/aos-caps 3346da2a79e4bbe7d02eaffe71d1232ad95869897f83c97999327fb7513cdf0e
+  usr/bin/aos-notify-d 92ea347cfeb265e5a5c2a387d232f84b696158fcab8f7ad6d61084eac3091846
+  usr/lib/systemd/system/aos-notify-d.service f6aa3812ade0bb76be0bda0265f6657789fa0a11f42b5c5b65eb73cfa9f8554f
+  usr/bin/aos-goald 4d81383c4fe750b3d4f94c8a271f7176673bd69518fab9843d7d8f9878733a5f
+  usr/bin/aos-core 9f05ce32cac928bfd9f013ec6b9227adab5caa324bf5dddf6c78644de74f09f3
+    （由更新后的 aos_core.c 重编，白名单扩 cap.grant.* / cap.release.* / notify.delivery.*；
+     包 D 旧 aos-core 为 d386b35d…，已替换）
+  AOS_TUI_NETWORK_PATHS.txt 38 项（35 + 2 ELF + 1 unit）；AOS_STRICT_INFERENCE_MANIFEST.txt 4 项
+  aos-notify-d.service 已 enable（multi-user.target.wants 软链）
+零宿主残留：rootfs 配置/单元 grep 192.0.2.160 → 0 命中
+tar：sudo -n tar -C /tmp/aos-realmachine-l3-rootfs-infer -cf /tmp/aos-rootfs-tui-infer-pkgE.tar .
+大小：87,562,240 B
+sha256：0ecaeac89673124ecf8eeeaf0c83c8eb5435993cf3ea4dd07e6f16af34a3a8ab
+解包复核（/tmp/tarcheckE）：
+  sha256sum -c AOS_TUI_NETWORK_MANIFEST.txt -> 38/38 OK
+  sha256sum -c AOS_STRICT_INFERENCE_MANIFEST.txt -> 4/4 OK
+  etc/dropbear 权限 700、etc/shadow 600、etc/wpa_supplicant/wpa_supplicant.conf 600
+flash-tui-rootfs-to-realmachine.sh：TAR_SHA 已更新为 0ecaeac8…；补齐包 E 可执行门卫
+  （aos-caps / aos-notify-d / aos-notify-d.service ExecStart/After/Restart/enable、
+   aos-core 三段新白名单字符串、AOS_TUI_NETWORK_PATHS 38 项）。
+  BootCurrent=0004 旧栈写盘门卫保持不变；未执行真机写盘。

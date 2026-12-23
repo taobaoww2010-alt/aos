@@ -6,6 +6,8 @@
 #   ③ --status 自校（MODEL_SHA_OK / BINARY_SHA_OK / READY=1 / MODEL=aos-strict/...）
 #   ④ HTTP /config、/global/health 响应模型身份
 #   ⑤ aos-tui banner/prompt 在串口可见，agent 日志分流（无宿主残留 192.0.2.160）
+#   ⑥ 包 E 严格链能力/通知闭环（QEMU_E_*）：discover/resolve/grant/release + 回环 HTTP 投递幂等
+#      guest 检查脚本 /usr/bin/aos-qemu-inf-check.sh 由本文件 [2/7] 的 CHK heredoc 生成。
 #
 # 说明：严格链 rootfs 无 python3/curl，test-opencode-bridge.py 与 TUI 真实问答无法在 QEMU 内
 # 直接运行；QEMU 负责冷启/服务/自校/监听门禁，协议契约与真实问答由真机（T05）实证。
@@ -225,6 +227,98 @@ sleep 30
     sleep 0.2; j=$((j+1))
   done
   echo "QEMU_RECIPE_PROC3=$RPROC3"
+  # 包 E：能力发现 → 授权租约 → 通知投递 → 取消释放（VISION §9 第 2/3/4/6 步）
+  # 测试使用独立规则 qemu-e-rule / 独立回环端口 18888，末尾清理规则/租约/notify-lan.json，
+  # 避免污染后续或重启后的账本/规则断言。
+  E_CAPS=/usr/bin/aos-caps
+  E_NOTIFY=/usr/bin/aos-notify-d
+  E_GOAL=/var/lib/aos/goal
+  E_CAPSDIR=$E_GOAL/caps
+  E_RULE=qemu-e-rule
+  mkdir -p "$E_CAPSDIR"
+  # 常驻 aos-notify-d.service 会并发消费 notify.jsonl，测试期间先停掉以独占 --once 语义
+  systemctl stop aos-notify-d.service >/dev/null 2>&1 || true
+  # ① 能力发现：manifest.jsonl 含 body_temp_c（本地身体传感器）
+  $E_CAPS --state-dir "$E_GOAL" discover >/run/aos-e-discover.log 2>&1
+  echo "QEMU_E_CAPS_DISCOVER_RC=$?"
+  echo "QEMU_E_CAPS_DISCOVER=$(grep -o 'CAP_DISCOVER total=[0-9]* available=[0-9]*' /run/aos-e-discover.log | head -1)"
+  echo "QEMU_E_CAPS_MANIFEST=$(grep -c '"name":"body_temp_c"' "$E_CAPSDIR/manifest.jsonl" 2>/dev/null || true)"
+  # ② 能力解析：命中 available=1；不存在的能力返回非 0
+  $E_CAPS --state-dir "$E_GOAL" resolve --need disk_free_mb >/run/aos-e-resolve.log 2>&1
+  echo "QEMU_E_CAPS_RESOLVE_RC=$?"
+  echo "QEMU_E_CAPS_RESOLVE=$(grep -o 'CAP_RESOLVE name=disk_free_mb available=1' /run/aos-e-resolve.log | head -1)"
+  $E_CAPS --state-dir "$E_GOAL" resolve --need nonexistent_cap >/run/aos-e-resolve-bad.log 2>&1
+  echo "QEMU_E_CAPS_RESOLVE_BAD_RC=$?"
+  echo "QEMU_E_CAPS_RESOLVE_BAD=$(grep -o 'CAP_RESOLVE name=nonexistent_cap available=0' /run/aos-e-resolve-bad.log | head -1)"
+  # ③ 授权租约：status 显示租约 + will 账本审计行 + 哈希链校验通过
+  $E_CAPS --state-dir "$E_GOAL" grant --for-rule "$E_RULE" --cap disk_free_mb --actor root --reason qemu-e >/run/aos-e-grant.log 2>&1
+  echo "QEMU_E_CAPS_GRANT_RC=$?"
+  E_STATUS=$($E_CAPS --state-dir "$E_GOAL" status 2>&1)
+  echo "QEMU_E_CAPS_LEASES=$(printf '%s' "$E_STATUS" | grep -o 'leases=[0-9]*' | head -1)"
+  echo "QEMU_E_CAPS_LEASE=$(printf '%s' "$E_STATUS" | grep -o 'CAP_LEASE cap=disk_free_mb rule=qemu-e-rule actor=root' | head -1)"
+  echo "QEMU_E_CAPS_GRANT_WILL=$(grep -c '"path":"cap.grant.disk_free_mb"' /var/lib/aos/will.jsonl 2>/dev/null || true)"
+  echo "QEMU_E_GRANT_LEDGER=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)"
+  # ④ 通知投递：严格链 busybox httpd（CONFIG_HTTPD=y + CONFIG_FEATURE_HTTPD_CGI=y）
+  #    在 127.0.0.1:18888 起 /cgi-bin/notify CGI 回环接收器；路径与 notify-lan.json 一致。
+  #    若无 httpd/nc 可用则诚实降级为「仅回环校验 + 死信路径」，不伪造 delivered PASS。
+  E_PORT=18888
+  E_WWW=/run/aos-e-www
+  E_RECV=/run/aos-e-notify.recv
+  E_COUNT=/run/aos-e-notify.count
+  mkdir -p "$E_WWW/cgi-bin"
+  cat > "$E_WWW/cgi-bin/notify" <<'CGI'
+#!/bin/sh
+cat > /run/aos-e-notify.recv
+echo REQ >> /run/aos-e-notify.count
+printf 'Content-Type: text/plain\r\n\r\nOK'
+CGI
+  chmod 0755 "$E_WWW/cgi-bin/notify"
+  rm -f "$E_RECV" "$E_COUNT"
+  : > "$E_COUNT"
+  /usr/bin/busybox httpd -p "127.0.0.1:$E_PORT" -h "$E_WWW" -f /run/aos-e-httpd.log >/dev/null 2>&1 &
+  E_HTTPD_PID=$!
+  i=1; E_HTTP_UP=0
+  while [ $i -le 20 ]; do
+    /usr/bin/busybox nc -w 1 -z 127.0.0.1 "$E_PORT" >/dev/null 2>&1 && { E_HTTP_UP=1; break; }
+    sleep 0.2; i=$((i+1))
+  done
+  echo "QEMU_E_NOTIFY_RECEIVER=$E_HTTP_UP"
+  printf '{"host":"127.0.0.1","port":18888,"path":"/cgi-bin/notify","token":"qemu-e"}\n' > "$E_CAPSDIR/notify-lan.json"
+  if [ "$E_HTTP_UP" = 1 ]; then
+    printf '{"ts":1,"id":"qemu-e-rule","message":"qemu-e notify","sensor":"uptime_s","op":">","threshold":0,"action":"notify","value":1,"channel":"phone-lan","delivery_id":"dlv-qemu-e-1"}\n' >> "$E_GOAL/notify.jsonl"
+    $E_NOTIFY --state-dir "$E_GOAL" --core-sock /run/aos/aos-core.sock --once >/run/aos-e-notify1.log 2>&1
+    echo "QEMU_E_NOTIFY_ONCE_RC=$?"
+    echo "QEMU_E_NOTIFY_DELIVERED=$(grep -c '"status":"delivered"' "$E_GOAL/delivery.jsonl" 2>/dev/null || true)"
+    echo "QEMU_E_NOTIFY_RECV=$(wc -l < "$E_COUNT" 2>/dev/null || echo 0)"
+    echo "QEMU_E_NOTIFY_WILL=$(grep -c '"path":"notify.delivery.' /var/lib/aos/will.jsonl 2>/dev/null || true)"
+    # 幂等：重启 --once 不重发（对端实收仍为 1 条）
+    $E_NOTIFY --state-dir "$E_GOAL" --core-sock /run/aos/aos-core.sock --once >/run/aos-e-notify2.log 2>&1
+    echo "QEMU_E_NOTIFY_ONCE2_RC=$?"
+    echo "QEMU_E_NOTIFY_DELIVERED2=$(grep -c '"status":"delivered"' "$E_GOAL/delivery.jsonl" 2>/dev/null || true)"
+    echo "QEMU_E_NOTIFY_RECV2=$(wc -l < "$E_COUNT" 2>/dev/null || echo 0)"
+  else
+    echo "QEMU_E_NOTIFY_MODE=degraded"
+    echo "QEMU_E_NOTIFY_LOOPBACK_ONLY=$(grep -c '"host":"127.0.0.1"' "$E_CAPSDIR/notify-lan.json")"
+    # 死信路径：指向回环上未监听端口，确认 --once 不崩溃并落 dead 记录
+    printf '{"host":"127.0.0.1","port":18889,"path":"/cgi-bin/notify","token":"qemu-e"}\n' > "$E_CAPSDIR/notify-lan.json"
+    printf '{"ts":2,"id":"qemu-e-rule","message":"qemu-e dead","sensor":"uptime_s","op":">","threshold":0,"action":"notify","value":1,"channel":"phone-lan","delivery_id":"dlv-qemu-e-dead"}\n' >> "$E_GOAL/notify.jsonl"
+    /usr/bin/busybox timeout 15 $E_NOTIFY --state-dir "$E_GOAL" --core-sock /run/aos/aos-core.sock --once >/run/aos-e-notify-dead.log 2>&1 || true
+    echo "QEMU_E_NOTIFY_DEAD=$(grep -c '"status":"dead"' "$E_GOAL/delivery.jsonl" 2>/dev/null || true)"
+  fi
+  # ⑤ 取消释放：租约清零 + will 账本 release 行 + 哈希链仍 PASS
+  $E_CAPS --state-dir "$E_GOAL" release --for-rule "$E_RULE" >/run/aos-e-release.log 2>&1
+  echo "QEMU_E_CAPS_RELEASE_RC=$?"
+  E_STATUS2=$($E_CAPS --state-dir "$E_GOAL" status 2>&1)
+  echo "QEMU_E_CAPS_LEASES_AFTER=$(printf '%s' "$E_STATUS2" | grep -o 'leases=[0-9]*' | head -1)"
+  echo "QEMU_E_CAPS_LEASE_GONE=$(printf '%s' "$E_STATUS2" | grep -c 'CAP_LEASE cap=disk_free_mb rule=qemu-e-rule' || true)"
+  echo "QEMU_E_CAPS_RELEASE_WILL=$(grep -c '"path":"cap.release.disk_free_mb"' /var/lib/aos/will.jsonl 2>/dev/null || true)"
+  echo "QEMU_E_RELEASE_LEDGER=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)"
+  echo "QEMU_E_FINAL_LEDGER=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)"
+  # 清理测试痕迹（规则/租约/notify-lan.json/CGI 接收器/测试 notify 行），避免污染后续断言
+  kill "$E_HTTPD_PID" 2>/dev/null || true
+  /usr/bin/aos-goald --state-dir "$E_GOAL" remove "$E_RULE" >/dev/null 2>&1 || true
+  rm -f "$E_CAPSDIR/notify-lan.json" "$E_WWW/cgi-bin/notify" "$E_RECV" "$E_COUNT"
+  grep -v '"id":"qemu-e-rule"' "$E_GOAL/notify.jsonl" >/run/aos-e-notify.tmp 2>/dev/null && mv /run/aos-e-notify.tmp "$E_GOAL/notify.jsonl" || true
   echo "QEMU_CHECK_DONE"
 } >/dev/console 2>&1
 CHK
@@ -438,6 +532,40 @@ grep -q 'QEMU_RECIPE_AFTER=body.period_ms=1000' "$SERIAL" || die "QEMU 内回滚
 grep -q 'QEMU_RECIPE_HIST=1' "$SERIAL" || die "QEMU 内 recipe history 缺 rolled_back 行"
 grep -q 'QEMU_RECIPE_STATE=active' "$SERIAL" || die "QEMU 内 recipe 回滚后 aos-body 非 active"
 grep -q 'QEMU_RECIPE_PROC3=1' "$SERIAL" || die "QEMU 内 recipe 回滚后 body 服务未恢复 1000ms"
+# 包 E：能力发现 → 授权租约 → 通知投递 → 取消释放（VISION §9 第 2/3/4/6 步）
+grep -q 'QEMU_E_CAPS_DISCOVER_RC=0' "$SERIAL" || die "QEMU 内 aos-caps discover 失败"
+grep -qE 'QEMU_E_CAPS_DISCOVER=CAP_DISCOVER total=[1-9]' "$SERIAL" || die "QEMU 内 discover 未发现能力"
+grep -q 'QEMU_E_CAPS_MANIFEST=1' "$SERIAL" || die "QEMU 内 manifest.jsonl 缺 body_temp_c 本地传感器"
+grep -q 'QEMU_E_CAPS_RESOLVE_RC=0' "$SERIAL" || die "QEMU 内 aos-caps resolve disk_free_mb 失败"
+grep -q 'QEMU_E_CAPS_RESOLVE=CAP_RESOLVE name=disk_free_mb available=1' "$SERIAL" || die "QEMU 内 disk_free_mb 未命中 available=1"
+grep -q 'QEMU_E_CAPS_RESOLVE_BAD_RC=1' "$SERIAL" || die "QEMU 内 nonexistent_cap 应返回非 0"
+grep -q 'QEMU_E_CAPS_RESOLVE_BAD=CAP_RESOLVE name=nonexistent_cap available=0' "$SERIAL" || die "QEMU 内 nonexistent_cap 未返回 available=0"
+grep -q 'QEMU_E_CAPS_GRANT_RC=0' "$SERIAL" || die "QEMU 内 aos-caps grant 失败"
+grep -q 'QEMU_E_CAPS_LEASES=leases=1' "$SERIAL" || die "QEMU 内 grant 后租约数非 1"
+grep -q 'QEMU_E_CAPS_LEASE=CAP_LEASE cap=disk_free_mb rule=qemu-e-rule actor=root' "$SERIAL" || die "QEMU 内 status 未显示 disk_free_mb 租约"
+grep -qE 'QEMU_E_CAPS_GRANT_WILL=[1-9]' "$SERIAL" || die "QEMU 内 will 账本缺 cap.grant.disk_free_mb"
+grep -q 'QEMU_E_GRANT_LEDGER=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内 grant 后 will 账本哈希链校验失败"
+grep -q 'QEMU_E_NOTIFY_RECEIVER=[01]' "$SERIAL" || die "QEMU 内未探测回环通知接收器"
+if grep -q 'QEMU_E_NOTIFY_RECEIVER=1' "$SERIAL"; then
+  grep -q 'QEMU_E_NOTIFY_ONCE_RC=0' "$SERIAL" || die "QEMU 内 aos-notify-d --once 失败"
+  grep -q 'QEMU_E_NOTIFY_DELIVERED=1' "$SERIAL" || die "QEMU 内 delivery.jsonl 缺 status=delivered"
+  grep -q 'QEMU_E_NOTIFY_RECV=1' "$SERIAL" || die "QEMU 内回环接收器未实收通知"
+  grep -qE 'QEMU_E_NOTIFY_WILL=[1-9]' "$SERIAL" || die "QEMU 内 will 账本缺 notify.delivery.*"
+  grep -q 'QEMU_E_NOTIFY_ONCE2_RC=0' "$SERIAL" || die "QEMU 内 aos-notify-d --once 第二次运行失败"
+  grep -q 'QEMU_E_NOTIFY_DELIVERED2=1' "$SERIAL" || die "QEMU 内 --once 重启后重发了通知"
+  grep -q 'QEMU_E_NOTIFY_RECV2=1' "$SERIAL" || die "QEMU 内 --once 重启后对端实收数非 1（幂等破坏）"
+else
+  # 诚实降级：guest 无 busybox httpd/nc 时只断言仅回环校验 + 死信路径，不伪造 delivered PASS
+  grep -q 'QEMU_E_NOTIFY_MODE=degraded' "$SERIAL" || die "QEMU 内通知投递降级标记缺失"
+  grep -q 'QEMU_E_NOTIFY_LOOPBACK_ONLY=1' "$SERIAL" || die "QEMU 内 notify-lan.json 非仅回环"
+  grep -q 'QEMU_E_NOTIFY_DEAD=1' "$SERIAL" || die "QEMU 内通知死信路径未落 delivery.jsonl status=dead"
+fi
+grep -q 'QEMU_E_CAPS_RELEASE_RC=0' "$SERIAL" || die "QEMU 内 aos-caps release 失败"
+grep -q 'QEMU_E_CAPS_LEASES_AFTER=leases=0' "$SERIAL" || die "QEMU 内 release 后租约未清零"
+grep -q 'QEMU_E_CAPS_LEASE_GONE=0' "$SERIAL" || die "QEMU 内 release 后测试租约仍存在"
+grep -qE 'QEMU_E_CAPS_RELEASE_WILL=[1-9]' "$SERIAL" || die "QEMU 内 will 账本缺 cap.release.disk_free_mb"
+grep -q 'QEMU_E_RELEASE_LEDGER=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内 release 后 will 账本哈希链校验失败"
+grep -q 'QEMU_E_FINAL_LEDGER=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内包 E 清理后 will 账本哈希链校验失败"
 # QEMU 内不得出现宿主残留地址
 if grep -q '192\.0\.2\.160' "$SERIAL"; then die "串口日志出现宿主地址 192.0.2.160"; fi
 # 配置/单元/目录静态断言
@@ -456,7 +584,7 @@ echo "[7/7] 归档摘要"
   echo "model=$MODEL_FILE sha256=$MODEL_SHA"
   echo "serial=$SERIAL"
   echo "## 关键串口行"
-  grep -E 'QEMU_D_|QEMU_RB_|QEMU_RECIPE_|QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_SVC_HTTP=|QEMU_TRIG_RULE=|QEMU_NOTIFY_LINE=|QEMU_WILL_|QEMU_DISTILL_|QEMU_MIND_SKILL=|QEMU_APPROVE=|QEMU_SKILL_APPROVED=|QEMU_BODY_|QEMU_CHECK_DONE' "$SERIAL" | head -110
+  grep -E 'QEMU_D_|QEMU_RB_|QEMU_RECIPE_|QEMU_E_|QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_SVC_HTTP=|QEMU_TRIG_RULE=|QEMU_NOTIFY_LINE=|QEMU_WILL_|QEMU_DISTILL_|QEMU_MIND_SKILL=|QEMU_APPROVE=|QEMU_SKILL_APPROVED=|QEMU_BODY_|QEMU_CHECK_DONE' "$SERIAL" | head -140
 } > "$RUN/RESULTS.txt"
 cat "$RUN/RESULTS.txt"
 echo "STRICT_INF_QEMU_RESULT: OK serial=$SERIAL"

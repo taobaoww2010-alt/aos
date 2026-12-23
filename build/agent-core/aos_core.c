@@ -573,10 +573,14 @@ static uint32_t aos_split_tabs(char *line, char **fields, uint32_t cap)
     return count;
 }
 
-/* Goal namespace allowlist for the proactive goal loop (aos-goald):
- *   goal.rule.<id>   rule added / removed   (new = compact rule summary or "removed")
- *   goal.event.<id>  rule fired            (new = fired sensor/value/action/exit)
- * The id suffix is restricted to ASCII [A-Za-z0-9._-], 1..48 chars, so a ledger
+/* Goal/capability namespace allowlist for the proactive goal loop (aos-goald,
+ * aos-caps, aos-notify-d):
+ *   goal.rule.<id>        rule added / removed (new = compact rule summary or "removed")
+ *   goal.event.<id>       rule fired           (new = fired sensor/value/action/exit)
+ *   cap.grant.<cap>       capability lease granted
+ *   cap.release.<cap>     capability lease released (refcount -> 0)
+ *   notify.delivery.<id>  outbox delivery delivered / dead
+ * The suffix is restricted to ASCII [A-Za-z0-9._-], 1..48 chars, so a ledger
  * row can never smuggle control bytes or escape its namespace.  These paths are
  * audit-only: they never touch state.toml (the single intent document keeps
  * theme.package as its only writable field). */
@@ -588,6 +592,12 @@ static int aos_goal_path_ok(const char *path)
         rest = path + 10u;
     } else if (strncmp(path, "goal.event.", 11u) == 0) {
         rest = path + 11u;
+    } else if (strncmp(path, "cap.grant.", 10u) == 0) {
+        rest = path + 10u;
+    } else if (strncmp(path, "cap.release.", 12u) == 0) {
+        rest = path + 12u;
+    } else if (strncmp(path, "notify.delivery.", 16u) == 0) {
+        rest = path + 16u;
     } else {
         return 0;
     }
@@ -621,8 +631,9 @@ static void aos_handle_patch(struct aos_core *core, int handle,
                        request_id, (unsigned long long)gen);
         return;
     }
-    /* WillPath allowlist: theme.package (intent) + goal.rule.* / goal.event.*
-     * (audit-only rows written by aos-goald; state.toml is not touched). */
+    /* WillPath allowlist: theme.package (intent) + goal.* / cap.* / notify.delivery.*
+     * (audit-only rows written by aos-goald / aos-caps / aos-notify-d;
+     * state.toml is not touched). */
     int is_theme = (strcmp(path, "theme.package") == 0);
     int is_goal = aos_goal_path_ok(path);
     if ((!is_theme && !is_goal) || new_value[0] == '\0' ||

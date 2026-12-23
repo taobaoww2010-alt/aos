@@ -10,6 +10,8 @@
 #      /etc/aos/opencode-engine.json（127.0.0.1:4096）、
 #      /etc/aos/inference/model-manifest.json；agent-runtime 默认 URL 同为本机；
 #      AOS_STRICT_INFERENCE_MANIFEST.txt 自校。全链零宿主地址 192.0.2.160。
+#   6) 包 E 严格链能力/通知：aos-caps + aos-notify-d + aos-notify-d.service
+#      （AOS_TUI_NETWORK_PATHS 38 项 + 严格链 4 项；VISION §9 第 2/3/4/6 步）。
 #
 # 0) 注入前裁剪构建残留（/usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a，
 #    约 43MiB；SLIM_ROOTFS=NO 可跳过，2026-12-23 起默认开启）。
@@ -41,7 +43,9 @@ DISTILL_BIN=${DISTILL_BIN:-/tmp/aos-distill-out/aos-distill}   # 经验归纳/�
 BODY_SIM_BIN=${BODY_SIM_BIN:-/tmp/aos-body-out/aos-body-sim}   # ESP32 最小身体宿主同源仿真板（build/agent-core/build-body.sh，严格链 GCC 15.2.0）
 BODY_BRIDGE_BIN=${BODY_BRIDGE_BIN:-/tmp/aos-body-out/aos-body-bridge}   # 身体遥测桥（同上）
 RECIPE_BIN=${RECIPE_BIN:-/tmp/aos-recipe-out/aos-recipe}   # 配方事务应用器/自动回滚（build/agent-core/build-recipe.sh，严格链 GCC 15.2.0）
-CORE_BIN=${CORE_BIN:-/tmp/aos-core-out/aos-core}   # 可选：严格链 aos-core（build/agent-core/build.sh strict；含 goal.* 账本白名单）
+CAPS_BIN=${CAPS_BIN:-/tmp/aos-caps-out/aos-caps}   # 包 E：能力发现/授权租约（build/agent-core/build-caps.sh，严格链 GCC 15.2.0）
+NOTIFY_D_BIN=${NOTIFY_D_BIN:-/tmp/aos-notify-d-out/aos-notify-d}   # 包 E：通知投递守护（build/agent-core/build-notify-d.sh，严格链 GCC 15.2.0）
+CORE_BIN=${CORE_BIN:-/tmp/aos-core-out/aos-core}   # 可选：严格链 aos-core（build/agent-core/build.sh strict；含 goal.*/cap.*/notify.delivery.* 账本白名单）
 # root 密码设为 <见安全交接渠道>（与旧栈一致；sha512crypt 哈希，salt=REDACTED）
 AOS_ROOT_PWHASH=${AOS_ROOT_PWHASH:-'$6$REDACTED$REDACTED'}
 
@@ -61,6 +65,8 @@ ok(){ echo "INJECT_OK: $*"; }
 [ -x "$BODY_SIM_BIN" ] || die "缺 aos-body-sim ${BODY_SIM_BIN}（先跑 build/agent-core/build-body.sh）"
 [ -x "$BODY_BRIDGE_BIN" ] || die "缺 aos-body-bridge ${BODY_BRIDGE_BIN}（先跑 build/agent-core/build-body.sh）"
 [ -x "$RECIPE_BIN" ] || die "缺 aos-recipe ${RECIPE_BIN}（先跑 build/agent-core/build-recipe.sh）"
+[ -x "$CAPS_BIN" ] || die "缺 aos-caps ${CAPS_BIN}（先跑 build/agent-core/build-caps.sh）"
+[ -x "$NOTIFY_D_BIN" ] || die "缺 aos-notify-d ${NOTIFY_D_BIN}（先跑 build/agent-core/build-notify-d.sh）"
 
 # 幂等：重复执行先清掉上次注入的件
 for f in \
@@ -76,6 +82,9 @@ for f in \
   usr/bin/aos-body-bridge \
   usr/lib/systemd/system/aos-body.service \
   usr/bin/aos-recipe \
+  usr/bin/aos-caps \
+  usr/bin/aos-notify-d \
+  usr/lib/systemd/system/aos-notify-d.service \
   etc/aos/opencode-engine.json etc/aos/inference/model-manifest.json \
   usr/bin/aos-net-probe.sh \
   usr/lib/systemd/system/aos-tui@.service \
@@ -204,6 +213,25 @@ install -m 0755 "$RECIPE_BIN" "$ROOTFS/usr/bin/aos-recipe"
 RECIPE_BIN_SHA=$(sha256sum "$RECIPE_BIN" | awk '{print $1}')
 ok "aos-recipe 已注入（sha256=${RECIPE_BIN_SHA:0:16}…）"
 
+# 包 E：能力发现/授权租约（aos-caps）+ 通知投递守护（aos-notify-d）
+# 均为纯 libc、GCC 15.2.0 严格链 ELF；NEEDED 仅 glibc 白名单
+for pair in "CAPS:$CAPS_BIN:aos-caps" "NOTIFY_D:$NOTIFY_D_BIN:aos-notify-d"; do
+  tag=${pair%%:*}; rest=${pair#*:}; bin=${rest%:*}; name=${rest##*:}
+  [ -x "$bin" ] || die "缺 $bin"
+  file "$bin" | grep -q 'ELF 64-bit' || die "$name 非 ELF64"
+  readelf -p .comment "$bin" | grep -q "15.2.0" || die "$name 非 GCC 15.2.0 严格链产物"
+  NEEDED_E=$(readelf -d "$bin" 2>/dev/null | grep '(NEEDED)' | sed -E 's/.*\[([^]]+)\].*/\1/' | sort -u || true)
+  for lib in $NEEDED_E; do
+    case "$lib" in
+      libc.so.6|libm.so.6|libpthread.so.0|libdl.so.2|librt.so.1|ld-linux-x86-64.so.2) ;;
+      *) die "$name NEEDED 含非白名单库: $lib" ;;
+    esac
+  done
+  install -m 0755 "$bin" "$ROOTFS/usr/bin/$name"
+  E_SHA=$(sha256sum "$bin" | awk '{print $1}')
+  ok "$name 已注入（sha256=${E_SHA:0:16}…）"
+done
+
 # 可选：严格链 aos-core（will 账本 goal.* 审计命名空间）。未设置 CORE_BIN 时保留 rootfs 内既有件。
 if [ -n "$CORE_BIN" ] && [ -x "$CORE_BIN" ]; then
   file "$CORE_BIN" | grep -q 'ELF 64-bit' || die "aos-core 非 ELF64"
@@ -324,6 +352,28 @@ StandardError=journal
 WantedBy=multi-user.target
 UNIT
 ok "aos-goald.service 已注入"
+
+# 包 E：通知投递守护（读 notify.jsonl / notify-lan.json → delivery.jsonl + will 账本）
+cat > "$ROOTFS/usr/lib/systemd/system/aos-notify-d.service" <<'UNIT'
+[Unit]
+Description=AOS notification delivery daemon (phone-lan / local outbox -> delivery ledger)
+After=aos-goald.service
+Wants=aos-goald.service
+
+[Service]
+Type=simple
+# 让 notify.delivery.* 审计行经 aos-core 写入 will 账本（不写 state.toml）
+Environment=AOS_CAPS_CORE_SOCKET=/run/aos/aos-core.sock
+ExecStart=/usr/bin/aos-notify-d --daemon
+Restart=always
+RestartSec=2
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+ok "aos-notify-d.service 已注入"
 
 # 经验归纳/失效修正：oneshot 服务 + 15s 周期 timer（读 will 账本 → mind/skills-drafts）
 cat > "$ROOTFS/usr/lib/systemd/system/aos-distill.service" <<'UNIT'
@@ -531,7 +581,9 @@ ln -sf /usr/lib/systemd/system/aos-distill.timer \
   "$ROOTFS/etc/systemd/system/timers.target.wants/aos-distill.timer"
 ln -sf /usr/lib/systemd/system/aos-body.service \
   "$ROOTFS/etc/systemd/system/multi-user.target.wants/aos-body.service"
-ok "systemd unit 已注入并 enable（agent-runtime + tui@tty1 + wpa_supplicant@wlp0s20f3 + aos-inference + aos-goald + aos-distill.timer + aos-body）"
+ln -sf /usr/lib/systemd/system/aos-notify-d.service \
+  "$ROOTFS/etc/systemd/system/multi-user.target.wants/aos-notify-d.service"
+ok "systemd unit 已注入并 enable（agent-runtime + tui@tty1 + wpa_supplicant@wlp0s20f3 + aos-inference + aos-goald + aos-notify-d + aos-distill.timer + aos-body）"
 
 echo "=== 3/4 注入 Wi-Fi 配置 ==="
 mkdir -p "$ROOTFS/etc/wpa_supplicant" "$ROOTFS/etc/systemd/network" "$ROOTFS/usr/lib/firmware"
@@ -710,6 +762,9 @@ echo "=== 7/7 生成注入清单（相对路径，rootfs 内任意位置可校�
   echo "usr/bin/aos-body-bridge"
   echo "usr/bin/aos-recipe"
   echo "usr/lib/systemd/system/aos-body.service"
+  echo "usr/bin/aos-caps"
+  echo "usr/bin/aos-notify-d"
+  echo "usr/lib/systemd/system/aos-notify-d.service"
   echo "etc/aos/opencode-engine.json"
   echo "etc/aos/inference/model-manifest.json"
   echo "etc/systemd/system/getty@tty1.service.d/override.conf"
@@ -722,6 +777,11 @@ echo "=== 7/7 生成注入清单（相对路径，rootfs 内任意位置可校�
   echo "usr/lib/firmware/regulatory.db.p7s"
   [ -n "$FW_MANIFEST" ] && printf '%s\n' "$FW_MANIFEST"
 } > "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt"
+# 清单项数门卫：原 35 项 + 包 E 2 个 ELF + 1 个 unit = 38 项（INJECT_FW=NO 时少 4 个固件项）
+EXPECTED_PATHS=38
+[ "$INJECT_FW" = YES ] || EXPECTED_PATHS=$((EXPECTED_PATHS - 4))
+ACTUAL_PATHS=$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt")
+[ "$ACTUAL_PATHS" -eq "$EXPECTED_PATHS" ] || die "AOS_TUI_NETWORK_PATHS 项数不符: got $ACTUAL_PATHS expected $EXPECTED_PATHS"
 ( cd "$ROOTFS" && sha256sum $(cat AOS_TUI_NETWORK_PATHS.txt) ) > "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt"
 # 严格链推理清单：ELF + unit + 引擎配置 + 运行时模型清单（模型本体在 p7 /aos/models，由写盘门卫校验）
 INF_STRICT_FILES="usr/bin/aos-strict-inference usr/lib/systemd/system/aos-inference.service etc/aos/opencode-engine.json etc/aos/inference/model-manifest.json"

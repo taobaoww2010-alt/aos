@@ -82,11 +82,13 @@
 #define GOAL_SENSOR_LEN  48
 #define GOAL_OP_LEN      4
 #define GOAL_ACTION_LEN  12
+#define GOAL_CHANNEL_LEN 12
 #define GOAL_ARG_LEN     256
 #define GOAL_MSG_LEN     200
 #define GOAL_LINE_LEN    1024
 #define GOAL_DEFAULT_DIR "/var/lib/aos/goal"
 #define GOAL_DEFAULT_CORE_SOCKET "/run/aos/aos-core.sock"
+#define GOAL_DEFAULT_CAPS_BIN "/usr/bin/aos-caps"
 #define GOAL_WILL_VALUE_MAX 255
 #define GOAL_WILL_REASON_MAX 255
 #define GOAL_EXEC_TIMEOUT_MS 10000
@@ -108,6 +110,7 @@ struct rule {
     char action[GOAL_ACTION_LEN];
     char arg[GOAL_ARG_LEN];
     char message[GOAL_MSG_LEN];
+    char notify_channel[GOAL_CHANNEL_LEN]; /* notify 输出通道：local|phone-lan */
     char actor[GOAL_ACTOR_LEN]; /* 创建者（策略/配额审计用；缺省 root） */
     int priority;               /* 评估优先级：大者先评估，同优先级保持文件顺序 */
     int enabled;
@@ -654,6 +657,11 @@ static int rule_parse(const char *line, struct rule *r)
     if (!json_get_str(line, "action", r->action, sizeof(r->action))) return -1;
     (void)json_get_str(line, "arg", r->arg, sizeof(r->arg));
     (void)json_get_str(line, "message", r->message, sizeof(r->message));
+    snprintf(r->notify_channel, sizeof(r->notify_channel), "local");
+    (void)json_get_str(line, "notify_channel", r->notify_channel, sizeof(r->notify_channel));
+    if (strcmp(r->notify_channel, "phone-lan") != 0 &&
+        strcmp(r->notify_channel, "local") != 0)
+        snprintf(r->notify_channel, sizeof(r->notify_channel), "local");
     if (!json_get_str(line, "actor", r->actor, sizeof(r->actor)) || r->actor[0] == '\0')
         snprintf(r->actor, sizeof(r->actor), "root");
     if (!actor_valid(r->actor)) snprintf(r->actor, sizeof(r->actor), "root");
@@ -689,9 +697,11 @@ static void rule_format(const struct rule *r, char *out, size_t cap)
     snprintf(out, cap,
              "{\"id\":\"%s\",\"sensor\":\"%s\",\"op\":\"%s\",\"threshold\":%lld,"
              "\"for_s\":%lld,\"cooldown_s\":%lld,\"action\":\"%s\",\"arg\":\"%s\","
-             "\"message\":\"%s\",\"actor\":\"%s\",\"priority\":%d,\"enabled\":%s}",
+             "\"message\":\"%s\",\"notify_channel\":\"%s\",\"actor\":\"%s\","
+             "\"priority\":%d,\"enabled\":%s}",
              r->id, r->sensor, r->op, r->threshold, r->for_s, r->cooldown_s,
-             r->action, ea, em, r->actor, r->priority, r->enabled ? "true" : "false");
+             r->action, ea, em, r->notify_channel, r->actor, r->priority,
+             r->enabled ? "true" : "false");
 }
 
 static int rule_id_exists(const char *rules_path, const char *id)
@@ -971,6 +981,133 @@ static void will_note_rule(const char *actor, const char *path, const char *new_
     }
 }
 
+/* ---------- 包 E：能力租约联动（aos-caps，二进制缺失静默跳过） ---------- */
+
+static const char *caps_bin_path(void)
+{
+    const char *b = getenv("AOS_CAPS_BIN");
+    return (b != NULL && b[0] != '\0') ? b : GOAL_DEFAULT_CAPS_BIN;
+}
+
+/* aos-caps 的 core socket 传参：显式指定 --core-socket 时优先，否则若设置了
+ * AOS_CAPS_CORE_SOCKET 则让子进程直接读环境，避免默认值覆盖集成环境。 */
+static const char *caps_core_sock_arg(void)
+{
+    const char *e = getenv("AOS_CAPS_CORE_SOCKET");
+    if (g_core_socket[0] == '\0') return NULL;
+    if (strcmp(g_core_socket, GOAL_DEFAULT_CORE_SOCKET) == 0 &&
+        e != NULL && e[0] != '\0') return NULL;
+    return g_core_socket;
+}
+
+static void caps_spawn(char *const args[])
+{
+    const char *bin = args[0];
+    pid_t pid;
+    int status = 0;
+    /* 绝对路径且不存在/不可执行 -> 静默跳过，保证旧环境向后兼容 */
+    if (strchr(bin, '/') != NULL && access(bin, X_OK) != 0) return;
+    pid = fork();
+    if (pid < 0) return;
+    if (pid == 0) {
+        execv(bin, args);
+        _exit(127);
+    }
+    (void)waitpid(pid, &status, 0);
+}
+
+/* 向 aos-caps 申请授权租约：grant --for-rule ID --cap NAME ... */
+static void caps_grant(const char *goal_dir, const char *rule_id, const char *cap,
+                       const char *actor, const char *reason)
+{
+    char *args[16];
+    const char *sock = caps_core_sock_arg();
+    int k = 0;
+    args[k++] = (char *)caps_bin_path();
+    args[k++] = "--state-dir";
+    args[k++] = (char *)goal_dir;
+    if (sock != NULL) {
+        args[k++] = "--core-sock";
+        args[k++] = (char *)sock;
+    }
+    args[k++] = "grant";
+    args[k++] = "--for-rule";
+    args[k++] = (char *)rule_id;
+    args[k++] = "--cap";
+    args[k++] = (char *)cap;
+    args[k++] = "--actor";
+    args[k++] = (char *)actor;
+    args[k++] = "--reason";
+    args[k++] = (char *)reason;
+    args[k] = NULL;
+    caps_spawn(args);
+}
+
+/* 按 rule 的 sensor/action/notify_channel 自动推导并申请能力租约 */
+static void caps_grant_auto(const char *goal_dir, const char *rule_id, const char *actor)
+{
+    char *args[12];
+    const char *sock = caps_core_sock_arg();
+    int k = 0;
+    args[k++] = (char *)caps_bin_path();
+    args[k++] = "--state-dir";
+    args[k++] = (char *)goal_dir;
+    if (sock != NULL) {
+        args[k++] = "--core-sock";
+        args[k++] = (char *)sock;
+    }
+    args[k++] = "grant-auto";
+    args[k++] = "--for-rule";
+    args[k++] = (char *)rule_id;
+    args[k++] = "--actor";
+    args[k++] = (char *)actor;
+    args[k] = NULL;
+    caps_spawn(args);
+}
+
+/* 规则删除后释放该 rule 的所有租约（refcount 归零时自动写释放审计） */
+static void caps_release(const char *goal_dir, const char *rule_id)
+{
+    char *args[10];
+    const char *sock = caps_core_sock_arg();
+    int k = 0;
+    args[k++] = (char *)caps_bin_path();
+    args[k++] = "--state-dir";
+    args[k++] = (char *)goal_dir;
+    if (sock != NULL) {
+        args[k++] = "--core-sock";
+        args[k++] = (char *)sock;
+    }
+    args[k++] = "release";
+    args[k++] = "--for-rule";
+    args[k++] = (char *)rule_id;
+    args[k] = NULL;
+    caps_spawn(args);
+}
+
+/* 单调递增跨重启投递编号：dlv-<epoch>-<seq>，seq 存 <goal-dir>/caps/delivery.seq */
+static void delivery_id_next(const char *goal_dir, char *out, size_t cap)
+{
+    char dir[600], path[620], tmp[640];
+    long long seq = 1;
+    FILE *f;
+    snprintf(dir, sizeof(dir), "%s/caps", goal_dir);
+    snprintf(path, sizeof(path), "%s/delivery.seq", dir);
+    f = fopen(path, "r");
+    if (f != NULL) {
+        if (fscanf(f, "%lld", &seq) != 1 || seq < 1) seq = 1;
+        fclose(f);
+    }
+    snprintf(out, cap, "dlv-%lld-%lld", now_epoch(), seq);
+    if (mkdir_p(dir) != 0) return;
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    f = fopen(tmp, "w");
+    if (f == NULL) return;
+    fprintf(f, "%lld\n", seq + 1);
+    fclose(f);
+    if (rename(tmp, path) != 0) unlink(tmp);
+}
+
 /* 全局 exec 频率闸：滑动 60s 窗口内最多 max_per_min 次；放行时记录本次时刻 */
 static int exec_rate_allow(const char *state_dir, long long now, int max_per_min)
 {
@@ -1001,7 +1138,8 @@ static int exec_rate_allow(const char *state_dir, long long now, int max_per_min
 }
 
 /* 评估一条规则：返回 1 表示触发一次。 */
-static int rule_eval(const struct rule *r, const char *state_dir,
+static int rule_eval(const struct rule *r, const char *goal_dir,
+                     const char *state_dir,
                      const char *events_path, const char *notify_path,
                      const char *dead_path,
                      long long now, long long value, long long *exit_out)
@@ -1047,12 +1185,17 @@ static int rule_eval(const struct rule *r, const char *state_dir,
             }
         }
     } else if (strcmp(r->action, "notify") == 0) {
-        char nline[GOAL_MSG_LEN * 2 + 256];
+        char nline[GOAL_MSG_LEN * 2 + 320];
+        char dlv[64], echan[16];
+        delivery_id_next(goal_dir, dlv, sizeof(dlv));
         json_escape(r->message, emsg, sizeof(emsg));
+        json_escape(r->notify_channel, echan, sizeof(echan));
         snprintf(nline, sizeof(nline),
                  "{\"ts\":%lld,\"id\":\"%s\",\"message\":\"%s\",\"sensor\":\"%s\","
-                 "\"op\":\"%s\",\"threshold\":%lld,\"action\":\"%s\",\"value\":%lld}",
-                 now, r->id, emsg, r->sensor, r->op, r->threshold, r->action, value);
+                 "\"op\":\"%s\",\"threshold\":%lld,\"action\":\"%s\",\"value\":%lld,"
+                 "\"channel\":\"%s\",\"delivery_id\":\"%s\"}",
+                 now, r->id, emsg, r->sensor, r->op, r->threshold, r->action, value,
+                 echan, dlv);
         (void)append_log_line(notify_path, nline);
         exit_code = 0;
     } else {
@@ -1156,7 +1299,8 @@ static void tick_once(const char *dir, long long now, int verbose, struct eval_s
             }
             continue;
         }
-        if (!rule_eval(r, statedir, events_path, notify_path, dead_path, now, value, &exit_code)) {
+        if (!rule_eval(r, dir, statedir, events_path, notify_path, dead_path,
+                       now, value, &exit_code)) {
             out->skipped_cooldown++;
             continue;
         }
@@ -1210,6 +1354,8 @@ static int cmd_add(int argc, char **argv, const char *dir)
     const char *arg = opt_val(argc, argv, "--arg", "");
     const char *msg = opt_val(argc, argv, "--message", "");
     const char *id = opt_val(argc, argv, "--id", NULL);
+    const char *cap = opt_val(argc, argv, "--cap", NULL);
+    const char *notify_channel = opt_val(argc, argv, "--notify-channel", "local");
     struct rule r;
     char line[GOAL_LINE_LEN];
     char auto_id[GOAL_ID_LEN];
@@ -1221,6 +1367,8 @@ static int cmd_add(int argc, char **argv, const char *dir)
     if (op == NULL || !op_valid(op)) die("invalid or missing --op (< <= > >= == !=)");
     if (op_thr == NULL) die("missing --threshold");
     if (action == NULL || !action_valid(action)) die("invalid or missing --action (log|notify|exec)");
+    if (strcmp(notify_channel, "local") != 0 && strcmp(notify_channel, "phone-lan") != 0)
+        die("invalid --notify-channel (local|phone-lan)");
     {
         const char *actor = opt_val(argc, argv, "--actor", "root");
         if (!actor_valid(actor)) die("invalid --actor (use [A-Za-z0-9._-], max %d chars)", GOAL_ACTOR_LEN - 1);
@@ -1272,6 +1420,7 @@ static int cmd_add(int argc, char **argv, const char *dir)
     snprintf(r.action, sizeof(r.action), "%s", action);
     snprintf(r.arg, sizeof(r.arg), "%s", arg);
     snprintf(r.message, sizeof(r.message), "%s", msg);
+    snprintf(r.notify_channel, sizeof(r.notify_channel), "%s", notify_channel);
     r.priority = (int)opt_ll(argc, argv, "--priority", 0);
     if (r.priority < -1000) r.priority = -1000;
     if (r.priority > 1000) r.priority = 1000;
@@ -1289,6 +1438,14 @@ static int cmd_add(int argc, char **argv, const char *dir)
         snprintf(wpath, sizeof(wpath), "goal.rule.%s", idpart);
         rule_summary(&r, summary, sizeof(summary));
         will_note_rule(actor, wpath, summary, reason, 1);
+    }
+    /* 包 E：显式 --cap 或 phone-lan 通知通道触发能力授权（aos-caps 缺失静默跳过） */
+    if (cap != NULL && cap[0] != '\0') {
+        caps_grant(dir, r.id, cap, r.actor,
+                   opt_val(argc, argv, "--reason", "goald:rule-add"));
+    }
+    if (strcmp(r.notify_channel, "phone-lan") == 0) {
+        caps_grant_auto(dir, r.id, r.actor);
     }
     printf("GOAL_ADDED id=%s sensor=%s op=%s threshold=%lld for_s=%lld cooldown_s=%lld action=%s priority=%d actor=%s\n",
            r.id, r.sensor, r.op, r.threshold, r.for_s, r.cooldown_s, r.action, r.priority, r.actor);
@@ -1359,6 +1516,7 @@ static int cmd_remove(int argc, char **argv, const char *dir)
         will_note_rule(actor, wpath, "removed", reason, 1);
         (void)summary;
     }
+    caps_release(dir, id);
     printf("GOAL_REMOVED id=%s\n", id);
     return 0;
 }
@@ -1524,6 +1682,7 @@ static void usage(void)
             "usage:\n"
             "  aos-goald [--state-dir DIR] add --sensor S --op OP --threshold N [--for S] [--cooldown S]\n"
             "            --action log|notify|exec [--arg CMD] [--message TEXT] [--id ID]\n"
+            "            [--cap NAME] [--notify-channel local|phone-lan] [--id ID]\n"
             "  aos-goald [--state-dir DIR] list\n"
             "  aos-goald [--state-dir DIR] remove <id>\n"
             "  aos-goald [--state-dir DIR] status\n"
@@ -1562,6 +1721,7 @@ int main(int argc, char **argv)
                 strcmp(argv[i], "--message") == 0 || strcmp(argv[i], "--id") == 0 ||
                 strcmp(argv[i], "--interval") == 0 || strcmp(argv[i], "--actor") == 0 ||
                 strcmp(argv[i], "--reason") == 0 || strcmp(argv[i], "--priority") == 0 ||
+                strcmp(argv[i], "--cap") == 0 || strcmp(argv[i], "--notify-channel") == 0 ||
                 strcmp(argv[i], "--core-socket") == 0) {
                 i++; /* 跳过选项值 */
                 continue;
