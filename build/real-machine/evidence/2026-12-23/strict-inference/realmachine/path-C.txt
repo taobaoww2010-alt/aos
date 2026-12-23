@@ -1,0 +1,32 @@
+# 路径 C：双清单自校 / rollback / 恢复 2026-12-23T05:29:51Z
+## 1) 双清单 SHA 自校（真机 /）
+$ busybox sha256sum -c AOS_TUI_NETWORK_MANIFEST.txt
+usr/lib/firmware/iwlwifi-ty-a0-gf-a0-89.ucode: OK
+usr/lib/firmware/iwlwifi-so-a0-gf-a0.pnvm: OK
+usr/lib/firmware/iwlwifi-ty-a0-gf-a0.pnvm: OK
+$ busybox sha256sum -c AOS_STRICT_INFERENCE_MANIFEST.txt
+usr/bin/aos-strict-inference: OK
+usr/lib/systemd/system/aos-inference.service: OK
+etc/aos/opencode-engine.json: OK
+etc/aos/inference/model-manifest.json: OK
+aos/models/SmolLM2-360M-Instruct-Q3_K_M.gguf: OK
+## 2) ACTION=rollback（停用 aos-inference.service + 回离线 mock 127.0.0.1:1）
+[wire-real] 停用 aos-inference.service 并恢复离线 mock（http://127.0.0.1:1）...
+Warning: Permanently added '192.168.31.102' (ED25519) to the list of known hosts.
+WIRE_REAL_OK: 已回到离线 mock（AOS_OPENCODE_URL=http://127.0.0.1:1，aos-inference.service=，drop-in=/etc/systemd/system/aos-agent-runtime.service.d/override.conf）
+post-rollback effective_url=http://127.0.0.1:1
+post-rollback inference=inactive
+## 3) 恢复严格链本机推理（ACTION=apply + verify）
+[wire-real] 目标真机=192.168.31.102 后端=http://127.0.0.1:4096（严格链本机回环）
+[wire-real] 确认 aos-inference.service 已启用且 active ...
+[wire-real] 写 drop-in /etc/systemd/system/aos-agent-runtime.service.d/override.conf ...
+[wire-real] daemon-reload + restart aos-agent-runtime.service ...
+WIRE_REAL_OK: drop-in 生效：/etc/systemd/system/aos-agent-runtime.service.d/override.conf -> AOS_OPENCODE_URL=http://127.0.0.1:4096（aos-agent-runtime.service active，aos-inference.service active）
+[wire-real] 等待真机侧 /event 可达（127.0.0.1:4096，最多 60s）...
+WIRE_REAL_OK: 真机侧 /event 可达：127.0.0.1:4096
+WIRE_REAL_OK: apply 完成（真机已切到本机回环推理；运行 ACTION=verify 断言真实回复）
+WIRE_REAL_OK: :model 身份检查通过：Model: aos-strict/SmolLM2-360M-Instruct-Q3_K_M [ready]
+WIRE_REAL_OK: 账本 PASS：WILLGET_PASS Event|WillSnapshot|2|theme.package|Nord | LEDGER_VERIFY_PASS entries=2
+WIRE_REAL_OK: NET_PROBE_OK 仍在
+WIRE_REAL_OK: 核心 service 全 active：aos-agent-runtime.service aos-inference.service aos-core.service aos-tui@tty1.service dropbear.service systemd-networkd.service wpa_supplicant@wlp0s20f3.service
+WIRE_REAL_OK: verify 全链通过（本机真实推理 + 模型身份 + 账本 + 联网 + 服务状态 + 零宿主残留）

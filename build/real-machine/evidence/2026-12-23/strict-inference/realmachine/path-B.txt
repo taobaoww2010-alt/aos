@@ -1,0 +1,50 @@
+# 路径 B 去宿主对照 2026-12-23T05:29:08Z
+## 1) 宿主推理可用性实测（必须为不可用，否则本对照不成立）
+real->host: Warning: Permanently added '192.168.31.102' (ED25519) to the list of known hosts.
+real->host: Connecting to 192.168.31.160:4096 (192.168.31.160:4096)
+real->host: wget: can't connect to remote host (192.168.31.160): Connection refused
+real->host: host_http_rc=0
+dev->host: http=502 rc=0 body=upstream connect failed: Connection refused (os error 61) 
+ollama_11434=UP
+## 2) 路径 B verify 输出（宿主推理不可用条件下）
+WIRE_REAL_OK: drop-in 生效且 aos-agent-runtime.service/aos-inference.service active（http://127.0.0.1:4096）
+MODEL_SHA_OK 39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63
+BINARY_SHA_OK 996f81241fddad7e29e027c883bb7e71880fdc76a872ac0bbb2ebbc107b3b346
+MODEL_SHA_OK
+MODEL=aos-strict/SmolLM2-360M-Instruct-Q3_K_M
+MODEL_PATH=/aos/models/SmolLM2-360M-Instruct-Q3_K_M.gguf
+MODEL_BYTES=234686880
+MODEL_SHA256=39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63
+LLAMA_COMMIT=b580dc116e822c85138c7dfcfc396ec60645cb23
+READY=1
+LISTEN=127.0.0.1:4096
+CTX=2048
+THREADS=8
+RSS_KB=4016
+WIRE_REAL_OK: --status 自校通过（MODEL_SHA_OK / READY=1 / aos-strict/<id>）
+
+Warning: Permanently added '192.168.31.102' (ED25519) to the list of known hosts.
+WIRE_REAL_OK: 无宿主残留：配置/单元/监听/进程/日志均无 192\.168\.31\.160|192\.0\.2\.160，仅回环 127.0.0.1:4096
+[wire-real] 已临时隔离知识库（退出时自动恢复，确保本轮必走 LLM）
+[wire-real] 通过 aos-tui 发真实 prompt 并读取 AgentReply / :model ...
+[wire-real] verify_prompt=请计算 71+35，只回答数字（校验码717582000）
+[2J[H+------------------------------------------------------------+
+|  AOS  ::  Boot-to-Agent                                    |
+|  Knowledge belongs to the OS.  Model swaps, state persists.|
++------------------------------------------------------------+
+
+Model: aos-strict/SmolLM2-360M-Instruct-Q3_K_M [ready]
+Type :help for commands.
+
+aos>   [BUSY] .
+  [BUSY] .
+71 + 35 = 106
+aos> Model: aos-strict/SmolLM2-360M-Instruct-Q3_K_M [ready]
+aos> 
+WIRE_REAL_OK: TUI 回执：71 + 35 = 106
+WIRE_REAL_OK: 真实推理回复（TUI 回执，短答按设计不沉淀，nonce=717582000）：71 + 35 = 106
+WIRE_REAL_OK: :model 身份检查通过：Model: aos-strict/SmolLM2-360M-Instruct-Q3_K_M [ready]
+WIRE_REAL_OK: 账本 PASS：WILLGET_PASS Event|WillSnapshot|2|theme.package|Nord | LEDGER_VERIFY_PASS entries=2
+WIRE_REAL_OK: NET_PROBE_OK 仍在
+WIRE_REAL_OK: 核心 service 全 active：aos-agent-runtime.service aos-inference.service aos-core.service aos-tui@tty1.service dropbear.service systemd-networkd.service wpa_supplicant@wlp0s20f3.service
+WIRE_REAL_OK: verify 全链通过（本机真实推理 + 模型身份 + 账本 + 联网 + 服务状态 + 零宿主残留）

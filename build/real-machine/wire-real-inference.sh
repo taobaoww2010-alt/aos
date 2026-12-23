@@ -123,8 +123,10 @@ write_dropin(){
 }
 
 rollback(){
-  info "停用 $INF_UNIT 并恢复离线 mock（$OFFLINE_URL）..."
-  ssh_rm "systemctl disable --now '$INF_UNIT'" >/dev/null 2>&1 || true
+  # runtime 单元有 Wants=aos-inference.service：仅 stop/disable 会被 restart runtime 重新拉起，
+  # 必须 mask 才能持久停用（apply 时 unmask 恢复）
+  info "停用 $INF_UNIT 并恢复离线 mock（${OFFLINE_URL}）..."
+  ssh_rm "systemctl mask --now '$INF_UNIT'" >/dev/null 2>&1 || true
   write_dropin "$OFFLINE_URL"
   ssh_rm "systemctl daemon-reload && systemctl restart '$UNIT'" >/dev/null \
     || die "daemon-reload / restart 失败"
@@ -134,7 +136,7 @@ rollback(){
   [ "$cur" = "$OFFLINE_URL" ] || die "回滚后 AOS_OPENCODE_URL='$cur'（期望离线 mock ${OFFLINE_URL}）"
   ist=$(ssh_rm systemctl is-active "$INF_UNIT" || true)
   [ "$ist" != active ] || die "回滚后 $INF_UNIT 仍为 active（期望已停用）"
-  ok "已回到离线 mock（AOS_OPENCODE_URL=${OFFLINE_URL}，${INF_UNIT}=${ist}，drop-in=$DROPIN）"
+  ok "已回到离线 mock（AOS_OPENCODE_URL=${OFFLINE_URL}，${INF_UNIT}=${ist}，drop-in=${DROPIN}）"
 }
 
 # 探测后端 /event：从真机做 TCP 连接（chat 的 SSE 线程同样从真机出网），
@@ -165,7 +167,7 @@ assert_no_host_residue(){
   local hit
   # 1) 配置与 drop-in
   hit=$(ssh_rm "grep -rInE '$HOST_RESIDUE_RE' /etc/aos /etc/systemd/system 2>/dev/null | head -5" || true)
-  [ -z "$hit" ] || die "配置/单元仍含宿主地址 $HOST_RESIDUE_RE：$hit"
+  [ -z "$hit" ] || die "配置/单元仍含宿主地址 ${HOST_RESIDUE_RE}：$hit"
   # 2) 监听：必须有回环 127.0.0.1:4096 的 LISTEN（/proc/net/tcp 十六进制 0100007F:1000），
   #    且不得出现 0.0.0.0:4096 的通配监听
   ssh_rm "awk 'NR>1 && \$2==\"0100007F:1000\" && \$4==\"0A\" {found=1} END {exit !found}' /proc/net/tcp" \
@@ -175,22 +177,22 @@ assert_no_host_residue(){
   fi
   # 3) 进程命令行
   hit=$(ssh_rm "for p in /proc/[0-9]*; do tr '\\0' ' ' < \$p/cmdline 2>/dev/null; echo; done | grep -E '$HOST_RESIDUE_RE' | head -3" || true)
-  [ -z "$hit" ] || die "进程命令行仍含宿主地址 $HOST_RESIDUE_RE：$hit"
+  [ -z "$hit" ] || die "进程命令行仍含宿主地址 ${HOST_RESIDUE_RE}：$hit"
   # 4) 日志（/var/log/aos 下近期运行日志）
   hit=$(ssh_rm "grep -rIlE '$HOST_RESIDUE_RE' /var/log/aos/*.log 2>/dev/null | head -3" || true)
-  [ -z "$hit" ] || die "运行日志仍含宿主地址 $HOST_RESIDUE_RE：$hit"
-  ok "无宿主残留：配置/单元/监听/进程/日志均无 $HOST_RESIDUE_RE，仅回环 127.0.0.1:4096"
+  [ -z "$hit" ] || die "运行日志仍含宿主地址 ${HOST_RESIDUE_RE}：$hit"
+  ok "无宿主残留：配置/单元/监听/进程/日志均无 ${HOST_RESIDUE_RE}，仅回环 127.0.0.1:4096"
 }
 
 do_apply(){
   parse_backend
   case "$BHOST" in
     127.0.0.1|localhost) ;;
-    *) die "严格链只允许本机回环推理（BACKEND_URL 主机必须 127.0.0.1/localhost，当前=$BHOST）" ;;
+    *) die "严格链只允许本机回环推理（BACKEND_URL 主机必须 127.0.0.1/localhost，当前=${BHOST}）" ;;
   esac
-  info "目标真机=$REALMACHINE_HOST 后端=$BACKEND_URL（严格链本机回环）"
+  info "目标真机=$REALMACHINE_HOST 后端=${BACKEND_URL}（严格链本机回环）"
   info "确认 $INF_UNIT 已启用且 active ..."
-  ssh_rm "systemctl enable --now '$INF_UNIT'" >/dev/null 2>&1 || true
+  ssh_rm "systemctl unmask '$INF_UNIT' >/dev/null 2>&1 || true; systemctl enable --now '$INF_UNIT'" >/dev/null 2>&1 || true
   assert_unit_active "$INF_UNIT"
   info "写 drop-in $DROPIN ..."
   write_dropin "$BACKEND_URL"
@@ -244,9 +246,7 @@ PY
     die "等待 /event 连上超时（真机无法连接 $BHOST:${BPORT}），已自动回滚"
   fi
   ok "真机侧 /event 可达：$BHOST:$BPORT"
-  local st
-  st=$(event_http_status)
-  [ -n "$st" ] && info "/event HTTP 诊断：$st"
+  # 后端在本机回环（真机侧 127.0.0.1:4096），开发机无法直接 GET /event；SSE 诊断由 verify 走真机完成
   ok "apply 完成（真机已切到本机回环推理；运行 ACTION=verify 断言真实回复）"
 }
 

@@ -18,7 +18,7 @@ set -euo pipefail
 [ "${AOS_REALMACHINE_FLASH_CONFIRM:-}" = YES ] || { echo "REFUSE: need AOS_REALMACHINE_FLASH_CONFIRM=YES" >&2; exit 1; }
 
 IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
-TAR_SHA=8dd4679a47a27499c4084e57760d9a6101ab759d320a9dba3eb4903654012f82
+TAR_SHA=b92a4d9b7d49502e540e6ed67603485d0894a72d095d706afeb8575e68671ce6
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new
@@ -133,7 +133,7 @@ su_run cp -f "$MODEL_SRC" "$ROOT/aos/models/$MODEL_FILE.tmp"
 su_run mv -f "$ROOT/aos/models/$MODEL_FILE.tmp" "$ROOT/aos/models/$MODEL_FILE"
 [ "$(su_run sha256sum "$ROOT/aos/models/$MODEL_FILE" | cut -d' ' -f1)" = "$MODEL_SHA" ] || die "落盘模型 SHA 复核失败"
 [ "$(su_run stat -c %s "$ROOT/aos/models/$MODEL_FILE")" = "$MODEL_BYTES" ] || die "落盘模型字节数不符"
-ok "rootfs 已切换为 TUI+本机推理版；模型单份已落 $ROOT/aos/models/$MODEL_FILE（SHA 校验通过）"
+ok "rootfs 已切换为 TUI+本机推理版；模型单份已落 $ROOT/aos/models/${MODEL_FILE}（SHA 校验通过）"
 
 echo "[4/6] 确认系统 unit 未受影响（ESP 内核/initrd/BLS 不动）"
 su_run sha256sum /boot/efi/EFI/aos-strict/bzImage.efi /boot/efi/EFI/aos-strict/initrd-v3.cpio 2>/dev/null || true

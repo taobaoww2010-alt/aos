@@ -23,6 +23,7 @@ PROBE_WS=/home/ubuntu/aos-l3-probe/ws
 REGDB=${REGDB:-/lib/firmware/regulatory.db}
 FWDIR=${FWDIR:-/tmp/aos-tui-fw}   # 明文 ucode/pnvm（从真机固件解压）
 SSID=${AOS_WIFI_SSID:-803}
+WIFI_DNS=${AOS_WIFI_DNS:-192.0.2.1}   # DHCP 下发的 DNS 网关（真机填实际网关；仓库默认用文档占位段）
 PSK=${AOS_WIFI_PSK:-CHANGE-ME-WIFI-PSK}
 INJECT_FW=${INJECT_FW:-YES}        # D4 已授权"接受固件例外"，默认注入
 DROPBEAR_BIN=${DROPBEAR_BIN:-/tmp/dropbear-build/dropbear}   # 严格链自编 dropbear（build/network-strict/build-dropbear-strict.sh）
@@ -45,7 +46,7 @@ ok(){ echo "INJECT_OK: $*"; }
 [ -x "$PROBE_WS/target/release/aos-agent-chat" ] || die "缺 aos-agent-chat"
 [ -f "$REGDB" ] || die "缺 regulatory.db $REGDB"
 [ -x "$AOS_TOOLS_BIN" ] || die "缺扩展版 aos-tools $AOS_TOOLS_BIN"
-[ -x "$STRICT_BIN" ] || die "缺严格链推理 ELF $STRICT_BIN（先跑 build/real-machine/build-strict-inference.sh）"
+[ -x "$STRICT_BIN" ] || die "缺严格链推理 ELF ${STRICT_BIN}（先跑 build/real-machine/build-strict-inference.sh）"
 [ -f "$STRICT_DIR/aos-inference.service" ] || die "缺 $STRICT_DIR/aos-inference.service"
 
 # 幂等：重复执行先清掉上次注入的件
@@ -359,13 +360,13 @@ network={
 EOF
 chmod 600 "$ROOTFS/etc/wpa_supplicant/wpa_supplicant.conf"
 # 真机旧栈接口名是 wlp0s20f3；原来的 Name=wlan* 匹配不到 → 拿不到 DHCP
-cat > "$ROOTFS/etc/systemd/network/25-wlan.network" <<'EOF'
+cat > "$ROOTFS/etc/systemd/network/25-wlan.network" <<EOF
 [Match]
 Name=wl*
 
 [Network]
 DHCP=yes
-DNS=192.0.2.1
+DNS=${WIFI_DNS}
 
 [DHCP]
 RouteMetric=100
@@ -377,14 +378,14 @@ if [ -f "$REGDB.p7s" ]; then
 else
   echo "WARN: 缺 $REGDB.p7s（CONFIG_CFG80211_REQUIRE_SIGNED_REGDB=y 下 regdb 可能被拒）"
 fi
-ok "Wi-Fi 配置已注入（SSID=$SSID；regulatory.db + 签名已放）"
+ok "Wi-Fi 配置已注入（SSID=${SSID}；regulatory.db + 签名已放）"
 
 echo "=== 4/4 注入 AX211 固件（D4 例外：闭源 blob，非严格链自编译件）==="
 FW_MANIFEST=""
 if [ "$INJECT_FW" = "YES" ]; then
   for fw in iwlwifi-so-a0-gf-a0-89.ucode iwlwifi-ty-a0-gf-a0-89.ucode \
             iwlwifi-so-a0-gf-a0.pnvm iwlwifi-ty-a0-gf-a0.pnvm; do
-    [ -f "$FWDIR/$fw" ] || die "缺固件 $FWDIR/$fw（先用 xz -d 解压真机 linux-firmware）"
+    [ -f "$FWDIR/$fw" ] || die "缺固件 $FWDIR/${fw}（先用 xz -d 解压真机 linux-firmware）"
     install -m 0644 "$FWDIR/$fw" "$ROOTFS/usr/lib/firmware/$fw"
     echo "  [闭源固件] $fw $(sha256sum "$FWDIR/$fw" | cut -c1-16)"
   done
@@ -410,7 +411,7 @@ else
 fi
 
 echo "=== 5/5 注入 dropbear SSH 服务端（严格链自编）==="
-[ -x "$DROPBEAR_BIN" ] || die "缺 dropbear $DROPBEAR_BIN（先跑 build/network-strict/build-dropbear-strict.sh）"
+[ -x "$DROPBEAR_BIN" ] || die "缺 dropbear ${DROPBEAR_BIN}（先跑 build/network-strict/build-dropbear-strict.sh）"
 readelf -p .comment "$DROPBEAR_BIN" 2>/dev/null | grep -q "15.2.0" || die "dropbear 非严格链 GCC 15.2.0 产物"
 install -Dm755 "$DROPBEAR_BIN" "$ROOTFS/usr/sbin/dropbear"
 # -R 首次连接时延迟生成 ed25519/rsa 主机密钥到 /etc/dropbear/；
