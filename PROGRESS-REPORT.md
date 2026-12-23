@@ -58,6 +58,7 @@ git rev-parse --short HEAD   # 应显示本分支最新提交（如 1ac8e67）�
 | **真实推理后端宿主侧接入**（2026-12-23） | ✅ 真机端到端全绿（**诚实边界：宿主侧**） | 宿主 ollama + Python 桥接，真机连续两次 `ACTION=verify`：`74+30`→`104`、`55+72`→`127`；协议一致性 17/17 PASS；证据 `2026-12-23/real-inference-integration/` |
 | **推理后端纳入严格链 · 配方 + 本地离线准备**（2026-12-23） | ✅ 配方/质量门/协议 18/18 | PRD + 529 行架构 + T01–T05 分解；严格链单 C++ 二进制 `aos-strict-inference` 配方；本机 macOS native 诊断编译 + 质量门 + 协议 18/18 PASS；证据 `2026-12-23/strict-inference-local-prep/` |
 | **推理后端纳入严格链 · 严格链 ELF + 注入本机化 + T04 QEMU 门禁 + T05 真机去宿主**（2026-12-23） | ✅ **T03/T04/T05 全通过**（真机 + QEMU 7.2 TCG AVX2） | 构建机 GCC 15.2.0 重编 ELF `996f8124…`（360M Q3_K_M 默认，NEEDED 仅 glibc）；rootfs 注入 + 双清单 + 模型单份落 `/aos/models`（tar `b92a4d9b…`）；真机 TUI 真实问答 `58+49 = 137`、`:model aos-strict/SmolLM2-360M-Instruct-Q3_K_M [ready]`、`--status` MODEL_SHA_OK/BINARY_SHA_OK/READY=1、verify 零宿主残留、rollback 回 `127.0.0.1:1`（mask 停用推理）再恢复；OSS 隧道协议契约 18/18 `BRIDGE_CONTRACT_OK`；**T04**：构建机自编 QEMU 7.2.0（`build-qemu72-tcg.sh`，`-cpu max` 提供 AVX2）冷启严格链 rootfs → 服务 active、仅 127.0.0.1:4096 LISTEN、`--status` 自校、`/config`+`/health` 模型身份、TUI banner/prompt、零宿主残留全过（`STRICT_INF_QEMU_RESULT: OK`）；；基准与资源（P2-02/P1-04）：真机 3 题单轮总时延 389–500ms（中位 432ms，远低于 ≤15s 目标），RSS≈487MiB、NRestarts=0，证据 `2026-12-23/strict-inference/{realmachine,contract,qemu,bench}/` |
+| **主动主体闭环第一步 · aos-goald**（2026-12-23 晚） | ✅ 真机自动触发 + QEMU 门禁通过 | 严格链 C 工具 `aos-goald`（纯 libc，GCC 15.2.0，sha256 `1747c5dd…`）：长期目标 `rules.jsonl` + 7 传感器 + `for_s` 去抖/`cooldown_s` 冷却 + `log/notify/exec` + `events.jsonl`；真机无 LLM/无 TUI 自动触发并记账、六服务 active、双清单 28/28+5/5；QEMU 7.2 门禁 `STRICT_INF_QEMU_RESULT: OK`（tar `23bb28a6…`）；详见 §4.4 |
 
 ---
 
@@ -87,6 +88,17 @@ git rev-parse --short HEAD   # 应显示本分支最新提交（如 1ac8e67）�
   - 模型质量门（8 道随机算术 ≥6 + 2 文本）：**135M `arith=5/8` `QUALITY_GATE_FAIL`；360M 三轮 `6/8`、`7/8`、`6/8` 全 `QUALITY_GATE_PASS`** → **严格链默认模型应从 135M 切到 360M**（查证 HF 官方 360M-Instruct GSM8K 5-shot 7.43、Apache-2.0；p7 可用 295.4M，需先清旧备份）。
   - 本地 native 二进制 HTTP/SSE 协议一致性 **18/18 PASS**，`BRIDGE_CONTRACT_OK`，真实推理 `37 + 48 = 85`。
 - 证据：`build/real-machine/evidence/2026-12-23/strict-inference-local-prep/`（SHA 自校）。
+
+### 4.4 主动主体闭环第一步：aos-goald（长期目标 + 持续感知 + 触发执行 + 跨重启）
+
+对应 `docs/VISION.md` G2/G3/G5 核心缺口（AOS 此前只在用户输入时被动响应）。设计说明见 `deliverables/software-company/aos-proactive-goal-2026-12-23.md`。
+
+- **实现**：`build/agent-core/aos-goald.c`（单文件纯 libc，严格链 GCC 15.2.0 + sysroot-p6 编译，35,424 B，sha256 `1747c5dd…`，`NEEDED=libc.so.6`）。状态目录默认 `/var/lib/aos/goal`（p7 持久）：`rules.jsonl`（root 写入的长期目标）、`events.jsonl`（每次触发审计）、`notify.jsonl`（通知输出）、`state/<id>.state`（`last_fired/fired` 跨重启冷却）。
+- **能力**：传感器 `disk_free_mb/disk_used_pct/mem_avail_mb/load1_c/temp_c/procs/uptime_s`；比较符 `< <= > >= == !=`；`for_s` 连续成立去抖；`cooldown_s` 冷却（跨重启）；动作 `log`/`notify`/`exec`（`/bin/sh -c` 10s 超时，退出码入账）；CLI `add/list/remove/status/run-once/daemon`；daemon 每 tick 重读规则（改规则免重启）。
+- **测试**：`build/agent-core/test-aos-goald.sh` 9 项全过 `GOALD_TEST_RESULT: PASS`（sysroot 加载器直跑严格链 ELF；覆盖触发/冷却/去抖/重启不重发/exec 一次/非法规则拒绝/JSON 转义）。证据 `evidence/2026-12-23/proactive-goal/goald-test.txt`。
+- **QEMU 门禁**：`inject-tui-network.sh` 注入 `aos-goald` + `aos-goald.service`（enable，`--state-dir /var/lib/aos/goal`），网络清单 26→28 项；新 tar `23bb28a6…`（87,080,960 B）；`verify-strict-inference-qemu.sh` 增 goadd 断言，slim+goadd rootfs 重跑 `STRICT_INF_QEMU_RESULT: OK`（`QEMU_GOALD_STATE=active`、`qemu-demo` 触发、`events=1`）。
+- **真机实证**（无 LLM、无 TUI 交互）：部署后服务 active/NRestarts=0，双清单 28/28 与 5/5 OK；守护进程自动触发 `smoke-uptime` 规则并写 `events.jsonl`/`notify.jsonl`；随后移除自检规则、保留真实目标 `disk-low`（`disk_free_mb < 200`，当前 334MB，`fired=0` 待触发）；六服务 active。证据 `evidence/2026-12-23/proactive-goal/realmachine.txt`。
+- **诚实边界**：规则目前由 CLI/root 写入，尚未由自然语言（TUI/LLM）解析；`notify.jsonl` 尚未在 UI 展示、未并入 `aos-core` will 账本；传感器仅本地 7 项；无 ESP32/手机通知通道；未做长稳与失败重试。下一步见 §7 第 0 项。
 
 ---
 
@@ -120,6 +132,7 @@ git rev-parse --short HEAD   # 应显示本分支最新提交（如 1ac8e67）�
 
 > T03 注入/写盘/wire 本机化、T04 QEMU 门禁（QEMU 7.2 TCG AVX2）、T05 真机 A/B/C 实证全部通过并落证据；真机当前运行严格链 + `aos-strict` 本机回环推理。PRD P0-01–P0-07 工程侧已闭环。剩余：
 
+0. **主动主体闭环（进行中，下一步最高优先）**：`aos-goald` 规则引擎已真机自动触发（§4.4）。继续：① `aos-agent-chat` controller 增「提醒/监测」路由，把自然语言（TUI）生成 `aos-goald add` 规则并经 will 账本审计；② `notify.jsonl` 接入 TUI 通知展示 + `aos-core` will 账本；③ exec 失败事件→`Experience` 草稿→人工确认成修复技能（G4）；④ 传感器扩展（服务健康/HTTP/外接 ESP32）与多终端上报。
 1. **p7 余量 + 旧备份清理（已完成）**：2026-12-23 真机就地清理构建残留 `/usr/include`、`/usr/share/i18n`、`/usr/share/doc`、`/usr/lib{64}/*.a`（约 43MiB）后，再通过同设备二次挂载（`busybox mount -t ext4 /dev/nvme0n1p7 /mnt`，只读查看后删过期目录）清理 p7 子目录外两份过期备份 `aos-strict-rootfs-pre-diag`、`aos-strict-rootfs.pre-tui`，保留最近一份回退 `aos-strict-rootfs.pre-tui-wifi`（120.5M）；p7 由 800.7MiB used / 105.6MiB avail → **572MiB used / 334MiB avail（63%）**。清理后 5 服务 active、`--status` MODEL_SHA_OK/BINARY_SHA_OK/READY=1、`/global/health` 正常、双清单 5+26 项 OK、网关 ping 通（证据 `evidence/2026-12-23/strict-inference/realmachine/p7-cleanup.txt`）。**配方同步**：`inject-tui-network.sh` 增 `SLIM_ROOTFS`（默认 YES）裁剪构建残留；构建机重跑注入（沿用真实凭据参数）得 slim rootfs 84M，新 tar 87,040,000 B、sha256 `3b5b094b…`（旧 `b92a4d9b…` 128,778,240 B 含残留），`flash-tui-rootfs-to-realmachine.sh` `TAR_SHA` 已更新；slim rootfs 重跑 QEMU 7.2 门禁 `STRICT_INF_QEMU_RESULT: OK`（`qemu/RESULTS-slim.txt`、`serial-excerpt-slim.txt`）。真机当前 rootfs 内容与 slim tar 等价（同一清理项），无需重刷。
 2. **凭据轮换仍未做**：见 `SECURITY-ROTATION.md`（Wi-Fi PSK、root/aos 口令、VNC、构建机账号等），仓库脱敏不能替代轮换。
 3. **收尾同步**：`CHANGELOG.md` / `HANDOFF.md` / README 已同步 T03/T04/T05 状态与已知限制；旧栈 fallback（`192.0.2.160` 宿主桥）仅保留作开发对照，不参与严格链。

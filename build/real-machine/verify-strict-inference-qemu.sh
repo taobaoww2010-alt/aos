@@ -83,6 +83,10 @@ sleep 30
   echo "QEMU_CONFIG=$(/usr/bin/busybox wget -T 5 -q -O - http://127.0.0.1:4096/config 2>&1)"
   echo "QEMU_HEALTH=$(/usr/bin/busybox wget -T 5 -q -O - http://127.0.0.1:4096/global/health 2>&1)"
   echo "QEMU_MODEL_MANIFEST=$(cat /etc/aos/inference/model-manifest.json | tr '\n' ' ')"
+  echo "QEMU_GOALD_STATE=$(systemctl is-active aos-goald.service)"
+  /usr/bin/aos-goald --state-dir /run/goald-qemu add --id qemu-demo --sensor uptime_s --op '>' --threshold 0 --cooldown 60 --action notify --message 'qemu goal ok' >/dev/null 2>&1
+  echo "QEMU_GOALD_RUN=$(/usr/bin/aos-goald --state-dir /run/goald-qemu run-once 2>&1 | tr '\n' ' ')"
+  echo "QEMU_GOALD_STATUS=$(/usr/bin/aos-goald --state-dir /run/goald-qemu status 2>&1)"
   echo "QEMU_CHECK_DONE"
 } >/dev/console 2>&1
 CHK
@@ -231,6 +235,9 @@ grep -q "MODEL=aos-strict/SmolLM2-360M-Instruct-Q3_K_M" "$SERIAL" || die "MODEL=
 grep -q 'aos-strict/SmolLM2-360M-Instruct-Q3_K_M' "$SERIAL" || die "模型身份未出现在 /config 输出"
 grep -q "QEMU_CONFIG=.*\"model\"" "$SERIAL" || die "/config 未返回 model 字段"
 grep -q "QEMU_HEALTH=.*ok\|QEMU_HEALTH=.*healthy\|QEMU_HEALTH={" "$SERIAL" || die "/global/health 未响应"
+grep -q "QEMU_GOALD_STATE=active" "$SERIAL" || die "QEMU 内 aos-goald.service 非 active"
+grep -q "QEMU_GOALD_RUN=.*GOAL_FIRED id=qemu-demo" "$SERIAL" || die "QEMU 内 aos-goald 规则未触发"
+grep -q "QEMU_GOALD_STATUS=.*events=1" "$SERIAL" || die "QEMU 内 aos-goald 事件账本计数不符"
 # QEMU 内不得出现宿主残留地址
 if grep -q '192\.0\.2\.160' "$SERIAL"; then die "串口日志出现宿主地址 192.0.2.160"; fi
 # 配置/单元/目录静态断言
@@ -249,7 +256,7 @@ echo "[7/7] 归档摘要"
   echo "model=$MODEL_FILE sha256=$MODEL_SHA"
   echo "serial=$SERIAL"
   echo "## 关键串口行"
-  grep -E 'QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_CHECK_DONE' "$SERIAL" | head -20
+  grep -E 'QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_CHECK_DONE' "$SERIAL" | head -24
 } > "$RUN/RESULTS.txt"
 cat "$RUN/RESULTS.txt"
 echo "STRICT_INF_QEMU_RESULT: OK serial=$SERIAL"

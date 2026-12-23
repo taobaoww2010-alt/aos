@@ -17,8 +17,9 @@
 | 协议契约 | ✅ 经 SSH 隧道对真机严格链服务 `test-opencode-bridge.py` 18/18 PASS（`BRIDGE_CONTRACT_OK`） | `.../evidence/2026-12-23/strict-inference/contract/` |
 | T04 QEMU 门禁 | ✅ 构建机自编 QEMU 7.2.0 TCG（`build-qemu72-tcg.sh`，`-cpu max` 提供 AVX2）冷启：内核/TUI/双清单/服务 active/仅回环监听/`--status`/`/config`+`/health`/零宿主残留全过 `STRICT_INF_QEMU_RESULT: OK` | `.../evidence/2026-12-23/strict-inference/qemu/` |
 | 基准与资源（P2-02/P1-04） | ✅ 真机 3 题单轮总时延 389/432/500ms（中位 432ms ≪ ≤15s 目标），算术与代码题全对；推理进程 RSS≈487MiB、12 线程、NRestarts=0 | `.../evidence/2026-12-23/strict-inference/bench/` |
+| 主动主体闭环第一步：`aos-goald` | ✅ 严格链 C 工具（GCC 15.2.0，纯 libc，sha256 `1747c5dd…`）：长期目标 `rules.jsonl` + 7 传感器（磁盘/内存/负载/温度/进程/uptime）+ 去抖/冷却 + `log/notify/exec` 动作 + `events.jsonl` 审计；**真机无 LLM/无 TUI 自动触发**并记账，规则与冷却落 `/var/lib/aos/goal` 跨重启；QEMU 7.2 门禁 `STRICT_INF_QEMU_RESULT: OK`（tar `23bb28a6…`，双清单 28+4） | `build/agent-core/aos-goald.c`、`build/agent-core/test-aos-goald.sh`、`.../evidence/2026-12-23/proactive-goal/` |
 
-**诚实边界**：① **p7 余量充足**——曾在模型落盘后仅剩 ~62M；2026-12-23 先就地清理构建残留（`/usr/include`、`/usr/share/i18n`、`/usr/share/doc`、`/usr/lib{64}/*.a` 约 43MiB），再清理子目录外两份过期 rootfs 备份、保留最近一份回退 `.pre-tui-wifi`；p7 现用 572MiB / 空闲 **334MiB（63%）**；`inject-tui-network.sh` 已内置 `SLIM_ROOTFS` 裁剪（新 tar `3b5b094b…` 87,040,000 B，QEMU 7.2 门禁复跑 OK）；② **凭据轮换未执行**——公开仓库已两轮全历史脱敏，但旧凭据必须人工轮换，见 [`SECURITY-ROTATION.md`](SECURITY-ROTATION.md)；③ QEMU 门禁验证到冷启/服务/监听/`--status`/HTTP 身份，真实问答与 SSE 契约由真机（T05）实证；④ 旧栈宿主桥（`192.0.2.160`）仅保留为开发对照，不参与严格链。
+**诚实边界**：① **p7 余量充足**——曾在模型落盘后仅剩 ~62M；2026-12-23 先就地清理构建残留（`/usr/include`、`/usr/share/i18n`、`/usr/share/doc`、`/usr/lib{64}/*.a` 约 43MiB），再清理子目录外两份过期 rootfs 备份、保留最近一份回退 `.pre-tui-wifi`；p7 现用 572MiB / 空闲 **334MiB（63%）**；`inject-tui-network.sh` 已内置 `SLIM_ROOTFS` 裁剪（当前 tar `23bb28a6…` 87,080,960 B，QEMU 7.2 门禁 OK）；② **凭据轮换未执行**——公开仓库已两轮全历史脱敏，但旧凭据必须人工轮换，见 [`SECURITY-ROTATION.md`](SECURITY-ROTATION.md)；③ QEMU 门禁验证到冷启/服务/监听/`--status`/HTTP 身份，真实问答与 SSE 契约由真机（T05）实证；④ 旧栈宿主桥（`192.0.2.160`）仅保留为开发对照，不参与严格链。
 
 ## 阶段性成果（2026-12-21）
 

@@ -1,0 +1,18 @@
+== artifact ==
+1747c5dd7e73f4f06497611c57dc4ce1c549ede7ef3ccf0f4c9a7b83450d24e5  /tmp/aos-goald-out/aos-goald
+bytes=35424
+/tmp/aos-goald-out/aos-goald: ELF 64-bit LSB executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, for GNU/Linux 3.2.0, not stripped
+GCC: (GNU) 15.2.0
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+
+== tests ==
+GOALD_TEST_INFO: 使用 sysroot 加载器运行严格链 ELF
+GOALD_TEST_OK: log 触发 + cooldown（重复 run-once 不重发）
+GOALD_TEST_OK: notify 动作写 notify.jsonl
+GOALD_TEST_OK: exec 动作执行一次且不重复
+GOALD_TEST_OK: list/remove
+GOALD_TEST_OK: 非法规则/重复 id 拒绝
+GOALD_TEST_OK: JSON 转义合法
+GOALD_TEST_OK: for_s 去抖（连续成立 2 个 interval 才触发一次）
+GOALD_TEST_OK: daemon 常驻 + 跨重启 cooldown（重启后不重发）
+GOALD_TEST_RESULT: PASS

@@ -1,0 +1,35 @@
+# 2026-12-23 aos-goald 真机实证（严格链 192.0.2.102，无 LLM / 无 TUI 交互）
+
+== binary ==
+1747c5dd7e73f4f06497611c57dc4ce1c549ede7ef3ccf0f4c9a7b83450d24e5  /usr/bin/aos-goald
+3fd6aed42d83ee36b1a85f828922a0d4971a5837828658f73f74d35471c01964  /usr/lib/systemd/system/aos-goald.service
+
+== service ==
+active
+MainPID=6912
+NRestarts=0
+ActiveState=active
+
+== goal state ==
+GOALD_STATUS dir=/var/lib/aos/goal rules=1 events=1 notify=1 daemon_pid=6912 daemon_alive=yes
+GOALS count=1 dir=/var/lib/aos/goal
+GOAL id=disk-low enabled=1 sensor=disk_free_mb value=334 op=< threshold=200 for_s=0 cooldown_s=3600 action=notify fired=0 last_fired=0 arg= message=磁盘剩余低于 200MB，请清理
+
+== events/notify (audit trail) ==
+{"ts":1798011482,"id":"smoke-uptime","sensor":"uptime_s","value":24140,"op":">","threshold":0,"action":"notify","arg":"","exit":0,"ok":true,"fired":1,"message":"aos-goald 真机自检：主动感知触发"}
+{"ts":1798011482,"id":"smoke-uptime","message":"aos-goald 真机自检：主动感知触发","sensor":"uptime_s","value":24140}
+
+== manifests ==
+tui_manifest_ok=28
+strict_manifest_ok=5
+
+== all services ==
+aos-goald=active
+aos-inference=active
+aos-agent-runtime=active
+aos-tui@tty1=active
+dropbear=active
+wpa_supplicant@wlp0s20f3=active
+
+== p7 ==
+/dev/nvme0n1p7          996780    585608    342360  63% /

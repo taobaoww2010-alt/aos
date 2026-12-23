@@ -1,0 +1,20 @@
+[Unit]
+Description=AOS proactive goal daemon (persistent sensor watches -> actions)
+Documentation=file:///AOS_TUI_NETWORK_MANIFEST.txt
+After=local-fs.target
+Before=aos-agent-runtime.service
+Wants=local-fs.target
+
+[Service]
+Type=simple
+# 规则/事件/冷却状态都在 /var/lib/aos/goal（p7 持久目录）：重启后继续生效，不依赖 LLM/UI
+ExecStart=/usr/bin/aos-goald --state-dir /var/lib/aos/goal daemon --interval 5
+Restart=always
+RestartSec=2
+# 规则文件由 root 持有；exec 动作等价 root 授权，仅 root 可 add/remove
+NoNewPrivileges=no
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

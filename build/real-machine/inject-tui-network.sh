@@ -36,6 +36,7 @@ STRICT_DIR="$SCRIPT_DIR/strict-inference"
 # shellcheck source=strict-inference/pins.env
 source "$STRICT_DIR/pins.env"
 STRICT_BIN=${STRICT_BIN:-/tmp/aos-strict-inference-out/aos-strict-inference}   # 严格链交叉编译单二进制
+GOALD_BIN=${GOALD_BIN:-/tmp/aos-goald-out/aos-goald}   # 主动目标守护（build/agent-core/build-goald.sh，严格链 GCC 15.2.0）
 # root 密码设为 <见安全交接渠道>（与旧栈一致；sha512crypt 哈希，salt=REDACTED）
 AOS_ROOT_PWHASH=${AOS_ROOT_PWHASH:-'$6$REDACTED$REDACTED'}
 
@@ -50,12 +51,15 @@ ok(){ echo "INJECT_OK: $*"; }
 [ -x "$AOS_TOOLS_BIN" ] || die "缺扩展版 aos-tools $AOS_TOOLS_BIN"
 [ -x "$STRICT_BIN" ] || die "缺严格链推理 ELF ${STRICT_BIN}（先跑 build/real-machine/build-strict-inference.sh）"
 [ -f "$STRICT_DIR/aos-inference.service" ] || die "缺 $STRICT_DIR/aos-inference.service"
+[ -x "$GOALD_BIN" ] || die "缺 aos-goald ${GOALD_BIN}（先跑 build/agent-core/build-goald.sh）"
 
 # 幂等：重复执行先清掉上次注入的件
 for f in \
   usr/bin/aos-tui usr/bin/aos-comp-headless usr/bin/aos-agent-chat \
   usr/bin/aos-strict-inference \
   usr/lib/systemd/system/aos-inference.service \
+  usr/bin/aos-goald \
+  usr/lib/systemd/system/aos-goald.service \
   etc/aos/opencode-engine.json etc/aos/inference/model-manifest.json \
   usr/bin/aos-net-probe.sh \
   usr/lib/systemd/system/aos-tui@.service \
@@ -123,6 +127,20 @@ done
 install -m 0755 "$STRICT_BIN" "$ROOTFS/usr/bin/aos-strict-inference"
 STRICT_BIN_SHA=$(sha256sum "$STRICT_BIN" | awk '{print $1}')
 ok "aos-strict-inference 已注入（sha256=${STRICT_BIN_SHA:0:16}…）"
+
+# 主动目标守护 aos-goald（纯 libc，GCC 15.2.0 严格链 ELF；NEEDED 仅 glibc 系列）
+file "$GOALD_BIN" | grep -q 'ELF 64-bit' || die "aos-goald 非 ELF64"
+readelf -p .comment "$GOALD_BIN" | grep -q "15.2.0" || die "aos-goald 非 GCC 15.2.0 严格链产物"
+NEEDED_GOALD=$(readelf -d "$GOALD_BIN" 2>/dev/null | grep '(NEEDED)' | sed -E 's/.*\[([^]]+)\].*/\1/' | sort -u || true)
+for lib in $NEEDED_GOALD; do
+  case "$lib" in
+    libc.so.6|libm.so.6|libpthread.so.0|libdl.so.2|librt.so.1|ld-linux-x86-64.so.2) ;;
+    *) die "aos-goald NEEDED 含非白名单库: $lib" ;;
+  esac
+done
+install -m 0755 "$GOALD_BIN" "$ROOTFS/usr/bin/aos-goald"
+GOALD_BIN_SHA=$(sha256sum "$GOALD_BIN" | awk '{print $1}')
+ok "aos-goald 已注入（sha256=${GOALD_BIN_SHA:0:16}…）"
 
 echo "=== 2/4 注入 systemd unit ==="
 # 常驻 agent runtime：headless 网关 + chat（离线 mock 后端，知识/身份仍在）。
@@ -212,6 +230,27 @@ ok "L3 guest console 输出已分流到文件（drop-in）"
 install -m 0644 "$STRICT_DIR/aos-inference.service" \
   "$ROOTFS/usr/lib/systemd/system/aos-inference.service"
 ok "aos-inference.service 已注入"
+
+# 主动目标守护 unit（规则/事件/冷却状态落 /var/lib/aos/goal，跨重启）
+cat > "$ROOTFS/usr/lib/systemd/system/aos-goald.service" <<'UNIT'
+[Unit]
+Description=AOS proactive goal daemon (persistent sensor watches -> actions)
+After=local-fs.target
+Before=aos-agent-runtime.service
+Wants=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/aos-goald --state-dir /var/lib/aos/goal daemon --interval 5
+Restart=always
+RestartSec=2
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+ok "aos-goald.service 已注入"
 
 # wpa_supplicant 实例服务（网络接口由 %i 指定，如 wlp0s20f3）
 # 真机拍屏后查证：旧栈无线接口名为 wlp0s20f3（不是 wlan0），且原配置
@@ -362,7 +401,9 @@ ln -sf /usr/lib/systemd/system/wpa_supplicant@.service \
   "$ROOTFS/etc/systemd/system/multi-user.target.wants/wpa_supplicant@wlp0s20f3.service"
 ln -sf /usr/lib/systemd/system/aos-inference.service \
   "$ROOTFS/etc/systemd/system/multi-user.target.wants/aos-inference.service"
-ok "systemd unit 已注入并 enable（agent-runtime + tui@tty1 + wpa_supplicant@wlp0s20f3 + aos-inference）"
+ln -sf /usr/lib/systemd/system/aos-goald.service \
+  "$ROOTFS/etc/systemd/system/multi-user.target.wants/aos-goald.service"
+ok "systemd unit 已注入并 enable（agent-runtime + tui@tty1 + wpa_supplicant@wlp0s20f3 + aos-inference + aos-goald）"
 
 echo "=== 3/4 注入 Wi-Fi 配置 ==="
 mkdir -p "$ROOTFS/etc/wpa_supplicant" "$ROOTFS/etc/systemd/network" "$ROOTFS/usr/lib/firmware"
@@ -532,6 +573,8 @@ echo "=== 7/7 生成注入清单（相对路径，rootfs 内任意位置可校�
   echo "usr/bin/aos-tools"
   echo "usr/bin/aos-strict-inference"
   echo "usr/lib/systemd/system/aos-inference.service"
+  echo "usr/bin/aos-goald"
+  echo "usr/lib/systemd/system/aos-goald.service"
   echo "etc/aos/opencode-engine.json"
   echo "etc/aos/inference/model-manifest.json"
   echo "etc/systemd/system/getty@tty1.service.d/override.conf"

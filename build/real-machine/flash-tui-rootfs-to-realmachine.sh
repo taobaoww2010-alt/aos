@@ -19,8 +19,8 @@ set -euo pipefail
 
 IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
 # 2026-12-23 slim 版（inject-tui-network.sh 已剔除 /usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a）：
-# 87,040,000 B（旧版含构建残留 128,778,240 B）；真机 p7 已于同日就地清理并对齐。
-TAR_SHA=3b5b094bd77d84b0f4d025d154c6ddb3f09b81354ece81e53786334755879f90
+# 87,080,960 B（含 aos-goald 主动目标守护；旧版含构建残留 128,778,240 B）。
+TAR_SHA=23bb28a62c2d83cc0389d8be59ff2c7e4a142ec4d94ac572b68227529e441020
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new
@@ -99,6 +99,11 @@ grep -q 'Restart=always' "$STAGE/usr/lib/systemd/system/aos-inference.service" |
 grep -q 'Environment=AOS_OPENCODE_URL=http://127.0.0.1:4096' "$STAGE/usr/lib/systemd/system/aos-agent-runtime.service" || die "agent-runtime 默认 URL 非本机 127.0.0.1:4096"
 grep -q '^Wants=aos-inference.service' "$STAGE/usr/lib/systemd/system/aos-agent-runtime.service" || die "agent-runtime 缺 Wants=aos-inference.service"
 grep -q '^After=.*aos-inference.service' "$STAGE/usr/lib/systemd/system/aos-agent-runtime.service" || die "agent-runtime 缺 After=aos-inference.service"
+# 主动目标守护门卫（aos-goald + unit + enable）
+[ -x "$STAGE/usr/bin/aos-goald" ] || die "新 rootfs 缺 aos-goald"
+[ -f "$STAGE/usr/lib/systemd/system/aos-goald.service" ] || die "新 rootfs 缺 aos-goald.service"
+grep -q '^ExecStart=/usr/bin/aos-goald --state-dir /var/lib/aos/goal daemon' "$STAGE/usr/lib/systemd/system/aos-goald.service" || die "aos-goald.service ExecStart 不含持久状态目录"
+[ -L "$STAGE/etc/systemd/system/multi-user.target.wants/aos-goald.service" ] || die "aos-goald.service 未 enable"
 [ -f "$STAGE/etc/aos/inference/model-manifest.json" ] || die "缺 /etc/aos/inference/model-manifest.json"
 grep -q "\"model_id\": \"${MODEL_FILE%.gguf}\"" "$STAGE/etc/aos/inference/model-manifest.json" || die "model-manifest model_id 非 $MODEL_FILE"
 grep -q "\"model_path\": \"/aos/models/${MODEL_FILE}\"" "$STAGE/etc/aos/inference/model-manifest.json" || die "model-manifest model_path 非 /aos/models/$MODEL_FILE"

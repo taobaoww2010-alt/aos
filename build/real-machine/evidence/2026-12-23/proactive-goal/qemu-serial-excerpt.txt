@@ -1,0 +1,13 @@
+# QEMU 7.2 TCG 门禁串口摘录（含 aos-goald，2026-12-23T07:37:27Z，tar sha256 23bb28a6…）
+[    0.000000] Linux version 6.18.67 (ubuntu@aos-build) (x86_64-unknown-linux-gnu-gcc (GCC) 15.2.0, GNU ld (GNU Binutils) 2.41) #2 SMP PREEMPT_DYNAMIC Mon Dec 21 09:16:29 UTC 2026
+[    5.772149] EXT4-fs (nvme0n1p7): mounted filesystem 5aba3fe3-9d07-4338-a38a-851de697848d r/w with ordered data mode. Quota mode: none.
+|  AOS  ::  Boot-to-Agent                                    |
+Model: aos-strict/SmolLM2-360M-Instruct-Q3_K_M [ready]
+aos> QEMU_INF_STATE=active
+QEMU_LISTEN_COUNT=1
+QEMU_LISTEN_WILDCARD=0
+QEMU_CONFIG={"model":"aos-strict/SmolLM2-360M-Instruct-Q3_K_M"}
+QEMU_HEALTH={"healthy":true,"model":"aos-strict/SmolLM2-360M-Instruct-Q3_K_M","ready":true,"version":"aos-strict-inference"}
+QEMU_GOALD_STATE=active
+QEMU_GOALD_RUN=GOAL_FIRED id=qemu-demo sensor=uptime_s value=77 op=> threshold=0 action=notify exit=0 RUN_ONCE evaluated=1 fired=1 skipped_sensor=0 skipped_cooldown=0 
+QEMU_GOALD_STATUS=GOALD_STATUS dir=/run/goald-qemu rules=1 events=1 notify=1 daemon_pid=0 daemon_alive=no
