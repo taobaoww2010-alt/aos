@@ -1,0 +1,25 @@
+AOS_BODY boot board=qemu-virt isa=rv32imc abi=1 body=esp32c3-01
+AOS_BODY core aos-core ABI=1 ready generation=0 body_id=657370333263332d3031 state=/aos
+AOS_BODY will Event|WillApplied|boot-1|1|1|
+AOS_BODY telemetry temp_c=30 hum_pct=58 sample=1 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=33 hum_pct=58 sample=2 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=3 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=4 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=5 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=6 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=7 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=8 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=9 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=10 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=11 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=12 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=13 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=14 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=15 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=16 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=17 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=18 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=19 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=20 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=21 body=esp32c3-01 core=abi1
+AOS_BODY telemetry temp_c=36 hum_pct=58 sample=22 body=esp32c3-01 core=abi1

@@ -151,6 +151,80 @@ sleep 30
   TUI_BODY_NOTIFY=$(/usr/bin/busybox timeout 20 sh -c "printf ':notify\n' | XDG_RUNTIME_DIR=/run/aos /usr/bin/aos-tui 2>&1" 2>&1)
   echo "QEMU_BODY_NOTIFY=$(printf '%s' "$TUI_BODY_NOTIFY" | grep -m1 'id=goal-body-temp-gt-35' | cut -c1-160)"
   echo "QEMU_BODY_WILL=$(grep -c 'goal.event.goal-body-temp-gt-35' /var/lib/aos/will.jsonl 2>/dev/null || true)"
+  # 包 D1：goald 规则权限模型 / 重试死信 / 事件轮转 / 优先级
+  G=/usr/bin/aos-goald
+  GD=/run/goald-d-qemu
+  mkdir -p "$GD"
+  echo "QEMU_D_POLICY=$($G --state-dir "$GD" policy 2>&1 | grep -o 'exec_actors=root .*')"
+  $G --state-dir "$GD" add --id d-agent --sensor uptime_s --op '>' --threshold 0 --action exec --arg 'exit 0' --actor agent >/dev/null 2>&1
+  echo "QEMU_D_AGENT_EXEC_RC=$?"
+  printf 'exec_retries=2\nmax_exec_per_min=0\n' > "$GD/policy.conf"
+  $G --state-dir "$GD" add --id d-fail --sensor uptime_s --op '>' --threshold 0 --cooldown 0 --action exec --arg 'exit 3' --actor root >/dev/null 2>&1
+  $G --state-dir "$GD" run-once >/dev/null 2>&1
+  echo "QEMU_D_RETRY=$(grep '"id":"d-fail"' "$GD/events.jsonl" 2>/dev/null | grep -c '"exit":3,"ok":false,"fired":1,"attempts":3,"dead":true')"
+  echo "QEMU_D_DEAD=$($G --state-dir "$GD" dead 2>&1 | grep -c '^GOAL_DEAD count=1 ')"
+  echo "QEMU_D_DEAD_CLEAR=$($G --state-dir "$GD" dead clear 2>&1 | grep -c 'GOAL_DEAD_CLEARED count=1 ')"
+  $G --state-dir "$GD" add --id d-low --sensor uptime_s --op '>' --threshold 0 --cooldown 0 --action log --priority 0 >/dev/null 2>&1
+  $G --state-dir "$GD" add --id d-high --sensor uptime_s --op '>' --threshold 0 --cooldown 0 --action notify --message hi --priority 10 >/dev/null 2>&1
+  GD2=/run/goald-d2-qemu
+  mkdir -p "$GD2"
+  printf 'log_max_bytes=200\n' > "$GD2/policy.conf"
+  $G --state-dir "$GD2" add --id d-rot --sensor uptime_s --op '>' --threshold 0 --cooldown 0 --action notify --message rotate-me >/dev/null 2>&1
+  i=1; while [ $i -le 4 ]; do $G --state-dir "$GD2" run-once >/dev/null 2>&1; i=$((i+1)); done
+  echo "QEMU_D_ROTATE=$([ -f "$GD2/events.jsonl.1" ] && echo 1 || echo 0)"
+  # 包 D1/D2：严格链 core 的真实 WillRollback 通路（换主题 → 回滚 → state.toml 真恢复）
+  GEN0=$(sed -n 's/.*"generation":\([0-9][0-9]*\).*/\1/p' /var/lib/aos/will.jsonl 2>/dev/null | tail -1)
+  G1=$((GEN0 + 1))
+  echo "QEMU_RB_GEN0=$GEN0"
+  echo "QEMU_RB_PATCH=$(/usr/bin/aos-tools willpatch /run/aos/aos-core.sock q-rb1 agent theme.package QemuRollbackTheme qemu-rb-test 2>&1 | grep -c 'WILLPATCH_PASS')"
+  echo "QEMU_RB_STATE1=$(sed -n 's/^theme.package = "\(.*\)"/\1/p' /var/lib/aos/state.toml 2>/dev/null)"
+  echo "QEMU_RB_PATCH2=$(/usr/bin/aos-tools willpatch /run/aos/aos-core.sock q-rb1b agent theme.package QemuSecondTheme qemu-rb-test2 2>&1 | grep -c 'WILLPATCH_PASS')"
+  echo "QEMU_RB_STATE_PRE=$(sed -n 's/^theme.package = "\(.*\)"/\1/p' /var/lib/aos/state.toml 2>/dev/null)"
+  echo "QEMU_RB_ROLLBACK=$(/usr/bin/aos-tools willrollback /run/aos/aos-core.sock q-rb2 "$G1" 2>&1 | grep -c 'WILLROLLBACK_PASS')"
+  echo "QEMU_RB_STATE2=$(sed -n 's/^theme.package = "\(.*\)"/\1/p' /var/lib/aos/state.toml 2>/dev/null)"
+  echo "QEMU_RB_LEDGER=$(grep -c "\"reason\":\"rollback to generation $G1\"" /var/lib/aos/will.jsonl 2>/dev/null || true)"
+  /usr/bin/aos-tools willrollback /run/aos/aos-core.sock q-rb3 999999 >/dev/null 2>&1
+  echo "QEMU_RB_BAD_RC=$?"
+  echo "QEMU_RB_GET=$(/usr/bin/aos-tools willget /run/aos/aos-core.sock 2>&1 | grep -o 'theme.package|[^|]*')"
+  echo "QEMU_RB_VERIFY=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)"
+  # 包 D2：#11 主体改配方 → 生效 → 验证 → 失败自动回滚（aos-recipe 事务 + body 服务真实采样周期）
+  RD=/var/lib/aos/recipe
+  echo "QEMU_RECIPE_INIT=$(/usr/bin/aos-recipe --state-dir "$RD" status 2>&1 | grep -o 'body.period_ms=[0-9]* prev=[a-z]*')"
+  printf 'body.period_ms=500\n' > /run/recipe-500.conf
+  echo "QEMU_RECIPE_APPLY=$(/usr/bin/aos-recipe --state-dir "$RD" apply --candidate /run/recipe-500.conf --actor agent --reason qemu-apply 2>&1 | grep -o 'RECIPE_APPLIED .*')"
+  RPROC1=0
+  j=1; while [ $j -le 30 ]; do
+    for pf in /proc/[0-9]*/cmdline; do
+      tr '\0' ' ' < "$pf" 2>/dev/null | grep -q 'aos-body-sim --period-ms 500' && RPROC1=1
+    done
+    [ "$RPROC1" = 1 ] && break
+    sleep 0.2; j=$((j+1))
+  done
+  echo "QEMU_RECIPE_PROC1=$RPROC1"
+  echo "QEMU_RECIPE_MANUAL=$(/usr/bin/aos-recipe --state-dir "$RD" rollback --actor agent --reason qemu-manual 2>&1 | grep -o 'RECIPE_MANUAL_ROLLBACK .*')"
+  RPROC2=0
+  j=1; while [ $j -le 30 ]; do
+    for pf in /proc/[0-9]*/cmdline; do
+      tr '\0' ' ' < "$pf" 2>/dev/null | grep -q 'aos-body-sim --period-ms 1000' && RPROC2=1
+    done
+    [ "$RPROC2" = 1 ] && break
+    sleep 0.2; j=$((j+1))
+  done
+  echo "QEMU_RECIPE_PROC2=$RPROC2"
+  printf 'body.period_ms=99999\n' > /run/recipe-bad.conf
+  echo "QEMU_RECIPE_ROLLBACK=$(/usr/bin/aos-recipe --state-dir "$RD" apply --candidate /run/recipe-bad.conf --actor agent --reason qemu-bad 2>&1 | grep -o 'RECIPE_ROLLBACK .*')"
+  echo "QEMU_RECIPE_AFTER=$(cat "$RD/recipe.conf" 2>/dev/null | tr -d '\n')"
+  echo "QEMU_RECIPE_HIST=$([ -f "$RD/recipe.history.jsonl" ] && grep -c '"result":"rolled_back"' "$RD/recipe.history.jsonl" || echo 0)"
+  echo "QEMU_RECIPE_STATE=$(systemctl is-active aos-body.service)"
+  RPROC3=0
+  j=1; while [ $j -le 30 ]; do
+    for pf in /proc/[0-9]*/cmdline; do
+      tr '\0' ' ' < "$pf" 2>/dev/null | grep -q 'aos-body-sim --period-ms 1000' && RPROC3=1
+    done
+    [ "$RPROC3" = 1 ] && break
+    sleep 0.2; j=$((j+1))
+  done
+  echo "QEMU_RECIPE_PROC3=$RPROC3"
   echo "QEMU_CHECK_DONE"
 } >/dev/console 2>&1
 CHK
@@ -337,6 +411,33 @@ grep -q 'QEMU_BODY_TEMP_POST=36' "$SERIAL" || die "QEMU 内写入 36℃ 后遥�
 grep -q 'QEMU_BODY_FIRED=1' "$SERIAL" || die "QEMU 内 body_temp_c > 35 规则未触发"
 grep -q 'QEMU_BODY_NOTIFY=\[NOTIFY\] id=goal-body-temp-gt-35 ' "$SERIAL" || die "QEMU 内 TUI 未展示身体温度 [NOTIFY]"
 grep -qE 'QEMU_BODY_WILL=[1-9]' "$SERIAL" || die "QEMU 内 will 账本缺 goal.event.goal-body-temp-gt-35"
+grep -q 'QEMU_D_POLICY=exec_actors=root exec_prefixes=\* max_exec_rules=8 max_rules_per_actor=32 max_exec_per_min=12 exec_retries=1 log_max_bytes=262144' "$SERIAL" || die "QEMU 内 goald 策略输出不符"
+grep -q 'QEMU_D_AGENT_EXEC_RC=2' "$SERIAL" || die "QEMU 内 agent 设 exec 规则应被拒绝（rc=2）"
+grep -q 'QEMU_D_RETRY=1' "$SERIAL" || die "QEMU 内 exec 重试 attempts=3/dead=true 不符"
+grep -q 'QEMU_D_DEAD=1' "$SERIAL" || die "QEMU 内 dead 列表 count=1 不符"
+grep -q 'QEMU_D_DEAD_CLEAR=1' "$SERIAL" || die "QEMU 内 dead clear 失败"
+grep -q 'QEMU_D_ROTATE=1' "$SERIAL" || die "QEMU 内 events.jsonl 未轮转到 .1"
+grep -qE 'QEMU_RB_GEN0=[0-9]+' "$SERIAL" || die "QEMU 内无法读取账本 generation"
+grep -q 'QEMU_RB_PATCH=1' "$SERIAL" || die "QEMU 内 willpatch 主题失败"
+grep -q 'QEMU_RB_STATE1=QemuRollbackTheme' "$SERIAL" || die "QEMU 内 willpatch 后 state.toml 未改变"
+grep -q 'QEMU_RB_PATCH2=1' "$SERIAL" || die "QEMU 内第二次 willpatch 主题失败"
+grep -q 'QEMU_RB_STATE_PRE=QemuSecondTheme' "$SERIAL" || die "QEMU 内第二次 willpatch 后 state.toml 未改变"
+grep -q 'QEMU_RB_ROLLBACK=1' "$SERIAL" || die "QEMU 内 willrollback 失败"
+grep -q 'QEMU_RB_STATE2=QemuRollbackTheme' "$SERIAL" || die "QEMU 内回滚后 state.toml 未恢复到 QemuRollbackTheme"
+grep -qE 'QEMU_RB_LEDGER=[1-9]' "$SERIAL" || die "QEMU 内账本缺 rollback to generation 行"
+grep -q 'QEMU_RB_BAD_RC=1' "$SERIAL" || die "QEMU 内越界回滚 generation 应被拒绝"
+grep -q 'QEMU_RB_GET=theme.package|QemuRollbackTheme' "$SERIAL" || die "QEMU 内 willget 回滚后主题非 QemuRollbackTheme"
+grep -q 'QEMU_RB_VERIFY=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内回滚后账本哈希链校验失败"
+grep -q 'QEMU_RECIPE_INIT=body.period_ms=1000 prev=no' "$SERIAL" || die "QEMU 内 recipe 初始状态不符"
+grep -q 'QEMU_RECIPE_APPLY=RECIPE_APPLIED key=body.period_ms old=1000 new=500 apply_exit=0 verify_exit=0' "$SERIAL" || die "QEMU 内 recipe apply 500 未成功"
+grep -q 'QEMU_RECIPE_PROC1=1' "$SERIAL" || die "QEMU 内 body 服务未以 --period-ms 500 运行"
+grep -q 'QEMU_RECIPE_MANUAL=RECIPE_MANUAL_ROLLBACK key=body.period_ms old=500 restored=1000 apply_exit=0' "$SERIAL" || die "QEMU 内 recipe 人工回滚失败"
+grep -q 'QEMU_RECIPE_PROC2=1' "$SERIAL" || die "QEMU 内人工回滚后 body 服务未恢复 --period-ms 1000"
+grep -q 'QEMU_RECIPE_ROLLBACK=RECIPE_ROLLBACK key=body.period_ms old=1000 new=99999 apply_exit=0 verify_exit=1 restored=1000' "$SERIAL" || die "QEMU 内 recipe 失败未自动回滚"
+grep -q 'QEMU_RECIPE_AFTER=body.period_ms=1000' "$SERIAL" || die "QEMU 内回滚后 recipe.conf 非 1000"
+grep -q 'QEMU_RECIPE_HIST=1' "$SERIAL" || die "QEMU 内 recipe history 缺 rolled_back 行"
+grep -q 'QEMU_RECIPE_STATE=active' "$SERIAL" || die "QEMU 内 recipe 回滚后 aos-body 非 active"
+grep -q 'QEMU_RECIPE_PROC3=1' "$SERIAL" || die "QEMU 内 recipe 回滚后 body 服务未恢复 1000ms"
 # QEMU 内不得出现宿主残留地址
 if grep -q '192\.0\.2\.160' "$SERIAL"; then die "串口日志出现宿主地址 192.0.2.160"; fi
 # 配置/单元/目录静态断言
@@ -355,7 +456,7 @@ echo "[7/7] 归档摘要"
   echo "model=$MODEL_FILE sha256=$MODEL_SHA"
   echo "serial=$SERIAL"
   echo "## 关键串口行"
-  grep -E 'QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_SVC_HTTP=|QEMU_TRIG_RULE=|QEMU_NOTIFY_LINE=|QEMU_WILL_|QEMU_DISTILL_|QEMU_MIND_SKILL=|QEMU_APPROVE=|QEMU_SKILL_APPROVED=|QEMU_BODY_|QEMU_CHECK_DONE' "$SERIAL" | head -72
+  grep -E 'QEMU_D_|QEMU_RB_|QEMU_RECIPE_|QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_SVC_HTTP=|QEMU_TRIG_RULE=|QEMU_NOTIFY_LINE=|QEMU_WILL_|QEMU_DISTILL_|QEMU_MIND_SKILL=|QEMU_APPROVE=|QEMU_SKILL_APPROVED=|QEMU_BODY_|QEMU_CHECK_DONE' "$SERIAL" | head -110
 } > "$RUN/RESULTS.txt"
 cat "$RUN/RESULTS.txt"
 echo "STRICT_INF_QEMU_RESULT: OK serial=$SERIAL"

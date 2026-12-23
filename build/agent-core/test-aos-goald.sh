@@ -144,4 +144,107 @@ else
   ok "http 探针跳过（无 python3）"
 fi
 
+# 9) 包 D：规则权限模型（actor 白名单 / exec 前缀边界 / 配额）
+D4=$W/state4
+"$BIN" --state-dir "$D4" policy | grep -q 'exec_actors=root .*max_exec_rules=8 max_rules_per_actor=32 max_exec_per_min=12 exec_retries=1 log_max_bytes=262144' || fail "默认策略输出不符"
+"$BIN" --state-dir "$D4" add --id ag-x --sensor uptime_s --op '>' --threshold 0 --action exec --arg 'exit 0' --actor agent >/dev/null 2>&1 && fail "agent 不应被允许设 exec 规则"
+"$BIN" --state-dir "$D4" add --id ag-n --sensor uptime_s --op '>' --threshold 0 --action notify --message 'ok' --actor agent >/dev/null || fail "agent 应可设 notify 规则"
+"$BIN" --state-dir "$D4" add --id bad-actor --sensor uptime_s --op '>' --threshold 0 --action log --actor 'a b' >/dev/null 2>&1 && fail "非法 actor 应拒绝"
+cat > "$D4/policy.conf" <<'EOF'
+# 包D 测试策略
+exec_actor = ops
+exec_prefix = /bin/true
+max_exec_rules = 1
+max_rules_per_actor = 2
+exec_retries = 2
+max_exec_per_min = 2
+log_max_bytes = 200
+EOF
+"$BIN" --state-dir "$D4" policy | grep -q 'exec_actors=root,ops exec_prefixes=/bin/true max_exec_rules=1 max_rules_per_actor=2 max_exec_per_min=2 exec_retries=2 log_max_bytes=200' || fail "policy.conf 生效失败"
+"$BIN" --state-dir "$D4" add --id ag-x --sensor uptime_s --op '>' --threshold 0 --action exec --arg '/bin/true' --actor agent >/dev/null 2>&1 && fail "agent 仍不应被允许设 exec 规则"
+"$BIN" --state-dir "$D4" add --id ops-bad --sensor uptime_s --op '>' --threshold 0 --action exec --arg 'echo nope' --actor ops >/dev/null 2>&1 && fail "exec_prefix 白名单应拒绝未匹配命令"
+"$BIN" --state-dir "$D4" add --id ops-ok --sensor uptime_s --op '>' --threshold 0 --cooldown 60 --action exec --arg '/bin/true' --actor ops >/dev/null || fail "ops 白名单 actor 应可设匹配前缀的 exec 规则"
+"$BIN" --state-dir "$D4" add --id ops-2 --sensor uptime_s --op '>' --threshold 0 --action exec --arg '/bin/true' --actor root >/dev/null 2>&1 && fail "max_exec_rules=1 应拒绝第二条 exec 规则"
+"$BIN" --state-dir "$D4" add --id ops-n2 --sensor uptime_s --op '>' --threshold 0 --action log --actor ops >/dev/null || fail "max_rules_per_actor=2 应允许第 2 条规则"
+"$BIN" --state-dir "$D4" add --id ops-n3 --sensor uptime_s --op '>' --threshold 0 --action log --actor ops >/dev/null 2>&1 && fail "max_rules_per_actor=2 应拒绝第 3 条规则"
+"$BIN" --state-dir "$D4" remove ops-ok --actor agent >/dev/null 2>&1 && fail "agent 不应被允许删 exec 规则"
+"$BIN" --state-dir "$D4" list | grep -q 'id=ops-ok .* priority=0 actor=ops' || fail "list 缺 priority/actor 字段"
+"$BIN" --state-dir "$D4" remove ops-ok --actor root >/dev/null || fail "root 应可删 exec 规则"
+ok "规则权限模型（exec_actor 白名单 / exec_prefix 边界 / 配额 / actor 校验）"
+
+# 10) exec 重试 + 死信账本 + dead clear
+D5=$W/state5
+mkdir -p "$D5"
+printf 'exec_retries=2\nmax_exec_per_min=0\n' > "$D5/policy.conf"
+"$BIN" --state-dir "$D5" add --id d-fail --sensor uptime_s --op '>' --threshold 0 --cooldown 0 --action exec --arg 'exit 3' --actor root >/dev/null
+"$BIN" --state-dir "$D5" run-once > "$W/d5-run1.log"
+grep -q 'GOAL_FIRED id=d-fail .* action=exec exit=3' "$W/d5-run1.log" || fail "d-fail 未触发: $(cat "$W/d5-run1.log")"
+python3 - "$D5" <<'PY' || fail "events/dead 字段不符（attempts=3 dead=true）"
+import json, sys, os
+d = sys.argv[1]
+ev = [json.loads(l) for l in open(os.path.join(d, "events.jsonl"), encoding="utf-8") if l.strip()]
+assert len(ev) == 1, ev
+e = ev[0]
+assert e["exit"] == 3 and e["ok"] is False and e["attempts"] == 3 and e["dead"] is True, e
+dl = [json.loads(l) for l in open(os.path.join(d, "dead.jsonl"), encoding="utf-8") if l.strip()]
+assert len(dl) == 1 and dl[0]["id"] == "d-fail" and dl[0]["exit"] == 3 and dl[0]["attempts"] == 3, dl
+PY
+"$BIN" --state-dir "$D5" dead | grep -q 'GOAL_DEAD count=1 ' || fail "dead 列表计数不对"
+"$BIN" --state-dir "$D5" status | grep -q 'dead=1' || fail "status dead 计数不对"
+"$BIN" --state-dir "$D5" dead clear | grep -q 'GOAL_DEAD_CLEARED count=1 ' || fail "dead clear 失败"
+[ -f "$D5/dead.jsonl.1" ] || fail "dead clear 未归档 dead.jsonl.1"
+"$BIN" --state-dir "$D5" dead | grep -q 'GOAL_DEAD count=0 ' || fail "dead clear 后计数不为 0"
+"$BIN" --state-dir "$D5" add --id d-ok --sensor uptime_s --op '>' --threshold 0 --cooldown 0 --action exec --arg 'exit 0' --actor root >/dev/null
+"$BIN" --state-dir "$D5" run-once > "$W/d5-run2.log"
+python3 - "$D5" <<'PY' || fail "成功事件 attempts!=1 或 dead!=false"
+import json, sys, os
+d = sys.argv[1]
+ev = [json.loads(l) for l in open(os.path.join(d, "events.jsonl"), encoding="utf-8") if l.strip()]
+e = [x for x in ev if x["id"] == "d-ok"]
+assert len(e) == 1 and e[0]["attempts"] == 1 and e[0]["dead"] is False and e[0]["exit"] == 0, e
+PY
+ok "exec 重试（attempts=3）+ 死信 dead.jsonl + dead clear 归档"
+
+# 11) 事件账本类文件按大小轮转（events.jsonl -> events.jsonl.1）
+D6=$W/state6
+mkdir -p "$D6"
+printf 'log_max_bytes=200\n' > "$D6/policy.conf"
+"$BIN" --state-dir "$D6" add --id rot --sensor uptime_s --op '>' --threshold 0 --cooldown 0 --action notify --message 'rotate me please' >/dev/null
+for i in 1 2 3 4; do "$BIN" --state-dir "$D6" run-once >/dev/null; done
+[ -f "$D6/events.jsonl.1" ] || fail "events.jsonl 未轮转到 .1"
+[ -f "$D6/notify.jsonl.1" ] || fail "notify.jsonl 未轮转到 .1"
+ok "事件账本按大小轮转（events/notify -> .1）"
+
+# 12) 规则优先级（priority 大者先评估）+ 全局 exec 频率闸
+D7=$W/state7
+mkdir -p "$D7"
+printf 'max_exec_per_min=1\n' > "$D7/policy.conf"
+"$BIN" --state-dir "$D7" add --id r-low --sensor uptime_s --op '>' --threshold 0 --cooldown 0 --action notify --message low --priority 0 >/dev/null
+"$BIN" --state-dir "$D7" add --id r-high --sensor uptime_s --op '>' --threshold 0 --cooldown 0 --action notify --message high --priority 10 >/dev/null
+"$BIN" --state-dir "$D7" run-once >/dev/null
+python3 - "$D7" <<'PY' || fail "priority 未按大者优先评估"
+import json, sys, os
+d = sys.argv[1]
+ids = [json.loads(l)["id"] for l in open(os.path.join(d, "events.jsonl"), encoding="utf-8") if l.strip()]
+assert ids == ["r-high", "r-low"], ids
+PY
+"$BIN" --state-dir "$D7" add --id r-exec --sensor uptime_s --op '>' --threshold 0 --cooldown 0 --action exec --arg 'exit 0' >/dev/null
+"$BIN" --state-dir "$D7" run-once | grep -q 'GOAL_FIRED id=r-exec' || fail "首次 exec 应放行"
+OUT=$("$BIN" --state-dir "$D7" run-once)
+echo "$OUT" | grep -q 'GOAL_RATE_LIMIT id=r-exec max_exec_per_min=1' || fail "第二次 exec 应被频率闸限流: $OUT"
+echo "$OUT" | grep -q 'skipped_rate=1' || fail "skipped_rate 计数不对: $OUT"
+ok "规则优先级（priority=10 先于 0）+ exec 频率上限（max_exec_per_min=1）"
+
+# 13) 规则总数硬配额 GOAL_MAX_RULES=64
+D8=$W/state8
+mkdir -p "$D8"
+printf 'max_rules_per_actor=100\n' > "$D8/policy.conf"
+for i in $(seq 1 64); do
+  "$BIN" --state-dir "$D8" add --id "q$i" --sensor uptime_s --op '>' --threshold 0 --action log --actor root >/dev/null || fail "第 $i 条规则不应失败"
+done
+"$BIN" --state-dir "$D8" add --id q65 --sensor uptime_s --op '>' --threshold 0 --action log --actor root >/dev/null 2>&1 && fail "第 65 条规则应被总配额拒绝"
+"$BIN" --state-dir "$D8" list > "$W/d8-list.txt"
+grep -q 'GOALS count=64 ' "$W/d8-list.txt" || fail "规则总数应为 64"
+ok "规则总数硬配额 64"
+
 echo "GOALD_TEST_RESULT: PASS"

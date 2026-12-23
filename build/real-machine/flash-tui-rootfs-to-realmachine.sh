@@ -19,8 +19,8 @@ set -euo pipefail
 
 IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
 # 2026-12-23 slim 版（inject-tui-network.sh 已剔除 /usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a）：
-# 87,142,400 B（含包 A：aos-core goal.* 账本白名单 + goadd will 账本/新传感器 + TUI 通知展示 + agent-chat；旧版含构建残留 128,778,240 B）。
-TAR_SHA=c5be135b6d25bab276c0ccd0b8283d82d4e91ac2907cec2ff79b81fa158159b1
+# 87,470,080 B（含包 A/B/C/D：goald 权限/重试死信/轮转/优先级 + 严格链 core WillRollback + 身体遥测 + aos-recipe 事务回滚；旧版含构建残留 128,778,240 B）。
+TAR_SHA=606c0cf2b70935e5bf6b74e7fdd41d97f7eaff21318677bf54de076e5efdd2b9
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new
@@ -102,6 +102,14 @@ grep -q '^After=.*aos-inference.service' "$STAGE/usr/lib/systemd/system/aos-agen
 # 主动目标守护门卫（aos-goald + unit + enable）
 [ -x "$STAGE/usr/bin/aos-goald" ] || die "新 rootfs 缺 aos-goald"
 [ -f "$STAGE/usr/lib/systemd/system/aos-goald.service" ] || die "新 rootfs 缺 aos-goald.service"
+# 包 C/D 门卫：身体遥测 + 配方事务工具 + 严格链 core WillRollback + body unit 读配方 env
+[ -x "$STAGE/usr/bin/aos-body-sim" ] || die "新 rootfs 缺 aos-body-sim"
+[ -x "$STAGE/usr/bin/aos-body-bridge" ] || die "新 rootfs 缺 aos-body-bridge"
+[ -x "$STAGE/usr/bin/aos-recipe" ] || die "新 rootfs 缺 aos-recipe"
+grep -q 'aos-body-sim --period-ms' "$STAGE/usr/lib/systemd/system/aos-body.service" || die "aos-body.service 未接身体仿真板"
+grep -q 'EnvironmentFile=-/var/lib/aos/recipe/body.env' "$STAGE/usr/lib/systemd/system/aos-body.service" || die "aos-body.service 未接配方 env"
+grep -aq 'WillRollback' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 WillRollback"
+grep -aq 'WillRollback' "$STAGE/usr/bin/aos-tools" || die "aos-tools 缺 willrollback"
 grep -q '^ExecStart=/usr/bin/aos-goald --state-dir /var/lib/aos/goal daemon' "$STAGE/usr/lib/systemd/system/aos-goald.service" || die "aos-goald.service ExecStart 不含持久状态目录"
 [ -L "$STAGE/etc/systemd/system/multi-user.target.wants/aos-goald.service" ] || die "aos-goald.service 未 enable"
 [ -f "$STAGE/etc/aos/inference/model-manifest.json" ] || die "缺 /etc/aos/inference/model-manifest.json"

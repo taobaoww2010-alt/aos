@@ -1,0 +1,20 @@
+# 包 D slim rootfs tar 重打与校验（2026-12-23，构建机 /tmp）
+inject：bash inject-tui-network.sh（包 D 源码/二进制：aos-core d386b35d… / aos-tools 9834b3df… /
+        aos-goald bb1bf5fe… / aos-recipe 9022cd8c… / aos-body-sim 26c51fba… / aos-body-bridge 1450c663… /
+        aos-body.service 6aebd0c1…；AOS_TUI_NETWORK_PATHS 35 项；清单自校通过；零宿主地址门卫通过）
+tar：sudo tar -C /tmp/aos-realmachine-l3-rootfs-infer -cf /tmp/aos-rootfs-tui-infer-pkgD.tar .
+大小：87,470,080 B
+sha256：606c0cf2b70935e5bf6b74e7fdd41d97f7eaff21318677bf54de076e5efdd2b9
+解包复核（/tmp/tarcheck）：
+  sha256sum -c AOS_TUI_NETWORK_MANIFEST.txt  -> OK（35/35）
+  sha256sum -c AOS_STRICT_INFERENCE_MANIFEST.txt -> OK（4/4）
+  usr/bin/aos-body-sim 26c51fba839a94d99d8e3a95b43727fdf706a612bc13a94c3b56b6b36f38ebb3
+  usr/bin/aos-recipe 9022cd8c0888a8e4dc2dd8d05db76160b3259f1004c35fca8f5b10a7e289350c
+  usr/bin/aos-core d386b35d3f03c07353cc4b2b56acdc18555acb8be890315a87506b85c9482f7a
+  usr/bin/aos-tools 9834b3df2b19e55fd3abc9e8846d4e876713bf2ce41fdccadc9dff9ce65e961d
+  usr/bin/aos-goald bb1bf5feca020662976903d2fa6a1af5c154dd46f5241dfd3a8bf6d0d79b1d89
+  usr/lib/systemd/system/aos-body.service 6aebd0c19dcec06a8fc5c101b897fd1913de3732b44664cc3921c498fa2102fc
+flash-tui-rootfs-to-realmachine.sh：TAR_SHA 已更新为 606c0cf2…；新增包 C/D 门卫
+  （aos-body-sim/bridge、aos-recipe、aos-body.service 接仿真板与 EnvironmentFile、
+   aos-core/aos-tools 含 WillRollback）。
+未执行真机写盘：真机当前运行严格链（BootCurrent 非 0004），写盘门卫要求旧栈 + 用户授权。

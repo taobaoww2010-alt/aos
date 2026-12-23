@@ -565,8 +565,8 @@ static int cmd_willpatch(const char *socket_path, const char *reqid,
         return 1;
     }
     /* Response: Event|WillApplied|<reqid>|<ok>|<generation>|<err>.
-     * Parse field 4 (ok) by counting pipes; do NOT string-match "1" because
-     * the generation field may also be 1. */
+     * Field index 3 (0-based) is ok, i.e. after the 3rd pipe; do NOT
+     * string-match "1" because the generation field may also be 1. */
     {
         int pipes = 0;
         const char *p = resp;
@@ -574,7 +574,7 @@ static int cmd_willpatch(const char *socket_path, const char *reqid,
         for (; *p != '\0'; p++) {
             if (*p == '|') {
                 pipes++;
-                if (pipes == 4) {
+                if (pipes == 3) {
                     ok_field = p + 1;
                     break;
                 }
@@ -589,6 +589,43 @@ static int cmd_willpatch(const char *socket_path, const char *reqid,
     return 0;
 }
 
+/* WillRollback: to_generation must be a decimal generation already in the
+ * ledger; core replies WillApplied (ok=1 on success). */
+static int cmd_willrollback(const char *socket_path, const char *reqid,
+                            const char *to_generation)
+{
+    char line[256];
+    char resp[1024];
+    int n = snprintf(line, sizeof(line), "WillRollback\t%s\t%s\n",
+                     reqid, to_generation);
+    int pipes = 0;
+    const char *p;
+    const char *ok_field = NULL;
+    if (n <= 0 || (size_t)n >= sizeof(line)) {
+        fprintf(stderr, "WILLROLLBACK_FAIL request too long\n");
+        return 1;
+    }
+    if (ipc_request(socket_path, line, (size_t)n, "Event|WillApplied|",
+                    resp, sizeof(resp)) != 0) {
+        return 1;
+    }
+    for (p = resp; *p != '\0'; p++) {
+        if (*p == '|') {
+            pipes++;
+            if (pipes == 3) {
+                ok_field = p + 1;
+                break;
+            }
+        }
+    }
+    if (ok_field == NULL || *ok_field != '1') {
+        fprintf(stderr, "WILLROLLBACK_FAIL refused: %s", resp);
+        return 1;
+    }
+    printf("WILLROLLBACK_PASS %s", resp);
+    return 0;
+}
+
 static void usage(void)
 {
     fprintf(stderr,
@@ -598,7 +635,8 @@ static void usage(void)
             "  import <bundle> <state-dir>\n"
             "  ping <socket-path>\n"
             "  willget <socket-path>\n"
-            "  willpatch <socket-path> <reqid> <actor> <path> <new> <reason>\n");
+            "  willpatch <socket-path> <reqid> <actor> <path> <new> <reason>\n"
+            "  willrollback <socket-path> <reqid> <to_generation>\n");
 }
 
 int main(int argc, char **argv)
@@ -624,6 +662,9 @@ int main(int argc, char **argv)
     }
     if (strcmp(argv[1], "willpatch") == 0 && argc == 8) {
         return cmd_willpatch(argv[2], argv[3], argv[4], argv[5], argv[6], argv[7]);
+    }
+    if (strcmp(argv[1], "willrollback") == 0 && argc == 5) {
+        return cmd_willrollback(argv[2], argv[3], argv[4]);
     }
     usage();
     return 2;

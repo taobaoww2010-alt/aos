@@ -354,8 +354,15 @@ static int aos_visit_line(void *ctx2, const uint8_t *line, uint32_t len)
     if (aos_json_u64(copy, AOS_KEY_GEN, &generation)) {
         load->core->generation = generation;
     }
-    if (aos_json_string(copy, AOS_KEY_NEW, value, sizeof(value))) {
-        memcpy(load->core->theme, value, strlen(value) + 1u);
+    /* Only theme.package rows describe the single intent document; goal.* and
+     * other audit rows must never be mistaken for the theme on restart. */
+    {
+        char path[64];
+        int path_ok = aos_json_string(copy, AOS_KEY_PATH, path, sizeof(path));
+        if ((!path_ok || strcmp(path, "theme.package") == 0) &&
+            aos_json_string(copy, AOS_KEY_NEW, value, sizeof(value))) {
+            memcpy(load->core->theme, value, strlen(value) + 1u);
+        }
     }
     if (aos_json_string(copy, AOS_KEY_HASH, hash, sizeof(hash)) &&
         strlen(hash) == AOS_HASH_HEX_LEN) {
@@ -664,6 +671,102 @@ static void aos_handle_patch(struct aos_core *core, int handle,
                    request_id, (unsigned long long)core->generation);
 }
 
+/* Rollback target lookup: last theme.package value at generation <= target. */
+struct aos_rollback_ctx {
+    uint64_t target_gen;
+    uint64_t row_no;
+    int found;
+    char value[AOS_VALUE_MAX];
+};
+
+static int aos_visit_rollback(void *ctx2, const uint8_t *line, uint32_t len)
+{
+    struct aos_rollback_ctx *ctx = (struct aos_rollback_ctx *)ctx2;
+    char copy[AOS_LINE_MAX];
+    uint32_t n = len;
+    uint64_t gen = 0u;
+    char path[64];
+    char value[AOS_VALUE_MAX];
+
+    if (n >= sizeof(copy)) {
+        n = sizeof(copy) - 1u;
+    }
+    memcpy(copy, line, n);
+    copy[n] = '\0';
+    if (n == 0u) {
+        return 0;
+    }
+    ctx->row_no++;
+    if (!aos_json_u64(copy, AOS_KEY_GEN, &gen)) {
+        gen = ctx->row_no;
+    }
+    if (gen > ctx->target_gen) {
+        return 0;
+    }
+    if (aos_json_string(copy, AOS_KEY_PATH, path, sizeof(path)) &&
+        strcmp(path, "theme.package") != 0) {
+        return 0;
+    }
+    if (aos_json_string(copy, AOS_KEY_NEW, value, sizeof(value))) {
+        memcpy(ctx->value, value, strlen(value) + 1u);
+        ctx->found = 1;
+    }
+    return 0;
+}
+
+static void aos_handle_rollback(struct aos_core *core, int handle,
+                                char **fields, uint32_t count)
+{
+    const char *request_id = count > 1u ? fields[1] : "?";
+    uint64_t to_generation = count > 2u ? aos_parse_u64(fields[2]) : 0u;
+    uint64_t gen = core->generation;
+    char old_value[AOS_VALUE_MAX];
+    char reason[AOS_PROFILE_REASON_MAX];
+    struct aos_rollback_ctx rb;
+
+    if (count < 3u || request_id[0] == '\0' || to_generation == 0u ||
+        to_generation > core->generation) {
+        (void)aos_send(core, handle,
+                       "Event|WillApplied|%s|0|%llu|unknown generation\n",
+                       request_id, (unsigned long long)gen);
+        return;
+    }
+    memset(&rb, 0, sizeof(rb));
+    rb.target_gen = to_generation;
+    (void)core->port->store_iter(core->port->ctx, core->ledger_file,
+                                 aos_visit_rollback, &rb);
+    if (!rb.found || rb.value[0] == '\0') {
+        (void)aos_send(core, handle,
+                       "Event|WillApplied|%s|0|%llu|unknown generation\n",
+                       request_id, (unsigned long long)gen);
+        return;
+    }
+    if (aos_format(reason, sizeof(reason), "rollback to generation %llu",
+                   (unsigned long long)to_generation) <= 0) {
+        (void)aos_send(core, handle,
+                       "Event|WillApplied|%s|0|%llu|rollback failed\n",
+                       request_id, (unsigned long long)gen);
+        return;
+    }
+    memcpy(old_value, core->theme, strlen(core->theme) + 1u);
+    core->generation++;
+    memcpy(core->theme, rb.value, strlen(rb.value) + 1u);
+    if (aos_append_ledger(core, "system", "theme.package", old_value,
+                          rb.value, reason) != 0 ||
+        aos_write_state(core) != AOS_OK) {
+        core->generation = gen;
+        memcpy(core->theme, old_value, strlen(old_value) + 1u);
+        (void)aos_send(core, handle,
+                       "Event|WillApplied|%s|0|%llu|persist failed\n",
+                       request_id, (unsigned long long)gen);
+        return;
+    }
+    aos_broadcast(core, "Event|WillChanged|%llu|system|theme.package|%s\n",
+                  (unsigned long long)core->generation, reason);
+    (void)aos_send(core, handle, "Event|WillApplied|%s|1|%llu|\n",
+                   request_id, (unsigned long long)core->generation);
+}
+
 static void aos_handle_line(struct aos_core *core, int handle, char *line)
 {
     char *fields[8];
@@ -707,6 +810,10 @@ static void aos_handle_line(struct aos_core *core, int handle, char *line)
     }
     if (strcmp(fields[0], "WillPatch") == 0) {
         aos_handle_patch(core, handle, fields, count);
+        return;
+    }
+    if (strcmp(fields[0], "WillRollback") == 0) {
+        aos_handle_rollback(core, handle, fields, count);
         return;
     }
     (void)aos_send(core, handle, "Event|Error|unknown command\n");

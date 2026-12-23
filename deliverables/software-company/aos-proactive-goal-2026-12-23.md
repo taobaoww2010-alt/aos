@@ -86,14 +86,23 @@ TUI 直接说人话就能设立/更新/查询/取消长期目标，不经过 LLM
 - **门禁**：`verify-body-rv32-qemu.sh`（qemu-system-riscv32 6.2 virt）`BODY_RV32_RESULT: OK`（40 帧遥测 38 帧 36℃）；`verify-strict-inference-qemu.sh` 增 12 项包 C 断言 `STRICT_INF_QEMU_RESULT: OK`；`cargo test -p aos-agent-chat` 53 passed。
 - **真机实证**（192.0.2.102，增量部署；`aos-goald 4741778f…`、`aos-agent-chat ce86ebc9…`、`aos-body-sim bba83b83…`、`aos-body-bridge 1450c663…`，旧版 `.bak-pkgC`）：TUI「以后阳台温度超过 35℃，就通过手机提醒我」→ `goal-body-temp-gt-35`；31℃ 不触发；写 36℃/62% → 事件/通知/TUI `[NOTIFY] id=goal-body-temp-gt-35 body_temp_c=36>35`/will gen25 `goal.rule`+gen26 `goal.event`，`LEDGER_VERIFY_PASS entries=26`；关键实验 mask `aos-inference`+`aos-tui@tty1`、重启 `aos-goald` 后 `body-rise`(cooldown 5) 30℃ 不触发、37℃ 触发并写通知/账本（gen30）；清理恢复后 7 服务 active、`LEDGER_VERIFY_PASS entries=31`、4 条长期目标保留（含阳台目标 fired=1、当前值 31）、`state.toml` 仍仅 `theme.package = "Nord"`。证据：`build/real-machine/evidence/2026-12-23/proactive-goal/packageC-esp32-body-realmachine.txt`、`packageC-toolchain-rv32.txt`、`packageC-rv32-qemu-RESULTS.txt`、`qemu-pkgC-*`。
 
+## 4.9 包 D：地基收尾 — 规则权限模型 + 严格链 `WillRollback` + `aos-recipe` 事务回滚（2026-12-23 晚续 6，真机增量实证）
+
+- **规则权限模型（`aos-goald`，sha256 `bb1bf5fe…`）**：`<state-dir>/policy.conf` 配置 `exec_actor=` / `exec_prefix=`（可多次）、`max_exec_rules=8`、`max_rules_per_actor=32`、`max_exec_per_min=12`、`exec_retries=1`、`log_max_bytes=262144`。`root` 隐式允许 exec；非白名单 actor（如 `agent`）设 exec 规则被拒（rc=2 `GOALD_FAIL: actor 'agent' is not permitted to create exec rules (policy exec_actor)`），可设 notify/log 规则；`exec_prefix` 限制 exec 命令前缀；配额：总规则 64、per-actor、exec 总数；exec 子进程 rlimit（CPU 5s/NOFILE 64/AS 256MB）+ `setpgid` 超时杀进程组 + 最小环境；失败重试总尝试 `1+exec_retries`（上限 6），耗尽写 `dead.jsonl`（事件/账本行 `attempts=N dead=true`）；`dead [clear]`、`policy` 子命令；`events`/`notify`/`dead` 超阈值轮转 `.1`；`--priority`（-1000..1000）大者先评估；`exec.times` 60s 滑动窗口频率闸（`GOAL_RATE_LIMIT`、`skipped_rate`）；`list`/`GOAL_ADDED` 增 `priority/actor`，`GOALD_STATUS` 增 `dead`。`test-aos-goald.sh` 13 项 PASS。
+- **严格链 C `aos-core` `WillRollback`（sha256 `d386b35d…`）**：新增 `WillRollback\t<reqid>\t<to_generation>\n`，取 `gen<=target` 的最后一条 `theme.package` 的 `new` 真恢复到 `state.toml`，账本追加 `actor=system path=theme.package reason="rollback to generation N"`，回执 `Event|WillApplied|reqid|1|gen|`；越界/无值 `unknown generation`（ok=0）；同时修复 load 逻辑仅 `theme.package` 影响主题。`aos-tools` 增 `willrollback <sock> <reqid> <to_generation>`（`9834b3df…`）并修回执字段解析；`build-tools-extended.sh` 四命令联调 `LEDGER_VERIFY_PASS entries=3`。
+- **`aos-recipe` 事务回滚（#11，sha256 `9022cd8c…`）**：键白名单 `body.period_ms`（解析 100..600000、验证 100..5000）；`apply` 备份旧值→原子写 `recipe.conf`+`body.env`→生效（systemd 默认 `systemctl restart aos-body.service`）→验证（内置边界 + 扫 `/proc/*/cmdline` 确认 `aos-body-sim --period-ms <v>`）→失败自动恢复旧配方并重放（`restored_verify=ok`，rc=3）；`recipe.history.jsonl` 记 `applied`/`rolled_back`/`manual_rollback`；`rollback` 人工恢复 prev；`status/get/history`。`aos-body.service`（`6aebd0c1…`）改为 `EnvironmentFile=-/var/lib/aos/recipe/body.env` + `--period-ms "${AOS_BODY_PERIOD_MS}"`；`aos-body-sim` 随新 core 重编 `26c51fba…`（RV32 ELF `84ac5720…`）。
+- **门禁**：QEMU 7.2 新增 `QEMU_D_*`/`QEMU_RB_*`/`QEMU_RECIPE_*`（`STRICT_INF_QEMU_RESULT: OK`，`QEMU_RB_VERIFY=LEDGER_VERIFY_PASS entries=33`）；RV32 `BODY_RV32_RESULT: OK`。
+- **slim tar**：清单 35 项（新增 `usr/bin/aos-recipe`）+ 严格链 4 项；tar `606c0cf2…`（87,470,080 B）；`flash` `TAR_SHA` 与包 C/D 门卫已更新；真机重刷未做。
+- **真机实证**（192.0.2.102，增量部署 + `.bak-pkgD`）：7 服务 active；`GOAL_POLICY … exec_actors=root exec_prefixes=* … exec_retries=1`；agent 设 exec 拒 rc=2；`exec_retries=2` 失败规则 `attempts=3 dead=true` + `dead.jsonl` + `dead clear`；账本 gen32 `PkgD-Rollback-Test` → gen33 rollback `Nord`（重启 `aos-core` 后仍 `Nord`，`entries=33` → 终态 `entries=35`）；recipe apply 500 生效（cmdline `--period-ms 500`）、人工回滚 1000、非法 99999/88888 自动回滚 rc=3、`history=4`。证据：`packageD-realmachine.txt`、`packageD-tar.txt`、`qemu-pkgD-*`、`packageD-rv32-*`。
+
 ## 5. 诚实边界（不得写成 PASS）
 
 - 规则仍由 root 写（CLI 或 TUI 自然语言解析后调 CLI）；自然语言解析是**确定性规则解析**（关键词+数字+单位），复杂/歧义表达会回退 LLM 或不被识别；
 - `goal.*` 账本为追加审计（不回滚规则文件）；通知仅 TUI 文本展示（无桌面弹窗/声音/手机推送）；`svc:` 以 cgroup 进程存在为判据；`http:` 仅回环地址；
 - `notify.jsonl` 尚未在 TUI/桌面 UI 中展示，也尚未写入 `aos-core` will 账本；
 - 感知含本地 7 传感器 + `svc:`/`http:` + 包 C 外部身体 `body_temp_c`/`body_hum_pct`（VISION §9「阳台温度 > 35℃ 提醒」已真机闭环，但身体是**同一固件源码的 x86_64 宿主仿真板**：虚拟传感器输入，**无真实 ESP32-C3 硅片/ESP-IDF Wi-Fi 协议栈/物理传感器/flash 持久化验证**）；"手机提醒"落 TUI `[NOTIFY]`，无手机推送网关；
-- 动作仅 `log/notify/exec`，没有能力发现/安装、无权限分级提示；
-- 未做长稳（多小时）运行与 exec 失败重试策略；
+- 动作仅 `log/notify/exec`，没有能力发现/安装；权限模型已补（`policy.conf` 的 exec actor/前缀白名单、配额、频率闸、重试死信、优先级、日志轮转），但 `actor` 是 CLI 声明身份（真实权限边界仍由状态目录/服务属主决定），非内核级隔离；未做多小时长稳运行；
+- 真机 p7 rootfs 重刷未做（当前运行严格链、`BootCurrent` 非旧栈 0004，写盘门禁要求旧栈）：slim tar `606c0cf2…` 与门卫已就绪，待用户明确授权回旧栈 + 重启后执行 `flash-tui-rootfs-to-realmachine.sh` 并全链回归；当前真机为等价增量部署 + `.bak-pkgD` 回退；`aos-recipe` 的「重编」在真机为配方落盘 + 重启服务；两套 will 账本并存（Rust 网关 `/var/lib/aos/will` 空目录 vs 严格链 `aos-core` `/var/lib/aos/will.jsonl`）；
 - `aos-distill` 为确定性账本归纳（不调用 LLM），阈值固定（修复技能失败≥1、成功≥3 且失败≤1）；人工 `--approve` 与 Rust `promote` 同口径只校验 `APPROVED`+`risk=low`，未过门①的草稿也可被人工放行（门状态仅展示）；`aos-agentd` Rust distill 未替换、未部署（同一契约双实现，真机只跑 C 路径）；Active 技能尚未被 Agent 回复路径消费（仅 `:mind` 可读）；真机为增量部署，尚未用包 B tar 重刷（包 D）。
 
 ## 6. 下一步
@@ -101,4 +110,5 @@ TUI 直接说人话就能设立/更新/查询/取消长期目标，不经过 LLM
 1. ~~自然语言 → 规则~~（已完成，见 §4.5）；
 2. ~~目标增删改/触发事件入 `aos-core` will 账本 + TUI 通知展示 + svc/http 传感器~~（已完成，见 §4.6）；
 3. ~~经验沉淀（G4）：exec 失败事件 → `Experience` 草稿 → 人工确认成修复技能 + 失效修正~~（已完成，见 §4.7）；
-4. ~~ESP32 最小身体上报（包 C，VISION §9 终局场景）~~（已完成，见 §4.8）；下一步（包 D）：规则权限模型 + 真机重刷回归 + 真实回滚。
+4. ~~ESP32 最小身体上报（包 C，VISION §9 终局场景）~~（已完成，见 §4.8）；
+5. ~~包 D 地基收尾：规则权限模型 + 严格链 `WillRollback` + `aos-recipe` 事务回滚 + slim tar 重打~~（已完成，见 §4.9）。**唯一遗留**：真机 p7 重刷（需用户授权回旧栈 `BootCurrent=0004` 后执行写盘 + 全链回归）；新增/修改目标用 `aos-goald add --actor <name>`，需要 exec 的自动化须在 `policy.conf` 显式列入 `exec_actor=`。

@@ -1,0 +1,106 @@
+# 包 D 真机实证（2026-12-23，严格链本体增量部署 + 事务回滚）
+# 说明：真机地址按脱敏规范记为 192.0.2.102；本文件全部命令输出来自真实 aos-base 设备。
+# 部署方式：当前真机运行严格链 rootfs（p7 挂载为 /，BootCurrent 非旧栈 0004），
+#           写盘脚本 flash-tui-rootfs-to-realmachine.sh 要求 BootCurrent=0004（旧栈）才能重刷，
+#           因此本次采用与包 A/B/C 相同的增量部署 + .bak-pkgD 备份；slim tar 已重打并校验清单，
+#           TAR_SHA 已更新（详见 packageD-tar.txt），完整重刷待用户明确授权（需回旧栈+重启）。
+
+## 1) 包 D 产物与部署哈希（构建机 cross2 GCC 15.2.0 严格链；真机 /usr/bin 落地）
+d386b35d3f03c07353cc4b2b56acdc18555acb8be890315a87506b85c9482f7a  /usr/bin/aos-core
+9834b3df2b19e55fd3abc9e8846d4e876713bf2ce41fdccadc9dff9ce65e961d  /usr/bin/aos-tools
+bb1bf5feca020662976903d2fa6a1af5c154dd46f5241dfd3a8bf6d0d79b1d89  /usr/bin/aos-goald
+9022cd8c0888a8e4dc2dd8d05db76160b3259f1004c35fca8f5b10a7e289350c  /usr/bin/aos-recipe
+26c51fba839a94d99d8e3a95b43727fdf706a612bc13a94c3b56b6b36f38ebb3  /usr/bin/aos-body-sim
+1450c66317ddc58f4d7dda16139cbc2de401e84dc103b45677da89c92276e847  /usr/bin/aos-body-bridge
+6aebd0c19dcec06a8fc5c101b897fd1913de3732b44664cc3921c498fa2102fc  /usr/lib/systemd/system/aos-body.service
+备份：/usr/bin/{aos-body-sim,aos-core,aos-goald,aos-tools}.bak-pkgD、/usr/lib/systemd/system/aos-body.service.bak-pkgD
+（aos-body-sim 旧值 bba83b83…=包C；aos-goald 旧值 4741778f…；aos-core/aos-tools 旧值分别为包C/扩展版上一版）
+
+## 2) 7 服务终态（增量部署并重启 aos-core/aos-goald/aos-body 后）
+systemctl is-active aos-core.service aos-goald.service aos-body.service aos-inference.service aos-agent-runtime.service aos-distill.timer aos-tui@tty1.service
+active ×7
+GOAL_POLICY dir=/var/lib/aos/goal exec_actors=root exec_prefixes=* max_exec_rules=8 max_rules_per_actor=32 max_exec_per_min=12 exec_retries=1 log_max_bytes=262144
+GOALD_STATUS dir=/var/lib/aos/goal rules=4 events=10 notify=9 daemon_pid=8385 daemon_alive=yes will_socket=/run/aos/aos-core.sock dead=0
+GOALS count=4（disk-low / goal-svc-infer-lt-1 / goal-infer-health-ne-200 / goal-body-temp-gt-35 原样保留，新增字段 priority=0 actor=root）
+身体默认上报：TEMP=31 HUM=58 ID=esp32c3-01 SAMPLE=8；cmdline=/usr/bin/aos-body-sim --period-ms 1000
+
+## 3) D1 规则权限模型真机实证（独立 state-dir /run/goald-d-rm，不动生产规则）
+$ aos-goald --state-dir /run/goald-d-rm policy
+GOAL_POLICY dir=/run/goald-d-rm exec_actors=root exec_prefixes=* max_exec_rules=8 max_rules_per_actor=32 max_exec_per_min=12 exec_retries=1 log_max_bytes=262144
+$ aos-goald --state-dir /run/goald-d-rm add --id d-agent ... --action exec --arg 'exit 0' --actor agent
+rc=2
+GOALD_FAIL: actor 'agent' is not permitted to create exec rules (policy exec_actor)
+$ printf 'exec_retries=2\nmax_exec_per_min=0\n' > /run/goald-d-rm/policy.conf
+$ aos-goald --state-dir /run/goald-d-rm add --id d-fail --sensor uptime_s --op '>' --threshold 0 --cooldown 0 --action exec --arg 'exit 3' --actor root
+GOAL_WILL path=goal.rule.d-fail gen=34
+GOAL_ADDED id=d-fail ... priority=0 actor=root
+$ aos-goald --state-dir /run/goald-d-rm run-once
+GOAL_FIRED id=d-fail sensor=uptime_s value=32674 op=> threshold=0 action=exec exit=3
+RUN_ONCE evaluated=1 fired=1 skipped_sensor=0 skipped_cooldown=0 skipped_rate=0
+events.jsonl: {"ts":1798020016,"id":"d-fail","sensor":"uptime_s","value":32674,"op":">","threshold":0,"action":"exec","arg":"exit 3","exit":3,"ok":false,"fired":1,"attempts":3,"dead":true,"message":""}
+dead.jsonl:   {"ts":1798020016,"id":"d-fail","actor":"root","arg":"exit 3","value":32674,"exit":3,"attempts":3}
+$ aos-goald --state-dir /run/goald-d-rm dead clear
+GOAL_DEAD_CLEARED count=1 archived=/run/goald-d-rm/dead.jsonl.1
+GOALD_STATUS ... dead=0
+（单测 test-aos-goald.sh 另覆盖：exec_actor/exec_prefix 白名单、max_exec_rules/max_rules_per_actor/64 总配额、
+ events/notify 轮转 .1、priority 大者先评估、max_exec_per_min 频率闸、attempts=3 dead=true、dead clear）
+
+## 4) D2 严格链 core 真实 WillRollback 通路（真机 /var/lib/aos 权威账本）
+初始：GEN0=31，THEME0=Nord，WILLGET_PASS Event|WillSnapshot|31|theme.package|Nord
+1) willpatch theme.package=PkgD-Rollback-Test（agent）
+   WILLPATCH_PASS Event|WillApplied|rm-d-rb1|1|32|
+   state.toml -> theme.package = "PkgD-Rollback-Test"
+2) willrollback to_generation=31（对应 aos-agent-chat Route::Rollback 的线协议）
+   WILLROLLBACK_PASS Event|WillApplied|rm-d-rb2|1|33|
+   state.toml -> theme.package = "Nord"（真恢复，不是只写账本）
+   WILLGET_PASS Event|WillSnapshot|33|theme.package|Nord
+   账本新行：gen33 actor=system path=theme.package old=PkgD-Rollback-Test new=Nord
+             reason="rollback to generation 31" prev_hash/hash 链连续
+3) 越界回滚 willrollback 999999 -> rc=1
+   WILLROLLBACK_FAIL refused: Event|WillApplied|rm-d-rb3|0|33|unknown generation
+4) ledger-verify：LEDGER_VERIFY_PASS entries=33
+5) 重启 aos-core 后：active；WILLGET_PASS Event|WillSnapshot|33|theme.package|Nord；
+   state.toml 仍 Nord；journal: aos-core ABI=1 ready generation=33
+   （修复了旧 load 逻辑把任意账本行 new 误当主题的问题：现仅 path=theme.package 影响主题）
+6) 随后 D1 死信测试新增 goal.rule.d-fail(gen34)/goal.event.d-fail(gen35)，
+   终态 LEDGER_VERIFY_PASS entries=35，state.toml=theme.package "Nord"，WILLGET 33→35 Nord。
+
+## 5) D2 #11 主体改配方 → 生效 → 验证 → 失败自动回滚（真机 /var/lib/aos/recipe + aos-body 服务）
+$ aos-recipe --state-dir /var/lib/aos/recipe status
+RECIPE_STATUS dir=/var/lib/aos/recipe keys=1 body.period_ms=1000 prev=no history=0
+1) apply 500（actor=agent）
+   RECIPE_APPLIED key=body.period_ms old=1000 new=500 apply_exit=0 verify_exit=0
+   CONF1=body.period_ms=500 ENV1=AOS_BODY_PERIOD_MS=500
+   /proc cmdline -> aos-body-sim --period-ms 500；sample 4->6（采样加速生效）
+2) 人工回滚 rollback（恢复 prev=1000）
+   RECIPE_MANUAL_ROLLBACK key=body.period_ms old=500 restored=1000 apply_exit=0
+   /proc cmdline -> aos-body-sim --period-ms 1000
+3) 非法配方 99999（解析在 100..600000 内，但验证边界 100..5000 → verify 失败自动回滚）
+   RECIPE_ROLLBACK key=body.period_ms old=1000 new=99999 apply_exit=0 verify_exit=1 restored=1000
+                    restore_apply_exit=0 restored_verify=ok
+   rc=3
+   AFTER_CONF=body.period_ms=1000 AFTER_ENV=AOS_BODY_PERIOD_MS=1000
+   /proc cmdline -> aos-body-sim --period-ms 1000
+   aos-body.service=active TEMP=31 HUM=58
+4) 另一非法配方 88888 复测：BAD2_RC=3，RECIPE_ROLLBACK ... restored=1000，recipe.conf=1000
+5) history（recipe.history.jsonl）：
+   {"ts":1798020005,"actor":"agent","reason":"pkgD-rm-apply","key":"body.period_ms","old":"1000","new":"500","result":"applied","apply_exit":0,"verify_exit":0}
+   {"ts":1798020008,"actor":"agent","reason":"pkgD-rm-manual","key":"body.period_ms","old":"500","new":"1000","result":"manual_rollback","apply_exit":0}
+   {"ts":1798020009,"actor":"agent","reason":"pkgD-rm-bad","key":"body.period_ms","old":"1000","new":"99999","result":"rolled_back","apply_exit":0,"verify_exit":1,"restore_apply_exit":0,"restored":"1000"}
+   （另含 pkgD-rm-bad2 第 4 条 rolled_back，history=4；prev=yes）
+6) 终态：recipe.conf=body.period_ms=1000，body.env=AOS_BODY_PERIOD_MS=1000，aos-body active。
+
+## 6) 包 C 同源固件随新 core 重编并复核（同一 aos_core.c）
+aos-body-sim 26c51fba…（旧包C bba83b83…）；aos-body-bridge 1450c663…（不变）；
+esp32-body-rv32.elf 144,044 B sha256 84ac5720579bdda2b2782edd3a3e586da181eb73af4f135758f83ff7bf5a4101
+  Tag_RISCV_arch: "rv32i2p1_m2p0_c2p0_zicsr2p0_zmmul1p0_zca1p0"
+RV32 QEMU 门禁：BODY_RV32_RESULT: OK（FRAME1=30℃/FRAME3=36℃/HOT_FRAMES=33，见 packageD-rv32-qemu-RESULTS.txt）
+真机已换装新 aos-body-sim（备份 .bak-pkgD）并重启 aos-body：active，31/58/esp32c3-01，--period-ms 1000。
+
+## 7) 诚实边界
+- 本次未执行真机 p7 rootfs 重刷/重启：当前运行严格链（BootCurrent 非旧栈 0004），写盘脚本门卫要求旧栈；
+  需用户明确授权回旧栈 + 重启 + 写盘（备份 .pre-tui-wifi 保留）。等价增量部署已完成并留 .bak-pkgD 回退。
+- aos-recipe 的“重编”在本机体现为配方落盘 + 重启对应服务使新配方生效（真实设备无编译器）；
+  未在真机执行内核/ELF 编译。
+- 规则 actor 为 CLI 声明身份；实际权限边界仍由状态目录文件属主/systemd 服务权限决定（rootfs 中目录 root 所有）。
+- 真实 LLM SSE 流 QEMU 覆盖、bless efivars、SAE/DHCP 数据面、BTF/CO-RE、物理坏道、tty1 真人拍屏仍为 UNVERIFIED。

@@ -10,15 +10,19 @@
  *   rules.jsonl    长期目标/监测规则（append 添加，remove 重写）
  *   events.jsonl   每次触发的审计事件（时间/传感器值/动作/退出码）
  *   notify.jsonl   通知类动作的输出（TUI/agent 可读）
+ *   dead.jsonl     exec 重试耗尽后的死信账本（dead [clear] 处置）
+ *   policy.conf    规则权限/配额策略（exec_actor= / exec_prefix= / max_exec_rules= /
+ *                  max_rules_per_actor= / max_exec_per_min= / exec_retries= / log_max_bytes=）
  *   state/<id>.state 每条规则的 last_fired / fired 计数（跨重启冷却）
  *   daemon.pid     守护进程 pid
  *
  * 用法：
  *   aos-goald add  --sensor S --op OP --threshold N [--for S] [--cooldown S]
  *                  --action log|notify|exec [--arg CMD] [--message TEXT] [--id ID]
+ *                  [--priority N] [--actor WHO] [--reason WHY]
  *   aos-goald list
- *   aos-goald remove <id>
- *   aos-goald status
+ *   aos-goald remove <id> [--actor WHO] [--reason WHY]
+ *   aos-goald status | dead [clear] | policy
  *   aos-goald run-once [--interval S]
  *   aos-goald daemon [--interval S]
  * 全局选项：--state-dir DIR（默认 /var/lib/aos/goal）
@@ -40,7 +44,12 @@
  *   body_hum_pct  外部身体上报湿度 %RH；读 $AOS_BODY_DIR/hum_pct（同上新鲜度）
  *
  * 动作：log（只记账）、notify（写 notify.jsonl + 记账）、exec（/bin/sh -c CMD，
- * 退出码入事件；单次超时 10s）。规则文件由 root 持有，exec 属于等价 root 授权。
+ * 退出码入事件；单次超时 10s + 独立进程组/CPU/NOFILE/AS rlimit + 净化环境）。
+ * 权限模型：exec 规则仅允许 policy.conf 的 exec_actor（缺省 root，NL 的 agent 被拒）；
+ * 配置 exec_prefix 后命令须匹配前缀白名单；配额 max_exec_rules / max_rules_per_actor /
+ * 硬上限 64 条；全局 exec 频率闸 max_exec_per_min；exec 失败按 exec_retries 重试，
+ * 耗尽后记 dead.jsonl 并在事件行标 dead=true；events/notify/dead 超过 log_max_bytes 轮转 .1；
+ * 规则按 priority 大者先评估（同优先级保持文件顺序）。
  *
  * 本文件只依赖 libc（严格链 cross2 GCC 15.2.0 + sysroot-p6 编译，不链接第三方库）。
  */
@@ -57,6 +66,7 @@
 #include <string.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -80,6 +90,9 @@
 #define GOAL_WILL_VALUE_MAX 255
 #define GOAL_WILL_REASON_MAX 255
 #define GOAL_EXEC_TIMEOUT_MS 10000
+#define GOAL_ACTOR_LEN   24
+#define GOAL_MAX_EXEC_ACTORS 8
+#define GOAL_MAX_EXEC_PREFIXES 8
 
 /* aos-core will 账本（generation 审计）连接点；空串 = 关闭账本写入（测试/离线） */
 static char g_core_socket[256] = GOAL_DEFAULT_CORE_SOCKET;
@@ -95,9 +108,25 @@ struct rule {
     char action[GOAL_ACTION_LEN];
     char arg[GOAL_ARG_LEN];
     char message[GOAL_MSG_LEN];
+    char actor[GOAL_ACTOR_LEN]; /* 创建者（策略/配额审计用；缺省 root） */
+    int priority;               /* 评估优先级：大者先评估，同优先级保持文件顺序 */
     int enabled;
     long long since; /* 内存态：条件首次连续成立的墙钟秒 */
 };
+
+/* 规则策略（<state-dir>/policy.conf，逐行 key=value，缺省见 policy_defaults） */
+struct policy {
+    char exec_actors[GOAL_MAX_EXEC_ACTORS][GOAL_ACTOR_LEN];
+    int n_exec_actors;
+    char exec_prefixes[GOAL_MAX_EXEC_PREFIXES][GOAL_ARG_LEN];
+    int n_exec_prefixes;
+    int max_exec_rules;        /* exec 规则总数上限 */
+    int max_rules_per_actor;   /* 单 actor 规则数上限 */
+    int max_exec_per_min;      /* 全局 exec 触发频率上限（次/60s，0=不限） */
+    int exec_retries;          /* exec 失败重试次数（总尝试 = 1 + retries） */
+    long long log_max_bytes;   /* events/notify/dead 单文件轮转阈值（0=不轮转） */
+};
+static struct policy g_policy;
 
 static volatile sig_atomic_t g_stop = 0;
 
@@ -116,6 +145,105 @@ static void die(const char *fmt, ...)
     fprintf(stderr, "\n");
     va_end(ap);
     exit(2);
+}
+
+/* ---------- 规则权限/配额策略 ---------- */
+
+static void policy_defaults(struct policy *p)
+{
+    memset(p, 0, sizeof(*p));
+    p->max_exec_rules = 8;
+    p->max_rules_per_actor = 32;
+    p->max_exec_per_min = 12;
+    p->exec_retries = 1;
+    p->log_max_bytes = 262144;
+}
+
+static char *trim_ws(char *s)
+{
+    size_t n;
+    while (*s == ' ' || *s == '\t') s++;
+    n = strlen(s);
+    while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\n' || s[n - 1] == '\r')) s[--n] = '\0';
+    return s;
+}
+
+static void policy_load(const char *dir, struct policy *p)
+{
+    char path[600], line[512];
+    FILE *f;
+    policy_defaults(p);
+    snprintf(path, sizeof(path), "%s/policy.conf", dir);
+    f = fopen(path, "r");
+    if (f == NULL) return;
+    while (fgets(line, sizeof(line), f) != NULL) {
+        char *eq, *k, *v;
+        k = trim_ws(line);
+        if (k[0] == '\0' || k[0] == '#') continue;
+        eq = strchr(k, '=');
+        if (eq == NULL) continue;
+        *eq = '\0';
+        k = trim_ws(k);
+        v = trim_ws(eq + 1);
+        if (strcmp(k, "exec_actor") == 0 && v[0] != '\0') {
+            if (p->n_exec_actors < GOAL_MAX_EXEC_ACTORS)
+                snprintf(p->exec_actors[p->n_exec_actors++], GOAL_ACTOR_LEN, "%s", v);
+        } else if (strcmp(k, "exec_prefix") == 0 && v[0] != '\0') {
+            if (p->n_exec_prefixes < GOAL_MAX_EXEC_PREFIXES)
+                snprintf(p->exec_prefixes[p->n_exec_prefixes++], GOAL_ARG_LEN, "%s", v);
+        } else if (strcmp(k, "max_exec_rules") == 0) {
+            p->max_exec_rules = atoi(v);
+        } else if (strcmp(k, "max_rules_per_actor") == 0) {
+            p->max_rules_per_actor = atoi(v);
+        } else if (strcmp(k, "max_exec_per_min") == 0) {
+            p->max_exec_per_min = atoi(v);
+        } else if (strcmp(k, "exec_retries") == 0) {
+            p->exec_retries = atoi(v);
+        } else if (strcmp(k, "log_max_bytes") == 0) {
+            p->log_max_bytes = atoll(v);
+        }
+    }
+    fclose(f);
+    if (p->max_exec_rules < 0) p->max_exec_rules = 0;
+    if (p->max_rules_per_actor <= 0) p->max_rules_per_actor = 1;
+    if (p->max_exec_per_min < 0) p->max_exec_per_min = 0;
+    if (p->exec_retries < 0) p->exec_retries = 0;
+    if (p->exec_retries > 5) p->exec_retries = 5;
+    if (p->log_max_bytes < 0) p->log_max_bytes = 0;
+}
+
+static int actor_valid(const char *actor)
+{
+    size_t n = 0;
+    const unsigned char *p = (const unsigned char *)actor;
+    if (actor == NULL || actor[0] == '\0') return 0;
+    for (; *p; p++) {
+        if (++n >= GOAL_ACTOR_LEN) return 0;
+        if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+              (*p >= '0' && *p <= '9') || *p == '-' || *p == '_' || *p == '.')) return 0;
+    }
+    return 1;
+}
+
+static int policy_exec_actor_ok(const struct policy *p, const char *actor)
+{
+    int i;
+    if (strcmp(actor, "root") == 0) return 1; /* root 隐式保留 */
+    for (i = 0; i < p->n_exec_actors; i++) {
+        if (strcmp(p->exec_actors[i], actor) == 0) return 1;
+    }
+    return 0;
+}
+
+static int policy_exec_arg_ok(const struct policy *p, const char *arg)
+{
+    int i;
+    if (p->n_exec_prefixes == 0) return 1; /* 未配置前缀白名单 = 不限制命令 */
+    for (i = 0; i < p->n_exec_prefixes; i++) {
+        size_t n = strlen(p->exec_prefixes[i]);
+        if (n > 0 && strncmp(arg, p->exec_prefixes[i], n) == 0) return 1;
+    }
+    return 0;
 }
 
 static void json_escape(const char *in, char *out, size_t cap)
@@ -515,7 +643,7 @@ static int sensor_read(const char *name, long long *out)
 
 static int rule_parse(const char *line, struct rule *r)
 {
-    long long en = 1;
+    long long en = 1, pr = 0;
     memset(r, 0, sizeof(*r));
     if (!json_get_str(line, "id", r->id, sizeof(r->id)) || r->id[0] == '\0') return -1;
     if (!json_get_str(line, "sensor", r->sensor, sizeof(r->sensor))) return -1;
@@ -526,6 +654,10 @@ static int rule_parse(const char *line, struct rule *r)
     if (!json_get_str(line, "action", r->action, sizeof(r->action))) return -1;
     (void)json_get_str(line, "arg", r->arg, sizeof(r->arg));
     (void)json_get_str(line, "message", r->message, sizeof(r->message));
+    if (!json_get_str(line, "actor", r->actor, sizeof(r->actor)) || r->actor[0] == '\0')
+        snprintf(r->actor, sizeof(r->actor), "root");
+    if (!actor_valid(r->actor)) snprintf(r->actor, sizeof(r->actor), "root");
+    if (json_get_ll(line, "priority", &pr)) r->priority = (int)pr;
     if (json_get_ll(line, "enabled", &en)) r->enabled = (int)en;
     if (!sensor_known(r->sensor) || !op_valid(r->op) || !action_valid(r->action)) return -1;
     if (r->for_s < 0) r->for_s = 0;
@@ -557,9 +689,9 @@ static void rule_format(const struct rule *r, char *out, size_t cap)
     snprintf(out, cap,
              "{\"id\":\"%s\",\"sensor\":\"%s\",\"op\":\"%s\",\"threshold\":%lld,"
              "\"for_s\":%lld,\"cooldown_s\":%lld,\"action\":\"%s\",\"arg\":\"%s\","
-             "\"message\":\"%s\",\"enabled\":%s}",
+             "\"message\":\"%s\",\"actor\":\"%s\",\"priority\":%d,\"enabled\":%s}",
              r->id, r->sensor, r->op, r->threshold, r->for_s, r->cooldown_s,
-             r->action, ea, em, r->enabled ? "true" : "false");
+             r->action, ea, em, r->actor, r->priority, r->enabled ? "true" : "false");
 }
 
 static int rule_id_exists(const char *rules_path, const char *id)
@@ -639,7 +771,20 @@ static int run_exec(const char *cmd)
     int status = 0;
     if (pid < 0) return -1;
     if (pid == 0) {
-        int devnull = open("/dev/null", O_RDWR);
+        int devnull;
+        struct rlimit rl;
+        (void)setpgid(0, 0); /* 独立进程组：超时连同子进程一起收尸 */
+        rl.rlim_cur = 5; rl.rlim_max = 5; /* CPU 秒上限 */
+        (void)setrlimit(RLIMIT_CPU, &rl);
+        rl.rlim_cur = 64; rl.rlim_max = 64; /* 文件描述符上限 */
+        (void)setrlimit(RLIMIT_NOFILE, &rl);
+        rl.rlim_cur = 256 * 1024 * 1024; rl.rlim_max = 256 * 1024 * 1024; /* 地址空间上限 */
+        (void)setrlimit(RLIMIT_AS, &rl);
+        (void)clearenv();
+        (void)setenv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", 1);
+        (void)setenv("HOME", "/root", 1);
+        (void)setenv("SHELL", "/bin/sh", 1);
+        devnull = open("/dev/null", O_RDWR);
         if (devnull >= 0) {
             dup2(devnull, STDIN_FILENO);
             dup2(devnull, STDOUT_FILENO);
@@ -649,6 +794,7 @@ static int run_exec(const char *cmd)
         execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
         _exit(127);
     }
+    (void)setpgid(pid, pid);
     for (;;) {
         pid_t w = waitpid(pid, &status, WNOHANG);
         if (w == pid) break;
@@ -657,6 +803,7 @@ static int run_exec(const char *cmd)
             return -1;
         }
         if (waited_ms >= GOAL_EXEC_TIMEOUT_MS) {
+            kill(-pid, SIGKILL);
             kill(pid, SIGKILL);
             waitpid(pid, &status, 0);
             return -2;
@@ -678,6 +825,19 @@ static int append_line(const char *path, const char *line)
     fputc('\n', f);
     fclose(f);
     return 0;
+}
+
+/* 事件账本类文件按大小轮转：>= log_max_bytes 时改名为 <path>.1（覆盖旧 .1）再追加 */
+static int append_log_line(const char *path, const char *line)
+{
+    if (g_policy.log_max_bytes > 0) {
+        struct stat st;
+        if (stat(path, &st) == 0 && (long long)st.st_size >= g_policy.log_max_bytes) {
+            char bak[620];
+            if (snprintf(bak, sizeof(bak), "%s.1", path) < (int)sizeof(bak)) (void)rename(path, bak);
+        }
+    }
+    return append_line(path, line);
 }
 
 /* ---------- will 账本（aos-core generation 审计，best-effort） ---------- */
@@ -811,9 +971,39 @@ static void will_note_rule(const char *actor, const char *path, const char *new_
     }
 }
 
+/* 全局 exec 频率闸：滑动 60s 窗口内最多 max_per_min 次；放行时记录本次时刻 */
+static int exec_rate_allow(const char *state_dir, long long now, int max_per_min)
+{
+    char path[600], tmp[640];
+    long long times[256];
+    int n = 0, i;
+    FILE *f;
+    if (max_per_min <= 0) return 1;
+    snprintf(path, sizeof(path), "%s/exec.times", state_dir);
+    f = fopen(path, "r");
+    if (f != NULL) {
+        long long t;
+        while (n < 256 && fscanf(f, "%lld", &t) == 1) {
+            if (now >= t && now - t < 60) times[n++] = t;
+        }
+        fclose(f);
+    }
+    if (n >= max_per_min) return 0;
+    times[n++] = now;
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    f = fopen(tmp, "w");
+    if (f != NULL) {
+        for (i = 0; i < n; i++) fprintf(f, "%lld\n", times[i]);
+        fclose(f);
+        if (rename(tmp, path) != 0) unlink(tmp);
+    }
+    return 1;
+}
+
 /* 评估一条规则：返回 1 表示触发一次。 */
 static int rule_eval(const struct rule *r, const char *state_dir,
                      const char *events_path, const char *notify_path,
+                     const char *dead_path,
                      long long now, long long value, long long *exit_out)
 {
     char spath[600];
@@ -821,6 +1011,9 @@ static int rule_eval(const struct rule *r, const char *state_dir,
     char ev[GOAL_LINE_LEN * 2];
     char emsg[GOAL_MSG_LEN * 2], earg[GOAL_ARG_LEN * 2], eid[GOAL_ID_LEN * 2];
     int exit_code = 0;
+    int attempts = 1;
+    int dead = 0;
+    int is_exec = strcmp(r->action, "exec") == 0;
 
     rstate_load(state_dir, r->id, &st);
     if (st.last_fired > 0 && now >= st.last_fired &&
@@ -828,8 +1021,31 @@ static int rule_eval(const struct rule *r, const char *state_dir,
         return 0;
     }
 
-    if (strcmp(r->action, "exec") == 0) {
-        exit_code = run_exec(r->arg);
+    if (is_exec) {
+        int max_try = g_policy.exec_retries + 1;
+        if (max_try < 1) max_try = 1;
+        if (max_try > 6) max_try = 6;
+        for (attempts = 1; attempts <= max_try; attempts++) {
+            exit_code = run_exec(r->arg);
+            if (exit_code == 0) break;
+            if (attempts < max_try) {
+                struct timespec ts = {0, 50 * 1000 * 1000};
+                nanosleep(&ts, NULL);
+            }
+        }
+        if (attempts > max_try) attempts = max_try; /* 循环尾自增越界回正为实际尝试次数 */
+        if (exit_code != 0) {
+            dead = 1; /* 重试耗尽仍失败：进死信账本，事件行 dead=true */
+            if (dead_path != NULL && dead_path[0] != '\0') {
+                char dline[GOAL_LINE_LEN], darg[GOAL_ARG_LEN * 2];
+                json_escape(r->arg, darg, sizeof(darg));
+                snprintf(dline, sizeof(dline),
+                         "{\"ts\":%lld,\"id\":\"%s\",\"actor\":\"%s\",\"arg\":\"%s\","
+                         "\"value\":%lld,\"exit\":%d,\"attempts\":%d}",
+                         now, r->id, r->actor, darg, value, exit_code, attempts);
+                (void)append_log_line(dead_path, dline);
+            }
+        }
     } else if (strcmp(r->action, "notify") == 0) {
         char nline[GOAL_MSG_LEN * 2 + 256];
         json_escape(r->message, emsg, sizeof(emsg));
@@ -837,7 +1053,7 @@ static int rule_eval(const struct rule *r, const char *state_dir,
                  "{\"ts\":%lld,\"id\":\"%s\",\"message\":\"%s\",\"sensor\":\"%s\","
                  "\"op\":\"%s\",\"threshold\":%lld,\"action\":\"%s\",\"value\":%lld}",
                  now, r->id, emsg, r->sensor, r->op, r->threshold, r->action, value);
-        append_line(notify_path, nline);
+        (void)append_log_line(notify_path, nline);
         exit_code = 0;
     } else {
         exit_code = 0;
@@ -856,18 +1072,19 @@ static int rule_eval(const struct rule *r, const char *state_dir,
     snprintf(ev, sizeof(ev),
              "{\"ts\":%lld,\"id\":\"%s\",\"sensor\":\"%s\",\"value\":%lld,\"op\":\"%s\","
              "\"threshold\":%lld,\"action\":\"%s\",\"arg\":\"%s\",\"exit\":%d,"
-             "\"ok\":%s,\"fired\":%lld,\"message\":\"%s\"}",
+             "\"ok\":%s,\"fired\":%lld,\"attempts\":%d,\"dead\":%s,\"message\":\"%s\"}",
              now, eid, r->sensor, value, r->op, r->threshold, r->action, earg,
-             exit_code, (exit_code == 0) ? "true" : "false", st.fired, emsg);
-    append_line(events_path, ev);
+             exit_code, (exit_code == 0) ? "true" : "false", st.fired,
+             attempts, dead ? "true" : "false", emsg);
+    (void)append_log_line(events_path, ev);
     {
         char idpart[64], wpath[96], wnew[GOAL_WILL_VALUE_MAX + 1], wrsn[GOAL_WILL_REASON_MAX + 1];
         will_id_sanitize(r->id, idpart, sizeof(idpart));
         snprintf(wpath, sizeof(wpath), "goal.event.%s", idpart);
         snprintf(wnew, sizeof(wnew),
-                 "fired sensor=%s value=%lld op=%s threshold=%lld action=%s exit=%d ok=%d fired=%lld",
+                 "fired sensor=%s value=%lld op=%s threshold=%lld action=%s exit=%d ok=%d fired=%lld attempts=%d dead=%d",
                  r->sensor, value, r->op, r->threshold, r->action, exit_code,
-                 (exit_code == 0) ? 1 : 0, st.fired);
+                 (exit_code == 0) ? 1 : 0, st.fired, attempts, dead);
         snprintf(wrsn, sizeof(wrsn), "rule %s fired (value=%lld)", r->id, value);
         will_note_rule("system", wpath, wnew, wrsn, 1);
     }
@@ -880,17 +1097,20 @@ struct eval_stats {
     int fired;
     int skipped_sensor;
     int skipped_cooldown;
+    int skipped_rate;
 };
 
 static void tick_once(const char *dir, long long now, int verbose, struct eval_stats *out)
 {
-    char rules_path[512], events_path[512], notify_path[512], statedir[512], pidfile[512];
+    char rules_path[512], events_path[512], notify_path[512], statedir[512], pidfile[512], dead_path[600];
     static struct rule rules[GOAL_MAX_RULES];
     static char since_id[GOAL_MAX_RULES][GOAL_ID_LEN];
     static long long since_val[GOAL_MAX_RULES];
     int n, i, j;
     memset(out, 0, sizeof(*out));
+    policy_load(dir, &g_policy);
     state_paths(dir, rules_path, events_path, notify_path, statedir, pidfile, sizeof(rules_path));
+    snprintf(dead_path, sizeof(dead_path), "%s/dead.jsonl", dir);
     n = rules_load(rules_path, rules, GOAL_MAX_RULES);
     /* 规则每次 tick 重读（改规则无需重启 daemon），把上 tick 的「连续成立起点」按 id 接上 */
     for (i = 0; i < n; i++) {
@@ -901,6 +1121,16 @@ static void tick_once(const char *dir, long long now, int verbose, struct eval_s
                 break;
             }
         }
+    }
+    /* 规则优先级：priority 大者先评估；同优先级保持文件顺序（稳定插入排序） */
+    for (i = 1; i < n; i++) {
+        struct rule key = rules[i];
+        j = i - 1;
+        while (j >= 0 && rules[j].priority < key.priority) {
+            rules[j + 1] = rules[j];
+            j--;
+        }
+        rules[j + 1] = key;
     }
     for (i = 0; i < n; i++) {
         struct rule *r = &rules[i];
@@ -917,7 +1147,16 @@ static void tick_once(const char *dir, long long now, int verbose, struct eval_s
         }
         if (r->since == 0) r->since = now;
         if (now - r->since < r->for_s) continue;
-        if (!rule_eval(r, statedir, events_path, notify_path, now, value, &exit_code)) {
+        if (strcmp(r->action, "exec") == 0 &&
+            !exec_rate_allow(statedir, now, g_policy.max_exec_per_min)) {
+            out->skipped_rate++;
+            if (verbose) {
+                printf("GOAL_RATE_LIMIT id=%s max_exec_per_min=%d\n", r->id, g_policy.max_exec_per_min);
+                fflush(stdout);
+            }
+            continue;
+        }
+        if (!rule_eval(r, statedir, events_path, notify_path, dead_path, now, value, &exit_code)) {
             out->skipped_cooldown++;
             continue;
         }
@@ -982,7 +1221,18 @@ static int cmd_add(int argc, char **argv, const char *dir)
     if (op == NULL || !op_valid(op)) die("invalid or missing --op (< <= > >= == !=)");
     if (op_thr == NULL) die("missing --threshold");
     if (action == NULL || !action_valid(action)) die("invalid or missing --action (log|notify|exec)");
-    if (strcmp(action, "exec") == 0 && arg[0] == '\0') die("exec action requires --arg");
+    {
+        const char *actor = opt_val(argc, argv, "--actor", "root");
+        if (!actor_valid(actor)) die("invalid --actor (use [A-Za-z0-9._-], max %d chars)", GOAL_ACTOR_LEN - 1);
+        policy_load(dir, &g_policy);
+        if (strcmp(action, "exec") == 0) {
+            if (arg[0] == '\0') die("exec action requires --arg");
+            if (!policy_exec_actor_ok(&g_policy, actor))
+                die("actor '%s' is not permitted to create exec rules (policy exec_actor)", actor);
+            if (!policy_exec_arg_ok(&g_policy, arg))
+                die("exec arg does not match policy exec_prefix allowlist");
+        }
+    }
     state_paths(dir, rules_path, events_path, notify_path, statedir, pidfile, sizeof(rules_path));
     if (mkdir_p(dir) != 0 || mkdir_p(statedir) != 0) die("cannot create state dir %s", dir);
     if (id == NULL || id[0] == '\0') {
@@ -996,6 +1246,22 @@ static int cmd_add(int argc, char **argv, const char *dir)
     }
     if (strlen(id) >= GOAL_ID_LEN) die("id too long");
     if (rule_id_exists(rules_path, id)) die("duplicate id %s", id);
+    {
+        const char *actor = opt_val(argc, argv, "--actor", "root");
+        struct rule existing[GOAL_MAX_RULES];
+        int n_existing = rules_load(rules_path, existing, GOAL_MAX_RULES);
+        int same_actor = 0, exec_count = 0, i;
+        for (i = 0; i < n_existing; i++) {
+            if (strcmp(existing[i].actor, actor) == 0) same_actor++;
+            if (strcmp(existing[i].action, "exec") == 0) exec_count++;
+        }
+        if (n_existing >= GOAL_MAX_RULES)
+            die("rule quota exceeded (max=%d)", GOAL_MAX_RULES);
+        if (same_actor >= g_policy.max_rules_per_actor)
+            die("actor rule quota exceeded for '%s' (max_rules_per_actor=%d)", actor, g_policy.max_rules_per_actor);
+        if (strcmp(action, "exec") == 0 && exec_count >= g_policy.max_exec_rules)
+            die("exec rule quota exceeded (max_exec_rules=%d)", g_policy.max_exec_rules);
+    }
     memset(&r, 0, sizeof(r));
     snprintf(r.id, sizeof(r.id), "%s", id);
     snprintf(r.sensor, sizeof(r.sensor), "%s", sensor);
@@ -1006,13 +1272,17 @@ static int cmd_add(int argc, char **argv, const char *dir)
     snprintf(r.action, sizeof(r.action), "%s", action);
     snprintf(r.arg, sizeof(r.arg), "%s", arg);
     snprintf(r.message, sizeof(r.message), "%s", msg);
+    r.priority = (int)opt_ll(argc, argv, "--priority", 0);
+    if (r.priority < -1000) r.priority = -1000;
+    if (r.priority > 1000) r.priority = 1000;
+    snprintf(r.actor, sizeof(r.actor), "%s", opt_val(argc, argv, "--actor", "root"));
     r.enabled = 1;
     if (r.for_s < 0) r.for_s = 0;
     if (r.cooldown_s < 0) r.cooldown_s = 0;
     rule_format(&r, line, sizeof(line));
     if (append_line(rules_path, line) != 0) die("cannot write %s", rules_path);
     {
-        const char *actor = opt_val(argc, argv, "--actor", "root");
+        const char *actor = r.actor;
         const char *reason = opt_val(argc, argv, "--reason", "goald:rule-add");
         char idpart[64], wpath[96], summary[GOAL_WILL_VALUE_MAX + 1];
         will_id_sanitize(r.id, idpart, sizeof(idpart));
@@ -1020,8 +1290,8 @@ static int cmd_add(int argc, char **argv, const char *dir)
         rule_summary(&r, summary, sizeof(summary));
         will_note_rule(actor, wpath, summary, reason, 1);
     }
-    printf("GOAL_ADDED id=%s sensor=%s op=%s threshold=%lld for_s=%lld cooldown_s=%lld action=%s\n",
-           r.id, r.sensor, r.op, r.threshold, r.for_s, r.cooldown_s, r.action);
+    printf("GOAL_ADDED id=%s sensor=%s op=%s threshold=%lld for_s=%lld cooldown_s=%lld action=%s priority=%d actor=%s\n",
+           r.id, r.sensor, r.op, r.threshold, r.for_s, r.cooldown_s, r.action, r.priority, r.actor);
     return 0;
 }
 
@@ -1039,6 +1309,23 @@ static int cmd_remove(int argc, char **argv, const char *dir)
     if (ri >= 0 && ri + 1 < argc && argv[ri + 1][0] != '-') id = argv[ri + 1];
     if (id == NULL) die("usage: aos-goald remove <id>");
     state_paths(dir, rules_path, events_path, notify_path, statedir, pidfile, sizeof(rules_path));
+    {
+        const char *actor = opt_val(argc, argv, "--actor", "root");
+        struct rule pre[GOAL_MAX_RULES];
+        int pn = rules_load(rules_path, pre, GOAL_MAX_RULES), pi, found = 0;
+        if (!actor_valid(actor)) die("invalid --actor (use [A-Za-z0-9._-], max %d chars)", GOAL_ACTOR_LEN - 1);
+        for (pi = 0; pi < pn; pi++) {
+            if (strcmp(pre[pi].id, id) == 0) {
+                removed_rule = pre[pi];
+                found = 1;
+                break;
+            }
+        }
+        if (!found) die("rule not found: %s", id);
+        policy_load(dir, &g_policy);
+        if (strcmp(removed_rule.action, "exec") == 0 && !policy_exec_actor_ok(&g_policy, actor))
+            die("actor '%s' is not permitted to remove exec rule %s (policy exec_actor)", actor, id);
+    }
     in = fopen(rules_path, "r");
     if (in == NULL) die("no rules file at %s", rules_path);
     snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", rules_path);
@@ -1090,10 +1377,11 @@ static int cmd_list(int argc, char **argv, const char *dir)
         long long value = 0;
         int ok = sensor_read(rules[i].sensor, &value) == 0;
         rstate_load(statedir, rules[i].id, &st);
-        printf("GOAL id=%s enabled=%d sensor=%s value=%s%lld op=%s threshold=%lld for_s=%lld cooldown_s=%lld action=%s fired=%lld last_fired=%lld arg=%s message=%s\n",
+        printf("GOAL id=%s enabled=%d sensor=%s value=%s%lld op=%s threshold=%lld for_s=%lld cooldown_s=%lld action=%s fired=%lld last_fired=%lld arg=%s message=%s priority=%d actor=%s\n",
                rules[i].id, rules[i].enabled, rules[i].sensor, ok ? "" : "ERR:", value,
                rules[i].op, rules[i].threshold, rules[i].for_s, rules[i].cooldown_s,
-               rules[i].action, st.fired, st.last_fired, rules[i].arg, rules[i].message);
+               rules[i].action, st.fired, st.last_fired, rules[i].arg, rules[i].message,
+               rules[i].priority, rules[i].actor);
     }
     return 0;
 }
@@ -1125,10 +1413,70 @@ static int cmd_status(int argc, char **argv, const char *dir)
         if (fscanf(f, "%lld", &pid) != 1) pid = 0;
         fclose(f);
     }
-    printf("GOALD_STATUS dir=%s rules=%d events=%d notify=%d daemon_pid=%lld daemon_alive=%s will_socket=%s\n",
-           dir, n, count_lines(events_path), count_lines(notify_path), pid,
-           (pid > 0 && kill((pid_t)pid, 0) == 0) ? "yes" : "no",
-           g_core_socket[0] != '\0' ? g_core_socket : "off");
+    {
+        char dead_path[600];
+        snprintf(dead_path, sizeof(dead_path), "%s/dead.jsonl", dir);
+        printf("GOALD_STATUS dir=%s rules=%d events=%d notify=%d daemon_pid=%lld daemon_alive=%s will_socket=%s dead=%d\n",
+               dir, n, count_lines(events_path), count_lines(notify_path), pid,
+               (pid > 0 && kill((pid_t)pid, 0) == 0) ? "yes" : "no",
+               g_core_socket[0] != '\0' ? g_core_socket : "off", count_lines(dead_path));
+    }
+    return 0;
+}
+
+static int cmd_dead(int argc, char **argv, const char *dir)
+{
+    char path[600], bak[640], line[GOAL_LINE_LEN];
+    const char *sub = NULL;
+    FILE *f;
+    int i;
+    for (i = 1; i < argc; i++) {
+        if (argv[i][0] == '-') {
+            if (strcmp(argv[i], "--state-dir") == 0 || strcmp(argv[i], "--core-socket") == 0) i++;
+            continue;
+        }
+        if (strcmp(argv[i], "dead") == 0) continue;
+        sub = argv[i];
+        break;
+    }
+    snprintf(path, sizeof(path), "%s/dead.jsonl", dir);
+    if (sub != NULL && strcmp(sub, "clear") == 0) {
+        int n = count_lines(path);
+        snprintf(bak, sizeof(bak), "%s.1", path);
+        if (rename(path, bak) != 0 && errno != ENOENT) die("cannot archive %s", path);
+        printf("GOAL_DEAD_CLEARED count=%d archived=%s\n", n, bak);
+        return 0;
+    }
+    if (sub != NULL) die("usage: aos-goald dead [clear]");
+    printf("GOAL_DEAD count=%d dir=%s\n", count_lines(path), dir);
+    f = fopen(path, "r");
+    if (f != NULL) {
+        while (fgets(line, sizeof(line), f) != NULL) fputs(line, stdout);
+        fclose(f);
+    }
+    return 0;
+}
+
+static int cmd_policy(int argc, char **argv, const char *dir)
+{
+    int i;
+    (void)argc; (void)argv;
+    policy_load(dir, &g_policy);
+    printf("GOAL_POLICY dir=%s exec_actors=root", dir);
+    for (i = 0; i < g_policy.n_exec_actors; i++) {
+        if (strcmp(g_policy.exec_actors[i], "root") != 0)
+            printf(",%s", g_policy.exec_actors[i]);
+    }
+    printf(" exec_prefixes=");
+    if (g_policy.n_exec_prefixes == 0) {
+        printf("*");
+    } else {
+        for (i = 0; i < g_policy.n_exec_prefixes; i++)
+            printf("%s%s", i ? "," : "", g_policy.exec_prefixes[i]);
+    }
+    printf(" max_exec_rules=%d max_rules_per_actor=%d max_exec_per_min=%d exec_retries=%d log_max_bytes=%lld\n",
+           g_policy.max_exec_rules, g_policy.max_rules_per_actor, g_policy.max_exec_per_min,
+           g_policy.exec_retries, g_policy.log_max_bytes);
     return 0;
 }
 
@@ -1149,8 +1497,8 @@ static int cmd_run(int argc, char **argv, const char *dir)
     signal(SIGTERM, on_signal);
     if (oneshot) {
         tick_once(dir, now_epoch(), 1, &st);
-        printf("RUN_ONCE evaluated=%d fired=%d skipped_sensor=%d skipped_cooldown=%d\n",
-               st.evaluated, st.fired, st.skipped_sensor, st.skipped_cooldown);
+        printf("RUN_ONCE evaluated=%d fired=%d skipped_sensor=%d skipped_cooldown=%d skipped_rate=%d\n",
+               st.evaluated, st.fired, st.skipped_sensor, st.skipped_cooldown, st.skipped_rate);
         unlink(pidfile);
         return 0;
     }
@@ -1179,11 +1527,14 @@ static void usage(void)
             "  aos-goald [--state-dir DIR] list\n"
             "  aos-goald [--state-dir DIR] remove <id>\n"
             "  aos-goald [--state-dir DIR] status\n"
+            "  aos-goald [--state-dir DIR] dead [clear]\n"
+            "  aos-goald [--state-dir DIR] policy\n"
             "  aos-goald [--state-dir DIR] run-once [--interval S]\n"
             "  aos-goald [--state-dir DIR] daemon [--interval S]\n"
             "  global: --core-socket PATH (default " GOAL_DEFAULT_CORE_SOCKET "; env AOS_GOALD_CORE_SOCKET;\n"
             "          AOS_GOALD_LEDGER=0 disables will-ledger rows)\n"
-            "  add/remove: --actor WHO --reason WHY (audited in the will ledger)\n");
+            "  add: --actor WHO --reason WHY --priority N (audited in the will ledger;\n"
+            "       exec rules require actor allowed by <state-dir>/policy.conf exec_actor)\n");
 }
 
 int main(int argc, char **argv)
@@ -1210,7 +1561,8 @@ int main(int argc, char **argv)
                 strcmp(argv[i], "--action") == 0 || strcmp(argv[i], "--arg") == 0 ||
                 strcmp(argv[i], "--message") == 0 || strcmp(argv[i], "--id") == 0 ||
                 strcmp(argv[i], "--interval") == 0 || strcmp(argv[i], "--actor") == 0 ||
-                strcmp(argv[i], "--reason") == 0 || strcmp(argv[i], "--core-socket") == 0) {
+                strcmp(argv[i], "--reason") == 0 || strcmp(argv[i], "--priority") == 0 ||
+                strcmp(argv[i], "--core-socket") == 0) {
                 i++; /* 跳过选项值 */
                 continue;
             }
@@ -1221,10 +1573,13 @@ int main(int argc, char **argv)
         break;
     }
     if (cmd == NULL) { usage(); return 2; }
+    policy_load(dir, &g_policy);
     if (strcmp(cmd, "add") == 0) return cmd_add(argc, argv, dir);
     if (strcmp(cmd, "remove") == 0) return cmd_remove(argc, argv, dir);
     if (strcmp(cmd, "list") == 0) return cmd_list(argc, argv, dir);
     if (strcmp(cmd, "status") == 0) return cmd_status(argc, argv, dir);
+    if (strcmp(cmd, "dead") == 0) return cmd_dead(argc, argv, dir);
+    if (strcmp(cmd, "policy") == 0) return cmd_policy(argc, argv, dir);
     if (strcmp(cmd, "run-once") == 0 || strcmp(cmd, "daemon") == 0) {
         /* cmd_run 依赖 argv[1] 判断模式：做一次紧凑重排 */
         char *sub[64];

@@ -56,15 +56,26 @@ for i in $(seq 1 40); do [ -S "$SOCK" ] && break; sleep 0.1; done
 grep -q 'WILLPATCH_PASS Event|WillApplied|7|1|' "$WORK/willpatch.log" || die "willpatch 未成功"
 "$WORK/aos-tools" willget "$SOCK" | tee "$WORK/willget-after.log"
 grep -q 'Event|WillSnapshot|1|theme.package|Tokyo Night' "$WORK/willget-after.log" || die "willget 未读到持久值"
+# 包 D：Theme 二次修改（gen2 Nord）→ WillRollback 回 gen1 → state.toml 真恢复 Tokyo Night
+"$WORK/aos-tools" willpatch "$SOCK" 8 agent theme.package "Nord" "tools-ext-second" | tee "$WORK/willpatch2.log"
+grep -q 'WILLPATCH_PASS Event|WillApplied|8|1|2|' "$WORK/willpatch2.log" || die "第二次 willpatch 未成功"
+"$WORK/aos-tools" willrollback "$SOCK" 9 1 | tee "$WORK/willrollback.log"
+grep -q 'WILLROLLBACK_PASS Event|WillApplied|9|1|3|' "$WORK/willrollback.log" || die "willrollback 未成功"
+"$WORK/aos-tools" willget "$SOCK" | tee "$WORK/willget-rollback.log"
+grep -q 'Event|WillSnapshot|3|theme.package|Tokyo Night' "$WORK/willget-rollback.log" || die "回滚后 willget 未恢复 Tokyo Night"
+grep -q 'theme.package = "Tokyo Night"' "$STATE/state.toml" || die "回滚后 state.toml 未恢复"
+grep -q '"reason":"rollback to generation 1"' "$STATE/will.jsonl" || die "账本缺 rollback 行"
+if "$WORK/aos-tools" willrollback "$SOCK" 10 999 >/dev/null 2>&1; then die "越界 generation 应被拒绝"; fi
 "$WORK/aos-tools" ledger-verify "$STATE" | tee "$WORK/ledger.log"
-grep -q 'LEDGER_VERIFY_PASS' "$WORK/ledger.log" || die "ledger-verify 失败"
+grep -q 'LEDGER_VERIFY_PASS entries=3' "$WORK/ledger.log" || die "ledger-verify 失败（回滚后应为 3 条）"
 kill $DPID 2>/dev/null || true
 trap - EXIT
-ok "本地 IPC 三命令全过（willpatch/willget/ledger-verify）"
+ok "本地 IPC 四命令全过（willpatch/willget/willrollback/ledger-verify）"
 
 echo "[5/5] 生成证据清单"
 sha256sum "$WORK/aos-tools" "$WORK/aos-tools.o" "$WORK/nm-tools.txt" \
     "$WORK/ping.log" "$WORK/willget-before.log" "$WORK/willpatch.log" \
-    "$WORK/willget-after.log" "$WORK/ledger.log" > "$WORK/SHA256SUMS"
+    "$WORK/willget-after.log" "$WORK/willpatch2.log" "$WORK/willrollback.log" \
+    "$WORK/willget-rollback.log" "$WORK/ledger.log" > "$WORK/SHA256SUMS"
 cat "$WORK/SHA256SUMS"
 ok "本地验证完成，产物在 $WORK/aos-tools"
