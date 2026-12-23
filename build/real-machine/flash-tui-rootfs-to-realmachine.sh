@@ -14,7 +14,7 @@ set -euo pipefail
 [ "${AOS_REALMACHINE_FLASH_CONFIRM:-}" = YES ] || { echo "REFUSE: need AOS_REALMACHINE_FLASH_CONFIRM=YES" >&2; exit 1; }
 
 IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
-TAR_SHA=575a090559598e8a50f6754e854c4eb6bcfcb700da7904c5a82475ab7098bb02
+TAR_SHA=1de4dea0f9734012c97b8303c208488c05549e19279cfe1174511151ef56f867
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new
@@ -61,6 +61,8 @@ grep -q 'RuntimeDirectory=wpa_supplicant' "$STAGE/usr/lib/systemd/system/wpa_sup
 grep -q 'aos-net-probe.sh' "$STAGE/usr/lib/systemd/system/wpa_supplicant@.service" || die "wpa unit 缺探针钩子"
 grep -q 'ip -4 addr show' "$STAGE/usr/bin/aos-net-probe.sh" || die "探针未用 ip（rootfs 无 ifconfig/route）"
 ! grep -qE '^[^#]*(ifconfig|route -n)' "$STAGE/usr/bin/aos-net-probe.sh" || die "探针仍调用不存在的 ifconfig/route"
+grep -q 'kill -0 "\$OLDPID"' "$STAGE/usr/bin/aos-net-probe.sh" || die "探针缺 PID 自恢复锁"
+grep -q '^hosts:.*dns' "$STAGE/etc/nsswitch.conf" || die "nsswitch.conf hosts 缺 dns（域名解析不生效）"
 # 严格链 SSH（dropbear）门卫：二进制/unit/enable/root 哈希/无 -E
 [ -x "$STAGE/usr/sbin/dropbear" ] || die "新 rootfs 缺 dropbear"
 [ -d "$STAGE/etc/dropbear" ] || die "新 rootfs 缺 /etc/dropbear 目录（-R 生成主机密钥失败，SSH 握手即断）"

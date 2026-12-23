@@ -218,6 +218,9 @@ grep -q "ip route show default" "$ROOTFS/usr/bin/aos-net-probe.sh" || die "探�
 ! grep -qE '^[^#]*(ifconfig|route -n)' "$ROOTFS/usr/bin/aos-net-probe.sh" || die "探针仍调用不存在的 ifconfig/route"
 grep -q "NET_PROBE_OK" "$ROOTFS/usr/bin/aos-net-probe.sh" || die "探针缺结果标记 NET_PROBE_OK"
 grep -q "aos-net-probe.lock" "$ROOTFS/usr/bin/aos-net-probe.sh" || die "探针缺并发锁"
+grep -q 'kill -0 "\$OLDPID"' "$ROOTFS/usr/bin/aos-net-probe.sh" || die "探针缺 PID 自恢复锁（wpa Restart 会留下死锁）"
+grep -q '^hosts:.*dns' "$ROOTFS/etc/nsswitch.conf" || die "nsswitch.conf hosts 缺 dns（域名解析不生效）"
+grep -q "etc/nsswitch.conf" "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" || die "nsswitch.conf 未进清单"
 ok "Wi-Fi 自动拉起/匹配修复就位（wl* 匹配 + udev 拉起 wpa_supplicant@ + ip 探针）"
 # 5) 严格链 SSH（dropbear）：二进制/unit/开机 enable/root 密码哈希
 [ -x "$ROOTFS/usr/sbin/dropbear" ] || die "缺 dropbear 二进制"

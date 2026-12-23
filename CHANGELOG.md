@@ -5,6 +5,8 @@
 
 ---
 
+- **严格链真机 SSH + 网络现场全绿 + DNS/探针锁修复（2026-12-23）**：用户重启进严格链后，直接 `ssh root@192.0.2.102`（密码（见安全交接渠道））登录成功（`id -u=0`、`/proc/cmdline` 为 `root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs`，`/etc/dropbear/dropbear_ed25519_host_key` 首次连接自动生成），坐实第七次写盘「补 `/etc/dropbear`」为 SSH 握手即断唯一根因。现场发现并修复两处残留缺陷：① `/etc/nsswitch.conf` 的 `hosts: files` 缺 `dns`，导致有 nameserver 也不做 DNS 查询 → 注入脚本补 `hosts: files dns` 并纳入清单（21 项）；② `wpa_supplicant@.service` `Restart=always` 首次失败重启时 SIGKILL 掉 `ExecStartPost` 后台探针（trap 未执行），`/run/aos-net-probe.lock` 残留令后续探针被永久挡住 → 锁目录记 PID，持有者已死则自动清锁接管（自恢复）。因真机严格链 SSH 可达且 rootfs rw，直接将新探针/nsswitch/清单同步到真机 p7（SHA 逐字节一致、锁正常释放），实跑探针得 `NET_PROBE_OK`（网关 192.0.2.1、外网 223.5.5.5、DNS 192.0.2.1、`getent hosts www.baidu.com`、`ping www.baidu.com` 全通 0% 丢包），无需再重启；构建机新 tar `1de4dea0…` 主 QEMU 全链 `RC=0` 全绿，写盘脚本 `TAR_SHA` 同步更新供后续刷盘。证据 `build/real-machine/evidence/2026-12-23/strict-net-dns-live/`（SHA 自校）。**真机严格链 SSH 登录 + Wi-Fi/DNS/外网 `NET_PROBE_OK` 均已现场坐实，不再写为待确认。**
+
 ## [未发布] — 2026-12-21（真机严格链跑通 + 账本跨冷启持久；G1–G8 完整字面仍以 QEMU stdout 为准）
 
 **主题**：真机 `aos@192.0.2.113` 上线，完成只读盘点；坐实 G6 硬件身份、真机 Wi-Fi 数据面、BTF 运行时与 6.18.67 bundle 暂存；严格链刷盘/改启动顺序作为高风险授权门，未获授权不执行。随后真机严格链写盘→诊断黑屏假死→fbcon 内核重编→真机屏幕可见 + L3 跑通（见下半节）；并补上账本跨 QEMU 真冷启持久门。

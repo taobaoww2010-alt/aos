@@ -1,0 +1,129 @@
+Warning: Permanently added '192.0.2.102' (ED25519) to the list of known hosts.
+=== SSH_LOGIN_OK 2026-12-23T00:43:41Z
+0
+aos-base
+6.18.67
+initrd=\EFI\aos-strict\initrd-v3.cpio rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs
+=== IP
+    inet 127.0.0.1/8 scope host lo
+    inet 192.0.2.102/24 brd 192.0.2.0 scope global dynamic wlp0s20f3
+default via 192.0.2.1 dev wlp0s20f3  src 192.0.2.102  metric 100 
+192.0.2.0/24 dev wlp0s20f3 scope link  src 192.0.2.102  metric 100 
+192.0.2.1 dev wlp0s20f3 scope link  src 192.0.2.102  metric 100 
+=== RESOLV / NSSWITCH
+nameserver 192.0.2.1
+hosts: files dns
+=== HOSTKEY
+total 12
+drwx------    2 root     root          4096 Dec 23 00:36 .
+drwxrwxr-x   17 aostest  aostest       4096 Dec 23 00:43 ..
+-rw-------    1 root     root            83 Dec 23 00:36 dropbear_ed25519_host_key
+=== DROPBEAR_PROC
+  273 root      0:00 /usr/sbin/dropbear -F -R -p 22
+  521 root      0:00 /usr/sbin/dropbear -F -R -p 22 -2 8
+  522 root      0:00 sh -c  echo "=== SSH_LOGIN_OK $(date -u +%Y-%m-%dT%H:%M:%SZ)"; id -u; hostname; uname -r; cat /proc/cmdline echo "=== IP"; ip -4 addr show | grep inet; ip route show default echo "=== RESOLV / NSSWITCH"; cat /etc/resolv.conf; grep "^hosts:" /etc/nsswitch.conf echo "=== HOSTKEY"; ls -la /etc/dropbear echo "=== DROPBEAR_PROC"; ps aux | grep "[d]ropbear" | head -3 echo "=== SHA"; busybox sha256sum /usr/bin/aos-net-probe.sh /etc/nsswitch.conf echo "=== NET_PROBE_LOG"; cat /var/log/aos/net-probe.log echo "=== LOCK"; ls -ld /run/aos-net-probe.lock 2>&1 || echo NO_LOCK 
+=== SHA
+cff1409360f90c4b3204f30625f5b2d015f80dd82d657d49e39a1bf7269a77e8  /usr/bin/aos-net-probe.sh
+5a7db2409998bfbbe580bd8bc87a9ffc81dcac0efa9dba93c7a6a8e4ac4eb23f  /etc/nsswitch.conf
+=== NET_PROBE_LOG
+=== aos-net-probe start 2026-12-23T00:33:42Z ===
+=== aos-net-probe start 2026-12-23T00:43:00Z ===
+iface=wlp0s20f3
+--- wpa_cli status ---
+bssid=50:4f:3b:29:8b:f9
+freq=2412
+ssid=803
+id=0
+mode=station
+wifi_generation=4
+max_nss_rx=2
+max_nss_tx=2
+channel_width=20
+pairwise_cipher=CCMP
+group_cipher=CCMP
+key_mgmt=WPA2-PSK
+wpa_state=COMPLETED
+ip_address=192.0.2.102
+address=4c:49:6c:61:01:bb
+--- wpa_cli scan_results (head) ---
+bssid / frequency / signal level / flags / ssid
+50:4f:3b:29:8b:f9	2412	-36	[WPA2-PSK-CCMP][ESS]	803
+--- ip addr ---
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue qlen 1000
+    inet 127.0.0.1/8 scope host lo
+       valid_lft forever preferred_lft forever
+3: wlp0s20f3: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue qlen 1000
+    inet 192.0.2.102/24 brd 192.0.2.0 scope global dynamic wlp0s20f3
+       valid_lft 42654sec preferred_lft 42654sec
+--- ip route ---
+default via 192.0.2.1 dev wlp0s20f3  src 192.0.2.102  metric 100 
+192.0.2.0/24 dev wlp0s20f3 scope link  src 192.0.2.102  metric 100 
+192.0.2.1 dev wlp0s20f3 scope link  src 192.0.2.102  metric 100 
+--- dmesg iwlwifi ---
+[    1.616317] cfg80211: Loading compiled-in X.509 certificates for regulatory database
+[    1.616794] faux_driver regulatory: Direct firmware load for regulatory.db failed with error -2
+[    1.616803] cfg80211: failed to load regulatory.db
+[    2.018693] iwlwifi 0000:00:14.3: Detected crf-id 0x400410, cnv-id 0x80400 wfpm id 0x80000020
+[    2.020513] iwlwifi 0000:00:14.3: PCI dev 51f0/0094, rev=0x370, rfid=0x2010d000
+[    2.022067] iwlwifi 0000:00:14.3: Detected Intel(R) Wi-Fi 6E AX211 160MHz
+[    2.024843] iwlwifi 0000:00:14.3: loaded firmware version 89.a67023b2.0 so-a0-gf-a0-89.ucode op_mode iwlmvm
+[    2.220048] iwlwifi 0000:00:14.3: WFPM_UMAC_PD_NOTIFICATION: 0x20
+[    2.221616] iwlwifi 0000:00:14.3: RFIm is deactivated, reason = 4
+[    2.222299] iwlwifi 0000:00:14.3: WFPM_LMAC2_PD_NOTIFICATION: 0x1f
+[    2.224964] iwlwifi 0000:00:14.3: WFPM_AUTH_KEY_0: 0x90
+[    2.225639] iwlwifi 0000:00:14.3: CNVI_SCU_SEQ_DATA_DW9: 0x0
+[    2.226352] iwlwifi 0000:00:14.3: Detected RF GF, rfid=0x2010d000
+[    2.315731] iwlwifi 0000:00:14.3: base HW address: 4c:49:6c:61:01:bb
+[    2.353410] iwlwifi 0000:00:14.3 wlp0s20f3: renamed from wlan0
+[    2.528300] iwlwifi 0000:00:14.3: WFPM_UMAC_PD_NOTIFICATION: 0x20
+[    2.529863] iwlwifi 0000:00:14.3: RFIm is deactivated, reason = 4
+[    2.531151] iwlwifi 0000:00:14.3: WFPM_LMAC2_PD_NOTIFICATION: 0x1f
+[    2.534199] iwlwifi 0000:00:14.3: WFPM_AUTH_KEY_0: 0x90
+[    2.534977] iwlwifi 0000:00:14.3: CNVI_SCU_SEQ_DATA_DW9: 0x0
+[   10.801057] iwlwifi 0000:00:14.3: missed beacons exceeds threshold, but receiving data. Stay connected, Expect bugs.
+[   10.801070] iwlwifi 0000:00:14.3: missed_beacons:19, missed_beacons_since_rx:1
+[   10.903566] iwlwifi 0000:00:14.3: missed beacons exceeds threshold, but receiving data. Stay connected, Expect bugs.
+[   10.903588] iwlwifi 0000:00:14.3: missed_beacons:20, missed_beacons_since_rx:1
+[   11.005927] iwlwifi 0000:00:14.3: missed beacons exceeds threshold, but receiving data. Stay connected, Expect bugs.
+[   11.005950] iwlwifi 0000:00:14.3: missed_beacons:21, missed_beacons_since_rx:2
+[   11.108359] iwlwifi 0000:00:14.3: missed beacons exceeds threshold, but receiving data. Stay connected, Expect bugs.
+[   11.108381] iwlwifi 0000:00:14.3: missed_beacons:22, missed_beacons_since_rx:3
+--- final ip addr wlp0s20f3 ---
+3: wlp0s20f3: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue qlen 1000
+    inet 192.0.2.102/24 brd 192.0.2.0 scope global dynamic wlp0s20f3
+       valid_lft 42654sec preferred_lft 42654sec
+--- resolv.conf ---
+nameserver 192.0.2.1
+gateway=192.0.2.1
+--- ping gateway 192.0.2.1 ---
+PING 192.0.2.1 (192.0.2.1): 56 data bytes
+64 bytes from 192.0.2.1: seq=0 ttl=64 time=13.468 ms
+64 bytes from 192.0.2.1: seq=1 ttl=64 time=37.843 ms
+
+--- 192.0.2.1 ping statistics ---
+2 packets transmitted, 2 packets received, 0% packet loss
+round-trip min/avg/max = 13.468/25.655/37.843 ms
+--- ping 223.5.5.5 ---
+PING 223.5.5.5 (223.5.5.5): 56 data bytes
+64 bytes from 223.5.5.5: seq=0 ttl=50 time=187.113 ms
+64 bytes from 223.5.5.5: seq=1 ttl=50 time=85.948 ms
+
+--- 223.5.5.5 ping statistics ---
+2 packets transmitted, 2 packets received, 0% packet loss
+round-trip min/avg/max = 85.948/136.530/187.113 ms
+--- getent hosts www.baidu.com ---
+2409:8c04:100a:302b:0:ff:b09a:7b06 www.a.shifen.com www.baidu.com
+2409:8c04:100a:303a:0:ff:b073:4d40 www.a.shifen.com www.baidu.com
+--- ping www.baidu.com ---
+PING www.baidu.com (36.144.42.93): 56 data bytes
+64 bytes from 36.144.42.93: seq=0 ttl=51 time=21.553 ms
+64 bytes from 36.144.42.93: seq=1 ttl=51 time=59.928 ms
+
+--- www.baidu.com ping statistics ---
+2 packets transmitted, 2 packets received, 0% packet loss
+round-trip min/avg/max = 21.553/40.740/59.928 ms
+NET_PROBE_OK
+=== aos-net-probe end ===
+=== LOCK
+ls: /run/aos-net-probe.lock: No such file or directory
+NO_LOCK

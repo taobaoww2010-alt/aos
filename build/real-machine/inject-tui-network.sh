@@ -183,10 +183,20 @@ cat > "$ROOTFS/usr/bin/aos-net-probe.sh" <<'PROBE'
 # AOS 严格链网络探针：诊断结果写 /var/log/aos/net-probe.log（rootfs 持久）
 LOG=/var/log/aos/net-probe.log
 mkdir -p /var/log/aos
-# wpa unit Restart=always 会重跑 ExecStartPost；mkdir 原子锁防止并发重复写日志
+# wpa unit Restart=always 会重跑 ExecStartPost；systemd 重启 service 时会 SIGKILL
+# 上一轮 ExecStartPost 派生的后台探针（trap 来不及执行），导致锁目录残留、
+# 后续探针被永久挡住。锁目录内记录 PID，若持有者已死则自动接管（自恢复）。
 LOCK=/run/aos-net-probe.lock
+if [ -d "$LOCK" ]; then
+  OLDPID=$(cat "$LOCK/pid" 2>/dev/null)
+  if [ -n "$OLDPID" ] && kill -0 "$OLDPID" 2>/dev/null; then
+    exit 0
+  fi
+  rm -rf "$LOCK" 2>/dev/null || true
+fi
 mkdir "$LOCK" 2>/dev/null || exit 0
-trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+echo $$ > "$LOCK/pid"
+trap 'rm -rf "$LOCK" 2>/dev/null' EXIT
 exec >>"$LOG" 2>&1
 echo "=== aos-net-probe start $(date -u '+%Y-%m-%dT%H:%M:%SZ') ==="
 
@@ -262,6 +272,12 @@ fi
 echo "=== aos-net-probe end ==="
 PROBE
 chmod 0755 "$ROOTFS/usr/bin/aos-net-probe.sh"
+
+# 基础 rootfs 的 /etc/nsswitch.conf 中 hosts 只有 files（无 dns），
+# 导致 getent/ping 域名根本不走 DNS 解析；补上 dns 使 DHCP 下发的 nameserver 生效。
+if [ -f "$ROOTFS/etc/nsswitch.conf" ]; then
+  sed -i 's/^hosts:[[:space:]]*files$/hosts: files dns/' "$ROOTFS/etc/nsswitch.conf"
+fi
 
 # udev 规则：无线接口一出现就自动拉起 wpa_supplicant@<ifname>.service
 mkdir -p "$ROOTFS/etc/udev/rules.d"
@@ -402,6 +418,7 @@ echo "=== 6/5 生成注入清单（相对路径，rootfs 内任意位置可校�
   echo "etc/systemd/system/getty@tty1.service.d/override.conf"
   echo "etc/systemd/system/aos-l3-guest.service.d/override.conf"
   echo "etc/wpa_supplicant/wpa_supplicant.conf"
+  echo "etc/nsswitch.conf"
   echo "etc/systemd/network/25-wlan.network"
   echo "etc/udev/rules.d/70-aos-wifi.rules"
   echo "usr/lib/firmware/regulatory.db"
