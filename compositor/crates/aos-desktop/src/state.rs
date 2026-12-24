@@ -724,6 +724,10 @@ pub struct UiState {
     pub chat: Vec<ChatMsg>,
     pub data: Data,
     pub help_open: bool,
+    /// 居中面板（Result / Knowledge）是否展开：G4 起默认收起（`false`），平时只显示世界地图 +
+    /// 粒子环 + 知识粒子流；`Tab` 切换，`set_view`（F1/F2/`:result`/`:knowledge`…）、提交提问、
+    /// 收到回复时自动展开，`Esc` 收起（优先关 help）；系统通知不强制弹出
+    pub panel_open: bool,
     /// 各视图滚动量：Result = 结果流距底部的行数；Knowledge = 列表顶部偏移行数
     pub scroll: [usize; VIEW_COUNT],
     pub now: i64,
@@ -763,6 +767,7 @@ impl UiState {
             chat: Vec::new(),
             data,
             help_open: false,
+            panel_open: false,
             scroll: [0; VIEW_COUNT],
             now,
             snap: false,
@@ -818,6 +823,8 @@ impl UiState {
         self.view = view;
         self.help_open = false;
         self.note = None;
+        // 显式切换视图（F1/F2 或 :result/:chat/:home/:knowledge/:caps/:mind）总是展开居中面板
+        self.panel_open = true;
     }
 
     /// 系统提示：不进结果流，只在输入行上方 note 短暂显示（同时保留在 chat 里供调试，渲染层过滤 System）
@@ -840,6 +847,8 @@ impl UiState {
         });
         self.msgs = self.msgs.saturating_add(1);
         self.agent_state = AgentState::Ready;
+        // 收到 AI 回复/结果：展开面板，让用户看到新结果
+        self.panel_open = true;
         // 新回执自动滚到底
         self.scroll[View::Result.index()] = 0;
     }
@@ -964,6 +973,8 @@ impl UiState {
             time: fmt_hms(self.now),
         });
         self.scroll[View::Result.index()] = 0;
+        // 提交自由文本提问：展开面板，让用户看到 WORKING / RESULT
+        self.panel_open = true;
         Action::Send(text)
     }
 
@@ -991,8 +1002,13 @@ impl UiState {
             }
             Key::Esc => {
                 if self.help_open {
+                    // 优先关 help 浮层（不动输入行、不动面板）
                     self.help_open = false;
+                } else if self.panel_open {
+                    // 其次收起居中面板（保留 view / chat / 滚动位置与输入行内容）
+                    self.panel_open = false;
                 } else {
+                    // 面板已收起：Esc 恢复既有语义 = 清空输入行
                     self.input.clear();
                 }
                 Action::None
@@ -1052,7 +1068,12 @@ impl UiState {
                 }
                 Action::None
             }
-            Key::Tab | Key::Left | Key::Right | Key::Home | Key::End => Action::None,
+            Key::Tab => {
+                // Tab 切换居中面板的显示/收起（不切视图、不改 chat/滚动）
+                self.panel_open = !self.panel_open;
+                Action::None
+            }
+            Key::Left | Key::Right | Key::Home | Key::End => Action::None,
         }
     }
 }
@@ -1546,6 +1567,143 @@ mod tests {
         assert_eq!(fmt_hms_utc(3661), "01:01:01");
         assert_eq!(fmt_hms_utc(86399), "23:59:59");
         assert_eq!(fmt_hms(1700000000).len(), 8);
+    }
+
+    #[test]
+    fn panel_open_defaults_hidden_and_status_line_contract_unchanged() {
+        let ui = UiState::new(1024, 768, Data::default(), 1700000000);
+        assert!(!ui.panel_open, "G4：UiState::new 默认应收起居中面板");
+        assert!(!ui.help_open);
+        assert_eq!(ui.view, View::Result);
+        // 状态行仍为 G3 的 16 字段格式（不含 panel_open；不加新字段）
+        let line = ui.status_line();
+        assert!(line.starts_with("DESKTOP_STATUS view=result msgs=0 input_len=0 model=none state=offline w=1024 h=768 nonblack_pct=0 amber_px=0 snap=0 "), "{line}");
+        assert!(line.ends_with(" rot_deg=0 t=1700000000"), "{line}");
+        assert_eq!(line.split(' ').count(), 21, "DESKTOP_STATUS + 20 个 key=value 字段：{line}");
+        assert!(!line.contains("panel"), "状态行不得新增 panel 字段: {line}");
+        // 开/关面板不改变状态行
+        let mut ui2 = UiState::new(1024, 768, Data::default(), 1700000000);
+        ui2.panel_open = true;
+        assert_eq!(ui2.status_line(), line);
+    }
+
+    #[test]
+    fn tab_toggles_panel_and_esc_hides_it_after_help() {
+        let mut ui = UiState::new(1024, 768, Data::default(), 1700000000);
+        assert!(!ui.panel_open);
+        // Tab：关 → 开 → 关，不切视图、不产生动作
+        assert_eq!(ui.handle_key(Key::Tab), Action::None);
+        assert!(ui.panel_open, "Tab 应展开面板");
+        assert_eq!(ui.handle_key(Key::Tab), Action::None);
+        assert!(!ui.panel_open, "再按 Tab 应收起面板");
+        assert_eq!(ui.view, View::Result);
+        // Esc：面板打开时收起面板，且不清输入行
+        assert_eq!(ui.handle_key(Key::Tab), Action::None);
+        for ch in "abc".chars() {
+            ui.handle_key(Key::Char(ch));
+        }
+        assert_eq!(ui.handle_key(Key::Esc), Action::None);
+        assert!(!ui.panel_open, "Esc 应优先收起已打开的面板");
+        assert_eq!(ui.input, "abc", "收起面板的 Esc 不清输入行");
+        // 面板已收起：Esc 恢复既有语义 = 清空输入行
+        assert_eq!(ui.handle_key(Key::Esc), Action::None);
+        assert_eq!(ui.input, "");
+        // help 优先于面板：help 打开时 Esc 只关 help，面板保持
+        assert_eq!(ui.handle_key(Key::Tab), Action::None);
+        ui.help_open = true;
+        assert_eq!(ui.handle_key(Key::Esc), Action::None);
+        assert!(!ui.help_open);
+        assert!(ui.panel_open, "关 help 的 Esc 不应收起面板");
+        assert_eq!(ui.handle_key(Key::Esc), Action::None);
+        assert!(!ui.panel_open, "下一次 Esc 才收起面板");
+    }
+
+    #[test]
+    fn view_switch_submit_and_reply_open_panel_but_notifications_do_not() {
+        // F2 / F1 / :knowledge / :caps / :result 打开面板
+        let mut ui = UiState::new(1024, 768, Data::default(), 1700000000);
+        assert_eq!(ui.handle_key(Key::F(2)), Action::None);
+        assert_eq!(ui.view, View::Knowledge);
+        assert!(ui.panel_open, "F2 切视图应展开面板");
+        ui.panel_open = false;
+        assert_eq!(ui.handle_key(Key::F(1)), Action::None);
+        assert_eq!(ui.view, View::Result);
+        assert!(ui.panel_open, "F1 切视图应展开面板");
+        ui.panel_open = false;
+        assert_eq!(type_and_enter(&mut ui, ":knowledge"), Action::None);
+        assert!(ui.panel_open, ":knowledge 应展开面板");
+        ui.panel_open = false;
+        assert_eq!(type_and_enter(&mut ui, ":caps"), Action::None);
+        assert!(ui.panel_open, ":caps 应展开面板");
+        ui.panel_open = false;
+        assert_eq!(type_and_enter(&mut ui, ":result"), Action::None);
+        assert!(ui.panel_open, ":result 应展开面板");
+
+        // 提交自由文本提问 → 打开（看到 WORKING）；回复 → 打开（看到 RESULT）
+        let mut ui = UiState::new(1024, 768, Data::default(), 1700000000);
+        ui.panel_open = false;
+        assert_eq!(type_and_enter(&mut ui, "hello"), Action::Send("hello".into()));
+        assert!(ui.panel_open, "提交提问应展开面板");
+        ui.panel_open = false;
+        ui.on_prompt_sent();
+        ui.on_reply(":: hi", 1700000002);
+        assert!(ui.panel_open, "收到 AI 回复应展开面板");
+
+        // 系统通知：只追加 NOTIFY 结果，不强制弹出面板
+        let mut data = Data::default();
+        data.notifications = vec![Notification {
+            id: "old".into(),
+            message: "already".into(),
+            ts: 100,
+            ..Default::default()
+        }];
+        let mut ui = UiState::new(1024, 768, data, 1700000000);
+        assert!(!ui.panel_open);
+        ui.data.notifications.push(Notification {
+            id: "goal-body-temp-gt-35".into(),
+            sensor: "body_temp_c".into(),
+            op: ">".into(),
+            value: Some(36),
+            threshold: Some(35),
+            message: "balcony hot".into(),
+            ts: 200,
+            ..Default::default()
+        });
+        assert!(ui.sync_notifications(), "新通知应追加到结果流");
+        assert!(!ui.panel_open, "系统通知不应强制弹出面板");
+        // :help / 未知命令不改变面板状态
+        ui.help_open = false;
+        assert_eq!(type_and_enter(&mut ui, ":help"), Action::None);
+        assert!(ui.help_open);
+        assert!(!ui.panel_open, ":help 只开浮层，不展开面板");
+        ui.help_open = false;
+        assert_eq!(type_and_enter(&mut ui, ":bogus"), Action::None);
+        assert!(!ui.panel_open, "未知命令不展开面板");
+    }
+
+    #[test]
+    fn hiding_panel_keeps_view_chat_and_scroll() {
+        let mut ui = UiState::new(1024, 768, Data::default(), 1700000000);
+        ui.set_view(View::Knowledge);
+        ui.chat.push(ChatMsg {
+            role: ChatRole::You,
+            text: "q".into(),
+            time: "10:00:00".into(),
+        });
+        ui.scroll[View::Knowledge.index()] = 16;
+        ui.scroll[View::Result.index()] = 8;
+        let chat_len = ui.chat.len();
+        assert!(ui.panel_open);
+        assert_eq!(ui.handle_key(Key::Esc), Action::None);
+        assert!(!ui.panel_open);
+        assert_eq!(ui.view, View::Knowledge, "收起面板保留视图");
+        assert_eq!(ui.chat.len(), chat_len, "收起面板保留对话");
+        assert_eq!(ui.scroll, [8, 16], "收起面板保留滚动位置");
+        // 再按 Tab 恢复显示
+        assert_eq!(ui.handle_key(Key::Tab), Action::None);
+        assert!(ui.panel_open);
+        assert_eq!(ui.view, View::Knowledge);
+        assert_eq!(ui.scroll, [8, 16]);
     }
 
     #[test]

@@ -9,10 +9,13 @@
 //! Rendering is **pure point-cloud** (no ribbons / ribs / edge polylines): `PARTICLE_COUNT` =
 //! `N_U × N_V` grid samples jittered deterministically by hash (≈45% of the step in u and v) plus
 //! `N_EDGE` extra particles concentrated at the band edges v ≈ ±1 to outline the twisted ribbon.
-//! Every particle is a dot (`Canvas::put` / `blend` / tiny `fill_rect`): far = 1px GRID/GHOST dust,
-//! mid = 2px point with a faint neighbour, near = 3×3 ACCENT/ACCENT_STRONG core + soft halo. Flicker
-//! is a deterministic sin modulation of hash phase + yaw. Two passes (far dust, then near sparks) so
-//! dim dots never overpaint bright cores; nothing is allocated per frame.
+//! G5「NIGHT ATLAS」景深：全环琥珀色（最远侧也从暖暗琥珀 [22,16,10] 起，经 [94,58,24] → [178,106,38]
+//! → [240,150,52] 到最近端 [255,206,130]），远侧仍可辨认整条莫比斯带；带边粒子（`|v| ≥ 0.82`
+//! 或 `N_EDGE` 追加粒子）画得比同级更大并向 ACCENT_STRONG 提亮 30%，用更亮的粒子串勾勒扭转边缘。
+//! Every particle is a dot (`Canvas::put` / `blend` / tiny `fill_rect`): far = 1px warm dust (edge:
+//! ≥2px), mid = 2px point with a faint neighbour, near = 3×3 core + soft halo (edge near: 3×3 + plus
+//! arms + wider halo). Flicker is a deterministic sin modulation of hash phase + yaw. Two passes (far
+//! dust, then near sparks) so dim dots never overpaint bright cores; nothing is allocated per frame.
 //! Knowledge/capability nodes sit on top of the particles as brighter stars (capability amber,
 //! knowledge cyan; 3–5px core + glow rings). Colors come only from the DECK tokens in `theme.rs`.
 
@@ -32,9 +35,9 @@ pub const CAM_D: f32 = 3.6;
 pub const N_U: usize = 288;
 /// 沿 v 的粒子宫格行数
 pub const N_V: usize = 15;
-/// 额外集中于带边（v ≈ ±1）的轮廓粒子数（≈ 网格粒子数的 14%）
-pub const N_EDGE: usize = 600;
-/// 每帧粒子总数 = 288×15 + 600 = 4920（纯点云，无任何线段）
+/// 额外集中于带边（v ≈ ±1）的轮廓粒子数（≈ 网格粒子数的 26.7%；G5 起 600 → 1152 强化扭转边缘）
+pub const N_EDGE: usize = 1152;
+/// 每帧粒子总数 = 288×15 + 1152 = 5472（纯点云，无任何线段）
 pub const PARTICLE_COUNT: usize = N_U * N_V + N_EDGE;
 /// 环上知识/能力节点上限
 pub const MAX_NODES: usize = 64;
@@ -212,15 +215,30 @@ fn lerp_rgb(a: Rgb, b: Rgb, t: f32) -> Rgb {
     [lerp_u8(a[0], b[0], t), lerp_u8(a[1], b[1], t), lerp_u8(a[2], b[2], t)]
 }
 
-/// 粒子基色：远 GRID → GHOST → ACCENT → 最近端 ACCENT_STRONG
+/// G5 全环琥珀景深色标（近度 t → 颜色）：远侧也不是黑洞，而是暖暗琥珀，逐段向最近端提亮
+const RIB_STOPS: [(f32, Rgb); 5] = [
+    (0.00, [22, 16, 10]),
+    (0.30, [94, 58, 24]),
+    (0.55, [178, 106, 38]),
+    (0.80, [240, 150, 52]),
+    (1.00, [255, 206, 130]),
+];
+
+/// 粒子基色：全段琥珀景深（分段线性 lerp：远侧仍可读，近侧接近 ACCENT_STRONG）
 fn rib_color(t: f32) -> Rgb {
-    if t < 0.5 {
-        lerp_rgb(theme::GRID, theme::GHOST, t * 2.0)
-    } else if t < 0.85 {
-        lerp_rgb(theme::GHOST, theme::ACCENT, (t - 0.5) / 0.35)
-    } else {
-        lerp_rgb(theme::ACCENT, theme::ACCENT_STRONG, (t - 0.85) / 0.15)
+    let t = t.clamp(0.0, 1.0);
+    if t <= RIB_STOPS[0].0 {
+        return RIB_STOPS[0].1;
     }
+    for w in RIB_STOPS.windows(2) {
+        let (t0, c0) = w[0];
+        let (t1, c1) = w[1];
+        if t <= t1 {
+            let u = if (t1 - t0).abs() < 1e-6 { 1.0 } else { (t - t0) / (t1 - t0) };
+            return lerp_rgb(c0, c1, u);
+        }
+    }
+    RIB_STOPS[RIB_STOPS.len() - 1].1
 }
 
 /// 节点颜色：能力 amber / 知识 cyan；亮度随近度衰减
@@ -231,53 +249,79 @@ fn node_color(kind: NodeKind, t: f32) -> Rgb {
     }
 }
 
-/// 粒子最终颜色：基色按闪烁系数在 BG 与基色之间插值（flick ∈ [0,1]，越接近 1 越亮）
+/// 粒子最终颜色：基色按闪烁系数在 BG 与基色之间插值（flick ∈ [0,1]，越接近 1 越亮）；
+/// G5：最低亮度从 0.70 提到 0.82（`0.82 + 0.18·flick`），整环更实。
 #[inline]
 fn particle_color(t: f32, flick: f32) -> Rgb {
     let base = rib_color(t);
-    let k = (0.70 + 0.30 * flick).clamp(0.0, 1.0);
+    let k = (0.82 + 0.18 * flick).clamp(0.0, 1.0);
     lerp_rgb(theme::BG, base, k)
 }
 
-/// 单个粒子（纯点/小方块，无任何线段）：
-///   t < 0.42  远侧 1px 暗尘（put）
-///   t < 0.72  中段 2px 点 + 1px 弱邻（put）
-///   t ≥ 0.72  近侧 3×3 亮心 + 软 halo（fill_rect + blend）
+/// 带边粒子（|v| ≥ 0.82 的网格粒子或 N_EDGE 追加粒子）的判定阈值
+pub const EDGE_ABS_V: f32 = 0.82;
+
+/// 单个粒子（纯点/小方块，无任何线段）。G5 全环景深 + 带边提亮：
+///   非 edge：t < 0.32 → 1px 暖尘 put；t < 0.60 → 2px 点 + 弱邻；t ≥ 0.60 → 3×3 亮心 + hot + halo(r=2)
+///   edge  ：颜色向 ACCENT_STRONG lerp 0.30 提亮；t < 0.32 → 2px 点 + 弱邻；t < 0.60 → 3×3 亮心 + hot +
+///           halo(r=2)；t ≥ 0.60 → 3×3 亮心 + 十字亮臂（约 5×5 视觉体量）+ hot + halo(r=3)
 #[inline]
-fn draw_particle(c: &mut Canvas, x: i32, y: i32, t: f32, flick: f32) {
-    let col = particle_color(t, flick);
-    if t < 0.42 {
-        c.put(x, y, col);
-    } else if t < 0.72 {
-        c.put(x, y, col);
-        c.put(x + 1, y, col);
-        let soft = lerp_rgb(theme::BG, col, 0.5);
-        c.put(x - 1, y, soft);
-        c.put(x, y + 1, soft);
+fn draw_particle(c: &mut Canvas, x: i32, y: i32, t: f32, flick: f32, edge: bool) {
+    let mut col = particle_color(t, flick);
+    if edge {
+        col = lerp_rgb(col, theme::ACCENT_STRONG, 0.30);
+    }
+    // 档位：0 = 远侧、1 = 中段、2 = 近侧；edge 整体 +1 档
+    let mut level = if t < 0.32 {
+        0
+    } else if t < 0.60 {
+        1
     } else {
-        c.fill_rect(x - 1, y - 1, 3, 3, col);
-        let hot = lerp_rgb(col, theme::ACCENT_STRONG, 0.55 * flick);
-        c.put(x, y, hot);
-        let a = ((22.0 + 46.0 * flick) * (0.5 + 0.5 * t)).round().clamp(4.0, 72.0) as u8;
-        // 微 halo：半径 2 的 12 个点 + 4 个斜角（blend，低 alpha 柔和发光）
-        for (dx, dy) in [
-            (-2, 0),
-            (2, 0),
-            (0, -2),
-            (0, 2),
-            (-2, -1),
-            (-1, -2),
-            (2, -1),
-            (-1, 2),
-            (2, 1),
-            (1, 2),
-            (-2, 1),
-            (1, -2),
-        ] {
-            c.blend(x + dx, y + dy, col, a);
+        2
+    };
+    if edge {
+        level += 1;
+    }
+    match level {
+        0 => {
+            c.put(x, y, col);
         }
-        for (dx, dy) in [(-1, -1), (1, -1), (-1, 1), (1, 1)] {
-            c.blend(x + dx, y + dy, col, a / 2);
+        1 => {
+            c.put(x, y, col);
+            c.put(x + 1, y, col);
+            let soft = lerp_rgb(theme::BG, col, 0.5);
+            c.put(x - 1, y, soft);
+            c.put(x, y + 1, soft);
+        }
+        _ => {
+            c.fill_rect(x - 1, y - 1, 3, 3, col);
+            let hot = lerp_rgb(col, theme::ACCENT_STRONG, (0.55 * flick).max(0.35));
+            c.put(x, y, hot);
+            // edge 近侧：十字亮臂，视觉体量比同级 +1 档（仍为点阵，不是线段）
+            if level >= 3 {
+                let arm = lerp_rgb(col, theme::ACCENT_STRONG, 0.25);
+                for (dx, dy) in [(-2, 0), (2, 0), (0, -2), (0, 2)] {
+                    c.put(x + dx, y + dy, arm);
+                }
+                for (dx, dy) in [(-2, -1), (2, -1), (-1, 2), (1, 2), (-2, 1), (2, 1), (-1, -2), (1, -2)] {
+                    c.blend(x + dx, y + dy, col, 60);
+                }
+            }
+            let a = ((22.0 + 46.0 * flick) * (0.5 + 0.5 * t)).round().clamp(4.0, 72.0) as u8;
+            // 微 halo：半径 2（edge 近侧半径 3）的方环（blend，低 alpha 柔和发光）
+            let hr: i32 = if level >= 3 { 3 } else { 2 };
+            for dx in -hr..=hr {
+                for dy in -hr..=hr {
+                    if dx.abs() == hr || dy.abs() == hr {
+                        let aa = if hr == 3 && (dx.abs() == 3 && dy.abs() > 0 || dy.abs() == 3 && dx.abs() > 0) {
+                            a / 2
+                        } else {
+                            a
+                        };
+                        c.blend(x + dx, y + dy, col, aa);
+                    }
+                }
+            }
         }
     }
 }
@@ -401,7 +445,8 @@ pub fn draw_ring(c: &mut Canvas, cx: f32, cy: f32, r_px: f32, yaw: f32, nodes: &
             let h = rand01((idx as u32).wrapping_mul(7).wrapping_add(59));
             let phase = h * TAU + idx as f32 * 0.618_034;
             let flick = 0.80 + 0.20 * (0.5 + 0.5 * (phase + yaw * 2.5).sin());
-            draw_particle(c, x, y, p.t, flick);
+            let edge = idx >= N_U * N_V || v.abs() >= EDGE_ABS_V;
+            draw_particle(c, x, y, p.t, flick, edge);
         }
     }
     // 节点：最后画（压在粒子之上）
@@ -451,15 +496,16 @@ mod tests {
 
     #[test]
     fn particle_sampling_is_deterministic_bounded_and_covers_band() {
-        // 总量区间 3500–5000
+        // 总量区间 3500–6000（G5：N_EDGE 600 → 1152，总数 5472）
         assert!(
-            PARTICLE_COUNT >= 3500 && PARTICLE_COUNT <= 5000,
+            PARTICLE_COUNT >= 3500 && PARTICLE_COUNT <= 6000,
             "PARTICLE_COUNT={PARTICLE_COUNT}"
         );
         assert_eq!(PARTICLE_COUNT, N_U * N_V + N_EDGE);
-        // 带边额外粒子占比 ~15%（10–20%）
+        assert_eq!(PARTICLE_COUNT, 5472, "G5 粒子总数 = 288×15 + 1152");
+        // 带边额外粒子占比 ~26.7%（G5 校准到 22–32%）
         let edge_frac = N_EDGE as f32 / (N_U * N_V) as f32;
-        assert!((0.10..=0.20).contains(&edge_frac), "边粒子占比 {edge_frac}");
+        assert!((0.22..=0.32).contains(&edge_frac), "边粒子占比 {edge_frac}");
         // 确定性 + 范围 + 覆盖
         let mut near_edge = 0usize;
         let mut min_u = f32::MAX;
@@ -492,6 +538,80 @@ mod tests {
             inner > N_U * N_V / 2,
             "网格粒子应铺满带面（|v|<0.85 只有 {inner}）"
         );
+    }
+
+    #[test]
+    fn g5_depth_palette_lights_whole_ring_and_edge_particles_stand_out() {
+        // 全环琥珀景深色标：5 个分段点精确命中，亮度沿近度单调上升（远侧不再黑）
+        assert_eq!(rib_color(0.00), [22, 16, 10]);
+        assert_eq!(rib_color(0.30), [94, 58, 24]);
+        assert_eq!(rib_color(0.55), [178, 106, 38]);
+        assert_eq!(rib_color(0.80), [240, 150, 52]);
+        assert_eq!(rib_color(1.00), [255, 206, 130]);
+        let lum = |c: Rgb| c[0] as i32 + c[1] as i32 + c[2] as i32;
+        let bg_lum = lum(theme::BG);
+        let mut prev = 0;
+        for i in 0..=200 {
+            let t = i as f32 / 200.0;
+            let l = lum(rib_color(t));
+            assert!(l >= prev, "rib_color 亮度应随 t 单调不降（t={t}: {l} < {prev}）");
+            prev = l;
+        }
+        // 远侧粒子（t=0.05）也比背景明显亮：整环可读
+        let far = particle_color(0.05, 0.5);
+        assert!(lum(far) > bg_lum + 20, "远侧粒子应清晰可见: {far:?} vs BG {:?}", theme::BG);
+        // 闪烁下限从 0.70 提到 0.82：同一 t 下 flick=0 也比 BG 亮很多
+        let dim = particle_color(0.9, 0.0);
+        assert!(lum(dim) > bg_lum + 150, "flick=0 的近侧粒子仍应明亮: {dim:?}");
+        // 带边粒子 vs 同级非带边：更亮、覆盖像素更多（远侧至少 2px；中近侧 +1 档）
+        let non_bg = |c: &Canvas| -> usize {
+            let bg = theme::BG;
+            c.px.chunks_exact(3)
+                .filter(|p| {
+                    (p[0] as i32 - bg[0] as i32).abs() > 4
+                        || (p[1] as i32 - bg[1] as i32).abs() > 4
+                        || (p[2] as i32 - bg[2] as i32).abs() > 4
+                })
+                .count()
+        };
+        let max_lum = |c: &Canvas| -> i32 {
+            c.px.chunks_exact(3).map(|p| p[0] as i32 + p[1] as i32 + p[2] as i32).max().unwrap_or(0)
+        };
+        for (t, label) in [(0.15f32, "far"), (0.45, "mid"), (0.9, "near")] {
+            let mut e = Canvas::new(64, 64);
+            let mut n = Canvas::new(64, 64);
+            draw_particle(&mut e, 32, 32, t, 0.9, true);
+            draw_particle(&mut n, 32, 32, t, 0.9, false);
+            assert!(
+                non_bg(&e) > non_bg(&n),
+                "{label}（t={t}）带边粒子应比非带边大/多（{} vs {}）",
+                non_bg(&e),
+                non_bg(&n)
+            );
+            assert!(
+                max_lum(&e) >= max_lum(&n),
+                "{label}（t={t}）带边粒子不应比非带边暗（{} vs {}）",
+                max_lum(&e),
+                max_lum(&n)
+            );
+        }
+        // 远侧非带边仅 1px、带边至少 2px（不连线：单颗粒子覆盖 ≤ 8 px）
+        let mut e = Canvas::new(64, 64);
+        let mut n = Canvas::new(64, 64);
+        draw_particle(&mut e, 32, 32, 0.1, 0.9, true);
+        draw_particle(&mut n, 32, 32, 0.1, 0.9, false);
+        assert_eq!(non_bg(&n), 1, "远侧非带边应为 1px 点");
+        assert!(non_bg(&e) >= 2 && non_bg(&e) <= 8, "远侧带边应至少为 2px 点（{}）", non_bg(&e));
+        // 带边近侧仍为点/小方块（不画长线段：单颗粒子 ≤ 60 px，远小于 3×3+halo 的 2 倍）
+        let mut e3 = Canvas::new(64, 64);
+        draw_particle(&mut e3, 32, 32, 0.95, 1.0, true);
+        let n3 = non_bg(&e3);
+        assert!(n3 > 20 && n3 <= 90, "带边近侧粒子体量应适中（{n3} px）");
+        // 整环渲染（无节点）：远侧（t<0.3）也有大量可见像素；带 stride 抽稀后仍非空
+        let mut c = Canvas::new(640, 400);
+        draw_ring(&mut c, 320.0, 200.0, 160.0, 0.0, &[]);
+        assert!(c.stats().nonblack_pct >= 2, "640×400 整环应清晰可见: {:?}", c.stats());
+        assert!(c.stats().amber_px > 0, "整环应含琥珀色像素");
     }
 
     #[test]

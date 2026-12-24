@@ -47,22 +47,79 @@
 #     无连续线段；到达时节点 0.45s 微光；`--dump` 新增 `--t SEC` 动画时刻，
 #     `--rot`+`--t` 固定输出逐字节可复现；状态行字段不变）。
 #     不新增 rootfs 路径，双清单仍为 40 项 + 4 项。TAR_SHA 对应包 G3 重打 tar（观感调优版）。
+#   包 G4 门卫说明（2026-12-24 已随新 tar 启用；aos-desktop v2.2 "WORLD" · 居中面板默认收起）：
+#     仅替换 usr/bin/aos-desktop：环心居中面板（Result / KNOWLEDGE & CAPABILITY）默认收起，平时只显示
+#     世界地图（铺满环心、不挖空）+ 粒子环 + 知识粒子流（不避让面板）；`Tab` 切换面板显示/收起，
+#     `Esc` 收起已开面板（优先关 help；面板已收起时仍清输入行），F1/F2、`:result`/`:chat`/`:home`、
+#     `:knowledge`/`:caps`/`:mind`、提交提问、收到 AI 回复时自动展开，系统通知不强制弹出；
+#     底行提示新增 `TAB PANEL`（`ENTER SEND  TAB PANEL  F1 RESULT  F2 KNOWLEDGE  F10 QUIT`，1024×768 可见），
+#     `:help` 新增 `TAB  SHOW/HIDE PANEL` 行；面板展开时渲染与 G3 完全一致；
+#     `--dump` 新增布尔开关 `--panel`（默认无 → 面板收起；`--panel` 强制展开），
+#     `DESKTOP_DUMP` 行在 `t=` 后追加 `panel=0|1`；DESKTOP_STATUS 仍 16 字段不变。
+#     不新增 rootfs 路径，双清单仍为 40 项 + 4 项。TAR_SHA 对应包 G4 重打 tar。
+#     注意：真机已刷 G3 且当前离线；G4 包仅备着（后续由 lead 决定增量部署或再写盘）。
+#   包 G5 门卫说明（2026-12-24；aos-desktop v2.3 "NIGHT ATLAS · 夜航星图"）：
+#     G5 夜航星图（世界海岸线 + 深度星环 + 极光弧 + 字幕带/左侧抽屉），不新增 rootfs 路径，双清单仍 40+4，
+#     真机待同步。基于 pkgG4 tar 增量替换：仅 `usr/bin/aos-desktop`（2,808,680 B sha256 83b72620…bbf09 →
+#     2,863,232 B sha256 8dd05c23…2a696，static-pie、NEEDED=0）与 `AOS_TUI_NETWORK_MANIFEST.txt` 中
+#     `usr/bin/aos-desktop` 那一行 sha256（清单大小不变 3,976 B，仍 40 行；AOS_TUI_NETWORK_PATHS.txt 40 行、
+#     AOS_STRICT_INFERENCE_MANIFEST.txt 4 行均未动）；与 pkgG4 tar 逐成员比对：路径集合/顺序/条目类型完全一致，
+#     内容差异只有上述两项；其余 rootfs 条目逐字节不变（连 etc/dropbear 的 root:root 0700 都保持）。
+#     观感：世界 = Natural Earth 海岸线夜光（预计算海岸格 + 亮芯 + 方形 halo + 内陆压暗底纹，仍 0 amber）；
+#     莫比斯环 = 全环琥珀景深（rib_color 5 段 + 按深度提亮粒子，近环带 edge 粒子加大增亮，5,472 颗）；
+#     知识流 = 亮彗尾极光弧（头 5×5/7×7 亮芯 + 四臂 + r=4/6 方形 halo；32 颗尾珠 k=1.0-0.80·tt^1.25，
+#     1280 档 3×3→2×2→1px、2560 档 4×4→3×3→2×2；发射周期 4.2–4.8s，静帧 22–27 条在飞、五大洲都有；
+#     37 个枢纽城市光点呼吸；到达微光半径 (6.0+4.5·fade)·scale、alpha 上限 200；全程点/小方块、无连续线段）；
+#     信息架构 = 默认收起时底部左对齐字幕带（无边框上下渐变暗幕 + 左右 32px smoothstep 羽化；只显示最新一轮
+#     YOU / RESULT，WORKING 紧跟 RESULT 标签右侧 +1 空格，历史轮数 >1 时最上方一行 `+N EARLIER - F1 HISTORY`，
+#     idle 两行提示，NOTE 行纳入同带）；Tab/Esc/自动展开后为左侧抽屉（HISTORY / CAPABILITIES 标题 +
+#     TAB CLOSE + BORDER 横线）；底行提示 `ENTER SEND  TAB PANEL  F1 HISTORY  F2 KNOWLEDGE  F10 QUIT`；
+#     `:help` 增 `TAB  SHOW/HIDE DRAWER`；`--dump` 参数/字段与 DESKTOP_STATUS 16 字段不变。
+#     注意：真机 .113 当前在线，由 lead 决定何时同步；G4/G5 包均仅备着（本脚本不自动刷写）。
+#   包 G5b 门卫说明（2026-12-24；pkgG5b = pkgG5 + Wi-Fi 修复，桌面仍为 aos-desktop v2.3 "NIGHT ATLAS"）：
+#     G5b：修复占位 Wi-Fi PSK/测试 DNS 回归（从 .pre-tui-wifi 恢复正确 wpa conf + DNS=192.168.31.1，
+#     更新清单两行、规范 root/.ssh 属主）；新增占位门卫。
+#     背景：真机 .113 刷 G3 后严格链 1h44m 无法上网/SSH（net-probe.log：wlp0s20f3 存在、扫描到 SSID 803，
+#     但 wpa_state=SCANNING、gateway=、NET_PROBE_FAIL）。根因 = G3/G4/G5 tar 一路继承的
+#     `etc/wpa_supplicant/wpa_supplicant.conf` 是 inject-tui-network.sh 默认占位 PSK（18 位，含 CHANGE-ME，
+#     清单 sha 前缀 ffc0f0f3…），而真机正确 PSK 为 11 位（与 .pre-tui-wifi 及旧栈 NetworkManager
+#     aos-803.nmconnection 一致）→ 关联一直失败；`etc/systemd/network/25-wlan.network` 是占位测试网段
+#     DNS=192.0.2.1（应为 DNS=192.168.31.1）。
+#     基于 pkgG5 tar 增量替换（1289 条，路径名/顺序/条目类型与 pkgG5 完全一致；内容差异 = 3 个文件 + 3 处属主）：
+#       • etc/wpa_supplicant/wpa_supplicant.conf ← .pre-tui-wifi 正确文件（135 B，sha256 0186f1c2…c576，root:root 600）
+#       • etc/systemd/network/25-wlan.network   ← .pre-tui-wifi 正确文件（78 B，sha256 f156196b…56fe，DNS=192.168.31.1，root:root 644）
+#       • AOS_TUI_NETWORK_MANIFEST.txt：仅第 31、33 行（上述两路径）sha256 更新，仍 3,976 B / 40 行；
+#         AOS_TUI_NETWORK_PATHS.txt 40 行、AOS_STRICT_INFERENCE_MANIFEST.txt 4 行与其余 1,286 条逐字节不变
+#       • root(700)、root/.ssh(700)、root/.ssh/authorized_keys(600) 属主由 uid 1000 规范为 root:root
+#         （authorized_keys 指纹仍 SHA256:c+mP6Hng2iqzPjgTVCcglsofLOVHFRvIdrFa85LWv/0；etc/shadow 等其余权限保持）
+#     pkgG5b tar：90,439,680 B，sha256 07b9198382da022ca66a15687930eee3ccb1a958fdccd05754e78d1eb20378ee
+#     （pkgG5 tar 90,439,680 B，sha256 657f1f9f…1856）；`usr/bin/aos-desktop` 不变（2,863,232 B sha256 8dd05c23…2a696）。
+#     新增门卫：[2/6] chown 段之后校验 staging `root/.ssh/authorized_keys` 属主 0:0、权限 600；
+#     Wi-Fi 段新增：wpa_supplicant.conf 不含 CHANGE-ME（staging 内为 root:root 600，须 su_run 读）、
+#     25-wlan.network 不含 192.0.2.1。其余门卫逻辑不变。
+#     注意：真机 .113 当前在线（仍为 G3）；G4/G5/G5b 包均仅备着，由 lead 决定何时同步（本脚本不自动刷写）。
 # 在真机上以 aos 用户执行（内部 sudo），全程不自动重启。
 set -euo pipefail
 [ "${AOS_REALMACHINE_FLASH_CONFIRM:-}" = YES ] || { echo "REFUSE: need AOS_REALMACHINE_FLASH_CONFIRM=YES" >&2; exit 1; }
 
 IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
-# 2026-12-24 包 G3 slim 版（inject-tui-network.sh 已剔除 /usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a）：
-# 90,388,480 B（含包 A–G3：goald 权限/重试死信/轮转/优先级 + 严格链 core WillRollback 及
+# 2026-12-24 包 G5b slim 版（= pkgG5 tar 增量替换 Wi-Fi 两文件 + 清单对应两行 + 规范 root/.ssh 属主；
+# pkgG5 = pkgG4 tar 增量替换 usr/bin/aos-desktop 与其清单行；
+# inject-tui-network.sh 已剔除 /usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a）：
+# 90,439,680 B（含包 A–G5b：goald 权限/重试死信/轮转/优先级 + 严格链 core WillRollback 及
 # cap.grant.*/cap.release.*/notify.delivery.* 白名单 + 身体遥测 + aos-recipe 事务回滚 +
-# aos-caps 能力租约 + aos-notify-d 出箱投递 + TUI/NL 能力与授权入口 + aos-desktop v2.2
-# "WORLD" 图形桌面（fbdev 直写 + evdev 键盘，aos-desktop@tty1 替代 tty1 ASCII TUI；
-# 包 G3 重打 tar 仅替换 usr/bin/aos-desktop 为世界地图 + 知识粒子流 + 连续自转粒子环版（观感调优）：
-# 2,807,688 B sha256 cd88566a…d431e；
+# aos-caps 能力租约 + aos-notify-d 出箱投递 + TUI/NL 能力与授权入口 + aos-desktop v2.3
+# "NIGHT ATLAS · 夜航星图" 图形桌面（fbdev 直写 + evdev 键盘，aos-desktop@tty1 替代 tty1 ASCII TUI；
+# 包 G5b 修复占位 Wi-Fi PSK / 测试 DNS 回归：wpa_supplicant.conf 0186f1c2…c576（root:root 600）+
+# 25-wlan.network DNS=192.168.31.1（root:root 644）取自 .pre-tui-wifi，清单第 31/33 行同步，
+# root/.ssh 属主规范 root:root；桌面二进制与 pkgG5 相同 2,863,232 B sha256 8dd05c23…2a696）；
+# 包 G5 tar 90,439,680 B（二进制 2,863,232 B sha256 8dd05c23…2a696：夜航星图 + 仅换二进制/清单行，不新增路径）；
+# 包 G4 tar 90,388,480 B（二进制 2,808,680 B sha256 83b72620…bbf09：居中面板默认收起 + --panel）；
+# 包 G3 tar 90,388,480 B（二进制 2,807,688 B sha256 cd88566a…d431e）；
 # 包 G2b 粒子环二进制 2,732,376 B sha256 3efb249d…b5287，tar 90,306,560 B；包 G2c tar 90,327,040 B；
 # 包 G2 线条款二进制 2,733,768 B sha256 01ad20d8…4061；旧包 G tar 90,511,360 B；
 # 更旧版含构建残留 128,778,240 B）。
-TAR_SHA=c06a7e1339a1be7766dfdb1d81a17772d693a0cfe1e7aac77c037f1cdd8acc8a
+TAR_SHA=07b9198382da022ca66a15687930eee3ccb1a958fdccd05754e78d1eb20378ee
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new
@@ -137,6 +194,10 @@ fi
 for f in etc/shadow etc/passwd etc/group etc/gshadow; do
   if [ -f "$STAGE/$f" ]; then su_run chown root:root "$STAGE/$f"; fi
 done
+# 包 G5b 硬门卫：staging 内 root/.ssh/authorized_keys 必须属主 root:root 且 600（dropbear 会拒读非 root 的密钥文件；
+# tar 内已规范为 0:0，此处校验 chown/chmod 之后的结果，失败即中止，绝不切换无法密钥登录的 rootfs）
+[ "$(su_run stat -c %u:%g "$STAGE/root/.ssh/authorized_keys")" = "0:0" ] || die "staging root/.ssh/authorized_keys 属主非 root:root（dropbear 将拒读）"
+[ "$(su_run stat -c %a "$STAGE/root/.ssh/authorized_keys")" = "600" ] || die "staging root/.ssh/authorized_keys 权限非 600"
 [ -x "$STAGE/sbin/init" ] || die "新 rootfs 缺 sbin/init"
 [ -x "$STAGE/usr/bin/aos-tui" ] || die "新 rootfs 缺 aos-tui"
 # 包 G：图形桌面（fbdev + evdev；tty1 默认界面，aos-tui 保留作 ASCII 回退）
@@ -151,6 +212,10 @@ grep -q 'echo 3 > /proc/sys/kernel/printk' "$STAGE/usr/lib/systemd/system/aos-tu
 # Wi-Fi 修复门卫（接口名匹配 + udev 自动拉起 + 探针）
 grep -q '^Name=wl\*' "$STAGE/etc/systemd/network/25-wlan.network" || die "25-wlan.network 未匹配 wl*"
 grep -q 'DHCP=yes' "$STAGE/etc/systemd/network/25-wlan.network" || die "25-wlan.network 缺 DHCP=yes"
+# 包 G5b 硬门卫（占位回归）：wpa conf 不得是 inject 默认占位 PSK（CHANGE-ME），wlan 不得是占位测试网段 DNS
+# 注意：staging 内 wpa_supplicant.conf 由 tar 以 root:root 600 解出，aos 直接 grep 权限不够，必须 su_run 读
+! su_run grep -q 'CHANGE-ME' "$STAGE/etc/wpa_supplicant/wpa_supplicant.conf" || die "wpa_supplicant.conf 仍为占位 PSK（含 CHANGE-ME）——Wi-Fi 关联会一直失败"
+! grep -q '192\.0\.2\.1' "$STAGE/etc/systemd/network/25-wlan.network" || die "25-wlan.network 仍含占位测试网段 DNS 192.0.2.1（应为 DNS=192.168.31.1）"
 grep -q 'SYSTEMD_WANTS.*wpa_supplicant@%k.service' "$STAGE/etc/udev/rules.d/70-aos-wifi.rules" || die "缺 Wi-Fi udev 自动拉起规则"
 [ -x "$STAGE/usr/bin/aos-net-probe.sh" ] || die "缺网络探针脚本"
 [ -L "$STAGE/etc/systemd/system/multi-user.target.wants/wpa_supplicant@wlp0s20f3.service" ] || die "wpa_supplicant@wlp0s20f3 未 enable"

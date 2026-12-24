@@ -7,10 +7,11 @@
 //!
 //! 用法：
 //!   aos-desktop                                   # 正常运行（systemd 拉起，tty1）
-//!   aos-desktop --dump out.ppm [--size WxH] [--rot DEG] [--t SEC]
+//!   aos-desktop --dump out.ppm [--size WxH] [--rot DEG] [--t SEC] [--panel]
 //!                                                 # 无头渲染一帧写 P6 PPM 后退出（默认 2560x1600、rot=0、t=0）
 //!                                                 # --rot 指定自转角（度，可小数）；--t 指定动画时间（秒）
-//!                                                 # 固定 --rot/--t 时输出逐字节可复现（逐帧渲染动画预览）
+//!                                                 # --panel 强制展开居中面板（G4 起默认收起）
+//!                                                 # 固定 --rot/--t/--panel 时输出逐字节可复现（逐帧渲染动画预览）
 //!
 //! 环境变量（全部有默认值，便于单测/门禁隔离）：
 //!   AOS_DESKTOP_FB=/dev/fb0  AOS_DESKTOP_TTY=/dev/tty1  AOS_DESKTOP_INPUT=（空=自动扫描）
@@ -102,7 +103,7 @@ fn parse_size(s: &str) -> Result<(usize, usize), String> {
 
 fn usage() {
     println!(
-        "usage:\n  aos-desktop                              run on /dev/fb0 + /dev/tty1 + evdev keyboard\n  aos-desktop --dump <out.ppm> [--size WxH] [--rot DEG] [--t SEC]  headless render one frame (default 2560x1600, rot 0, t 0)\n  aos-desktop --help"
+        "usage:\n  aos-desktop                              run on /dev/fb0 + /dev/tty1 + evdev keyboard\n  aos-desktop --dump <out.ppm> [--size WxH] [--rot DEG] [--t SEC] [--panel]  headless render one frame (default 2560x1600, rot 0, t 0, panel hidden)\n  aos-desktop --help"
     );
 }
 
@@ -118,15 +119,18 @@ fn now_epoch() -> i64 {
     state::now_epoch()
 }
 
-/// 无头渲染一帧写 P6 PPM（读当前状态目录/环境变量）
-fn run_dump(out_path: &str, w: usize, h: usize, rot_deg: f32, t: f64, font: &FontSet) -> i32 {
+/// 无头渲染一帧写 P6 PPM（读当前状态目录/环境变量）。
+/// `panel=false` 为 G4 默认（居中面板收起，只有世界地图 + 粒子环 + 知识粒子流）；
+/// `panel=true`（CLI `--panel`）强制展开面板，等价于 G3 的可见面板状态。
+fn run_dump(out_path: &str, w: usize, h: usize, rot_deg: f32, t: f64, panel: bool, font: &FontSet) -> i32 {
     let gdir = goal_dir();
     let sdir = state_dir();
-    // `--dump` 默认 rot=0、t=0（可复现的一帧）；`--rot DEG` / `--t SEC` 可指定任意角度与动画时刻
+    // `--dump` 默认 rot=0、t=0、panel=false（可复现的一帧）；`--rot DEG` / `--t SEC` / `--panel` 可覆盖
     let data = state::load_data(&gdir, &sdir);
     let mut ui = UiState::new(w, h, data, now_epoch());
     ui.rot_yaw = rot_deg.to_radians();
     ui.anim_t = t;
+    ui.panel_open = panel;
     ui.agent_state = state::AgentState::Offline;
     let canvas = render_and_measure(&mut ui, font);
     let ppm = canvas.to_ppm();
@@ -136,18 +140,48 @@ fn run_dump(out_path: &str, w: usize, h: usize, rot_deg: f32, t: f64, font: &Fon
         return 1;
     }
     println!(
-        "DESKTOP_DUMP path={} w={} h={} rot_deg={} t={} nonblack_pct={} amber_px={} bytes={}",
-        out_path,
-        canvas.w,
-        canvas.h,
-        rot_deg,
-        t,
-        ui.frame.nonblack_pct,
-        ui.frame.amber_px,
-        ppm.len()
+        "{}",
+        dump_line(
+            out_path,
+            canvas.w,
+            canvas.h,
+            rot_deg,
+            t,
+            panel,
+            ui.frame.nonblack_pct,
+            ui.frame.amber_px,
+            ppm.len()
+        )
     );
     let _ = io_flush();
     0
+}
+
+/// `DESKTOP_DUMP` 单行（`panel=0|1` 紧跟 `t=`；其余字段顺序与 G3 一致）
+#[allow(clippy::too_many_arguments)]
+fn dump_line(
+    path: &str,
+    w: usize,
+    h: usize,
+    rot_deg: f32,
+    t: f64,
+    panel: bool,
+    nonblack_pct: u32,
+    amber_px: u64,
+    bytes: usize,
+) -> String {
+    format!(
+        "DESKTOP_DUMP path={} w={} h={} rot_deg={} t={} panel={} nonblack_pct={} amber_px={} bytes={}",
+        path,
+        w,
+        h,
+        rot_deg,
+        t,
+        if panel { 1 } else { 0 },
+        nonblack_pct,
+        amber_px,
+        bytes
+    )
 }
 
 fn io_flush() -> std::io::Result<()> {
@@ -454,6 +488,7 @@ fn main() {
     let mut size = (2560usize, 1600usize);
     let mut dump_rot: f32 = 0.0;
     let mut dump_t: f64 = 0.0;
+    let mut dump_panel = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -507,6 +542,10 @@ fn main() {
                     }
                 }
             }
+            "--panel" => {
+                // G4：--dump 默认收起居中面板；`--panel` 强制展开（布尔开关，无参数）
+                dump_panel = true;
+            }
             "--help" | "-h" => {
                 usage();
                 return;
@@ -527,7 +566,7 @@ fn main() {
     }
 
     let code = match dump_out {
-        Some(out) => run_dump(&out, size.0, size.1, dump_rot, dump_t, font),
+        Some(out) => run_dump(&out, size.0, size.1, dump_rot, dump_t, dump_panel, font),
         None => run_desktop(font),
     };
     std::process::exit(code);
@@ -560,7 +599,7 @@ mod tests {
         for (w, h) in [(2560usize, 1600usize), (1024, 768)] {
             let out = dir.join(format!("frame-{w}x{h}.ppm"));
             let out_s = out.display().to_string();
-            let rc = run_dump(&out_s, w, h, 0.0, 0.0, font);
+            let rc = run_dump(&out_s, w, h, 0.0, 0.0, false, font);
             assert_eq!(rc, 0, "run_dump 应返回 0");
             let data = std::fs::read(&out).unwrap();
             let header = format!("P6\n{w} {h}\n255\n");
@@ -611,14 +650,51 @@ mod tests {
         let b = dir.join("b.ppm");
         let c = dir.join("c.ppm");
         // 固定 --rot 40 --t 2.0：两次 dump 逐字节一致
-        assert_eq!(run_dump(&a.display().to_string(), w, h, 40.0, 2.0, font), 0);
-        assert_eq!(run_dump(&b.display().to_string(), w, h, 40.0, 2.0, font), 0);
+        assert_eq!(run_dump(&a.display().to_string(), w, h, 40.0, 2.0, false, font), 0);
+        assert_eq!(run_dump(&b.display().to_string(), w, h, 40.0, 2.0, false, font), 0);
         let (pa, pb) = (std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap());
-        assert_eq!(pa, pb, "固定 --rot/--t 输出应逐字节可复现");
+        // 顶栏右上角时钟取自墙钟（now_epoch）；跨秒时两次运行只差在时钟像素上 →
+        // 逐字节一致性断言作用于顶栏以下（世界地图 / 粒子环 / 粒子流 / 字幕带 / 输入行）。
+        let header = format!("P6\n{w} {h}\n255\n").len();
+        let top = header + 48 * w * 3;
+        assert_eq!(&pa[top..], &pb[top..], "固定 --rot/--t 输出应逐字节可复现（顶栏以下）");
         // --t 不同：画面不同（rot 相同）
-        assert_eq!(run_dump(&c.display().to_string(), w, h, 40.0, 2.7, font), 0);
+        assert_eq!(run_dump(&c.display().to_string(), w, h, 40.0, 2.7, false, font), 0);
         let pc = std::fs::read(&c).unwrap();
-        assert_ne!(pa, pc, "--t 2.0 与 --t 2.7 画面应不同");
+        assert_ne!(&pa[top..], &pc[top..], "--t 2.0 与 --t 2.7 画面应不同");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dump_panel_flag_changes_pixels_and_dump_line_reports_panel() {
+        let font = FontSet::embedded();
+        let dir = std::env::temp_dir().join(format!("aos-desktop-test-panel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (w, h) = (640usize, 400usize);
+        let hidden_a = dir.join("hidden-a.ppm");
+        let hidden_b = dir.join("hidden-b.ppm");
+        let shown = dir.join("shown.ppm");
+        // 默认（panel=false）：两次逐字节一致
+        assert_eq!(run_dump(&hidden_a.display().to_string(), w, h, 40.0, 2.0, false, font), 0);
+        assert_eq!(run_dump(&hidden_b.display().to_string(), w, h, 40.0, 2.0, false, font), 0);
+        let pa = std::fs::read(&hidden_a).unwrap();
+        let pb = std::fs::read(&hidden_b).unwrap();
+        // 顶栏右上角时钟取自墙钟（now_epoch，与 G3 相同）；跨秒时两次运行只允许时钟像素不同。
+        // 顶栏以下（世界地图/粒子环/粒子流/底行输入行）必须逐字节一致。
+        let header = format!("P6\n{w} {h}\n255\n").len();
+        let top = header + 48 * w * 3;
+        assert_eq!(&pa[top..], &pb[top..], "默认 --dump（面板收起）应逐字节可复现（顶栏以下）");
+        // --panel：与默认不同
+        assert_eq!(run_dump(&shown.display().to_string(), w, h, 40.0, 2.0, true, font), 0);
+        let ps = std::fs::read(&shown).unwrap();
+        assert_ne!(&pa[top..], &ps[top..], "--panel 与默认（收起）画面应不同");
+        // DESKTOP_DUMP 行：panel=0|1 紧跟 t=
+        let l0 = dump_line("/tmp/x.ppm", w, h, 40.0, 2.0, false, 29, 3082, 3072016);
+        assert!(l0.starts_with("DESKTOP_DUMP path=/tmp/x.ppm w=640 h=400 rot_deg=40 t=2 panel=0 nonblack_pct=29 amber_px=3082 bytes=3072016"), "{l0}");
+        let l1 = dump_line("/tmp/x.ppm", w, h, 40.0, 2.0, true, 29, 3082, 3072016);
+        assert!(l1.contains(" t=2 panel=1 "), "{l1}");
+        assert_eq!(l0.matches('=').count(), l1.matches('=').count(), "两种状态字段数一致");
+        assert_eq!(l0.matches('=').count(), 9, "DESKTOP_DUMP 字段数固定（path/w/h/rot/t/panel/nonblack_pct/amber_px/bytes）");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

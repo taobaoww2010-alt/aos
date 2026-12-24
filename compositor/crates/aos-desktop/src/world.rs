@@ -1,17 +1,24 @@
-//! G3「WORLD」背景：点阵式暗尘世界地图（等距圆柱投影，仅示意性陆地轮廓）。
+//! G5「NIGHT ATLAS」背景：夜光海岸线世界地图（等距圆柱投影，仅示意性陆地轮廓）。
 //!
 //! - 数据：`world_data.rs`（由 `build/real-machine/gen-world-mask.py` 从 Natural Earth 1:110m land
 //!   栅格化而来；Natural Earth 1:110m land 为公有领域数据，仅示意性陆地轮廓，不表示国界，
 //!   不标注任何国家/地名/城市文字）。运行期不读任何文件、不访问网络/地图服务。
 //! - 投影：经度 -180..180 铺满画面宽度，纬度约 +84..-58 铺满画面高度（装饰性底图，可有轻微纵向拉伸）。
-//! - 画法：每个陆地格只画 1–2px 钢青/蓝灰暗点（普通约 RGB 44..68 / 56..90 / 68..116，约 22% 热点格
-//!   70..90 / 84..116 / 96..128；确定性 hash 亮度差 + 随 `anim_t` 的慢呼吸），不画实心色块、
-//!   不画连线/国界。始终 R<G<B 且明显暗于 FG/amber，不会产生任何 amber 像素，不污染门禁 `amber_px` 口径。
-//! - 中央面板矩形附近挖空（由调用方传入 `avoid`），保证面板文字清晰。
+//! - 画法（主角 = 海岸线）：
+//!   * 海岸线：海岸格 = 陆地格且上下左右 4 邻域有海洋/越界（约 6224 格，一次性 `OnceLock` 预计算）。
+//!     每格取格心像素，基色 (82..96, 158..176, 186..204)（钢青偏亮、R<G<B），按格 hash 在 0.86..1.0
+//!     抖动并随 `anim_t` ±10% 慢呼吸（周期 ≈9s）。1280 档画 2×2 + 左上 1px 提亮，2560 档 3×3 + 1px
+//!     提亮，并在半径 2（大屏 3）画方形 halo（blend 低 alpha）做夜光发光感；**全是点/小方块，无线段**。
+//!   * 内陆底纹：沿用点阵网格（[`dot_pitch`]），但压暗到 r=20..30 / g=r+11..19 / b=g+12..21，
+//!     只作安静的陆地剪影，让海岸线当主角。
+//! - 整体 0 amber 像素（海岸最亮约 (110,186,212) 蓝青系，远离 amber (255,160,40) 判定 ±24），
+//!   不污染门禁 `amber_px` 口径。
+//! - 面板/抽屉矩形附近挖空（由调用方传入 `avoid`），保证面板文字清晰。
 
 use crate::canvas::Canvas;
 use crate::theme::Rgb;
 use crate::world_data;
+use std::sync::OnceLock;
 
 const TAU: f32 = std::f32::consts::TAU;
 
@@ -47,26 +54,102 @@ fn hash01(seed: u32) -> f32 {
     (hash_u32(seed) & 0x00ff_ffff) as f32 / 0x0100_0000 as f32
 }
 
-/// 点阵点距（像素）：2560×1600 → 6（约 427×267 格，2× DPI 屏上视觉密度与 1280×800 的 4px 点距一致）；
-/// 1280×800 / 1024×768 / 640×400 → 4。
+/// 海岸格列表（掩膜坐标 `(cx, cy)`）：陆地格且上下左右 4 邻域存在海洋（或越界）。
+/// 720×284 掩膜一次性预计算并缓存（`OnceLock`），每帧只做一次投影遍历，不再做掩膜二分。
+pub fn coast_cells() -> &'static [(u16, u16)] {
+    static CELLS: OnceLock<Vec<(u16, u16)>> = OnceLock::new();
+    CELLS.get_or_init(|| {
+        let mw = world_data::MASK_W;
+        let mh = world_data::MASK_H;
+        let land = |cx: i32, cy: i32| -> bool {
+            if cx < 0 || cy < 0 || cx >= mw as i32 || cy >= mh as i32 {
+                false // 越界视为海洋
+            } else {
+                world_data::land_cell(cx as usize, cy as usize)
+            }
+        };
+        let mut out = Vec::new();
+        for cy in 0..mh {
+            for cx in 0..mw {
+                if !world_data::land_cell(cx, cy) {
+                    continue;
+                }
+                let x = cx as i32;
+                let y = cy as i32;
+                if !land(x - 1, y) || !land(x + 1, y) || !land(x, y - 1) || !land(x, y + 1) {
+                    out.push((cx as u16, cy as u16));
+                }
+            }
+        }
+        out
+    })
+}
+
+/// 点阵点距（像素）：2560×1600 → 6；1280×800 / 1024×768 / 640×400 → 4。
 #[inline]
 pub fn dot_pitch(h: usize) -> usize {
     ((h as f32 / 266.0).round() as usize).clamp(4, 12)
 }
 
-/// 绘制世界地图点阵背景。
-/// `anim_t` 秒（慢呼吸亮度调制，确定性）；`avoid` = 中央面板矩形 (x, y, w, h)，其附近（±4px）不画点。
+/// 像素是否落在 `avoid` 矩形内（严格矩形，不加余量）。
+#[inline]
+fn in_avoid(avoid: Option<(i32, i32, i32, i32)>, x: i32, y: i32) -> bool {
+    match avoid {
+        Some((ax, ay, aw, ah)) => x >= ax && x < ax + aw && y >= ay && y < ay + ah,
+        None => false,
+    }
+}
+
+/// 中心 (cx, cy) 附近（±4px）是否触及挖空矩形：用于跳过整颗海岸点（点 + halo）。
+#[inline]
+fn near_avoid(avoid: Option<(i32, i32, i32, i32)>, cx: i32, cy: i32) -> bool {
+    match avoid {
+        Some((ax, ay, aw, ah)) => {
+            cx >= ax - 4 && cx < ax + aw + 4 && cy >= ay - 4 && cy < ay + ah + 4
+        }
+        None => false,
+    }
+}
+
+/// 带 avoid 保护的像素写：落在挖空矩形内的像素不写。
+#[inline]
+fn put_guard(c: &mut Canvas, avoid: Option<(i32, i32, i32, i32)>, x: i32, y: i32, col: Rgb) {
+    if !in_avoid(avoid, x, y) {
+        c.put(x, y, col);
+    }
+}
+
+#[inline]
+fn blend_guard(
+    c: &mut Canvas,
+    avoid: Option<(i32, i32, i32, i32)>,
+    x: i32,
+    y: i32,
+    col: Rgb,
+    alpha: u8,
+) {
+    if !in_avoid(avoid, x, y) {
+        c.blend(x, y, col, alpha);
+    }
+}
+
+/// 绘制夜光海岸线世界地图背景。
+/// `anim_t` 秒（海岸线 ±10% 慢呼吸 / 内陆极轻微呼吸，确定性）；
+/// `avoid` = 面板/抽屉矩形 (x, y, w, h)，其内部及附近（±4px）不画点。
 pub fn draw_background(c: &mut Canvas, anim_t: f64, avoid: Option<(i32, i32, i32, i32)>) {
     let w = c.w;
     let h = c.h;
     if w < 16 || h < 16 {
         return;
     }
+    let t = anim_t as f32;
     let pitch = dot_pitch(h);
+    let big = pitch >= 6;
     let nx = w.div_ceil(pitch);
     let ny = h.div_ceil(pitch);
-    let t = anim_t as f32;
     let lat_span = world_data::LAT_TOP - world_data::LAT_BOTTOM;
+
+    // ===== 1) 内陆底纹（次要）：压暗的点阵，安静地勾出陆地剪影 =====
     for gy in 0..ny {
         let py = (gy * pitch + pitch / 2) as i32;
         if py < 0 || py >= h as i32 {
@@ -82,17 +165,14 @@ pub fn draw_background(c: &mut Canvas, anim_t: f64, avoid: Option<(i32, i32, i32
             if px < 0 || px >= w as i32 {
                 continue;
             }
-            if let Some((ax, ay, aw, ah)) = avoid {
-                if px >= ax - 4 && px < ax + aw + 4 && py >= ay - 4 && py < ay + ah + 4 {
-                    continue;
-                }
+            if near_avoid(avoid, px, py) {
+                continue;
             }
             let fx = (px as f32 + 0.5) / w as f32;
             let lon = fx * 360.0 - 180.0;
             if !world_data::is_land(lon, lat) {
                 continue;
             }
-            // 确定性 hash：亮度档位 + 呼吸相位（同一格每帧相同，仅随 anim_t 缓慢起伏）
             let s1 = (gx as u32)
                 .wrapping_mul(0x0002_69ec)
                 .wrapping_add((gy as u32).wrapping_mul(0x0009_e377))
@@ -101,42 +181,96 @@ pub fn draw_background(c: &mut Canvas, anim_t: f64, avoid: Option<(i32, i32, i32
             let h2 = hash01(s1 ^ 0x51ed_2701);
             let h3 = hash01(s1 ^ 0x0bad_c0de);
             let phase = hash01(s1 ^ 0x9e37_79b9) * TAU;
-            // 慢呼吸（0.82..1.0，周期 ~11s）；确定性 hash 亮度差 + ~22% 的「热点」陆地格更亮以出轮廓层次
-            let breathe = 0.82 + 0.18 * (0.5 + 0.5 * (t * 0.55 + phase).sin());
-            let hot = hash01(s1 ^ 0x2545_f491) < 0.22;
-            // 钢青 / 蓝灰点阵：普通 (44..74, 58..92, 70..108)，热点 (70..96, 92..120, 106..136)；
-            // 始终 R < G < B，明显暗于面板文字 FG 与环 amber，且远离 amber 参考色（±24 判定 0 像素）
-            // 逐通道在上一通道基础上递增，保证每个点都严格 R < G < B
-            let (br, bgc, bbc) = if hot {
-                let r = 70.0 + 20.0 * hv;
-                let g = r + 14.0 + 12.0 * h2;
-                (r, g, g + 12.0 + 12.0 * h3)
-            } else {
-                let r = 44.0 + 24.0 * hv;
-                let g = r + 12.0 + 10.0 * h2;
-                (r, g, g + 12.0 + 14.0 * h3)
-            };
+            // 极轻微呼吸（0.90..1.0，周期 ~13s）
+            let breathe = 0.90 + 0.10 * (0.5 + 0.5 * (t * 0.48 + phase).sin());
+            // 压暗的内陆底纹：r 20..30、g = r+11..19、b = g+12..21（始终 R<G<B，远暗于海岸线）
+            let r = 20.0 + 10.0 * hv;
+            let g = r + 11.0 + 8.0 * h2;
+            let b = g + 12.0 + 9.0 * h3;
             let col: Rgb = [
-                (br * breathe).round().clamp(0.0, 255.0) as u8,
-                (bgc * breathe).round().clamp(0.0, 255.0) as u8,
-                (bbc * breathe).round().clamp(0.0, 255.0) as u8,
+                (r * breathe).round().clamp(0.0, 255.0) as u8,
+                (g * breathe).round().clamp(0.0, 255.0) as u8,
+                (b * breathe).round().clamp(0.0, 255.0) as u8,
             ];
-            if pitch >= 6 {
-                // 大屏（2560×1600，2× DPI）：1–2px 点（较亮档 hv>0.55 画 2×2），保证缩略图/远看仍可辨认轮廓
-                c.put(px, py, col);
-                c.put(px + 1, py, col);
+            if big {
+                put_guard(c, avoid, px, py, col);
+                put_guard(c, avoid, px + 1, py, col);
                 if hv > 0.55 {
-                    c.put(px, py + 1, col);
-                    c.put(px + 1, py + 1, col);
+                    put_guard(c, avoid, px, py + 1, col);
+                    put_guard(c, avoid, px + 1, py + 1, col);
                 }
             } else {
-                c.put(px, py, col);
-                // 少量 2px 点增加点阵层次（仍为暗色，绝不接近 amber）
+                put_guard(c, avoid, px, py, col);
                 if hv > 0.88 {
-                    c.put(px + 1, py, col);
+                    put_guard(c, avoid, px + 1, py, col);
                 }
             }
         }
+    }
+
+    // ===== 2) 夜光海岸线（主角）：预计算的海岸格 → 亮芯 + 提亮左上角 + 方形 halo =====
+    let mw = world_data::MASK_W as f32;
+    let mh = world_data::MASK_H as f32;
+    let wf = w as f32;
+    let hf = h as f32;
+    let period = 9.0f32;
+    for &(cx, cy) in coast_cells() {
+        let px = (((cx as f32 + 0.5) * wf / mw).floor()) as i32;
+        let py = (((cy as f32 + 0.5) * hf / mh).floor()) as i32;
+        if px < -3 || py < -3 || px >= w as i32 + 3 || py >= h as i32 + 3 {
+            continue;
+        }
+        if near_avoid(avoid, px, py) {
+            continue;
+        }
+        // 确定性 hash：基色抖动（0.86..1.0）+ 呼吸相位时移
+        let s1 = (cx as u32)
+            .wrapping_mul(0x0002_69ec)
+            .wrapping_add((cy as u32).wrapping_mul(0x0009_e377))
+            .wrapping_add(0x7f4a_7c15);
+        let hv = hash01(s1);
+        let h2 = hash01(s1 ^ 0x51ed_2701);
+        let h3 = hash01(s1 ^ 0x0bad_c0de);
+        let phase = hash01(s1 ^ 0x9e37_79b9) * TAU;
+        let jitter = 0.86 + 0.14 * hv;
+        // ±10% 慢呼吸，周期约 9s
+        let breathe = 1.0 + 0.10 * (t * TAU / period + phase).sin();
+        let k = jitter * breathe;
+        // 基色 (82..96, 158..176, 186..204)，逐通道递增保证 R<G<B
+        let br = 82.0 + 14.0 * hv;
+        let bgc = 158.0 + 18.0 * h2;
+        let bbc = 186.0 + 18.0 * h3;
+        let col: Rgb = [
+            (br * k).round().clamp(0.0, 255.0) as u8,
+            (bgc * k).round().clamp(0.0, 255.0) as u8,
+            (bbc * k).round().clamp(0.0, 255.0) as u8,
+        ];
+        // 左上 1px 提亮到约 (110,186,212)（同样随呼吸轻微起伏）
+        let kb = breathe;
+        let hot: Rgb = [
+            (110.0 * kb).round().clamp(0.0, 255.0) as u8,
+            (186.0 * kb).round().clamp(0.0, 255.0) as u8,
+            (212.0 * kb).round().clamp(0.0, 255.0) as u8,
+        ];
+        // 方形 halo（半径 2；大屏 3），低 alpha 的 blend 发光
+        let hr: i32 = if big { 3 } else { 2 };
+        let halpha = (22.0 + 6.0 * hash01(s1 ^ 0x2545_f491)).round().clamp(18.0, 30.0) as u8;
+        for dx in -hr..=hr {
+            for dy in -hr..=hr {
+                // 只画方形环（Chebyshev 距离 == hr），避免中心过亮成实块
+                if dx.abs() == hr || dy.abs() == hr {
+                    blend_guard(c, avoid, px + dx, py + dy, col, halpha);
+                }
+            }
+        }
+        // 亮芯：1280 档 2×2；2560 档 3×3（全部为小方块点，不是线段）
+        let core = if big { 3 } else { 2 };
+        for dy in 0..core {
+            for dx in 0..core {
+                put_guard(c, avoid, px + dx, py + dy, col);
+            }
+        }
+        put_guard(c, avoid, px, py, hot);
     }
 }
 
@@ -147,6 +281,14 @@ mod tests {
 
     fn count_px(c: &Canvas, f: &dyn Fn([u8; 3]) -> bool) -> usize {
         c.px.chunks_exact(3).filter(|p| f([p[0], p[1], p[2]])).count()
+    }
+
+    fn is_amber(p: [u8; 3]) -> bool {
+        let tol = theme::AMBER_TOLERANCE as i32;
+        let acc = theme::ACCENT;
+        (p[0] as i32 - acc[0] as i32).abs() <= tol
+            && (p[1] as i32 - acc[1] as i32).abs() <= tol
+            && (p[2] as i32 - acc[2] as i32).abs() <= tol
     }
 
     #[test]
@@ -181,62 +323,129 @@ mod tests {
     }
 
     #[test]
-    fn background_dots_are_dark_deterministic_and_never_amber() {
-        let mut a = Canvas::new(640, 400);
-        let mut b = Canvas::new(640, 400);
+    fn coast_cells_are_precomputed_bounded_and_on_the_rim() {
+        let cells = coast_cells();
+        // 海岸格数量 4200..8500（实测约 6224）
+        assert!(
+            (4200..8500).contains(&cells.len()),
+            "海岸格数量异常: {}",
+            cells.len()
+        );
+        // OnceLock 缓存：两次调用返回同一份（地址相同）
+        assert!(std::ptr::eq(cells.as_ptr(), coast_cells().as_ptr()), "海岸格应只预计算一次");
+        // 每个海岸格都是陆地格，且 4 邻域至少有一个非陆地（或越界）
+        let land = |x: i32, y: i32| -> bool {
+            x >= 0
+                && y >= 0
+                && (x as usize) < world_data::MASK_W
+                && (y as usize) < world_data::MASK_H
+                && world_data::land_cell(x as usize, y as usize)
+        };
+        for &(cx, cy) in cells {
+            let (x, y) = (cx as i32, cy as i32);
+            assert!(land(x, y), "海岸格 ({cx},{cy}) 应是陆地");
+            assert!(
+                !land(x - 1, y) || !land(x + 1, y) || !land(x, y - 1) || !land(x, y + 1),
+                "海岸格 ({cx},{cy}) 应紧邻海洋/越界"
+            );
+        }
+        // 并非所有陆地格都是海岸格（内陆底纹仍有意义）
+        let land_cells = (0..world_data::MASK_H)
+            .flat_map(|cy| (0..world_data::MASK_W).map(move |cx| (cx, cy)))
+            .filter(|(cx, cy)| world_data::land_cell(*cx, *cy))
+            .count();
+        assert!(cells.len() < land_cells, "海岸格 {} 应少于陆地格 {}", cells.len(), land_cells);
+    }
+
+    #[test]
+    fn background_is_bright_coast_dim_inland_deterministic_and_never_amber() {
+        let mut a = Canvas::new(1280, 800);
+        let mut b = Canvas::new(1280, 800);
         draw_background(&mut a, 0.0, None);
         draw_background(&mut b, 0.0, None);
         assert_eq!(a.px, b.px, "同参数背景应逐像素一致");
-        // 不产生 amber 像素（amber 判定口径：与 ACCENT 每通道差 ≤ AMBER_TOLERANCE）
-        let tol = theme::AMBER_TOLERANCE as i32;
-        let acc = theme::ACCENT;
-        let amber = count_px(&a, &|p| {
-            (p[0] as i32 - acc[0] as i32).abs() <= tol
-                && (p[1] as i32 - acc[1] as i32).abs() <= tol
-                && (p[2] as i32 - acc[2] as i32).abs() <= tol
-        });
-        assert_eq!(amber, 0, "世界地图背景不应产生 amber 像素");
-        // 所有像素都是钢青/蓝灰暗点：R<G<B、r ≤ 104、g ≤ 124、b ≤ 140（远低于 amber 的 255/160/40 与 FG 215+）
+        // 0 amber 像素
+        let amber = count_px(&a, &is_amber);
+        assert_eq!(amber, 0, "夜光海岸线背景不应产生 amber 像素");
+        // 全部像素：R<G<B（钢青/蓝灰系），且从不过亮（< 230），远离 FG / amber
         for p in a.px.chunks_exact(3) {
             if [p[0], p[1], p[2]] != theme::BG {
-                assert!(p[0] < p[1] && p[1] < p[2], "陆地点应为 R<G<B 钢青/蓝灰: {p:?}");
+                assert!(p[0] < p[1] && p[1] < p[2], "背景点应 R<G<B: {p:?}");
             }
-            assert!(p[0] <= 104 && p[1] <= 124 && p[2] <= 140, "点阵不应过亮: {p:?}");
+            assert!(p[0] <= 125 && p[1] <= 215 && p[2] <= 240, "背景点不应过亮: {p:?}");
         }
-        // 非黑占比合理：有点阵但不是实心铺满
+        // 海岸线像素（亮：g ≥ 120）明显亮于内陆底纹像素（暗：g < 100）
         let bg = theme::BG;
+        let mut coast_bright = 0usize;
+        let mut inland_dim = 0usize;
+        let mut inland_max_b = 0u8;
+        let mut coast_max_g = 0u8;
+        let mut coast_sum = 0u64;
+        let mut inland_sum = 0u64;
+        for p in a.px.chunks_exact(3) {
+            let c = [p[0], p[1], p[2]];
+            if c == bg {
+                continue;
+            }
+            if c[1] >= 120 {
+                coast_bright += 1;
+                coast_max_g = coast_max_g.max(c[1]);
+                coast_sum += c[0] as u64 + c[1] as u64 + c[2] as u64;
+            } else if c[0] <= 32 && c[1] < 70 && c[2] <= 74 {
+                // 内陆底纹（r 20..30 / g=r+11..19 / b=g+12..21，含轻微呼吸后 b ≤ ~70）
+                inland_dim += 1;
+                inland_max_b = inland_max_b.max(c[2]);
+                inland_sum += c[0] as u64 + c[1] as u64 + c[2] as u64;
+            }
+        }
+        assert!(coast_bright > 4000, "1280×800 应画出海量夜光海岸像素（{coast_bright}）");
+        assert!(inland_dim > 5000, "应保留内陆底纹点阵（{inland_dim}）");
+        assert!(coast_max_g >= 150, "海岸线峰值应明显偏亮（max g={coast_max_g}）");
+        assert!(inland_max_b <= 74, "内陆底纹应被压暗（max b={inland_max_b}）");
+        let coast_avg = coast_sum as f32 / (coast_bright.max(1) * 3) as f32;
+        let inland_avg = inland_sum as f32 / (inland_dim.max(1) * 3) as f32;
+        assert!(
+            coast_avg > inland_avg * 3.0,
+            "海岸线平均亮度（{coast_avg:.1}）应明显高于内陆底纹（{inland_avg:.1}）"
+        );
+        // 非黑占比：约 2%..30%
         let ink = count_px(&a, &|p| {
             (p[0] as i32 - bg[0] as i32).abs() > 4
                 || (p[1] as i32 - bg[1] as i32).abs() > 4
                 || (p[2] as i32 - bg[2] as i32).abs() > 4
         });
-        let pct = ink as f32 * 100.0 / (640.0 * 400.0);
-        assert!((0.5..30.0).contains(&pct), "陆地点阵占比应合理（非空且非铺满）: {pct}%");
+        let pct = ink as f32 * 100.0 / (1280.0 * 800.0);
+        assert!((2.0..30.0).contains(&pct), "背景非黑占比应合理: {pct}%");
     }
 
     #[test]
-    fn background_respects_avoid_rect_and_animates_with_t() {
-        // 面板矩形内（含 4px 余量）完全不画点：这些像素保持 BG
+    fn background_respects_avoid_rect_and_breathes_with_t() {
+        // 面板/抽屉矩形（含 4px 余量）内不画任何点：这些像素保持 BG
+        for (w, h) in [(1280usize, 800usize), (2560, 1600)] {
+            let mut c = Canvas::new(w, h);
+            let avoid = (w as i32 / 8, h as i32 / 5, w as i32 / 3, h as i32 / 2);
+            draw_background(&mut c, 0.0, Some(avoid));
+            let bg = theme::BG;
+            let mut inside_ink = 0usize;
+            for y in avoid.1..avoid.1 + avoid.3 {
+                for x in avoid.0..avoid.0 + avoid.2 {
+                    let i = (y as usize * w + x as usize) * 3;
+                    if c.px[i..i + 3] != bg {
+                        inside_ink += 1;
+                    }
+                }
+            }
+            assert_eq!(inside_ink, 0, "{w}x{h} 挖空矩形内不应有任何背景像素（{inside_ink} px）");
+        }
+        // 呼吸：anim_t=0 与 2.0 有轻微差异（>0 且 <25% 字节）
         let mut c = Canvas::new(640, 400);
         let avoid = (220, 120, 200, 160);
         draw_background(&mut c, 0.0, Some(avoid));
-        let bg = theme::BG;
-        let mut inside_ink = 0usize;
-        for y in avoid.1..avoid.1 + avoid.3 {
-            for x in avoid.0..avoid.0 + avoid.2 {
-                let i = (y as usize * 640 + x as usize) * 3;
-                if c.px[i..i + 3] != bg {
-                    inside_ink += 1;
-                }
-            }
-        }
-        assert_eq!(inside_ink, 0, "面板区域内不应有背景点（{inside_ink} px）");
-        // 呼吸：anim_t 不同画面应缓慢变化（有像素差异，但变化很小）
         let mut c2 = Canvas::new(640, 400);
         draw_background(&mut c2, 2.0, Some(avoid));
         let diff = c.px.iter().zip(c2.px.iter()).filter(|(a, b)| a != b).count();
         assert!(diff > 0, "anim_t=0 与 2.0 背景应有呼吸差异");
-        assert!(diff < c.px.len() / 4, "背景呼吸应轻微而非整屏闪变（差异字节 {diff}）");
+        assert!(diff * 4 < c.px.len(), "背景呼吸应轻微而非整屏闪变（差异字节 {diff}）");
         // 投影：经度 -180..180 → x 0..w；纬度 84 → y≈0，-58 → y≈h
         assert_eq!(project_lonlat(-180.0, 84.0, 640, 400), (0.0, 0.0));
         let (x1, y1) = project_lonlat(180.0, -58.0, 640, 400);

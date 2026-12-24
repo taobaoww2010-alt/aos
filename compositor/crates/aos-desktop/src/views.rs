@@ -66,7 +66,7 @@ pub struct Layout {
     #[allow(dead_code)]
     pub input_h: i32,
     pub input: Rect,
-    /// 居中面板（PANEL 实底 + 1px BORDER + 琥珀角标）
+    /// 左侧抽屉（PANEL 实底 + 1px BORDER + 琥珀角标 + 小标题行）；仅 `panel_open` 时绘制，默认收起
     pub panel: Rect,
     pub ring_cx: f32,
     pub ring_cy: f32,
@@ -124,17 +124,16 @@ pub fn compute_layout(w: usize, h: usize, font: &FontSet) -> Layout {
     let ring_cx = w as f32 / 2.0;
     let ring_cy = h as f32 * 0.44;
 
-    // 居中面板：夹在 chrome 与输入行之间，占宽 ~42%、高 ~50%
+    // G5：`panel` = 左侧抽屉（HISTORY / CAPABILITIES）——仅在 `panel_open` 时绘制，默认收起。
+    // x = margin；w = clamp(round(w*0.38), 360, 860)（不超过 w - 2*margin）；y = chrome_h + margin；
+    // h = input.y - margin - y（从顶栏下方一直贴到输入行上方）。
     let top = chrome_h + margin;
-    let bottom = h - input_h - margin;
-    let avail_h = (bottom - top).max(120);
     let max_pw = (w - 2 * margin).max(160);
-    let pw = ((w as f32) * 0.42).round() as i32;
-    let pw = pw.clamp(160.min(max_pw), max_pw);
-    let ph = ((h as f32) * 0.50).round() as i32;
-    let ph = ph.clamp(160.min(avail_h), avail_h);
-    let px = (w - pw) / 2;
-    let py = top + (avail_h - ph) / 2;
+    let pw = ((w as f32) * 0.38).round() as i32;
+    let pw = pw.clamp(360.min(max_pw), 860.min(max_pw));
+    let px = margin;
+    let py = top;
+    let ph = (input.y - margin - py).max(120);
     let panel = Rect {
         x: px,
         y: py,
@@ -156,6 +155,13 @@ pub fn compute_layout(w: usize, h: usize, font: &FontSet) -> Layout {
         ring_r,
         faces,
     }
+}
+
+/// 两色线性插值（字幕带等文案配色用）
+fn lerp_rgb(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    let t = t.clamp(0.0, 1.0);
+    let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round().clamp(0.0, 255.0) as u8;
+    [f(a[0], b[0]), f(a[1], b[1]), f(a[2], b[2])]
 }
 
 fn line_h(l: &Layout, face: usize) -> i32 {
@@ -257,19 +263,38 @@ fn draw_model_clock(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &UiState) {
     );
 }
 
-// ===== 居中面板：底 + 边框 + 角标 =====
+// ===== 左侧抽屉（G5）：底 + 边框 + 角标 + 小标题行 =====
 
-fn draw_panel_frame(c: &mut Canvas, l: &Layout) -> Rect {
+/// 画抽屉外框（PANEL 实底 + 1px BORDER + 琥珀 corner brackets）与顶部小标题行：
+/// 左侧 `title`（small、MUTED）、右侧 `TAB  CLOSE`（small、GHOST），下方一条 BORDER 横线；
+/// 返回横线下方可供正文使用的 inner 矩形。
+fn draw_panel_frame(c: &mut Canvas, font: &FontSet, l: &Layout, title: &str) -> Rect {
     let p = l.panel;
     c.fill_rect(p.x, p.y, p.w, p.h, theme::PANEL);
     c.rect(p.x, p.y, p.w, p.h, theme::BORDER);
     let cs = ((18.0 * l.k).round() as i32).max(8);
     c.corner_brackets(p.x, p.y, p.w, p.h, cs, theme::ACCENT);
+    let inner_w = (p.w - 2 * l.pad).max(16);
+    let small = l.faces.small;
+    let lh_s = l.faces.lh_small as i32;
+    let hy = p.y + l.pad;
+    c.text_clipped(font, small, p.x + l.pad, hy, inner_w, title, theme::MUTED);
+    let close = "TAB  CLOSE";
+    let cw = font.measure(small, close) as i32;
+    if cw < inner_w {
+        c.text_right(font, small, p.right() - l.pad, hy, close, theme::GHOST);
+    }
+    let gap = (l.pad / 2).max(4);
+    let line_y = hy + lh_s + gap;
+    if line_y < p.bottom() - l.pad {
+        c.fill_rect(p.x + l.pad, line_y, inner_w, 1, theme::BORDER);
+    }
+    let body_y = line_y + 1 + gap;
     Rect {
         x: p.x + l.pad,
-        y: p.y + l.pad,
-        w: (p.w - 2 * l.pad).max(16),
-        h: (p.h - 2 * l.pad).max(16),
+        y: body_y,
+        w: inner_w,
+        h: (p.bottom() - l.pad - body_y).max(16),
     }
 }
 
@@ -496,7 +521,7 @@ fn draw_idle_hero(c: &mut Canvas, font: &FontSet, l: &Layout, inner: &Rect) {
 }
 
 fn draw_result_view(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &mut UiState) {
-    let inner = draw_panel_frame(c, l);
+    let inner = draw_panel_frame(c, font, l, "HISTORY");
     let v = View::Result.index();
     let rounds = build_rounds(&ui.chat);
     if rounds.is_empty() {
@@ -651,7 +676,7 @@ fn build_knowledge_lines(l: &Layout, d: &Data) -> Vec<RLine> {
 }
 
 fn draw_knowledge_view(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &mut UiState) {
-    let inner = draw_panel_frame(c, l);
+    let inner = draw_panel_frame(c, font, l, "CAPABILITIES");
     let v = View::Knowledge.index();
     let new_scroll;
     {
@@ -821,31 +846,270 @@ fn tail_fit(font: &FontSet, face: usize, text: &str, max_w: usize) -> String {
     out
 }
 
-fn draw_note(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &UiState) {
-    let Some(note) = &ui.note else { return };
+/// 字幕带一行（G5）：可用小字（标签）或正文；可选左侧竖条（NOTE=WARNING 2px / idle hero=ACCENT 3px）、
+/// 紧跟正文右侧的 inline 附注（WORKING，+1 个空格间距）与可选的右对齐附注（`right`；
+/// G5 返修后历史提示改为左对齐置顶，字幕带当前不再使用右对齐附注，保留字段供后续扩展）。
+#[derive(Debug)]
+struct BandRow {
+    face: usize,
+    text: String,
+    color: Rgb,
+    bar: Option<(Rgb, i32)>, // (颜色, 宽度 px)
+    right: Option<(String, Rgb)>,
+    after: Option<(String, Rgb)>, // 紧跟标签右侧（WORKING：半秒级状态，紧贴 RESULT 而不是悬在带缘）
+}
+
+/// 按词折行并截断到 `max_lines` 行（超出时末行以 `...` 结尾，宽度不超 `max_w`）。
+fn wrap_trunc(font: &FontSet, face: usize, text: &str, max_w: usize, max_lines: usize) -> Vec<String> {
+    let max_w = max_w.max(40);
+    let mut lines = wrap_words(font, face, text.trim(), max_w);
+    if lines.len() > max_lines {
+        lines.truncate(max_lines);
+        // 末行以 `...` 结尾并保证总宽 ≤ max_w（逐步裁字符，不依赖 truncate_to_width 的 `..` 省略号）
+        let mut base = lines[max_lines - 1].trim_end().to_string();
+        while !base.is_empty() && font.measure(face, &format!("{base}...")) > max_w {
+            base.pop();
+        }
+        lines[max_lines - 1] = format!("{}...", base.trim_end());
+    }
+    lines
+}
+
+/// 字幕带几何（宽）：x = margin，w = clamp(round(w*0.56), 320, 980)（不超过 w - 2*margin）
+fn band_w(l: &Layout) -> i32 {
+    let bw = ((l.w as f32) * 0.56).round() as i32;
+    bw.clamp(320, 980).min((l.w - 2 * l.margin).max(160))
+}
+
+/// G5 底部字幕带 + NOTE 行：无边框的上下渐变暗幕（PANEL 色按行 blend，顶 ≈0 → 底 ≈170，上方 12px 渐入，
+/// 左右各 32px smoothstep 羽化），其上绘制：
+///   * `panel_open == false` 且 Result 视图：历史轮数 >1 时**最上方一行左对齐** `+N EARLIER - F1 HISTORY`
+///     （small、GHOST，与 `YOU` 标签同 x、行高按 small，计入字幕带高度与暗幕；无历史轮数时不画）；
+///     最新一轮 `YOU`（小标签 MUTED + 正文最多 2 行）与 `RESULT`（小标签 ACCENT，thinking 时紧跟标签右侧
+///     +1 空格显示 WORKING；结果正文 FG 最多 3 行，超出截断加 `...`）；无对话（idle）时两行提示：
+///     `WHAT DO YOU WANT TO GET DONE?`（body FG，左侧 3px ACCENT 竖条）+
+///     `ASK FOR A RESULT. AOS HANDLES THE REST.`（small MUTED）。
+///   * `ui.note`：一行 `NOTE  <内容>`（small WARNING，左侧 2px WARNING 竖条），纳入同一块暗幕高度。
+///   * 抽屉打开或 Knowledge 视图（面板收起）时不画对话内容，只画 NOTE（若有）。
+fn band_rows(font: &FontSet, l: &Layout, ui: &UiState) -> Vec<BandRow> {
+    let bw = band_w(l);
+    let x = l.margin;
+    let pad_x = l.pad;
     let small = l.faces.small;
-    let lh = l.faces.lh_small as i32;
-    let vp = ((8.0 * l.k).round() as i32).max(4);
-    let nh = lh + 2 * vp;
-    let max_bw = ((l.w as f32) * 0.8) as i32;
-    let max_tw = (max_bw - l.pad * 2 - 6 - l.margin).max(40) as usize;
-    let fitted = truncate_to_width(font, small, note, max_tw);
-    let tw = font.measure(small, &fitted) as i32;
-    let bw = (tw + l.pad * 2 + 6).clamp(60, max_bw);
-    let ny = (l.input.y - nh - 4).max(l.chrome_h + 2);
-    let nx = l.margin;
-    c.fill_rect(nx, ny, bw, nh, theme::PANEL);
-    c.rect(nx, ny, bw, nh, theme::BORDER);
-    c.fill_rect(nx, ny, 3, nh, theme::ACCENT);
-    c.text_clipped(
-        font,
-        small,
-        nx + l.pad + 3,
-        ny + (nh - lh) / 2,
-        bw - l.pad - 6,
-        &fitted,
-        theme::WARNING,
-    );
+    let body = l.faces.body;
+    let bar_gap = (l.pad / 2).max(6);
+    // 文本起始 x 与最大宽（给可能的竖条/右附注留位）
+    let text_x = x + pad_x + 3 + bar_gap;
+    let text_w = (x + bw - pad_x - text_x).max(40) as usize;
+
+    let show_rounds = !ui.panel_open && ui.view == View::Result;
+    let rounds: Vec<Round> = if show_rounds { build_rounds(&ui.chat) } else { Vec::new() };
+    let earlier = rounds.len().saturating_sub(1);
+
+    let mut rows: Vec<BandRow> = Vec::new();
+    // G5 返修：历史轮数 >1 时，`+N EARLIER - F1 HISTORY` 左对齐画在字幕带最上方
+    // （与 YOU 标签同 x=text_x，small、GHOST，行高按 small 计入字幕带高度与暗幕；无历史轮数时不画）
+    if show_rounds && earlier > 0 {
+        rows.push(BandRow {
+            face: small,
+            text: format!("+{earlier} EARLIER - F1 HISTORY"),
+            color: theme::GHOST,
+            bar: None,
+            right: None,
+            after: None,
+        });
+    }
+    if let Some(note) = &ui.note {
+        let txt = format!("NOTE  {}", note);
+        let fitted = truncate_to_width(font, small, &txt, (bw - 2 * pad_x - 3 - bar_gap).max(40) as usize);
+        rows.push(BandRow {
+            face: small,
+            text: fitted,
+            color: theme::WARNING,
+            bar: Some((theme::WARNING, 2)),
+            right: None,
+            after: None,
+        });
+    }
+    if show_rounds {
+        let thinking = ui.agent_state == AgentState::Thinking;
+        if rounds.is_empty() {
+            // idle：两行安静提示（不居中、不画大 hero）
+            const HERO: &str = "WHAT DO YOU WANT TO GET DONE?";
+            const SUB: &str = "ASK FOR A RESULT. AOS HANDLES THE REST.";
+            for (i, ln) in wrap_trunc(font, body, HERO, text_w, 2).into_iter().enumerate() {
+                rows.push(BandRow {
+                    face: body,
+                    text: ln,
+                    color: theme::FG,
+                    bar: if i == 0 { Some((theme::ACCENT, 3)) } else { None },
+                    right: None,
+                    after: None,
+                });
+            }
+            for ln in wrap_trunc(font, small, SUB, text_w, 1) {
+                rows.push(BandRow {
+                    face: small,
+                    text: ln,
+                    color: theme::MUTED,
+                    bar: None,
+                    right: None,
+                    after: None,
+                });
+            }
+        } else {
+            let r = rounds.last().unwrap();
+            if let Some(you) = &r.you {
+                rows.push(BandRow {
+                    face: small,
+                    text: "YOU".to_string(),
+                    color: theme::MUTED,
+                    bar: None,
+                    right: None,
+                    after: None,
+                });
+                for ln in wrap_trunc(font, body, you, text_w, 2) {
+                    rows.push(BandRow {
+                        face: body,
+                        text: ln,
+                        color: lerp_rgb(theme::FG, theme::MUTED, 0.25),
+                        bar: None,
+                        right: None,
+                        after: None,
+                    });
+                }
+            }
+            let mut rl = BandRow {
+                face: small,
+                text: "RESULT".to_string(),
+                color: theme::ACCENT,
+                bar: None,
+                right: None,
+                after: None,
+            };
+            if thinking {
+                // G5 返工：WORKING 不再右对齐到字幕带右缘，而是紧跟 `RESULT` 标签右侧（+1 个空格间距）
+                rl.after = Some(("WORKING".to_string(), theme::ACCENT_STRONG));
+            }
+            rows.push(rl);
+            if let Some(res) = r.results.last() {
+                for ln in wrap_trunc(font, body, res, text_w, 3) {
+                    rows.push(BandRow {
+                        face: body,
+                        text: ln,
+                        color: theme::FG,
+                        bar: None,
+                        right: None,
+                        after: None,
+                    });
+                }
+            }
+        }
+    }
+    rows
+}
+
+fn draw_bottom_band(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &UiState) {
+    let rows = band_rows(font, l, ui);
+    if rows.is_empty() {
+        return;
+    }
+    let bw = band_w(l);
+    let x = l.margin;
+    let pad_x = l.pad;
+    let body = l.faces.body;
+    let lh_s = l.faces.lh_small as i32;
+    let lh_b = l.faces.lh_body as i32;
+    let bar_gap = (l.pad / 2).max(6);
+    // 文本起始 x（与 band_rows 的 text_x 同式：x + pad_x + 3 + bar_gap）
+    let text_x = x + pad_x + 3 + bar_gap;
+    // 带宽收窄到实际最长行 + 留白（仍 ≥ 280px 或画布可用宽），避免暗幕无谓铺满
+    let max_row_w = rows
+        .iter()
+        .map(|r| {
+            let tw = font.measure(r.face, &r.text) as i32;
+            let rw = r.right.as_ref().map(|(t, _)| font.measure(r.face, t) as i32 + bar_gap).unwrap_or(0);
+            tw.max(rw)
+        })
+        .max()
+        .unwrap_or(0);
+    let bw = bw.min((3 + bar_gap + max_row_w + 2 * pad_x).max(280)).max(280.min((l.w - 2 * l.margin).max(160)));
+    let vpad = (l.pad / 2).max(8);
+    let total_h: i32 = rows
+        .iter()
+        .map(|r| if r.face == body { lh_b } else { lh_s })
+        .sum::<i32>()
+        + 2 * vpad;
+    let bottom = l.input.y - (l.margin / 2).max(4);
+    let top_min = l.chrome_h + 4;
+    let y0 = (bottom - total_h).max(top_min);
+    // 上下渐变暗幕：无边框；上缘 12px 渐入，顶行 alpha≈0 → 底行 alpha≈170。
+    // G5 返工：每行 alpha 再乘左右各 32px 的 smoothstep 渐变（左缘/右缘 → 0），去掉底部两端的矩形硬边。
+    let fade = 12i32;
+    let feather = 32i32;
+    let span = (bottom - (y0 - fade)).max(1) as f32;
+    let x_end = (x + bw).min(l.w);
+    for yy in (y0 - fade).max(0)..bottom {
+        let frac = ((yy - (y0 - fade)) as f32 / span).clamp(0.0, 1.0);
+        let alpha = 170.0 * frac;
+        if alpha < 0.5 {
+            continue;
+        }
+        for xx in x..x_end {
+            let dl = (xx - x) as f32;
+            let dr = (x_end - 1 - xx).max(0) as f32;
+            let e = (dl.min(dr) / feather as f32).clamp(0.0, 1.0);
+            let edge = e * e * (3.0 - 2.0 * e); // smoothstep
+            let a = (alpha * edge).round() as u8;
+            if a > 0 {
+                c.blend(xx, yy, theme::PANEL, a);
+            }
+        }
+    }
+    // 文本逐行（底行贴近 bottom）
+    let mut y = bottom - vpad - rows.iter().map(|r| if r.face == body { lh_b } else { lh_s }).sum::<i32>();
+    for row in &rows {
+        let lh = if row.face == body { lh_b } else { lh_s };
+        if let Some((bc, bwd)) = row.bar {
+            let bh = (lh - 4).max(4);
+            c.fill_rect(x + pad_x, y + (lh - bh) / 2, bwd, bh, bc);
+        }
+        if let Some((rtxt, rc)) = &row.right {
+            let rw = font.measure(row.face, rtxt) as i32;
+            let rx = (x + bw - pad_x - rw).max(text_x);
+            c.text(font, row.face, rx, y, rtxt, *rc);
+        }
+        let avail = (x + bw - pad_x - text_x).max(0);
+        let mut text_end = text_x;
+        if avail > 0 && !row.text.is_empty() {
+            text_end = c.text_clipped(font, row.face, text_x, y, avail, &row.text, row.color);
+        }
+        // 紧跟标签右侧的 inline 附注（WORKING）：与标签同字面/同基线，间距 1 个空格宽
+        if let Some((atxt, ac)) = &row.after {
+            let sp = (font.measure(row.face, " ").max(4)) as i32;
+            let ax = text_end + sp;
+            let a_avail = (x + bw - pad_x - ax).max(0);
+            if a_avail > 0 {
+                c.text_clipped(font, row.face, ax, y, a_avail, atxt, *ac);
+            }
+        }
+        y += lh;
+    }
+}
+
+/// 底行右侧提示的完整版（宽屏优先）与窄屏短版（放不下完整版时改用，`TAB PANEL` 始终保留）
+pub const INPUT_HINT_FULL: &str = "ENTER SEND  TAB PANEL  F1 HISTORY  F2 KNOWLEDGE  F10 QUIT";
+pub const INPUT_HINT_SHORT: &str = "ENTER SEND  TAB PANEL  F1 HIST  F2 KNOW  F10 QUIT";
+
+/// 按可用宽度为底行右侧提示选文案：`aos> ` 提示符 + 完整版放得下就用完整版，否则用短版
+fn input_hint(font: &FontSet, l: &Layout, r: Rect) -> &'static str {
+    let avail = (r.w - 2 * l.margin).max(0) as usize;
+    let probe_w = font.measure(l.faces.body, "aos>  ");
+    if probe_w + font.measure(l.faces.small, INPUT_HINT_FULL) <= avail {
+        INPUT_HINT_FULL
+    } else {
+        INPUT_HINT_SHORT
+    }
 }
 
 fn draw_input(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &UiState) {
@@ -857,11 +1121,11 @@ fn draw_input(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &UiState) {
     let lh = l.faces.lh_body as i32;
     let ty = r.y + (r.h - lh).max(0) / 2;
 
-    // 右侧提示
+    // 右侧提示（G4：新增 TAB PANEL；窄屏放不下时用短版，保证 TAB 提示始终可见）
     let hint = if ui.help_open {
         "ESC CLOSE HELP"
     } else {
-        "ENTER SEND  F1 RESULT  F2 KNOWLEDGE  F10 QUIT"
+        input_hint(font, l, r)
     };
     let hint_w = font.measure(small, hint) as i32;
     let hint_x = r.right() - l.margin - hint_w;
@@ -923,12 +1187,13 @@ fn draw_help(c: &mut Canvas, font: &FontSet, l: &Layout) {
     // (左列, 右列, 是否小节标题)
     let rows: Vec<(&str, &str, bool)> = vec![
         ("KEYS", "", true),
-        ("F1", "RESULT", false),
-        ("F2", "KNOWLEDGE & CAPABILITY", false),
+        ("F1", "HISTORY", false),
+        ("F2", "CAPABILITIES", false),
+        ("TAB", "SHOW/HIDE DRAWER", false),
         ("PGUP / PGDN", "SCROLL", false),
-        ("UP / DOWN", "HISTORY", false),
+        ("UP / DOWN", "INPUT HISTORY", false),
         ("ENTER", "SEND", false),
-        ("ESC", "CLOSE HELP / CLEAR INPUT", false),
+        ("ESC", "CLOSE HELP / HIDE DRAWER / CLEAR INPUT", false),
         ("F10", "QUIT", false),
         ("", "", false),
         ("COMMANDS", "", true),
@@ -1013,14 +1278,17 @@ pub fn render(ui: &mut UiState, font: &FontSet) -> Canvas {
     let nodes = mobius::node_kinds(n, ui.data.manifest_available);
     let yaw = ui.rot_yaw;
 
-    // 0) G3 世界地图点阵背景（暗尘；中央面板附近挖空；不含 amber 像素）
-    world::draw_background(
-        &mut c,
-        ui.anim_t,
-        Some((l.panel.x, l.panel.y, l.panel.w, l.panel.h)),
-    );
+    // 0) G5 夜光海岸线世界地图背景（不含 amber 像素）。
+    //    左侧抽屉展开时在抽屉矩形附近挖空；抽屉收起时铺满整屏（不挖空）。
+    let panel_rect = if ui.panel_open {
+        Some((l.panel.x, l.panel.y, l.panel.w, l.panel.h))
+    } else {
+        None
+    };
+    world::draw_background(&mut c, ui.anim_t, panel_rect);
 
-    // 1) 全球知识粒子流（地图之上、环之下）+ 3D 莫比斯粒子环与节点 + 到达瞬间微光
+    // 1) 极光弧知识粒子流（地图之上、环之下）+ 3D 莫比斯粒子环与节点 + 到达瞬间微光。
+    //    抽屉收起时取消避让矩形（(0,0,0,0) → 不避让），光弧可穿过任意区域飞向环上节点。
     let field = streams::Field {
         w: ui.w,
         h: ui.h,
@@ -1033,22 +1301,25 @@ pub fn render(ui: &mut UiState, font: &FontSet) -> Canvas {
         skills: ui.data.skills.len(),
         manifest_available: ui.data.manifest_available,
         anim_t: ui.anim_t,
-        panel: (l.panel.x, l.panel.y, l.panel.w, l.panel.h),
+        panel: panel_rect.unwrap_or((0, 0, 0, 0)),
     };
     streams::draw_streams(&mut c, &field);
     mobius::draw_ring(&mut c, l.ring_cx, l.ring_cy, l.ring_r, yaw, &nodes);
     streams::draw_arrivals(&mut c, &field);
 
-    // 2) 居中面板
-    match ui.view {
-        View::Result => draw_result_view(&mut c, font, &l, ui),
-        View::Knowledge => draw_knowledge_view(&mut c, font, &l, ui),
+    // 2) 左侧抽屉（G5：仅 panel_open 时绘制；收起时 Result/Knowledge 面板内容全部不画）
+    if ui.panel_open {
+        match ui.view {
+            View::Result => draw_result_view(&mut c, font, &l, ui),
+            View::Knowledge => draw_knowledge_view(&mut c, font, &l, ui),
+        }
     }
 
     // 3) chrome
     draw_brand(&mut c, font, &l);
     draw_model_clock(&mut c, font, &l, ui);
-    draw_note(&mut c, font, &l, ui);
+    // 3.5) 底部字幕带（默认态：最新一轮 YOU/RESULT 或 idle 提示语；抽屉态只画 NOTE）+ NOTE 行
+    draw_bottom_band(&mut c, font, &l, ui);
     draw_input(&mut c, font, &l, ui);
 
     // 4) help 浮层（最上层）
@@ -1218,6 +1489,9 @@ mod tests {
         FontSet::embedded()
     }
 
+    /// G3 既有断言（面板可见时的渲染/布局/滚动）共用的 demo 状态：
+    /// G4 起 `UiState::new` 默认面板收起，这里显式 `panel_open = true` 保持 G3 语义；
+    /// 面板收起（默认）行为由 G4 新增单测用 `UiState::new(...)` 覆盖。
     fn demo_ui(w: usize, h: usize) -> UiState {
         let mut ui = UiState::new(w, h, demo_data(), NOW);
         ui.model = Some(ModelIdentity {
@@ -1226,6 +1500,7 @@ mod tests {
             state: "ready".to_string(),
         });
         ui.agent_state = AgentState::Ready;
+        ui.panel_open = true;
         ui
     }
 
@@ -1288,7 +1563,15 @@ mod tests {
         assert_eq!(font.face(narrow.faces.small).unwrap().px, 14);
         // 2560×1600：面板居中、环半径 832
         assert!((wide.ring_r - 832.0).abs() < 0.01);
-        assert_eq!(wide.panel.x, (2560 - wide.panel.w) / 2);
+        // G5：`panel` = 左侧抽屉（x=margin、w=clamp(round(w*0.38),360,860)、y=chrome_h+margin、h 贴到输入行上方 margin）
+        assert_eq!(wide.panel.x, wide.margin);
+        assert_eq!(wide.panel.w, 860);
+        assert_eq!(wide.panel.y, wide.chrome_h + wide.margin);
+        assert_eq!(wide.panel.bottom(), wide.input.y - wide.margin);
+        assert_eq!(narrow.panel.x, narrow.margin);
+        assert_eq!(narrow.panel.w, ((1024.0f32 * 0.38).round() as i32).clamp(360, 860));
+        assert_eq!(narrow.panel.y, narrow.chrome_h + narrow.margin);
+        assert_eq!(narrow.panel.bottom(), narrow.input.y - narrow.margin);
         assert!((wide.ring_cy - 1600.0 * 0.44).abs() < 0.01);
         // 1024×768：环按 min(h/1600, w/2560) 缩放且不超出屏宽
         assert!((narrow.ring_r - 332.8).abs() < 0.1);
@@ -1597,6 +1880,606 @@ mod tests {
         assert!(dark > 200, "Knowledge 视图应有世界地图暗点（{dark}）");
     }
 
+    // ===== 包 G4/G5：默认收起（无居中/左侧面板），底部字幕带 + 左侧抽屉（Tab 切换） =====
+
+    /// 在画布上按矩形统计像素（返回 (BORDER 像素, PANEL 实底像素, FG 像素, 暗色内陆底纹像素)）
+    fn rect_counts(c: &Canvas, w: usize, r: Rect) -> (usize, usize, usize, usize) {
+        let (mut border, mut panel_bg, mut fg, mut inland) = (0usize, 0usize, 0usize, 0usize);
+        let bg = theme::BG;
+        for y in r.y..r.bottom() {
+            for x in r.x..r.right() {
+                let i = ((y as usize) * w + x as usize) * 3;
+                let p = [c.px[i], c.px[i + 1], c.px[i + 2]];
+                if p == theme::BORDER {
+                    border += 1;
+                }
+                if p == theme::PANEL {
+                    panel_bg += 1;
+                }
+                if p == theme::FG {
+                    fg += 1;
+                }
+                if p != bg && p != theme::PANEL && p[0] <= 32 && p[1] < 70 && p[2] <= 74 {
+                    inland += 1;
+                }
+            }
+        }
+        (border, panel_bg, fg, inland)
+    }
+
+    #[test]
+    fn default_hidden_shows_coastline_subtitle_band_without_drawer() {
+        let font = font();
+        for (w, h) in [(1280usize, 800usize), (1024, 768), (2560, 1600)] {
+            let l = compute_layout(w, h, font);
+            let mut hidden = UiState::new(w, h, demo_data(), NOW);
+            push_chat(&mut hidden);
+            hidden.msgs = 2;
+            hidden.rot_yaw = 40.0_f32.to_radians();
+            hidden.anim_t = 2.0;
+            assert!(!hidden.panel_open, "{w}x{h} 默认应收起抽屉");
+            let ch = render(&mut hidden, font);
+
+            // 抽屉矩形上半部：无 BORDER 边框、无 PANEL 实底、无 FG 正文（抽屉未绘制；字幕带只在左下角底部）
+            let upper = Rect {
+                x: l.panel.x,
+                y: l.panel.y,
+                w: l.panel.w,
+                h: ((l.input.y - l.chrome_h) as f32 * 0.72) as i32,
+            };
+            let (border, panel_bg, fg, _) = rect_counts(&ch, w, upper);
+            assert_eq!(border, 0, "{w}x{h} 收起时抽屉上半部不应有 BORDER 边框（{border}）");
+            assert_eq!(panel_bg, 0, "{w}x{h} 收起时抽屉上半部不应有 PANEL 实底（{panel_bg}）");
+            assert_eq!(fg, 0, "{w}x{h} 收起时抽屉上半部不应有 FG 正文（{fg}）");
+            // 整个抽屉矩形内也无 BORDER / PANEL 实底（字幕带无边框、暗幕为 blend 渐变）
+            let (border_all, panel_all, _, _) = rect_counts(&ch, w, l.panel);
+            assert_eq!(border_all, 0, "{w}x{h} 收起时整屏不应出现抽屉 BORDER（{border_all}）");
+            assert_eq!(panel_all, 0, "{w}x{h} 收起时不应出现 PANEL 实底（{panel_all}）");
+
+            // 字幕带区域（左下、输入行上方）：有 FG 文字（最新一轮 RESULT 正文）
+            let band = Rect {
+                x: l.margin,
+                y: l.input.y - (l.input_h + 10 * l.faces.lh_body as i32).min(l.input.y - l.chrome_h - 8),
+                w: ((w as f32 * 0.56).round() as i32).clamp(320, 980).min(w as i32 - 2 * l.margin),
+                h: (l.input.y - 4)
+                    - (l.input.y - (l.input_h + 10 * l.faces.lh_body as i32).min(l.input.y - l.chrome_h - 8)),
+            };
+            let (_, _, fg_band, _) = rect_counts(&ch, w, band);
+            assert!(fg_band > 100, "{w}x{h} 字幕带区域应有 FG 文字（{fg_band}）");
+            // 底部渐暗幕：紧贴输入行上方有一条比远处更暗（被 PANEL 色 blend 压暗）的带
+            // （直接检查 band 底部区域非背景像素数 > 0 且不出现 PANEL 实底已由上面覆盖）
+            // 环心区域仍可见海岸线/地图：用 world::draw_background(None) 参考帧逐像素比对（中心 1/3 区域）
+            let mut wc = Canvas::new(w, h);
+            crate::world::draw_background(&mut wc, 2.0, None);
+            let cx0 = (w as i32) / 3;
+            let cx1 = (w as i32) * 2 / 3;
+            let cy0 = (h as i32) / 4;
+            let cy1 = (h as i32) * 3 / 4;
+            let (mut coast_ref, mut coast_keep) = (0usize, 0usize);
+            for y in cy0..cy1 {
+                for x in cx0..cx1 {
+                    let i = ((y as usize) * w + x as usize) * 3;
+                    let wp = [wc.px[i], wc.px[i + 1], wc.px[i + 2]];
+                    if wp[1] >= 120 {
+                        coast_ref += 1;
+                        if [ch.px[i], ch.px[i + 1], ch.px[i + 2]] == wp {
+                            coast_keep += 1;
+                        }
+                    }
+                }
+            }
+            assert!(coast_ref > 300, "{w}x{h} 环心区域应有夜光海岸线参考像素（{coast_ref}）");
+            let ratio = coast_keep as f32 / coast_ref.max(1) as f32;
+            assert!(ratio > 0.25, "{w}x{h} 收起时环心应能看到海岸线（{coast_keep}/{coast_ref} 原样可见）");
+
+            // 展开抽屉（G3 面板语义保留于左侧抽屉）：抽屉覆盖左侧，BORDER/PANEL/FG 计数达标
+            let mut shown = UiState::new(w, h, demo_data(), NOW);
+            push_chat(&mut shown);
+            shown.msgs = 2;
+            shown.rot_yaw = 40.0_f32.to_radians();
+            shown.anim_t = 2.0;
+            shown.panel_open = true;
+            let cs = render(&mut shown, font);
+            let (border_s, panel_bg_s, fg_s, _) = rect_counts(&cs, w, l.panel);
+            assert!(border_s > 100, "{w}x{h} 抽屉打开应有 BORDER 边框（{border_s}）");
+            assert!(panel_bg_s > 10_000, "{w}x{h} 抽屉打开应有 PANEL 实底（{panel_bg_s}）");
+            assert!(fg_s > 100, "{w}x{h} 抽屉打开应有 FG 正文（{fg_s}）");
+
+            // 收起 vs 展开：像素显著不同（> 5000 字节）
+            let diff = ch.px.iter().zip(cs.px.iter()).filter(|(a, b)| a != b).count();
+            assert!(diff > 5000, "{w}x{h} 收起与展开渲染应明显不同（差异字节 {diff}）");
+        }
+    }
+
+    #[test]
+    fn hidden_knowledge_view_draws_nothing_until_tab() {
+        let font = font();
+        let (w, h) = (1280usize, 800usize);
+        let l = compute_layout(w, h, font);
+        let mut k = UiState::new(w, h, demo_data(), NOW);
+        push_chat(&mut k);
+        k.msgs = 2;
+        k.rot_yaw = 40.0_f32.to_radians();
+        k.anim_t = 2.0;
+        k.set_view(View::Knowledge);
+        k.panel_open = false; // 模拟 Esc/Tab 收起后的 Knowledge 视图
+        assert_eq!(k.view, View::Knowledge);
+        let ck = render(&mut k, font);
+        // 抽屉收起 + Knowledge 视图：不画抽屉、不画字幕带（面板/抽屉文案全部不画）
+        let (border, panel_bg, fg, _) = rect_counts(&ck, w, l.panel);
+        assert_eq!(border, 0, "收起 + Knowledge 不应有抽屉 BORDER（{border}）");
+        assert_eq!(panel_bg, 0, "收起 + Knowledge 不应有 PANEL 实底（{panel_bg}）");
+        assert_eq!(fg, 0, "收起 + Knowledge 不应有 FG 面板/字幕文字（{fg}）");
+        // 底部字幕带区域也没有字（Knowledge 收起态无字幕）
+        let band = Rect {
+            x: l.margin,
+            y: l.input.y - 6 * l.faces.lh_body as i32,
+            w: ((w as f32 * 0.56).round() as i32).clamp(320, 980),
+            h: 6 * l.faces.lh_body as i32 - 4,
+        };
+        let (_, _, fg_band, _) = rect_counts(&ck, w, band);
+        assert_eq!(fg_band, 0, "收起 + Knowledge 底部不应有字幕带文字（{fg_band}）");
+
+        // 标题条（抽屉内顶部，正文 inner 之前）中的 amber 文字像素：收起时 0；Tab 打开后出现 KNOWLEDGE 标题
+        // 抽屉正文 inner 起始 y：面板顶 + pad + 小标题行高 + gap + 1px 横线 + gap
+        let gap = (l.pad / 2).max(4);
+        let inner_y = l.panel.y + l.pad + l.faces.lh_small as i32 + gap + 1 + gap;
+        let title = Rect {
+            x: l.panel.x + l.pad,
+            y: inner_y,
+            w: l.panel.w - 2 * l.pad,
+            h: l.faces.lh_title as i32 + 4,
+        };
+        let amber_in = |c: &Canvas| -> usize {
+            let mut n = 0usize;
+            for y in title.y..title.bottom() {
+                for x in title.x..title.right() {
+                    let i = ((y as usize) * w + x as usize) * 3;
+                    let p = [c.px[i], c.px[i + 1], c.px[i + 2]];
+                    let a = theme::ACCENT;
+                    if (p[0] as i32 - a[0] as i32).abs() <= 8
+                        && (p[1] as i32 - a[1] as i32).abs() <= 8
+                        && (p[2] as i32 - a[2] as i32).abs() <= 8
+                    {
+                        n += 1;
+                    }
+                }
+            }
+            n
+        };
+        let amber_hidden = amber_in(&ck);
+        assert_eq!(k.handle_key(Key::Tab), Action::None);
+        assert!(k.panel_open, "Tab 应展开抽屉");
+        let ck_open = render(&mut k, font);
+        let amber_open = amber_in(&ck_open);
+        assert!(amber_open > 300, "Tab 打开后应出现 KNOWLEDGE 标题 amber 文字（{amber_open}）");
+        assert!(amber_open > amber_hidden * 3, "收起时不应有标题文字（hidden {amber_hidden} vs open {amber_open}）");
+        let (bo, po, fo, _) = rect_counts(&ck_open, w, l.panel);
+        assert!(bo > 100 && po > 10_000 && fo > 100, "抽屉打开应有 BORDER/PANEL/FG：{bo}/{po}/{fo}");
+        // 再按 Tab 收起 → 回到无抽屉无文字画面
+        assert_eq!(k.handle_key(Key::Tab), Action::None);
+        assert!(!k.panel_open);
+        let ck_again = render(&mut k, font);
+        assert_eq!(ck_again.px, ck.px, "再次收起后应回到同一无面板画面");
+    }
+
+    #[test]
+    fn subtitle_band_shows_latest_round_idle_and_note() {
+        let font = font();
+        let (w, h) = (1280usize, 800usize);
+        let l = compute_layout(w, h, font);
+
+        // 1) 两轮对话：只显示最新一轮（第 2 轮），并提示还有更早历史
+        let mut ui = UiState::new(w, h, demo_data(), NOW);
+        push_chat(&mut ui);
+        ui.msgs = 2;
+        assert!(!ui.panel_open);
+        let rows = band_rows(font, &l, &ui);
+        let texts: Vec<&str> = rows.iter().map(|r| r.text.as_str()).collect();
+        assert!(texts.contains(&"YOU"), "应有 YOU 标签: {texts:?}");
+        assert!(texts.contains(&"RESULT"), "应有 RESULT 标签: {texts:?}");
+        assert!(texts.iter().any(|t| t.contains(":nope")), "应显示最新一轮的用户输入: {texts:?}");
+        assert!(
+            texts.iter().any(|t| t.contains("NOTIFY: disk free below 200MB")),
+            "应显示最新一轮的结果: {texts:?}"
+        );
+        assert!(
+            !texts.iter().any(|t| t.contains("what is the disk space")),
+            "字幕带只显示最新一轮，不应包含更早轮次: {texts:?}"
+        );
+        // G5 返修：历史提示左对齐画在字幕带最上方一行（不是右对齐附注）
+        assert_eq!(rows[0].text, "+1 EARLIER - F1 HISTORY", "两轮对话时最上方一行应为历史提示: {texts:?}");
+        assert_eq!(rows[0].color, theme::GHOST, "历史提示应为 GHOST");
+        assert_eq!(rows[0].face, l.faces.small, "历史提示行高按 small");
+        assert!(rows[0].bar.is_none() && rows[0].right.is_none() && rows[0].after.is_none());
+        assert_eq!(rows[1].text, "YOU", "历史提示下方一行应为 YOU 标签: {texts:?}");
+        assert!(
+            rows.iter().all(|r| r.right.is_none()),
+            "历史提示不应再作为右对齐附注: {rows:?}"
+        );
+        // 每行文本宽度都不超过字幕带可用宽（不溢出画布）
+        let bw = band_w(&l);
+        let text_x = l.margin + l.pad + 3 + (l.pad / 2).max(6);
+        let avail = (l.margin + bw - l.pad - text_x).max(0);
+        for r in &rows {
+            let tw = font.measure(r.face, &r.text) as i32;
+            assert!(tw <= avail, "行超宽: {tw} > {avail} ({:?})", r.text);
+            if let Some((rt, _)) = &r.right {
+                let rw = font.measure(r.face, rt) as i32;
+                assert!(rw + 20 <= avail, "右附注超宽: {rw} > {avail} ({rt})");
+            }
+        }
+        // 渲染：FG 文字在字幕带（输入行上方、左对齐）内；输入行内无字幕溢出
+        let c = render(&mut ui, font);
+        let band = Rect { x: l.margin, y: l.input.y - 10 * l.faces.lh_body as i32, w: bw, h: 10 * l.faces.lh_body as i32 - (l.margin / 2).max(4) };
+        let (_, _, fg_band, _) = rect_counts(&c, w, band);
+        assert!(fg_band > 100, "字幕带应绘制 FG 文字（{fg_band}）");
+        // 字幕带仅左对齐：右半屏同一高度没有字幕 FG 文字（避开时钟/输入行）
+        let right = Rect { x: l.margin + bw + 4, y: band.y, w: (w as i32) - 2 * l.margin - bw - 4, h: band.h };
+        let (_, _, fg_right, _) = rect_counts(&c, w, right);
+        assert_eq!(fg_right, 0, "字幕带应左对齐、不占右侧（右侧 FG {fg_right}）");
+
+        // 像素级：历史提示画在字幕带最上方一行、从与 YOU 标签相同的 x=text_x 起；该行右侧无 GHOST 文本
+        let small = l.faces.small;
+        let lh_s = l.faces.lh_small as i32;
+        let hint_txt = "+1 EARLIER - F1 HISTORY";
+        let hw = font.measure(small, hint_txt) as i32;
+        let vpad = (l.pad / 2).max(8);
+        let bottom = l.input.y - (l.margin / 2).max(4);
+        let h_of = |r: &BandRow| if r.face == l.faces.body { l.faces.lh_body as i32 } else { l.faces.lh_small as i32 };
+        let y_top = bottom - vpad - rows.iter().map(h_of).sum::<i32>();
+        let count_color = |c: &Canvas, col: Rgb, x0: i32, x1: i32, y0: i32, y1: i32| -> usize {
+            let mut n = 0usize;
+            for yy in y0..y1 {
+                for xx in x0..x1 {
+                    let i = ((yy as usize) * w + xx as usize) * 3;
+                    if [c.px[i], c.px[i + 1], c.px[i + 2]] == col {
+                        n += 1;
+                    }
+                }
+            }
+            n
+        };
+        let g_hint = count_color(&c, theme::GHOST, text_x - 1, text_x + hw + 2, y_top, y_top + lh_s);
+        assert!(g_hint > 20, "历史提示应以 GHOST 左对齐画在字幕带最上方（text_x={text_x}, y_top={y_top}, GHOST={g_hint}）");
+        let g_right_end = count_color(&c, theme::GHOST, text_x + hw + 4, l.margin + bw - l.pad, y_top, y_top + lh_s);
+        assert_eq!(g_right_end, 0, "历史提示不应右对齐到字幕带右缘（该行右侧 GHOST {g_right_end}）");
+        // YOU 标签紧随其下一行、同 x
+        let you_y = y_top + lh_s;
+        let m_you = count_color(&c, theme::MUTED, text_x, text_x + font.measure(small, "YOU") as i32 + 2, you_y, you_y + lh_s);
+        assert!(m_you > 10, "YOU 标签应位于历史提示下方一行、同 x（MUTED {m_you}）");
+
+        // 2) 单轮对话：无 +N EARLIER 提示（结构 + 像素：该位置 0 个 GHOST 像素）
+        let mut one = UiState::new(w, h, demo_data(), NOW);
+        one.chat.push(ChatMsg { role: ChatRole::You, text: "hello".into(), time: "10:00:00".into() });
+        one.chat.push(ChatMsg { role: ChatRole::Aos, text: "hi there".into(), time: "10:00:01".into() });
+        let rows1 = band_rows(font, &l, &one);
+        assert!(!rows1.iter().any(|r| r.right.is_some()), "单轮对话不应出现历史提示");
+        assert!(
+            !rows1.iter().any(|r| r.text.contains("EARLIER")),
+            "单轮对话不应画 +N EARLIER: {:?}",
+            rows1.iter().map(|r| &r.text).collect::<Vec<_>>()
+        );
+        assert_eq!(rows1[0].text, "YOU", "无历史轮数时字幕带最上方就是 YOU 标签");
+        let c1 = render(&mut one, font);
+        let g_one = count_color(&c1, theme::GHOST, text_x - 1, text_x + hw + 2, y_top, y_top + lh_s);
+        assert_eq!(g_one, 0, "无历史轮数时不应画历史提示文本（该处 GHOST 像素 {g_one}）");
+
+        // 3) working 态（G5 返工）：WORKING 紧跟 RESULT 标签右侧（inline），不再右对齐到字幕带右缘
+        let mut working = UiState::new(w, h, demo_data(), NOW);
+        push_chat(&mut working);
+        working.msgs = 2;
+        working.agent_state = AgentState::Thinking;
+        let rows_w = band_rows(font, &l, &working);
+        let rl = rows_w.iter().find(|r| r.text == "RESULT").expect("应有 RESULT 行");
+        assert!(
+            rl.after.as_ref().map(|(t, _)| t == "WORKING").unwrap_or(false),
+            "thinking 时 WORKING 应紧跟 RESULT 标签（inline）: {rl:?}"
+        );
+        assert!(rl.right.is_none(), "thinking 时 WORKING 不应再右对齐到字幕带右缘: {rl:?}");
+        // 像素级：WORKING（ACCENT_STRONG）出现在 RESULT 标签右侧 1 空格处，带内该行其它位置没有
+        // （small / text_x / vpad / bottom / h_of / bw 沿用上方已算好的值）
+        let sp = (font.measure(small, " ").max(4)) as i32;
+        let exp_x = text_x + font.measure(small, "RESULT") as i32 + sp;
+        let ww = font.measure(small, "WORKING") as i32;
+        let mut ry = bottom - vpad - rows_w.iter().map(h_of).sum::<i32>();
+        for r in &rows_w {
+            if r.text == "RESULT" {
+                break;
+            }
+            ry += h_of(r);
+        }
+        let cw = render(&mut working, font);
+        let (mut in_place, mut elsewhere) = (0usize, 0usize);
+        for yy in ry..(ry + lh_s) {
+            for xx in text_x..(l.margin + bw - l.pad).min(w as i32) {
+                let i = ((yy as usize) * w + xx as usize) * 3;
+                if [cw.px[i], cw.px[i + 1], cw.px[i + 2]] == theme::ACCENT_STRONG {
+                    if xx >= exp_x - 1 && xx < exp_x + ww + 1 {
+                        in_place += 1;
+                    } else {
+                        elsewhere += 1;
+                    }
+                }
+            }
+        }
+        assert!(in_place > 20, "WORKING 应以 ACCENT_STRONG 紧跟在 RESULT 右侧绘制（{in_place}）");
+        assert_eq!(elsewhere, 0, "WORKING 不应右对齐/悬空在字幕带其它位置（{elsewhere}）");
+        // 单轮 + thinking：RESULT 行仍应有 inline WORKING（不再占右列）
+        let mut one_w = UiState::new(w, h, demo_data(), NOW);
+        one_w.chat.push(ChatMsg { role: ChatRole::You, text: "hello".into(), time: "10:00:00".into() });
+        one_w.agent_state = AgentState::Thinking;
+        let rows_ow = band_rows(font, &l, &one_w);
+        assert!(
+            rows_ow.iter().any(|r| r.text == "RESULT" && r.after.as_ref().map(|(t, _)| t == "WORKING").unwrap_or(false) && r.right.is_none()),
+            "单轮 thinking 时 WORKING 也应紧跟 RESULT 标签: {rows_ow:?}"
+        );
+
+        // 4) idle（无对话）：两行提示语 + 左侧 ACCENT 竖条
+        let idle = UiState::new(w, h, demo_data(), NOW);
+        let rows_i = band_rows(font, &l, &idle);
+        let ti: Vec<&str> = rows_i.iter().map(|r| r.text.as_str()).collect();
+        assert!(ti.iter().any(|t| t.contains("WHAT DO YOU WANT TO GET DONE?")), "idle 应有主提示语: {ti:?}");
+        assert!(ti.iter().any(|t| t.contains("ASK FOR A RESULT. AOS HANDLES THE REST.")), "idle 应有副提示语: {ti:?}");
+        assert!(rows_i[0].bar.map(|(c, wd)| c == theme::ACCENT && wd == 3).unwrap_or(false), "idle 主提示左侧应有 3px ACCENT 竖条");
+        let ci = render(&mut UiState::new(w, h, demo_data(), NOW), font);
+        let (_, _, fg_idle, _) = rect_counts(&ci, w, band);
+        assert!(fg_idle > 100, "idle 提示语应以 FG 绘制在字幕带（{fg_idle}）");
+
+        // 5) note：纳入字幕带最上方一行（NOTE  WARNING 竖条 2px WARNING 文字）
+        let mut noted = UiState::new(w, h, demo_data(), NOW);
+        noted.note = Some("UNKNOWN COMMAND :zz - TRY :help".into());
+        let rows_n = band_rows(font, &l, &noted);
+        assert!(rows_n[0].text.starts_with("NOTE  UNKNOWN COMMAND"), "note 应在字幕带首行: {:?}", rows_n[0].text);
+        assert_eq!(rows_n[0].color, theme::WARNING);
+        assert_eq!(rows_n[0].bar, Some((theme::WARNING, 2)));
+        let cn = render(&mut noted, font);
+        let (_, _, fg_note, _) = rect_counts(&cn, w, band);
+        assert!(fg_note > 100);
+        // 带 note 时比不带 note 的字幕带更高（行数 +1 → 像素扩散到更上方）
+        assert!(rows_n.len() > rows_i.len(), "note 应纳入字幕带高度计算");
+        // 抽屉打开时只保留 NOTE 行，不画字幕带对话内容
+        noted.panel_open = true;
+        let rows_o = band_rows(font, &l, &noted);
+        assert_eq!(rows_o.len(), 1, "抽屉打开时字幕带只剩 NOTE 行: {rows_o:?}");
+        assert!(rows_o[0].text.starts_with("NOTE  "));
+        // 收起 + Knowledge 视图：不画字幕带（除非有 note）
+        noted.panel_open = false;
+        noted.view = View::Knowledge;
+        noted.note = None;
+        assert!(band_rows(font, &l, &noted).is_empty(), "Knowledge 收起态不应有字幕带");
+    }
+
+    #[test]
+    fn subtitle_band_scrim_feathers_left_and_right_edges() {
+        // G5 返工：字幕带暗幕每行 alpha 再乘左右各 32px 的 smoothstep 羽化 → 两端无矩形硬边
+        let font = font();
+        let (w, h) = (1280usize, 800usize);
+        let l = compute_layout(w, h, font);
+        let mut ui = UiState::new(w, h, demo_data(), NOW);
+        ui.note = Some("saved ok".into());
+        let mut c = Canvas::new(w, h);
+        c.fill_rect(0, 0, w as i32, h as i32, theme::BG);
+        draw_bottom_band(&mut c, font, &l, &ui);
+        let px = |c: &Canvas, x: i32, y: i32| -> [u8; 3] {
+            let i = ((y as usize) * w + x as usize) * 3;
+            [c.px[i], c.px[i + 1], c.px[i + 2]]
+        };
+        // 距 BG 的距离（暗幕是 BG → PANEL blend；PANEL 比 BG 略亮，所以用偏移量衡量强度而非「变暗」）
+        let off = |p: [u8; 3]| -> i32 {
+            (p[0] as i32 - theme::BG[0] as i32).abs()
+                + (p[1] as i32 - theme::BG[1] as i32).abs()
+                + (p[2] as i32 - theme::BG[2] as i32).abs()
+        };
+        let bottom = l.input.y - (l.margin / 2).max(4);
+        let y = bottom - 1; // 最底一行（无文字行，纯暗幕）
+        // 左缘 x=margin 处 alpha≈0（羽化到 0）→ 与 BG 完全一致，不是硬边
+        assert_eq!(px(&c, l.margin, y), theme::BG, "暗幕左缘应羽化到 0（无硬边）");
+        let interior = px(&c, l.margin + 40, y);
+        assert!(off(interior) > 8, "暗幕内部应被 PANEL 色 blend（off={}）", off(interior));
+        // 左缘 → 内部：强度单调上升（smoothstep 32px）
+        let mut prev = 0i32;
+        for dx in [1, 4, 8, 16, 24, 32, 40] {
+            let o = off(px(&c, l.margin + dx, y));
+            assert!(o >= prev, "左侧羽化应单调增强（dx={dx}: {o} < {prev}）");
+            prev = o;
+        }
+        // 右缘：最右暗幕像素应明显弱于内部（渐隐），且其右侧回到 BG
+        let mut right_edge = l.margin;
+        for xx in l.margin..w as i32 {
+            if px(&c, xx, y) != theme::BG {
+                right_edge = xx;
+            }
+        }
+        assert!(right_edge > l.margin + 160, "暗幕应有一定宽度（right_edge={right_edge}）");
+        let re_off = off(px(&c, right_edge, y));
+        assert!(re_off * 4 < off(interior), "暗幕右缘应羽化渐隐（边缘 {re_off} vs 内部 {}）", off(interior));
+        assert_eq!(px(&c, right_edge + 1, y), theme::BG, "暗幕右缘外侧应回到 BG（无硬边）");
+        // 30px 处强度应已接近内部（羽化只占边缘 32px，不侵蚀正文区）
+        let near_r = off(px(&c, right_edge - 30, y));
+        assert!(near_r * 4 >= off(interior) * 3, "右缘内 30px 处应接近满强度（{near_r} vs {}）", off(interior));
+    }
+
+    #[test]
+    fn wrap_trunc_limits_lines_and_marks_ellipsis() {
+        let font = font();
+        let (w, h) = (1024usize, 768usize);
+        let l = compute_layout(w, h, font);
+        let long_word = "x".repeat(200);
+        let text = (0..12).map(|i| format!("row {i} {long_word}")).collect::<Vec<_>>().join("\n");
+        let bw = band_w(&l);
+        let max_w = (bw - 2 * l.pad - 12).max(40) as usize;
+        for (face, max_lines) in [(l.faces.body, 2usize), (l.faces.body, 3), (l.faces.small, 1)] {
+            let lines = wrap_trunc(font, face, &text, max_w, max_lines);
+            assert!(lines.len() <= max_lines, "行数应 ≤ {max_lines}: {}", lines.len());
+            assert!(lines.last().unwrap().ends_with("..."), "截断末行应以 ... 结尾: {:?}", lines.last());
+            for ln in &lines {
+                assert!(font.measure(face, ln) <= max_w, "截断后每行应 ≤ {max_w}: {:?}", ln);
+            }
+        }
+    }
+
+    #[test]
+    fn drawer_open_hides_subtitle_band_and_only_note_remains() {
+        let font = font();
+        let (w, h) = (1280usize, 800usize);
+        let l = compute_layout(w, h, font);
+        let bw = band_w(&l);
+        let band = Rect {
+            x: l.margin,
+            y: l.input.y - 10 * l.faces.lh_body as i32,
+            w: bw,
+            h: 10 * l.faces.lh_body as i32 - (l.margin / 2).max(4),
+        };
+        let mut hidden = UiState::new(w, h, demo_data(), NOW);
+        push_chat(&mut hidden);
+        hidden.msgs = 2;
+        hidden.rot_yaw = 40.0_f32.to_radians();
+        hidden.anim_t = 2.0;
+        let ch = render(&mut hidden, font);
+        let (_, _, fg_hidden, _) = rect_counts(&ch, w, band);
+        assert!(fg_hidden > 100, "默认态字幕带应有 FG 文字（{fg_hidden}）");
+
+        // 抽屉打开（左侧，宽 486px < 字幕带 717px）：字幕带整体消失（含超出抽屉右侧的部分）
+        let mut shown = UiState::new(w, h, demo_data(), NOW);
+        push_chat(&mut shown);
+        shown.msgs = 2;
+        shown.rot_yaw = 40.0_f32.to_radians();
+        shown.anim_t = 2.0;
+        shown.panel_open = true;
+        let cs = render(&mut shown, font);
+        let strip = Rect {
+            x: l.panel.right() + 2,
+            y: band.y,
+            w: (l.margin + bw) - (l.panel.right() + 2),
+            h: band.h,
+        };
+        assert!(strip.w > 100);
+        let (_, _, fg_strip, _) = rect_counts(&cs, w, strip);
+        assert_eq!(fg_strip, 0, "抽屉打开时不应再画底部字幕带（抽屉右侧带区 FG {fg_strip}）");
+        // 抽屉本体：BORDER/PANEL/FG 达标 + 顶部小标题 HISTORY（MUTED）与 TAB CLOSE（GHOST）
+        let (bo, po, fo, _) = rect_counts(&cs, w, l.panel);
+        assert!(bo > 100 && po > 10_000 && fo > 100, "抽屉应有 BORDER/PANEL/FG: {bo}/{po}/{fo}");
+        let mut ghost_header = 0usize;
+        let hy = l.panel.y + l.pad;
+        for y in hy..(hy + l.faces.lh_small as i32) {
+            for x in (l.panel.x + l.pad)..(l.panel.right() - l.pad) {
+                let i = ((y as usize) * w + x as usize) * 3;
+                if [cs.px[i], cs.px[i + 1], cs.px[i + 2]] == theme::GHOST {
+                    ghost_header += 1;
+                }
+            }
+        }
+        assert!(ghost_header > 20, "抽屉标题行右侧应有 TAB  CLOSE（GHOST 像素 {ghost_header}）");
+
+        // 抽屉打开 + note：只画 NOTE 一行（纳入字幕带暗幕；与无 note 的抽屉态相比，字幕带区域出现新像素）
+        shown.note = Some("saved ok".into());
+        let rows = band_rows(font, &l, &shown);
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].text.starts_with("NOTE  saved ok"));
+        let cn = render(&mut shown, font);
+        let mut note_diff = 0usize;
+        for y in band.y..band.bottom() {
+            for x in band.x..band.right() {
+                let i = ((y as usize) * w + x as usize) * 3;
+                if cs.px[i..i + 3] != cn.px[i..i + 3] {
+                    note_diff += 1;
+                }
+            }
+        }
+        assert!(note_diff > 40, "抽屉打开时 NOTE 行仍应画在字幕带位置（差异像素 {note_diff}）");
+        // 且 NOTE 使用 WARNING 色文字（与无 note 时相比出现 WARNING 系新像素）
+        let mut warn_px = 0usize;
+        for y in band.y..band.bottom() {
+            for x in band.x..band.right() {
+                let i = ((y as usize) * w + x as usize) * 3;
+                if [cn.px[i], cn.px[i + 1], cn.px[i + 2]] == theme::WARNING {
+                    warn_px += 1;
+                }
+            }
+        }
+        assert!(warn_px > 20, "NOTE 文字应为 WARNING 色（{warn_px}）");
+    }
+
+    #[test]
+    fn hidden_panel_renders_with_ink_and_amber_at_all_sizes() {
+        let font = font();
+        for (w, h) in [(1024usize, 768usize), (2560, 1600), (1280, 800)] {
+            // 空数据 + demo 数据两种：收起态都不 panic、nonblack≥1%、amber>0
+            let mut empty = UiState::new(w, h, Data::default(), NOW);
+            empty.anim_t = 1.5;
+            let c = render_and_measure(&mut empty, font);
+            assert!(!empty.panel_open);
+            assert!(empty.frame.nonblack_pct >= 1, "{w}x{h} 空数据收起态 nonblack_pct={}", empty.frame.nonblack_pct);
+            assert!(empty.frame.amber_px > 0, "{w}x{h} 空数据收起态 amber_px=0");
+            assert_eq!(c.px.len(), w * h * 3);
+
+            let mut demo = UiState::new(w, h, demo_data(), NOW);
+            push_chat(&mut demo);
+            demo.rot_yaw = 220.0_f32.to_radians();
+            demo.anim_t = 6.3;
+            let c = render_and_measure(&mut demo, font);
+            assert!(!demo.panel_open);
+            assert!(demo.frame.nonblack_pct >= 1, "{w}x{h} demo 收起态 nonblack_pct={}", demo.frame.nonblack_pct);
+            assert!(demo.frame.amber_px > 0, "{w}x{h} demo 收起态 amber_px=0");
+            assert_eq!(c.px.len(), w * h * 3);
+            // 顶栏品牌/时钟照常（面板外仍有 chrome FG 像素）
+            let l = compute_layout(w, h, font);
+            let mut chrome_fg = 0usize;
+            for y in 0..l.chrome_h {
+                for x in 0..w as i32 {
+                    let i = ((y as usize) * w + x as usize) * 3;
+                    if [c.px[i], c.px[i + 1], c.px[i + 2]] == theme::FG {
+                        chrome_fg += 1;
+                    }
+                }
+            }
+            assert!(chrome_fg > 20, "{w}x{h} 收起时顶栏品牌/模型/时钟应照常绘制（FG {chrome_fg}）");
+        }
+    }
+
+    #[test]
+    fn input_hint_shows_tab_panel_and_f1_history_at_1280_and_1024() {
+        let font = font();
+        for (w, h) in [(1280usize, 800usize), (1024, 768)] {
+            let l = compute_layout(w, h, font);
+            let hint = input_hint(font, &l, l.input);
+            assert_eq!(hint, INPUT_HINT_FULL, "{w}x{h} 应能放下完整提示（FULL）: {hint}");
+            assert!(hint.contains("TAB PANEL"), "{w}x{h} 提示应含 TAB PANEL: {hint}");
+            assert!(hint.contains("F1 HISTORY"), "{w}x{h} 提示应含 F1 HISTORY: {hint}");
+            assert!(hint.starts_with("ENTER SEND"), "{w}x{h} 提示应以 ENTER SEND 开头: {hint}");
+            assert!(hint.ends_with("F10 QUIT"), "{w}x{h} 提示应以 F10 QUIT 结尾: {hint}");
+            let probe_w = font.measure(l.faces.body, "aos>  ");
+            let need = probe_w + font.measure(l.faces.small, hint);
+            assert!(
+                need <= (l.input.w - 2 * l.margin) as usize,
+                "{w}x{h} 提示放不下：{need} > {}",
+                l.input.w - 2 * l.margin
+            );
+            // 空输入时渲染：输入行右侧提示带（hint_x..hint_x+hint_w）确有提示文字像素（非 PANEL 底色）
+            let mut ui = UiState::new(w, h, Data::default(), NOW);
+            let c = render(&mut ui, font);
+            let r = l.input;
+            let hint_w = font.measure(l.faces.small, hint) as i32;
+            let hint_x = r.right() - l.margin - hint_w;
+            let mut ink = 0usize;
+            for y in (r.y + 2)..r.bottom() {
+                for x in hint_x..(hint_x + hint_w) {
+                    let i = ((y as usize) * w + x as usize) * 3;
+                    if [c.px[i], c.px[i + 1], c.px[i + 2]] != theme::PANEL {
+                        ink += 1;
+                    }
+                }
+            }
+            assert!(ink > 100, "{w}x{h} 底行应绘制提示文字（非底色像素 {ink}）");
+            assert!(INPUT_HINT_SHORT.contains("TAB PANEL"), "短版提示也应保留 TAB PANEL");
+        }
+        // 帮助浮层包含 TAB/F1/F2 新文案后各档仍不越界
+        let l = compute_layout(1024, 768, font);
+        let hr = help_rect(&l);
+        assert!(hr.inside_canvas(1024, 768));
+    }
+
     /// 生成预览 PPM（默认 ignored）：
     ///   cargo test -p aos-desktop preview_ppms -- --ignored --nocapture
     /// 输出 `/tmp/aos-mobius-preview/world-*.ppm`（G3 世界地图 + 知识粒子流 + 粒子莫比斯环）
@@ -1671,6 +2554,136 @@ mod tests {
             let c = render_and_measure(&mut empty, font);
             crate::canvas::write_atomic(&dir.join(format!("world-idle-empty-{sz}.ppm")), &c.to_ppm()).unwrap();
             println!("PREVIEW world-idle-empty-{sz}.ppm nonblack_pct={} amber_px={}", empty.frame.nonblack_pct, empty.frame.amber_px);
+
+            // ===== G4 预览：默认收起（hidden，panel_open=false）与 --panel（展开，panel_open=true）=====
+            if w == 2560 || w == 1280 {
+                // idle hidden：demo 数据、无对话、模型空闲、rot=0 t=0、面板收起
+                let mut g4 = demo_ui(w, h);
+                g4.panel_open = false;
+                g4.model = Some(ModelIdentity {
+                    provider: "deepseek".to_string(),
+                    model: "deepseek-chat".to_string(),
+                    state: "idle".to_string(),
+                });
+                g4.agent_state = AgentState::Idle;
+                let c = render_and_measure(&mut g4, font);
+                crate::canvas::write_atomic(&dir.join(format!("g4-idle-hidden-{sz}.ppm")), &c.to_ppm()).unwrap();
+                println!("PREVIEW g4-idle-hidden-{sz}.ppm panel=0 nonblack_pct={} amber_px={}", g4.frame.nonblack_pct, g4.frame.amber_px);
+
+                // result hidden：两轮对话、rot=40° t=2.0、面板收起
+                let mut g4 = demo_ui(w, h);
+                push_chat(&mut g4);
+                g4.msgs = 2;
+                g4.panel_open = false;
+                g4.rot_yaw = 40.0_f32.to_radians();
+                g4.anim_t = 2.0;
+                let c = render_and_measure(&mut g4, font);
+                crate::canvas::write_atomic(&dir.join(format!("g4-result-rot40-t2-hidden-{sz}.ppm")), &c.to_ppm()).unwrap();
+                println!("PREVIEW g4-result-rot40-t2-hidden-{sz}.ppm panel=0 nonblack_pct={} amber_px={}", g4.frame.nonblack_pct, g4.frame.amber_px);
+
+                // knowledge hidden：rot=220° t=6.3、面板收起
+                g4.rot_yaw = 220.0_f32.to_radians();
+                g4.anim_t = 6.3;
+                g4.set_view(View::Knowledge);
+                g4.panel_open = false;
+                let c = render_and_measure(&mut g4, font);
+                crate::canvas::write_atomic(&dir.join(format!("g4-knowledge-rot220-t6-hidden-{sz}.ppm")), &c.to_ppm()).unwrap();
+                println!("PREVIEW g4-knowledge-rot220-t6-hidden-{sz}.ppm panel=0 nonblack_pct={} amber_px={}", g4.frame.nonblack_pct, g4.frame.amber_px);
+            }
+            if w == 1280 {
+                // 1280×800 展开态（--panel 等价）：Result 与 Knowledge
+                let mut g4 = demo_ui(w, h);
+                push_chat(&mut g4);
+                g4.msgs = 2;
+                g4.panel_open = true;
+                g4.rot_yaw = 40.0_f32.to_radians();
+                g4.anim_t = 2.0;
+                let c = render_and_measure(&mut g4, font);
+                crate::canvas::write_atomic(&dir.join("g4-result-rot40-t2-panel-1280x800.ppm"), &c.to_ppm()).unwrap();
+                println!("PREVIEW g4-result-rot40-t2-panel-1280x800.ppm panel=1 nonblack_pct={} amber_px={}", g4.frame.nonblack_pct, g4.frame.amber_px);
+                g4.rot_yaw = 220.0_f32.to_radians();
+                g4.anim_t = 6.3;
+                g4.set_view(View::Knowledge);
+                let c = render_and_measure(&mut g4, font);
+                crate::canvas::write_atomic(&dir.join("g4-knowledge-rot220-t6-panel-1280x800.ppm"), &c.to_ppm()).unwrap();
+                println!("PREVIEW g4-knowledge-rot220-t6-panel-1280x800.ppm panel=1 nonblack_pct={} amber_px={}", g4.frame.nonblack_pct, g4.frame.amber_px);
+            }
+
+            // ===== G5「NIGHT ATLAS - 夜航星图」预览 =====
+            if w == 2560 || w == 1280 {
+                // idle：demo 数据空闲、无对话、rot=0 t=0、抽屉收起 → 夜光海岸线 + 环 + 字幕带 idle 提示语
+                let mut g5 = demo_ui(w, h);
+                g5.panel_open = false;
+                g5.model = Some(ModelIdentity {
+                    provider: "deepseek".to_string(),
+                    model: "deepseek-chat".to_string(),
+                    state: "idle".to_string(),
+                });
+                g5.agent_state = AgentState::Idle;
+                let c = render_and_measure(&mut g5, font);
+                crate::canvas::write_atomic(&dir.join(format!("g5-idle-{sz}.ppm")), &c.to_ppm()).unwrap();
+                println!("PREVIEW g5-idle-{sz}.ppm hidden nonblack_pct={} amber_px={}", g5.frame.nonblack_pct, g5.frame.amber_px);
+
+                // result：两轮对话、rot=40° t=2.0、抽屉收起 → 底部字幕带只显示最新一轮
+                let mut g5 = demo_ui(w, h);
+                push_chat(&mut g5);
+                g5.msgs = 2;
+                g5.panel_open = false;
+                g5.rot_yaw = 40.0_f32.to_radians();
+                g5.anim_t = 2.0;
+                let c = render_and_measure(&mut g5, font);
+                crate::canvas::write_atomic(&dir.join(format!("g5-result-rot40-t2-{sz}.ppm")), &c.to_ppm()).unwrap();
+                println!("PREVIEW g5-result-rot40-t2-{sz}.ppm hidden nonblack_pct={} amber_px={}", g5.frame.nonblack_pct, g5.frame.amber_px);
+            }
+            if w == 1280 {
+                // history：同数据 rot=40° t=2.0、抽屉展开（HISTORY，左侧）
+                let mut g5 = demo_ui(w, h);
+                push_chat(&mut g5);
+                g5.msgs = 2;
+                g5.panel_open = true;
+                g5.rot_yaw = 40.0_f32.to_radians();
+                g5.anim_t = 2.0;
+                let c = render_and_measure(&mut g5, font);
+                crate::canvas::write_atomic(&dir.join("g5-history-rot40-t2-1280x800.ppm"), &c.to_ppm()).unwrap();
+                println!("PREVIEW g5-history-rot40-t2-1280x800.ppm drawer nonblack_pct={} amber_px={}", g5.frame.nonblack_pct, g5.frame.amber_px);
+
+                // knowledge：rot=220° t=6.3、抽屉展开（CAPABILITIES）
+                g5.rot_yaw = 220.0_f32.to_radians();
+                g5.anim_t = 6.3;
+                g5.set_view(View::Knowledge);
+                let c = render_and_measure(&mut g5, font);
+                crate::canvas::write_atomic(&dir.join("g5-knowledge-rot220-t6-panel-1280x800.ppm"), &c.to_ppm()).unwrap();
+                println!("PREVIEW g5-knowledge-rot220-t6-panel-1280x800.ppm drawer nonblack_pct={} amber_px={}", g5.frame.nonblack_pct, g5.frame.amber_px);
+
+                // working：抽屉收起 + thinking 态（字幕带 WORKING 紧跟 RESULT 标签右侧 + 1 空格）
+                let mut g5 = demo_ui(w, h);
+                push_chat(&mut g5);
+                g5.msgs = 2;
+                g5.panel_open = false;
+                g5.rot_yaw = 40.0_f32.to_radians();
+                g5.anim_t = 2.0;
+                g5.agent_state = AgentState::Thinking;
+                g5.chat.push(ChatMsg {
+                    role: ChatRole::You,
+                    text: "scan the balcony sensor and report the trend".to_string(),
+                    time: "10:00:05".to_string(),
+                });
+                let c = render_and_measure(&mut g5, font);
+                crate::canvas::write_atomic(&dir.join("g5-result-working-1280x800.ppm"), &c.to_ppm()).unwrap();
+                println!("PREVIEW g5-result-working-1280x800.ppm hidden+working nonblack_pct={} amber_px={}", g5.frame.nonblack_pct, g5.frame.amber_px);
+
+                // note：抽屉收起 + 结果 + NOTE 行
+                let mut g5 = demo_ui(w, h);
+                push_chat(&mut g5);
+                g5.msgs = 2;
+                g5.panel_open = false;
+                g5.rot_yaw = 40.0_f32.to_radians();
+                g5.anim_t = 2.0;
+                g5.note = Some("UNKNOWN COMMAND :bogus - TRY :help".to_string());
+                let c = render_and_measure(&mut g5, font);
+                crate::canvas::write_atomic(&dir.join("g5-note-1280x800.ppm"), &c.to_ppm()).unwrap();
+                println!("PREVIEW g5-note-1280x800.ppm hidden+note nonblack_pct={} amber_px={}", g5.frame.nonblack_pct, g5.frame.amber_px);
+            }
         }
     }
 

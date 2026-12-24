@@ -1,17 +1,23 @@
-//! G3「WORLD」知识粒子流：从全球知识枢纽飞向莫比斯环上节点的「知识汇入」动态。
+//! G5「NIGHT ATLAS」知识粒子流（极光弧）：从全球知识枢纽飞向莫比斯环上节点的「知识汇入」动态。
 //!
-//! - 内部常量表 [`HUBS`]：≥28 个全球知识枢纽（经纬度；城市名只出现在源码注释/测试里，**从不上屏**）。
-//! - 每条流 = 一串**粒子**：亮头（3×3 亮心 + hot + 微 halo；2560×1600 为 5×5）+ 后方 [`TAIL_BEADS`]（=14）
-//!   颗沿路径渐小渐隐的尾珠（亮度 ~0.75 → ~0.10 线性渐隐）；沿二次 Bézier 弧线（控制点向上、朝环心抬升）
-//!   飞行，珠间距 ≈ [`BEAD_PX_FRAC`]×短边（1280×800 ≈ 13px、2560×1600 ≈ 26px），**没有任何连续线段**。
+//! - 内部常量表 [`HUBS`]：37 个全球知识枢纽（经纬度；城市名只出现在源码注释/测试里，**从不上屏**）。
+//!   [`draw_streams`] 开头先在每个枢纽画一颗 2×2（大屏 3×3）的「城市光点」（青白微光 + 1px 白青亮心、
+//!   随 `anim_t` 呼吸，k = 0.62 + 0.30·sin），让海岸线上有 city lights，光弧从这些点起飞。
+//! - 每条流 = 一串**粒子**（一眼可见的亮彗尾极光弧，仍然全是点/小方块、无连续线段）：
+//!   亮头 = 5×5 亮芯 + 四臂（到 7×7 十字）+ 中心 hot→FG 0.75 + 外圈 r=4 方形 halo（大屏 7×7 + 四臂 + r=6 halo）；
+//!   后方 [`TAIL_BEADS`]（=32）颗沿路径渐小渐隐的尾珠，亮度 `k = 1.0 - 0.80·tt^1.25`（近头 1.0 → 中段 ≈0.66
+//!   → 尾端 0.20）；沿二次 Bézier 弧线飞行，珠间距 ≈ [`BEAD_PX_FRAC`]×短边（1280×800 ≈ 8px、尾长 ≈ 256px；
+//!   2560×1600 ≈ 16px、≈ 512px；1024×768 ≈ 7.7px），尺寸梯度：1280 档尾珠 i≤12 3×3、i≤22 2×2、其余 2px/1px；
+//!   2560 档 i≤12 4×4、i≤22 3×3、其余 2×2。**没有任何连续线段**（相邻珠中心间距始终 > 5px、块间留空）。
 //! - 起点 = 枢纽按 [`world::project_lonlat`] 的屏幕坐标；终点 = 环上某节点随自转 `yaw` 当前的屏幕投影
 //!   （`mobius::node_uv(i, n)` + `mobius::project(..., yaw)`，每帧重算）；节点不足（n=0）时取环带参数点。
 //! - 颜色：知识类 = 亮青 [`KNOW_COLOR`] (130,225,245)、能力类 = 亮琥珀 [`CAP_COLOR`] (255,160,40)，
 //!   由目标节点类型决定；数据为空时为知识类基础流，保证画面仍有动态。
 //! - 调度为确定性纯函数（按大洲分层的均匀相位 + `anim_t`，无 SystemTime / rand）：固定 `--rot` + `--t`
 //!   输出逐字节可复现；任一时刻每个大洲（美洲/欧洲/非洲/亚洲/大洋洲）都有在飞流，
-//!   静帧在飞并发约 10–18 条，上限 [`MAX_INFLIGHT`]=48。
-//! - 到达瞬间（`age ∈ [dur, dur+FLASH_SECS)`）由 [`draw_arrivals`] 在目标节点画一圈短促增亮的微光。
+//!   静帧在飞并发约 20–28 条（五大洲始终都有），上限 [`MAX_INFLIGHT`]=48。
+//! - 到达瞬间（`age ∈ [dur, dur+FLASH_SECS)`）由 [`draw_arrivals`] 在目标节点画一圈短促增亮的微光
+//!   （半径 (6.0+4.5·fade)·scale、alpha 上限 200），让「知识到达环」的瞬间看得见。
 
 use crate::canvas::Canvas;
 use crate::mobius::{self, NodeKind};
@@ -22,18 +28,20 @@ const TAU: f32 = std::f32::consts::TAU;
 
 /// 同时在飞的流数量上限（常量导出，便于单测）
 pub const MAX_INFLIGHT: usize = 48;
-/// 头点之外的渐隐尾珠数（每条流共 `TAIL_BEADS + 1` 颗粒子；尾长 ≈ 14×珠间距）
-pub const TAIL_BEADS: usize = 14;
-/// 相邻粒子沿弧线的像素间距系数（按画布短边缩放：1280×800 ≈ 12.8px（尾长 ≈170px）、2560×1600 ≈ 25.6px（≈340px））
-pub const BEAD_PX_FRAC: f32 = 0.016;
+/// 头点之外的渐隐尾珠数（每条流共 `TAIL_BEADS + 1` 颗粒子；G5 极光弧 14 → 24 → 32，尾长 ≈ 32×珠间距）
+pub const TAIL_BEADS: usize = 32;
+/// 相邻粒子沿弧线的像素间距系数（按画布短边缩放：1280×800 ≈ 8.0px（尾长 ≈ 256px）、2560×1600 ≈ 16.0px（≈ 512px）、
+/// 1024×768 ≈ 7.7px；仍 > 5px 留空不连线；G5 0.016 → 0.014 → 0.010）
+pub const BEAD_PX_FRAC: f32 = 0.010;
 /// 到达微光持续时间（秒）
 pub const FLASH_SECS: f32 = 0.45;
 /// 单条流飞行时长范围（秒，按枢纽 hash 取值）
 pub const DUR_MIN: f32 = 2.6;
 pub const DUR_MAX: f32 = 3.2;
 /// 各大洲发射周期（秒，确定性常量）：美洲 / 欧洲 / 非洲 / 亚洲 / 大洋洲。
-/// 同洲枢纽相位在一个周期内均匀错开 → 任一时刻每洲至少 1 条在飞；全图静帧在飞约 10–18 条。
-pub const REGION_PERIOD: [f32; REGION_COUNT] = [6.8, 7.0, 6.9, 7.2, 7.4];
+/// 同洲枢纽相位在一个周期内均匀错开 → 任一时刻每洲至少 1 条在飞；G5 返工：周期缩短到 4.2–4.8s，
+/// 让全图静帧在飞约 22–28 条亮彗尾极光弧（五大洲始终都有）。
+pub const REGION_PERIOD: [f32; REGION_COUNT] = [4.2, 4.4, 4.3, 4.6, 4.8];
 /// 知识流亮青 / 能力流亮琥珀（亮头再向 FG 提亮）
 pub const KNOW_COLOR: Rgb = [130, 225, 245];
 pub const CAP_COLOR: Rgb = [255, 160, 40];
@@ -294,8 +302,8 @@ fn curve_of(f: &Field, hub: &Hub, tgt: &Target) -> Curve {
     // 弧线始终是简单弧（无自交/无尖点），短流（枢纽邻近目标节点）也不会打结或让尾珠挤成一团。
     let (dx, dy) = (f.ring_cx - mid.0, f.ring_cy - mid.1);
     let dn = (dx * dx + dy * dy).sqrt().max(1e-3);
-    let bend = (0.20 * dist).min(0.15 * h);
-    let lift = 0.05 * dist.min(0.5 * h);
+    let bend = (0.24 * dist).min(0.16 * h);
+    let lift = 0.07 * dist.min(0.5 * h);
     let m = (
         clx(mid.0 + dx / dn * bend),
         cly(mid.1 + dy / dn * bend - lift),
@@ -411,10 +419,58 @@ pub fn inflight_count(f: &Field) -> usize {
     n
 }
 
+/// 尾珠亮度曲线（G5 返工）：`tt = (i-1)/(TAIL_BEADS-1)`，`k = 1.0 - 0.80·tt^1.25`
+/// （近头 1.0 → 中段 ≈0.66 → 尾端 0.20）；亮度沿尾单调递减但不会两下就融进背景。
+#[inline]
+pub(crate) fn tail_k(i: usize) -> f32 {
+    let tt = (i.saturating_sub(1) as f32 / (TAIL_BEADS as f32 - 1.0).max(1.0)).clamp(0.0, 1.0);
+    (1.0 - 0.80 * tt.powf(1.25)).clamp(0.0, 1.0)
+}
+
+/// 方形 halo：以 `(xi, yi)` 为中心、Chebyshev 半径 `r` 的一圈 perimeter 像素，用 `blend` 叠加。
+/// 四角较暗（`corner_a`）、四边较亮（`edge_a`），G5 返工用 110..150，给亮头一圈呼吸感而不画实体块。
+#[inline]
+fn halo_ring(c: &mut Canvas, xi: i32, yi: i32, r: i32, col: Rgb, corner_a: u8, edge_a: u8) {
+    if r <= 0 {
+        return;
+    }
+    for dy in -r..=r {
+        for dx in -r..=r {
+            let ax = dx.abs();
+            let ay = dy.abs();
+            if ax != r && ay != r {
+                continue;
+            }
+            let a = if ax == r && ay == r { corner_a } else { edge_a };
+            c.blend(xi + dx, yi + dy, col, a);
+        }
+    }
+}
+
 /// 绘制全部在飞粒子流（只画点/小方块 + blend，无线段、无 Vec 分配）。
 /// 应在世界地图背景之后、莫比斯环之前调用；中央面板随后以实底覆盖。
 pub fn draw_streams(c: &mut Canvas, f: &Field) {
     let g = mobius::RingGeom::new();
+    let big = f.h >= 1200 || f.w >= 2000;
+
+    // G5：枢纽城市光点（city lights）——海岸线上的小灯，极光弧从这些点起飞；随 anim_t 呼吸、确定性。
+    // 2×2（大屏 3×3）青白呼吸底 + 左上 1px 白青亮心；全部只画在画布内（越界的点整体跳过）。
+    for (j, hub) in HUBS.iter().enumerate() {
+        let (fx, fy) = world::project_lonlat(hub.lon, hub.lat, f.w, f.h);
+        let x = fx.round() as i32;
+        let y = fy.round() as i32;
+        let sz: i32 = if big { 3 } else { 2 };
+        if x < 0 || y < 0 || x + sz > f.w as i32 || y + sz > f.h as i32 {
+            continue;
+        }
+        let phase = rnd((j as u32).wrapping_mul(0x9e37_79b9).wrapping_add(17)) * TAU;
+        let k = 0.62 + 0.30 * (f.anim_t as f32 * 1.3 + phase).sin();
+        let col = lerp_rgb(theme::BG, KNOW_COLOR, k);
+        let hot = lerp_rgb(col, theme::FG, 0.62);
+        c.fill_rect(x, y, sz, sz, col);
+        c.put(x, y, hot);
+    }
+
     let mut drawn = 0usize;
     for j in 0..HUBS.len() {
         let Some(e) = emission_at(f, j) else {
@@ -431,12 +487,10 @@ pub fn draw_streams(c: &mut Canvas, f: &Field) {
         let cv = curve_of(f, &HUBS[j], &tgt);
         let col = kind_color(tgt.kind);
         let s_head = e.age / e.dur;
-        // 大屏（2560×1600，2× DPI）粒子按 1.6× 逻辑尺寸绘制，远看仍是清晰的亮头 + 渐隐尾珠
-        let big = f.h >= 1200 || f.w >= 2000;
         // 起飞点标记：枢纽处的 1px 微光（从「这里」出发）
         {
-            let (fx, fy) = curve_of(f, &HUBS[j], &tgt).p0;
-            c.put(fx.round() as i32, fy.round() as i32, lerp_rgb(theme::BG, col, 0.55));
+            let (fx, fy) = cv.p0;
+            c.put(fx.round() as i32, fy.round() as i32, lerp_rgb(theme::BG, col, 0.60));
         }
         // 头点（i=0）+ 渐隐尾珠（i=1..=TAIL_BEADS），沿路径按弧长向回退，珠间留空
         for i in 0..=TAIL_BEADS {
@@ -447,65 +501,65 @@ pub fn draw_streams(c: &mut Canvas, f: &Field) {
             let xi = x.round() as i32;
             let yi = y.round() as i32;
             if i == 0 {
-                // 亮头：3×3 亮心（大屏 5×5）+ 中心 hot + 微 halo（全部 put/blend/fill_rect）
-                let body = col;
-                let core = lerp_rgb(col, theme::FG, 0.68);
+                // 亮头（G5 返工放大增亮）：
+                //   1280/1024 档：5×5 亮芯 + 四臂（7×7 十字）+ 中心 hot→FG 0.75 + r=4 方形 halo；
+                //   2560 档：7×7 亮芯 + 四臂（9×9 十字）+ 中心 hot→FG 0.75 + r=6 方形 halo。
+                // 全部由 put/fill_rect/blend 组成，没有任何连续线段。
+                let core_hot = lerp_rgb(col, theme::FG, 0.75);
+                let arm_col = lerp_rgb(col, theme::FG, 0.42);
+                let halo_col = lerp_rgb(theme::BG, col, 0.62);
                 if big {
-                    c.fill_rect(xi - 2, yi - 2, 5, 5, body);
-                    let mid = lerp_rgb(col, theme::FG, 0.45);
-                    for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-                        c.put(xi + dx, yi + dy, mid);
+                    c.fill_rect(xi - 3, yi - 3, 7, 7, col);
+                    let mid = lerp_rgb(col, theme::FG, 0.30);
+                    c.fill_rect(xi - 2, yi - 2, 5, 5, mid);
+                    let inner = lerp_rgb(col, theme::FG, 0.55);
+                    c.fill_rect(xi - 1, yi - 1, 3, 3, inner);
+                    for (dx, dy) in [(-4, 0), (4, 0), (0, -4), (0, 4)] {
+                        c.put(xi + dx, yi + dy, arm_col);
                     }
-                    c.put(xi, yi, core);
-                    let halo = lerp_rgb(theme::BG, col, 0.55);
-                    for (dx, dy) in [
-                        (-3, 0),
-                        (3, 0),
-                        (0, -3),
-                        (0, 3),
-                        (-2, -2),
-                        (2, -2),
-                        (-2, 2),
-                        (2, 2),
-                    ] {
-                        c.blend(xi + dx, yi + dy, halo, 120);
-                    }
+                    c.put(xi, yi, core_hot);
+                    halo_ring(c, xi, yi, 6, halo_col, 114, 150);
                 } else {
-                    c.fill_rect(xi - 1, yi - 1, 3, 3, body);
-                    c.put(xi, yi, core);
-                    let halo = lerp_rgb(theme::BG, col, 0.55);
-                    for (dx, dy) in [
-                        (-2, 0),
-                        (2, 0),
-                        (0, -2),
-                        (0, 2),
-                        (-1, -1),
-                        (1, -1),
-                        (-1, 1),
-                        (1, 1),
-                    ] {
-                        c.blend(xi + dx, yi + dy, halo, 130);
+                    c.fill_rect(xi - 2, yi - 2, 5, 5, col);
+                    let mid = lerp_rgb(col, theme::FG, 0.38);
+                    c.fill_rect(xi - 1, yi - 1, 3, 3, mid);
+                    for (dx, dy) in [(-3, 0), (3, 0), (0, -3), (0, 3)] {
+                        c.put(xi + dx, yi + dy, arm_col);
                     }
+                    c.put(xi, yi, core_hot);
+                    halo_ring(c, xi, yi, 4, halo_col, 112, 148);
                 }
             } else {
-                // 尾珠：亮度沿尾从 ~0.75 线性渐隐到 ~0.10（越靠后越暗，最终融入深空底）
-                let tt = (i - 1) as f32 / (TAIL_BEADS as f32 - 1.0).max(1.0);
-                let k = 0.75 - 0.65 * tt;
+                // 尾珠：亮度 k = 1.0 - 0.80·tt^1.25（近头 1.0 → 中段 ≈0.66 → 尾端 0.20），不两下就融进背景
+                let k = tail_k(i);
                 let c1 = lerp_rgb(theme::BG, col, k);
+                let c2 = lerp_rgb(theme::BG, col, k * 0.85);
                 if big {
-                    // 2560×1600：近头三颗 3×3、其外五颗 2×2、最远尾珠 2px 点
-                    if i <= 3 {
+                    // 2560×1600：i≤12 → 4×4、i≤22 → 3×3、其余 2×2
+                    if i <= 12 {
+                        c.fill_rect(xi - 2, yi - 2, 4, 4, c1);
+                        c.put(xi + 2, yi + 2, c2);
+                    } else if i <= 22 {
                         c.fill_rect(xi - 1, yi - 1, 3, 3, c1);
-                    } else if i <= 8 {
-                        c.fill_rect(xi - 1, yi - 1, 2, 2, c1);
+                        c.put(xi + 1, yi + 1, c2);
                     } else {
-                        c.put(xi, yi, c1);
-                        c.put(xi + 1, yi, c1);
+                        c.fill_rect(xi - 1, yi - 1, 2, 2, c1);
+                        c.put(xi + 1, yi + 1, c2);
                     }
-                } else if i <= 6 {
-                    // 1280×800 / 1024×768：近头六颗 2px 点，其余 1px 点
+                } else if i <= 12 {
+                    // 1280×800 / 1024×768：i≤12 → 3×3 亮珠
+                    c.fill_rect(xi - 1, yi - 1, 3, 3, c1);
+                    c.put(xi + 1, yi + 1, c2);
+                } else if i <= 22 {
+                    // i≤22 → 2×2（第二像素 0.85 亮度）
                     c.put(xi, yi, c1);
-                    c.put(xi + 1, yi, lerp_rgb(theme::BG, col, (k * 0.88).max(0.08)));
+                    c.put(xi + 1, yi, c1);
+                    c.put(xi, yi + 1, c2);
+                    c.put(xi + 1, yi + 1, c2);
+                } else if i <= 28 {
+                    // 其余：2px 渐隐
+                    c.put(xi, yi, c1);
+                    c.put(xi + 1, yi, c2);
                 } else {
                     c.put(xi, yi, c1);
                 }
@@ -537,10 +591,11 @@ pub fn draw_arrivals(c: &mut Canvas, f: &Field) {
         let xi = tgt.x.round() as i32;
         let yi = tgt.y.round() as i32;
         let scale = (f.ring_r / 832.0).clamp(0.55, 1.3);
-        let rad = ((4.5 + 3.5 * fade) * scale).round().clamp(3.0, 8.0) as i32;
+        // G5 返工：半径 (4.5+3.5·fade) → (6.0+4.5·fade)，alpha 上限 150 → 200（「知识到达环」的瞬间看得见）
+        let rad = ((6.0 + 4.5 * fade) * scale).round().clamp(4.0, 16.0) as i32;
         for r in (1..=rad).rev() {
             let d = (rad - r + 1) as f32 / rad as f32;
-            let alpha = ((28.0 + 92.0 * fade) * d).clamp(4.0, 150.0) as u8;
+            let alpha = ((40.0 + 160.0 * fade) * d).clamp(6.0, 200.0) as u8;
             for dx in -r..=r {
                 c.blend(xi + dx, yi - r, col, alpha);
                 c.blend(xi + dx, yi + r, col, alpha);
@@ -703,10 +758,24 @@ mod tests {
         draw_streams(&mut c, &field(1280, 800, &cap, 2.4, 0.3));
         assert_ne!(a.px, c.px, "t=1.7 与 t=2.4 的粒子流画面应不同");
         assert!(count_non_bg(&a) > 200, "粒子流应绘制出可观察亮点（{}）", count_non_bg(&a));
-        // 观感常量：14 颗尾珠、珠距 0.016×短边
-        assert_eq!(TAIL_BEADS, 14);
-        assert!((BEAD_PX_FRAC - 0.016).abs() < 1e-6);
-        // 在飞数量：10..=48（空数据 / 有数据两种；多个时刻采样）
+        // 观感常量：G5 返工极光弧 = 32 颗尾珠、珠距 0.010×短边、发射周期 4.2–4.8s
+        assert_eq!(TAIL_BEADS, 32);
+        assert!((BEAD_PX_FRAC - 0.010).abs() < 1e-6);
+        assert_eq!(REGION_PERIOD, [4.2, 4.4, 4.3, 4.6, 4.8]);
+        // 珠距：1280×800 ≈ 8px、2560×1600 ≈ 16px、1024×768 ≈ 7.7px（均 > 5px，不连成线）
+        for (w, h, want) in [(1280usize, 800usize, 8.0f32), (2560, 1600, 16.0), (1024, 768, 7.68)] {
+            let gap = bead_px_gap(&field(w, h, &cap, 0.0, 0.0));
+            assert!((gap - want).abs() < 0.05, "{w}x{h} 珠距应 ≈ {want}px（实际 {gap}）");
+            assert!(gap > 5.0, "{w}x{h} 珠距应 > 5px（{gap}）");
+        }
+        // 尾珠亮度曲线：近头 1.0 → 中段 ≈0.66 → 尾端 0.20，沿尾单调递减
+        assert!((tail_k(1) - 1.0).abs() < 1e-6, "近头尾珠应为满亮 1.0（{}）", tail_k(1));
+        assert!((tail_k(17) - 0.66).abs() < 0.03, "中段尾珠亮度应 ≈0.66（实际 {}）", tail_k(17));
+        assert!((tail_k(TAIL_BEADS) - 0.20).abs() < 1e-4, "尾端亮度应 ≈0.20（实际 {}）", tail_k(TAIL_BEADS));
+        for i in 1..TAIL_BEADS {
+            assert!(tail_k(i) > tail_k(i + 1), "尾珠亮度应沿尾单调递减（i={i}）");
+        }
+        // 在飞数量：20..=32（约 22–28 条；空数据 / 有数据两种；多个时刻采样）
         let empty: &[NodeKind] = &[];
         for t in [
             0.0f64, 0.37, 0.7, 1.3, 2.0, 2.7, 3.14159, 5.0, 5.5, 11.25, 42.0,
@@ -716,20 +785,20 @@ mod tests {
             let n_full = inflight_count(&f_full);
             let n_empty = inflight_count(&f_empty);
             assert!(
-                (10..=MAX_INFLIGHT).contains(&n_full),
-                "t={t} 有数据在飞流数 {n_full} 应 ∈ [10, {MAX_INFLIGHT}]"
+                (20..=32).contains(&n_full),
+                "t={t} 有数据在飞流数 {n_full} 应 ∈ [20, 32]"
             );
             assert!(
-                (10..=MAX_INFLIGHT).contains(&n_empty),
-                "t={t} 空数据在飞流数 {n_empty} 应 ∈ [10, {MAX_INFLIGHT}]"
+                (20..=32).contains(&n_empty),
+                "t={t} 空数据在飞流数 {n_empty} 应 ∈ [20, 32]"
             );
             assert_eq!(n_full, n_empty, "在飞调度只依赖 anim_t，与数据无关");
             assert_eq!(n_full, inflight_count(&f_full), "在飞流数应确定");
         }
-        // 静帧（t=2.0、t=5.0）在飞并发目标 10–18 条
+        // 静帧（t=2.0、t=5.0）在飞并发目标 G5 返工：约 22–28 条（允许 20..=32）
         for t in [2.0f64, 5.0] {
             let n = inflight_count(&field(1280, 800, &cap, t, 0.0));
-            assert!((10..=18).contains(&n), "静帧 t={t} 在飞并发应 ∈ 10..=18（实际 {n}）");
+            assert!((20..=32).contains(&n), "静帧 t={t} 在飞并发应 ∈ 20..=32（实际 {n}）");
         }
         // 每个大洲（美洲/欧洲/非洲/亚洲/大洋洲）在任一采样时刻都有在飞流（0..=120s，步长 0.25s）
         let mut tt = 0.0f64;
@@ -740,12 +809,15 @@ mod tests {
             }
             tt += 0.25;
         }
-        // 观感目标：峰值 ≥12 条（且 ≤ 上限）
+        // 观感目标（G5 返工）：峰值 ≥20 条（实际约 27，明显高于 20；且 ≤ 上限）
         let max_n = (0..40)
             .map(|i| inflight_count(&field(1280, 800, &cap, i as f64 * 0.13, 0.0)))
             .max()
             .unwrap();
-        assert!(max_n >= 12 && max_n <= MAX_INFLIGHT, "同时在飞流峰值应 ∈ [12, {MAX_INFLIGHT}]（实际 {max_n}）");
+        assert!(
+            max_n >= 20 && max_n <= MAX_INFLIGHT,
+            "同时在飞流峰值应 ∈ [20, {MAX_INFLIGHT}]（实际 {max_n}）"
+        );
         // 有数据（12 能力 + 12 知识均衡混合）时两种颜色的流都会出现；空数据（无 manifest）时全为知识 cyan
         let cap_bal = mobius::node_kinds(24, 12);
         let full_heads = head_positions(&field(1280, 800, &cap_bal, 0.7, 0.0));
@@ -821,7 +893,7 @@ mod tests {
         let mut c = Canvas::new(w, h);
         draw_streams(&mut c, &field(w, h, &cap, 1.3, 0.0));
         let n_inflight = inflight_count(&field(w, h, &cap, 1.3, 0.0));
-        assert!((10..=18).contains(&n_inflight), "1280×800 t=1.3 在飞流数应 ∈ 10..=18（实际 {n_inflight}）");
+        assert!((20..=32).contains(&n_inflight), "1280×800 t=1.3 在飞流数应 ∈ 20..=32（实际 {n_inflight}）");
         let bg = theme::BG;
         let non_bg = |x: usize, y: usize| -> bool {
             let i = (y * w + x) * 3;
@@ -854,8 +926,45 @@ mod tests {
             }
         }
         println!("streams run check: max_row_run={max_run} max_col_run={max_col}");
+        // 亮头 5×5 亮芯 + 四臂（+ r=4 halo）= 至少 7px 的十字跨度；但仍远短于连续线段
+        assert!(max_run >= 7 && max_col >= 7, "亮头应足以看出 7×7 十字（行 {max_run} / 列 {max_col}）");
         assert!(max_run <= 16, "粒子流不应出现横向长直段（max_row_run={max_run}）");
         assert!(max_col <= 16, "粒子流不应出现竖向长直段（max_col_run={max_col}）");
+    }
+
+    #[test]
+    fn g5_city_lights_mark_every_hub_and_breathe_with_t() {
+        let cap = mobius::node_kinds(24, 7);
+        for (w, h) in [(1280usize, 800usize), (2560, 1600)] {
+            let mut a = Canvas::new(w, h);
+            let mut b = Canvas::new(w, h);
+            draw_streams(&mut a, &field(w, h, &cap, 0.4, 0.0));
+            draw_streams(&mut b, &field(w, h, &cap, 1.9, 0.0));
+            let bg = theme::BG;
+            let mut lit = 0usize;
+            let mut changed = 0usize;
+            let mut cyan_like = 0usize;
+            for hub in HUBS.iter() {
+                let (fx, fy) = world::project_lonlat(hub.lon, hub.lat, w, h);
+                let (x, y) = (fx.round() as i32, fy.round() as i32);
+                assert!(x >= 0 && y >= 0 && x < w as i32 && y < h as i32, "枢纽投影应在画布内");
+                let i = ((y as usize) * w + x as usize) * 3;
+                let pa = [a.px[i], a.px[i + 1], a.px[i + 2]];
+                let pb = [b.px[i], b.px[i + 1], b.px[i + 2]];
+                if pa != bg {
+                    lit += 1;
+                    if pa[2] > pa[0] && pa[1] > pa[0] {
+                        cyan_like += 1;
+                    }
+                }
+                if pa != pb {
+                    changed += 1;
+                }
+            }
+            assert!(lit >= HUBS.len() - 5, "{w}x{h} 每个枢纽应有城市光点（{lit}/{}，个别被极光弧头点覆盖属正常）", HUBS.len());
+            assert!(cyan_like >= HUBS.len() - 5, "{w}x{h} 城市光点应为青白系（{cyan_like}）");
+            assert!(changed > HUBS.len() / 2, "{w}x{h} 城市光点应随 anim_t 呼吸（变化 {changed}/{}）", HUBS.len());
+        }
     }
 
     #[test]
