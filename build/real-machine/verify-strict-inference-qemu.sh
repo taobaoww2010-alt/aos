@@ -8,9 +8,12 @@
 #   ⑤ aos-tui banner/prompt 在串口可见，agent 日志分流（无宿主残留 192.0.2.160）
 #   ⑥ 包 E 严格链能力/通知闭环（QEMU_E_*）：discover/resolve/grant/release + 回环 HTTP 投递幂等
 #   ⑦ 包 F 能力/授权 TUI 命令与自然语言入口（QEMU_F_*）：:caps/:grant/:release + NL 查看/授权
-#   ⑧ 包 G 严格链图形桌面（QEMU_G_*）：aos-desktop@tty1 active / desktop-status.txt /
-#      SIGUSR1 快照 / HMP sendkey :caps 切视图 / hello 回执 / host PPM 校验（P6、几何、
+#   ⑧ 包 G/G2 严格链图形桌面（QEMU_G_*）：aos-desktop@tty1 active / desktop-status.txt /
+#      SIGUSR1 快照 / HMP sendkey :caps 切 knowledge 视图 / hello 回执 / host PPM 校验（P6、几何、
 #      非黑≥1%、amber 像素、两图字节差>0）；VGA std + monitor unix socket 截图发键。
+#      桌面 v2（「立体莫比斯环」）：视图只剩 result（默认）/ knowledge；状态行新增
+#      know_exp/know_skills/know_skills_ok/caps_total/caps_avail/caps_leases/goals/ledger/rot_deg；
+#      desktop-0=result 视图、desktop-1=knowledge 视图（:caps 后）。
 #      guest 检查脚本 /usr/bin/aos-qemu-inf-check.sh 由本文件 [2/7] 的 CHK heredoc 生成。
 #
 # 说明：严格链 rootfs 无 python3/curl，test-opencode-bridge.py 与 TUI 真实问答无法在 QEMU 内
@@ -83,6 +86,15 @@ sudo -n tee "$QROOT/usr/bin/aos-qemu-inf-check.sh" >/dev/null <<'CHK'
 sleep 30
 {
   echo "QEMU_INF_STATE=$(systemctl is-active aos-inference.service)"
+  # aos-inference.service 是 Type=simple：is-active=active 时进程可能还在加载 GGUF，尚未 bind；
+  # 固定 sleep 30 在慢启动（TCG + 桌面 v2 首帧渲染）下会抢跑（同一次 run 后面 wget /config 却已 200）。
+  # 这里轮询等监听就绪 ≤90s；断言不放松——最终仍要求 COUNT=1 且 WILDCARD=0。
+  L_WAIT=0
+  while [ $L_WAIT -lt 90 ]; do
+    L_CNT=$(awk 'NR>1 && $2=="0100007F:1000" && $4=="0A" {c++} END{print c+0}' /proc/net/tcp)
+    [ "$L_CNT" -ge 1 ] && break
+    sleep 1; L_WAIT=$((L_WAIT+1))
+  done
   echo "QEMU_LISTEN_COUNT=$(awk 'NR>1 && $2=="0100007F:1000" && $4=="0A" {c++} END{print c+0}' /proc/net/tcp)"
   echo "QEMU_LISTEN_WILDCARD=$(awk 'NR>1 && $2=="00000000:1000" && $4=="0A" {c++} END{print c+0}' /proc/net/tcp)"
   /usr/bin/aos-strict-inference --status 2>&1 | grep -E '^(MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=)'
@@ -348,9 +360,12 @@ CGI
   echo "QEMU_F_TUI_RELEASE2=$(printf '%s' "$F_TUI_RELEASE2" | grep -o 'CAP_RELEASE rule=f-rule2 removed=1 released=1' | head -1)"
   echo "QEMU_F_LEASES_FINAL=$($F_CAPS --state-dir "$F_GOAL" status 2>&1 | grep -o 'leases=[0-9]*' | head -1)"
   echo "QEMU_F_LEDGER=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)"
-  # 包 G：严格链图形桌面 aos-desktop@tty1（fbdev 直写 + evdev 键盘）
-  #   QEMU_G_SERVICE/STATUS/VIEW/NONBLACK/AMBER/GEOM → SIGUSR1 快照 → QEMU_G_READY（host 发键）
-  #   → 轮询 view=caps（host 发 :caps+Enter）→ SIGUSR1 二拍 → 等 host 发 hello（msgs>=1，≤90s 超时如实记 0/degraded）
+  # 包 G2：严格链图形桌面 v2「立体莫比斯环」aos-desktop@tty1（fbdev 直写 + evdev 键盘）
+  #   视图只有 result（默认）/ knowledge；状态行新增 know_exp/know_skills/know_skills_ok/
+  #   caps_total/caps_avail/caps_leases/goals/ledger/rot_deg（QEMU 数据可能为空，数值可为 0）
+  #   QEMU_G_SERVICE/STATUS/VIEW(=result)/NONBLACK/AMBER/GEOM/KNOW/CAPS/ROT → SIGUSR1 快照
+  #   → QEMU_G_READY（host 发键）→ 轮询 view=knowledge（host 发 :caps+Enter）→ SIGUSR1 二拍
+  #   → 等 host 发 hello（msgs>=1，≤90s 超时如实记 0/degraded）
   G_SVC=aos-desktop@tty1.service
   G_ST=/run/aos/desktop-status.txt
   G_SNAP=/run/aos/desktop-snap.ppm
@@ -386,6 +401,16 @@ CGI
   echo "QEMU_G_NONBLACK=$(g_field nonblack_pct "$G_LINE")"
   echo "QEMU_G_AMBER=$(g_field amber_px "$G_LINE")"
   echo "QEMU_G_GEOM=$(g_field w "$G_LINE")x$(g_field h "$G_LINE")"
+  # 桌面 v2 新字段（know_*：知识/技能；caps_*：能力清单/租约；goals/ledger：目标与账本；rot_deg：莫比斯环旋转角）
+  echo "QEMU_G_KNOW=$(g_field know_exp "$G_LINE")"
+  echo "QEMU_G_KNOW_SKILLS=$(g_field know_skills "$G_LINE")"
+  echo "QEMU_G_KNOW_SKILLS_OK=$(g_field know_skills_ok "$G_LINE")"
+  echo "QEMU_G_CAPS=$(g_field caps_total "$G_LINE")"
+  echo "QEMU_G_CAPS_AVAIL=$(g_field caps_avail "$G_LINE")"
+  echo "QEMU_G_CAPS_LEASES=$(g_field caps_leases "$G_LINE")"
+  echo "QEMU_G_GOALS=$(g_field goals "$G_LINE")"
+  echo "QEMU_G_LEDGER=$(g_field ledger "$G_LINE")"
+  echo "QEMU_G_ROT=$(g_field rot_deg "$G_LINE")"
   # 3) SIGUSR1 触发快照（先删旧文件，存在即新拍）
   G_PID=$(g_pid)
   rm -f "$G_SNAP" 2>/dev/null || true
@@ -404,16 +429,20 @@ CGI
   fi
   # 4) 通知 host 驱动：可拍 desktop-0 并发键
   echo "QEMU_G_READY"
-  # 5) 等 host 发 ":caps"+Enter → 轮询状态文件 view=caps → 再 SIGUSR1 二拍
+  # 5) 等 host 发 ":caps"+Enter → 轮询状态文件 view=knowledge → 再 SIGUSR1 二拍
   i=0
   G_VIEW_NOW=unknown
   while [ $i -lt 60 ]; do
     G_LINE2=$(cat "$G_ST" 2>/dev/null | head -1)
     G_VIEW_NOW=$(g_field view "$G_LINE2")
-    [ "$G_VIEW_NOW" = caps ] && break
+    [ "$G_VIEW_NOW" = knowledge ] && break
     sleep 1; i=$((i+1))
   done
-  if [ "$G_VIEW_NOW" = caps ]; then echo "QEMU_G_VIEW_CAPS=1"; else echo "QEMU_G_VIEW_CAPS=0"; fi
+  if [ "$G_VIEW_NOW" = knowledge ]; then echo "QEMU_G_VIEW_KNOWLEDGE=1"; else echo "QEMU_G_VIEW_KNOWLEDGE=0"; fi
+  G_LINE2=$(cat "$G_ST" 2>/dev/null | head -1)
+  echo "QEMU_G_STATUS2=$G_LINE2"
+  echo "QEMU_G_KNOW2=$(g_field know_exp "$G_LINE2")"
+  echo "QEMU_G_ROT2=$(g_field rot_deg "$G_LINE2")"
   G_PID=$(g_pid)
   rm -f "$G_SNAP" 2>/dev/null || true
   [ -n "$G_PID" ] && kill -USR1 "$G_PID" 2>/dev/null || true
@@ -583,7 +612,7 @@ def sendkeys(h, names, delay=0.15):
         h.cmd("sendkey " + k)
         time.sleep(delay)
 
-CAPS_KEYS = ["shift-semicolon", "c", "a", "p", "s", "ret"]
+CAPS_KEYS = ["shift-semicolon", "c", "a", "p", "s", "ret"]  # ":caps"+Enter → 桌面 v2 knowledge 视图
 HELLO_KEYS = ["h", "e", "l", "l", "o", "ret"]
 
 proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -615,7 +644,7 @@ try:
             seen_g_check = True
         if b"QEMU_CHECK_DONE" in data:
             seen_done = True
-        # ① 串口现 QEMU_G_READY：快照已就绪 → 拍 desktop-0 + 发 ":caps"+Enter
+        # ① 串口现 QEMU_G_READY：快照已就绪 → 拍 desktop-0（result 视图）+ 发 ":caps"+Enter（→ knowledge 视图）
         if seen_g_ready and not g_done_ready:
             try:
                 h = wait_monitor(MON, timeout=10)
@@ -626,7 +655,7 @@ try:
             except Exception as e:
                 hmp_err = f"g_ready step failed: {e}"
                 break
-        # ② 串口现 QEMU_G_SNAP2=1：视图已切 caps → 拍 desktop-1 + 发 "hello"+Enter
+        # ② 串口现 QEMU_G_SNAP2=1：视图已切 knowledge → 拍 desktop-1 + 发 "hello"+Enter
         if seen_g_snap2 and not g_done_snap2:
             try:
                 if h is None:
@@ -794,20 +823,26 @@ grep -q 'QEMU_F_LEASES_AFTER_GRANT=leases=1' "$SERIAL" || die "QEMU 内 :grant f
 grep -q 'QEMU_F_TUI_RELEASE2=CAP_RELEASE rule=f-rule2 removed=1 released=1' "$SERIAL" || die "QEMU 内 TUI :release f-rule2 未释放租约"
 grep -q 'QEMU_F_LEASES_FINAL=leases=0' "$SERIAL" || die "QEMU 内包 F 清理后租约未清零"
 grep -q 'QEMU_F_LEDGER=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内包 F 后 will 账本哈希链校验失败"
-# 包 G：严格链图形桌面 aos-desktop@tty1（fbdev + evdev；QEMU_G_*）
+# 包 G/G2：严格链图形桌面 v2「立体莫比斯环」aos-desktop@tty1（fbdev + evdev；QEMU_G_*）
 grep -q 'QEMU_G_SERVICE=active' "$SERIAL" || die "QEMU 内 aos-desktop@tty1.service 非 active"
 grep -q 'QEMU_G_STATUS=DESKTOP_STATUS view=' "$SERIAL" || die "QEMU 内 /run/aos/desktop-status.txt 未写出或格式不符"
-grep -q 'QEMU_G_VIEW=chat' "$SERIAL" || die "QEMU 内桌面初始视图非 chat"
+grep -q 'QEMU_G_VIEW=result' "$SERIAL" || die "QEMU 内桌面初始视图非 result（v2 默认视图）"
 grep -q 'QEMU_G_NONBLACK=' "$SERIAL" || die "QEMU 内缺 QEMU_G_NONBLACK"
 awk -F= '/QEMU_G_NONBLACK=/{if ($2+0 >= 1) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内桌面 nonblack_pct < 1%（黑屏/未渲染）"
 grep -q 'QEMU_G_AMBER=' "$SERIAL" || die "QEMU 内缺 QEMU_G_AMBER"
 awk -F= '/QEMU_G_AMBER=/{if ($2+0 >= 1) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内桌面 amber_px < 1（未见琥珀信号色）"
 grep -qE 'QEMU_G_GEOM=[0-9]+x[0-9]+' "$SERIAL" || die "QEMU 内缺桌面几何 QEMU_G_GEOM=WxH"
+# 桌面 v2 新字段：know_exp/know_skills/know_skills_ok/caps_total/caps_avail/caps_leases/goals/ledger/rot_deg
+# （QEMU 数据目录可能为空，数值可为 0，只断言字段存在且为数字，不要求非零）
+for f in KNOW KNOW_SKILLS KNOW_SKILLS_OK CAPS CAPS_AVAIL CAPS_LEASES GOALS LEDGER ROT; do
+  grep -qE "QEMU_G_${f}=[0-9]+" "$SERIAL" || die "QEMU 内缺桌面 v2 状态字段 QEMU_G_${f}（或非数字）"
+done
 grep -q 'QEMU_G_SNAP=1' "$SERIAL" || die "QEMU 内 SIGUSR1 快照 /run/aos/desktop-snap.ppm 未生成"
 grep -q 'QEMU_G_SNAP_BYTES=' "$SERIAL" || die "QEMU 内缺 QEMU_G_SNAP_BYTES"
 awk -F= '/QEMU_G_SNAP_BYTES=/{if ($2+0 > 100000) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内快照字节数 <= 100000"
 grep -q 'QEMU_G_READY' "$SERIAL" || die "QEMU 内缺 QEMU_G_READY（host 发键时机）"
-grep -q 'QEMU_G_VIEW_CAPS=1' "$SERIAL" || die "QEMU 内 HMP sendkey :caps 后桌面视图未切到 caps"
+grep -q 'QEMU_G_VIEW_KNOWLEDGE=1' "$SERIAL" || die "QEMU 内 HMP sendkey :caps 后桌面视图未切到 knowledge"
+grep -q 'QEMU_G_STATUS2=DESKTOP_STATUS view=knowledge' "$SERIAL" || die "QEMU 内 knowledge 视图状态行不符（QEMU_G_STATUS2）"
 grep -q 'QEMU_G_SNAP2=1' "$SERIAL" || die "QEMU 内第二次 SIGUSR1 快照未生成"
 grep -q 'QEMU_G_MSGS=' "$SERIAL" || die "QEMU 内缺 QEMU_G_MSGS"
 if awk -F= '/QEMU_G_MSGS=/{if ($2+0 >= 1) ok=1} END{exit !ok}' "$SERIAL"; then
@@ -818,7 +853,7 @@ else
 fi
 grep -q 'QEMU_G_STATE=' "$SERIAL" || die "QEMU 内缺 QEMU_G_STATE"
 grep -q 'QEMU_G_CHECK_DONE' "$SERIAL" || die "QEMU 内缺 QEMU_G_CHECK_DONE"
-# host 侧 PPM 校验（desktop-0/1：P6、宽高==QEMU_G_GEOM、非黑≥1%、含 amber 像素、两图字节差>0）
+# host 侧 PPM 校验（desktop-0=result 视图 / desktop-1=knowledge 视图：P6、宽高==QEMU_G_GEOM、非黑≥1%、含 amber 像素、两图字节差>0）
 python3 - "$SERIAL" "$RUN/desktop-0.ppm" "$RUN/desktop-1.ppm" > "$RUN/ppm-check.txt" <<'PYEOF'
 import re, sys
 serial, p0, p1 = sys.argv[1:4]
@@ -919,7 +954,7 @@ grep -q 'QEMU_G_PPM0_NONBLACK_OK=1' "$RUN/ppm-check.txt" || die "desktop-0.ppm �
 grep -q 'QEMU_G_PPM0_AMBER_OK=1' "$RUN/ppm-check.txt" || die "desktop-0.ppm 不含 amber 像素"
 grep -q 'QEMU_G_PPM1_NONBLACK_OK=1' "$RUN/ppm-check.txt" || die "desktop-1.ppm 非黑像素 <1%"
 grep -q 'QEMU_G_PPM1_AMBER_OK=1' "$RUN/ppm-check.txt" || die "desktop-1.ppm 不含 amber 像素"
-grep -q 'QEMU_G_PPM_DIFF_OK=1' "$RUN/ppm-check.txt" || die "desktop-0/1 像素无差异（:caps 切视图未真实重绘）"
+grep -q 'QEMU_G_PPM_DIFF_OK=1' "$RUN/ppm-check.txt" || die "desktop-0/1 像素无差异（:caps 切 knowledge 视图未真实重绘）"
 # QEMU 内不得出现宿主残留地址
 if grep -q '192\.0\.2\.160' "$SERIAL"; then die "串口日志出现宿主地址 192.0.2.160"; fi
 # 配置/单元/目录静态断言

@@ -22,6 +22,7 @@ mod canvas;
 mod fb;
 mod font;
 mod input;
+mod mobius;
 mod state;
 mod theme;
 mod views;
@@ -107,8 +108,8 @@ fn now_epoch() -> i64 {
 fn run_dump(out_path: &str, w: usize, h: usize, font: &FontSet) -> i32 {
     let gdir = goal_dir();
     let sdir = state_dir();
-    let mut data = state::load_data(&gdir, &sdir);
-    data.services = state::load_services();
+    // `--dump` 固定 rot_deg=0（可复现的一帧；动画只在 run_desktop 主循环推进）
+    let data = state::load_data(&gdir, &sdir);
     let mut ui = UiState::new(w, h, data, now_epoch());
     ui.agent_state = state::AgentState::Offline;
     let canvas = render_and_measure(&mut ui, font);
@@ -158,7 +159,7 @@ fn connect_ipc() -> Option<IpcClient> {
 fn dump_status_failclosed(path: &Path, reason: &str) -> i32 {
     eprintln!("aos-desktop: {reason}");
     let line = format!(
-        "DESKTOP_STATUS view=chat msgs=0 input_len=0 model=none state=offline w=0 h=0 nonblack_pct=0 amber_px=0 snap=0 t={}",
+        "DESKTOP_STATUS view=result msgs=0 input_len=0 model=none state=offline w=0 h=0 nonblack_pct=0 amber_px=0 snap=0 know_exp=0 know_skills=0 know_skills_ok=0 caps_total=0 caps_avail=0 caps_leases=0 goals=0 ledger=0 rot_deg=0 t={}",
         now_epoch()
     );
     let _ = write_atomic(path, line.as_bytes());
@@ -233,11 +234,10 @@ fn run_desktop(font: &FontSet) -> i32 {
         eprintln!("aos-desktop: IPC not connected yet (will retry)");
     }
 
-    // 初始数据
+    // 初始数据（notify.jsonl 既有条目作为基线，不重放进结果流）
     let gdir = goal_dir();
     let sdir = state_dir();
-    let mut data = state::load_data(&gdir, &sdir);
-    data.services = state::load_services();
+    let data = state::load_data(&gdir, &sdir);
     let mut ui = UiState::new(w, h, data, now_epoch());
     if ipc.is_some() {
         ui.on_ipc_connected();
@@ -251,9 +251,11 @@ fn run_desktop(font: &FontSet) -> i32 {
     let mut last_render = Instant::now() - Duration::from_secs(2);
     let mut last_status_sec: i64 = 0;
     let mut last_data_sec: i64 = 0;
-    let mut last_services_sec: i64 = -10;
     let mut next_ipc_try = Instant::now() + Duration::from_secs(2);
     let mut quit = false;
+    // 莫比斯环自转：按真实时间推进 yaw（OMEGA rad/s），rot_deg 变化才重绘
+    let anim_start = Instant::now();
+    let mut last_rot_deg: i32 = ui.rot_deg;
 
     while !quit {
         if QUIT_FLAG.load(Ordering::SeqCst) {
@@ -261,6 +263,19 @@ fn run_desktop(font: &FontSet) -> i32 {
         }
         let now = now_epoch();
         ui.now = now;
+
+        // 动画：yaw = OMEGA * elapsed（f64 秒，避免长时间累积误差）；rot_deg ∈ [0, 360)
+        {
+            let elapsed = anim_start.elapsed().as_secs_f64();
+            let deg = (elapsed * (mobius::OMEGA as f64) * 180.0 / std::f64::consts::PI) as i64;
+            let rot = ((deg % 360 + 360) % 360) as i32;
+            if rot != last_rot_deg {
+                ui.rot_deg = rot;
+                last_rot_deg = rot;
+                dirty = true;
+                status_dirty = true;
+            }
+        }
 
         // SIGUSR1：最近一帧写 P6 PPM 快照（原子重写）并置 snap=1
         if SNAP_FLAG.swap(false, Ordering::SeqCst) {
@@ -357,7 +372,7 @@ fn run_desktop(font: &FontSet) -> i32 {
             }
         }
 
-        // 数据刷新：状态文件 1s；systemd 服务 5s
+        // 数据刷新：账本/状态文件 1s 一次
         if now != last_data_sec {
             last_data_sec = now;
             let before = state::data_fingerprint(&ui.data);
@@ -368,18 +383,16 @@ fn run_desktop(font: &FontSet) -> i32 {
             ui.data.grants = fresh.grants;
             ui.data.manifest_total = fresh.manifest_total;
             ui.data.manifest_available = fresh.manifest_available;
+            ui.data.manifest = fresh.manifest;
             ui.data.experiences = fresh.experiences;
             ui.data.skills = fresh.skills;
-            ui.data.disk_free_mb = fresh.disk_free_mb;
-            ui.data.disk_total_mb = fresh.disk_total_mb;
-            ui.data.uptime_s = fresh.uptime_s;
-            ui.data.hostname = fresh.hostname;
-            if now - last_services_sec >= 5 || ui.data.services.is_empty() {
-                ui.data.services = state::load_services();
-                last_services_sec = now;
-            }
-            if state::data_fingerprint(&ui.data) != before {
+            ui.data.skills_approved = fresh.skills_approved;
+            ui.data.ledger_rows = fresh.ledger_rows;
+            // notify.jsonl 新增条目 → 作为 Aos 结果追加（游标 + 去重，基线不重放）
+            let notified = ui.sync_notifications();
+            if notified || state::data_fingerprint(&ui.data) != before {
                 dirty = true;
+                status_dirty = true;
             }
         }
 
@@ -540,6 +553,13 @@ mod tests {
         let l = layout_for(2560, 1600, font);
         assert_eq!(l.w, 2560);
         assert_eq!(l.h, 1600);
-        assert!(l.main.w > l.dock.w);
+        assert!(l.panel.w > 160 && l.panel.h > 160);
+        assert!(l.panel.inside_canvas(2560, 1600));
+        // 没有顶栏页签/右坞卡/平铺面板：环心在画面中线略偏上，环半径为 h/1600 缩放
+        assert_eq!(l.ring_cx, 1280.0);
+        assert!((l.ring_r - 832.0).abs() < 0.01);
+        let small = layout_for(1024, 768, font);
+        assert!(small.panel.inside_canvas(1024, 768));
+        assert!(small.panel.bottom() <= small.input.y);
     }
 }

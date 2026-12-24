@@ -28,17 +28,28 @@
 #     （ExecStart=/usr/bin/aos-desktop、printk 压制）；AOS_TUI_NETWORK_PATHS 38→40 项；
 #     aos-tui@.service 保留作回退但不 enable，multi-user.target.wants 启用
 #     aos-desktop@tty1.service。TAR_SHA 对应包 G 重打 tar。
+#   包 G2 门卫说明（2026-12-24 已随新 tar 启用；aos-desktop v2 "MÖBIUS" 立体莫比斯环桌面）：
+#     仅替换 usr/bin/aos-desktop（v2：3D 莫比斯环 + Result/Knowledge 双视图居中面板 +
+#     输入行 :knowledge/:caps/:mind/:result/:chat/:home/:help/:quit + notify.jsonl 追加）；
+#     不新增 rootfs 路径，双清单仍为 40 项 + 4 项。TAR_SHA 对应包 G2 重打 tar。
+#   包 G2b 门卫说明（2026-12-24 已随新 tar 启用；aos-desktop v2 "MÖBIUS" 粒子莫比斯环版）：
+#     仅替换 usr/bin/aos-desktop（莫比斯环改为纯粒子渲染：约 4,920 颗星尘粒子，无任何线条；
+#     节点按深度叠在粒子之上；视图/命令/状态行契约不变）；不新增 rootfs 路径，
+#     双清单仍为 40 项 + 4 项。TAR_SHA 对应包 G2b 重打 tar。
 # 在真机上以 aos 用户执行（内部 sudo），全程不自动重启。
 set -euo pipefail
 [ "${AOS_REALMACHINE_FLASH_CONFIRM:-}" = YES ] || { echo "REFUSE: need AOS_REALMACHINE_FLASH_CONFIRM=YES" >&2; exit 1; }
 
 IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
-# 2026-12-24 包 G slim 版（inject-tui-network.sh 已剔除 /usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a）：
-# 90,511,360 B（含包 A–G：goald 权限/重试死信/轮转/优先级 + 严格链 core WillRollback 及
+# 2026-12-24 包 G2b slim 版（inject-tui-network.sh 已剔除 /usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a）：
+# 90,306,560 B（含包 A–G2b：goald 权限/重试死信/轮转/优先级 + 严格链 core WillRollback 及
 # cap.grant.*/cap.release.*/notify.delivery.* 白名单 + 身体遥测 + aos-recipe 事务回滚 +
-# aos-caps 能力租约 + aos-notify-d 出箱投递 + TUI/NL 能力与授权入口 + aos-desktop 严格链
-# 图形桌面（fbdev 直写 + evdev 键盘，aos-desktop@tty1 替代 tty1 ASCII TUI）；旧版含构建残留 128,778,240 B）。
-TAR_SHA=f887f7fd02d20d57f8faa2052f3ca7c9fa499a283ac798cf2d05da8fcf8082a8
+# aos-caps 能力租约 + aos-notify-d 出箱投递 + TUI/NL 能力与授权入口 + aos-desktop v2
+# "MÖBIUS" 图形桌面（fbdev 直写 + evdev 键盘，aos-desktop@tty1 替代 tty1 ASCII TUI；
+# 包 G2b 重打 tar 仅替换 usr/bin/aos-desktop 为粒子莫比斯环版：2,732,376 B sha256 3efb249d…b5287；
+# 包 G2 线条款二进制 2,733,768 B sha256 01ad20d8…4061，tar 90,306,560 B；旧包 G tar 90,511,360 B；
+# 更旧版含构建残留 128,778,240 B）。
+TAR_SHA=1f4b4c425f2bf64b6a94041d111f99a314880238eb06aaf94c14ea1b8a38714c
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new

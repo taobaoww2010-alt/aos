@@ -9,6 +9,7 @@
 //! * `<goal>/caps/manifest.jsonl`：`{"name","kind","source","available","detail"}`
 //! * `<state>/mind/experiences.jsonl`：每行一个 Experience JSON（按 `"kind"` 计数）
 //! * `<state>/skills-drafts/<name>/SKILL.md`：frontmatter `name: / status: / success: / failure: / gate:`
+//! * `<state>/will.jsonl`：长期目标/记忆流水（只数非空行 → `ledger_rows`）
 //!
 //! 缺文件/缺字段一律返回空或 `None`，由视图渲染 `N/A` / `:: none`，绝不 panic。
 
@@ -145,9 +146,18 @@ pub struct SkillDraft {
     pub failure: Option<u32>,
 }
 
+/// 能力清单条目（`caps/manifest.jsonl` 一行）
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ManifestCap {
+    pub name: String,
+    pub available: bool,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Data {
+    #[allow(dead_code)]
     pub goal_dir: String,
+    #[allow(dead_code)]
     pub state_dir: String,
     pub notifications: Vec<Notification>,
     pub rules: Vec<GoalRule>,
@@ -155,26 +165,22 @@ pub struct Data {
     pub grants: Vec<GrantRow>,
     pub manifest_total: usize,
     pub manifest_available: usize,
+    /// 能力清单明细（`caps/manifest.jsonl`，按文件顺序）
+    pub manifest: Vec<ManifestCap>,
     pub experiences: usize,
     pub skills: Vec<SkillDraft>,
-    /// (服务名, 状态词)；不可查询时为 "N/A"
-    pub services: Vec<(String, String)>,
-    pub disk_free_mb: Option<u64>,
-    pub disk_total_mb: Option<u64>,
-    pub hostname: String,
-    pub uptime_s: Option<u64>,
+    /// `skills` 中 `status == "active"` 的条数（approved 口径：aos-distill 审批通过并转为 active 的技能）
+    pub skills_approved: usize,
+    /// `<state>/will.jsonl` 非空行数（长期目标/记忆流水）
+    pub ledger_rows: usize,
 }
 
-pub const SERVICE_NAMES: [&str; 8] = [
-    "aos-core",
-    "aos-agent-runtime",
-    "aos-inference",
-    "aos-goald",
-    "aos-notify-d",
-    "aos-body",
-    "aos-desktop@tty1",
-    "dropbear",
-];
+impl Data {
+    /// 知识总量 = experiences + skills 总数（KNOWLEDGE 大数字）
+    pub fn knowledge_total(&self) -> usize {
+        self.experiences + self.skills.len()
+    }
+}
 
 fn read_opt(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_default()
@@ -377,111 +383,54 @@ pub fn load_grants(goal_dir: &Path) -> Vec<GrantRow> {
     parse_grants(&read_opt(&caps_dir_of(goal_dir).join("grants.jsonl")))
 }
 
-/// 能力清单条数 (total, available)
-pub fn load_manifest_counts(goal_dir: &Path) -> (usize, usize) {
-    let text = read_opt(&caps_dir_of(goal_dir).join("manifest.jsonl"));
-    let mut total = 0;
-    let mut available = 0;
+/// 解析 `caps/manifest.jsonl`：每行 `{"name","kind","source","available","detail"}`；
+/// `available` 兼容 0/1 与 true/false。缺 name 的行跳过。
+pub fn parse_manifest(text: &str) -> Vec<ManifestCap> {
+    let mut out = Vec::new();
     for line in text.lines() {
         let line = line.trim();
         if !line.starts_with('{') {
             continue;
         }
-        if json_field_str(line, "name").is_none() {
+        let Some(name) = json_field_str(line, "name") else {
+            continue;
+        };
+        if name.is_empty() {
             continue;
         }
-        total += 1;
-        if json_field_ll(line, "available").unwrap_or(0) != 0 {
-            available += 1;
-        }
-    }
-    (total, available)
-}
-
-pub fn hostname() -> String {
-    let mut buf = [0u8; 256];
-    let r = unsafe { libc::gethostname(buf.as_mut_ptr() as *mut libc::c_char, buf.len()) };
-    if r == 0 {
-        let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-        let s = String::from_utf8_lossy(&buf[..end]).trim().to_string();
-        if !s.is_empty() {
-            return s;
-        }
-    }
-    std::env::var("HOSTNAME").unwrap_or_else(|_| "aos".to_string())
-}
-
-pub fn uptime_seconds() -> Option<u64> {
-    let text = std::fs::read_to_string("/proc/uptime").ok()?;
-    let first = text.split_whitespace().next()?;
-    first.parse::<f64>().ok().map(|v| v as u64)
-}
-
-pub fn format_uptime(secs: Option<u64>) -> String {
-    match secs {
-        None => "N/A".to_string(),
-        Some(s) => {
-            let h = s / 3600;
-            let m = (s % 3600) / 60;
-            format!("up {h}h {m:02}m")
-        }
-    }
-}
-
-/// `/var/lib/aos` 所在文件系统余量 (free_mb, total_mb)（statvfs；失败返回 None）
-pub fn disk_space_mb(path: &str) -> Option<(u64, u64)> {
-    let c_path = std::ffi::CString::new(path).ok()?;
-    let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
-    let r = unsafe { libc::statvfs(c_path.as_ptr(), &mut stat) };
-    if r != 0 {
-        return None;
-    }
-    let frsize = if stat.f_frsize > 0 {
-        stat.f_frsize as u64
-    } else {
-        stat.f_bsize as u64
-    };
-    let free = (stat.f_bavail as u64).saturating_mul(frsize) / (1024 * 1024);
-    let total = (stat.f_blocks as u64).saturating_mul(frsize) / (1024 * 1024);
-    Some((free, total))
-}
-
-/// 查询 systemd 服务状态（`systemctl is-active <svc>`）；无 systemctl 时返回 "N/A"
-pub fn load_services() -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    let have_systemd = Path::new("/run/systemd/system").is_dir();
-    for svc in SERVICE_NAMES {
-        let state = if have_systemd {
-            match std::process::Command::new("systemctl")
-                .args(["is-active", svc])
-                .output()
-            {
-                Ok(o) => {
-                    let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
-                    if s.is_empty() {
-                        "inactive".to_string()
-                    } else {
-                        s
-                    }
-                }
-                Err(_) => "N/A".to_string(),
-            }
-        } else {
-            "N/A".to_string()
-        };
-        out.push((svc.to_string(), state));
+        let available = json_field_bool(line, "available").unwrap_or(false);
+        out.push(ManifestCap { name, available });
     }
     out
 }
 
+pub fn load_manifest(goal_dir: &Path) -> Vec<ManifestCap> {
+    parse_manifest(&read_opt(&caps_dir_of(goal_dir).join("manifest.jsonl")))
+}
+
+/// 能力清单条数 (total, available)，由 [`parse_manifest`] 统计
+#[allow(dead_code)]
+pub fn load_manifest_counts(goal_dir: &Path) -> (usize, usize) {
+    let manifest = load_manifest(goal_dir);
+    (manifest.len(), manifest.iter().filter(|m| m.available).count())
+}
+
+/// `<state>/will.jsonl` 非空行数（长期目标/记忆流水；文件缺失返回 0）
+pub fn load_ledger_rows(state_dir: &Path) -> usize {
+    read_opt(&state_dir.join("will.jsonl"))
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .count()
+}
+
 /// 读取真实数据（不含 systemd 服务，services 单独低频刷新）
 pub fn load_data(goal_dir: &Path, state_dir: &Path) -> Data {
-    let (manifest_total, manifest_available) = load_manifest_counts(goal_dir);
+    let manifest = load_manifest(goal_dir);
+    let manifest_total = manifest.len();
+    let manifest_available = manifest.iter().filter(|m| m.available).count();
     let experiences = parse_experiences_count(&read_opt(&state_dir.join("mind/experiences.jsonl")));
-    let (disk_free_mb, disk_total_mb) = match disk_space_mb("/var/lib/aos") {
-        Some((free, total)) => (Some(free), Some(total)),
-        None => (None, None),
-    };
+    let skills = load_skills(state_dir);
+    let skills_approved = skills.iter().filter(|s| s.status == "active").count();
     Data {
         goal_dir: goal_dir.display().to_string(),
         state_dir: state_dir.display().to_string(),
@@ -491,13 +440,11 @@ pub fn load_data(goal_dir: &Path, state_dir: &Path) -> Data {
         grants: load_grants(goal_dir),
         manifest_total,
         manifest_available,
+        manifest,
         experiences,
-        skills: load_skills(state_dir),
-        services: Vec::new(),
-        disk_free_mb,
-        disk_total_mb,
-        hostname: hostname(),
-        uptime_s: uptime_seconds(),
+        skills,
+        skills_approved,
+        ledger_rows: load_ledger_rows(state_dir),
     }
 }
 
@@ -508,101 +455,97 @@ pub fn data_fingerprint(d: &Data) -> u64 {
         h ^= v;
         h = h.wrapping_mul(1099511628211);
     };
+    for b in d.manifest.iter().flat_map(|m| m.name.bytes()) {
+        mix(b as u64);
+    }
     mix(d.notifications.len() as u64);
     if let Some(last) = d.notifications.last() {
         mix(last.ts as u64);
         mix(last.value.unwrap_or(-1) as u64);
-    }
-    mix(d.rules.len() as u64);
-    mix(d.leases.len() as u64);
-    mix(d.grants.len() as u64);
-    mix(d.experiences as u64);
-    mix(d.skills.len() as u64);
-    mix(d.manifest_total as u64);
-    mix(d.manifest_available as u64);
-    mix(d.disk_free_mb.unwrap_or(0));
-    mix(d.uptime_s.unwrap_or(0));
-    for (_, s) in &d.services {
-        for b in s.bytes() {
+        for b in last.id.bytes() {
             mix(b as u64);
         }
     }
+    mix(d.rules.len() as u64);
+    mix(d.leases.len() as u64);
+    if let Some(last) = d.leases.last() {
+        mix(last.granted as u64);
+        for b in last.cap.bytes() {
+            mix(b as u64);
+        }
+    }
+    mix(d.grants.len() as u64);
+    mix(d.experiences as u64);
+    mix(d.skills.len() as u64);
+    mix(d.skills_approved as u64);
+    for s in &d.skills {
+        for b in s.name.bytes().chain(s.status.bytes()) {
+            mix(b as u64);
+        }
+    }
+    for m in &d.manifest {
+        mix(m.available as u64);
+    }
+    mix(d.manifest_total as u64);
+    mix(d.manifest_available as u64);
+    mix(d.ledger_rows as u64);
     h
 }
 
 // ===== 视图 / 代理状态 =====
 
+/// v2 "MÖBIUS" 只有两个面向用户的视图：结果（Result）与知识能力（Knowledge）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
-    Chat,
-    Alerts,
-    Goals,
-    Caps,
-    Mind,
-    System,
+    Result,
+    Knowledge,
 }
 
-pub const VIEW_COUNT: usize = 6;
+pub const VIEW_COUNT: usize = 2;
 
 impl View {
-    pub const ALL: [View; VIEW_COUNT] = [
-        View::Chat,
-        View::Alerts,
-        View::Goals,
-        View::Caps,
-        View::Mind,
-        View::System,
-    ];
+    #[allow(dead_code)]
+    pub const ALL: [View; VIEW_COUNT] = [View::Result, View::Knowledge];
 
     pub fn index(self) -> usize {
         match self {
-            View::Chat => 0,
-            View::Alerts => 1,
-            View::Goals => 2,
-            View::Caps => 3,
-            View::Mind => 4,
-            View::System => 5,
+            View::Result => 0,
+            View::Knowledge => 1,
         }
     }
 
-    /// 状态文件里的 view 名（小写）
+    /// 状态文件里的 view 名（小写，固定供门禁解析）
     pub fn name(self) -> &'static str {
         match self {
-            View::Chat => "chat",
-            View::Alerts => "alerts",
-            View::Goals => "goals",
-            View::Caps => "caps",
-            View::Mind => "mind",
-            View::System => "system",
+            View::Result => "result",
+            View::Knowledge => "knowledge",
         }
     }
 
-    /// 顶栏/标题标签（英文大写 ASCII）
+    /// 界面标签（英文大写 ASCII）
+    #[allow(dead_code)]
     pub fn label(self) -> &'static str {
         match self {
-            View::Chat => "AGENT",
-            View::Alerts => "ALERTS",
-            View::Goals => "GOALS",
-            View::Caps => "CAPS",
-            View::Mind => "MIND",
-            View::System => "SYSTEM",
+            View::Result => "RESULT",
+            View::Knowledge => "KNOWLEDGE",
         }
     }
 
+    /// 兼容旧名：result/chat/home → Result；knowledge/caps/mind → Knowledge
     #[allow(dead_code)]
     pub fn from_name(s: &str) -> Option<View> {
-        View::ALL.into_iter().find(|v| v.name() == s)
+        match s {
+            "result" | "chat" | "home" => Some(View::Result),
+            "knowledge" | "caps" | "mind" => Some(View::Knowledge),
+            _ => None,
+        }
     }
 
-    /// F1..F6 → 视图
+    /// F1 → Result，F2 → Knowledge
     pub fn from_fkey(n: u8) -> Option<View> {
         match n {
-            1 => Some(View::Chat),
-            2 => Some(View::Alerts),
-            3 => Some(View::Goals),
-            4 => Some(View::Caps),
-            5 => Some(View::Mind),
-            6 => Some(View::System),
+            1 => Some(View::Result),
+            2 => Some(View::Knowledge),
             _ => None,
         }
     }
@@ -626,6 +569,7 @@ impl AgentState {
         }
     }
 
+    #[allow(dead_code)]
     pub fn color(self) -> Rgb {
         theme::state_color(self.name())
     }
@@ -640,6 +584,7 @@ pub struct ModelIdentity {
 
 impl ModelIdentity {
     /// `provider/model [state]`
+    #[allow(dead_code)]
     pub fn label(&self) -> String {
         format!("{}/{} [{}]", self.provider, self.model, self.state)
     }
@@ -743,6 +688,28 @@ pub fn now_epoch() -> i64 {
 
 // ===== 应用状态 =====
 
+/// 结果流里的通知去重键：优先 `(ts,id)`，无 id 时用 `(ts,message)`
+fn notify_key(n: &Notification) -> String {
+    if !n.id.is_empty() {
+        format!("{}|{}", n.ts, n.id)
+    } else {
+        format!("{}|{}", n.ts, n.message)
+    }
+}
+
+/// 主动通知 → 一条 Aos 结果文本（前缀 `NOTIFY: `）
+pub fn notify_result_text(n: &Notification) -> String {
+    let id = if n.id.is_empty() { "N/A" } else { n.id.as_str() };
+    let mut out = format!("NOTIFY: {}", if n.message.is_empty() { id } else { n.message.as_str() });
+    if !n.sensor.is_empty() {
+        let val = n.value.map(|v| v.to_string()).unwrap_or_else(|| "N/A".to_string());
+        let thr = n.threshold.map(|v| v.to_string()).unwrap_or_else(|| "N/A".to_string());
+        let op = if n.op.is_empty() { "?" } else { n.op.as_str() };
+        out.push_str(&format!(" [{sensor}={val} {op} {thr}]", sensor = n.sensor));
+    }
+    out
+}
+
 pub struct UiState {
     pub w: usize,
     pub h: usize,
@@ -753,38 +720,44 @@ pub struct UiState {
     pub history_idx: Option<usize>,
     pub agent_state: AgentState,
     pub model: Option<ModelIdentity>,
+    /// 对话记录（You / Aos / System）；System 不进结果流，只作 note 短提示
     pub chat: Vec<ChatMsg>,
     pub data: Data,
     pub help_open: bool,
-    /// 各视图滚动量：列表 = 顶部偏移行数；chat = 距底部的行数
+    /// 各视图滚动量：Result = 结果流距底部的行数；Knowledge = 列表顶部偏移行数
     pub scroll: [usize; VIEW_COUNT],
     pub now: i64,
     pub snap: bool,
     pub frame: crate::canvas::FrameStats,
     pub ipc_connected: bool,
-    /// 最近一次本地命令/错误提示（显示在输入行上方或系统行）
+    /// 最近一次本地命令/错误提示（显示在输入行上方，下次输入或切换视图后消失）
     pub note: Option<String>,
+    /// 莫比斯环当前自转角（整数度，0..360；`--dump` 固定 0；主循环按时间推进）
+    pub rot_deg: i32,
+    /// notify.jsonl 已消费到的游标（前 `notify_cursor` 条计入基线，不重放）
+    pub notify_cursor: usize,
+    /// 已展示过的通知去重键
+    pub notify_seen: std::collections::BTreeSet<String>,
 }
 
 impl UiState {
     pub fn new(w: usize, h: usize, data: Data, now: i64) -> Self {
-        let mut chat = Vec::new();
-        chat.push(ChatMsg {
-            role: ChatRole::System,
-            text: "AOS DESKTOP READY. TYPE A PROMPT, OR :help FOR COMMANDS.".to_string(),
-            time: fmt_hms(now),
-        });
+        let mut notify_seen = std::collections::BTreeSet::new();
+        for n in &data.notifications {
+            notify_seen.insert(notify_key(n));
+        }
+        let notify_cursor = data.notifications.len();
         UiState {
             w,
             h,
-            view: View::Chat,
+            view: View::Result,
             msgs: 0,
             input: String::new(),
             history: Vec::new(),
             history_idx: None,
             agent_state: AgentState::Offline,
             model: None,
-            chat,
+            chat: Vec::new(),
             data,
             help_open: false,
             scroll: [0; VIEW_COUNT],
@@ -793,9 +766,13 @@ impl UiState {
             frame: crate::canvas::FrameStats::default(),
             ipc_connected: false,
             note: None,
+            rot_deg: 0,
+            notify_cursor,
+            notify_seen,
         }
     }
 
+    /// 状态文件单行格式（字段名固定，供门禁解析）
     pub fn status_line(&self) -> String {
         let model = self
             .model
@@ -803,7 +780,7 @@ impl UiState {
             .map(|m| m.short())
             .unwrap_or_else(|| "none".to_string());
         format!(
-            "DESKTOP_STATUS view={} msgs={} input_len={} model={} state={} w={} h={} nonblack_pct={} amber_px={} snap={} t={}",
+            "DESKTOP_STATUS view={} msgs={} input_len={} model={} state={} w={} h={} nonblack_pct={} amber_px={} snap={} know_exp={} know_skills={} know_skills_ok={} caps_total={} caps_avail={} caps_leases={} goals={} ledger={} rot_deg={} t={}",
             self.view.name(),
             self.msgs,
             self.input.chars().count(),
@@ -814,6 +791,15 @@ impl UiState {
             self.frame.nonblack_pct,
             self.frame.amber_px,
             if self.snap { 1 } else { 0 },
+            self.data.experiences,
+            self.data.skills.len(),
+            self.data.skills_approved,
+            self.data.manifest_total,
+            self.data.manifest_available,
+            self.data.leases.len(),
+            self.data.rules.len(),
+            self.data.ledger_rows,
+            self.rot_deg,
             self.now
         )
     }
@@ -824,12 +810,15 @@ impl UiState {
         self.note = None;
     }
 
+    /// 系统提示：不进结果流，只在输入行上方 note 短暂显示（同时保留在 chat 里供调试，渲染层过滤 System）
     fn push_system(&mut self, text: &str) {
+        let folded = ascii_reply(text);
         self.chat.push(ChatMsg {
             role: ChatRole::System,
-            text: ascii_reply(text),
+            text: folded.clone(),
             time: fmt_hms(self.now),
         });
+        self.note = Some(folded);
     }
 
     pub fn on_reply(&mut self, text: &str, now: i64) {
@@ -842,7 +831,7 @@ impl UiState {
         self.msgs = self.msgs.saturating_add(1);
         self.agent_state = AgentState::Ready;
         // 新回执自动滚到底
-        self.scroll[View::Chat.index()] = 0;
+        self.scroll[View::Result.index()] = 0;
     }
 
     pub fn on_model(&mut self, provider: &str, model: &str, state: &str) {
@@ -858,10 +847,8 @@ impl UiState {
 
     pub fn on_status(&mut self, state: &str) {
         let lower = state.to_lowercase();
-        if lower.contains("error") || lower.contains("fail") {
-            if self.agent_state == AgentState::Thinking {
-                self.agent_state = AgentState::Ready;
-            }
+        if (lower.contains("error") || lower.contains("fail")) && self.agent_state == AgentState::Thinking {
+            self.agent_state = AgentState::Ready;
         }
     }
 
@@ -896,11 +883,45 @@ impl UiState {
         }
     }
 
+    /// 数据刷新后调用：把 `data.notifications` 中新增的条目各作为一条 Aos 结果（`NOTIFY: …`）追加，
+    /// 按 `(ts,id)` 去重；返回是否有新增。文件截断（长度变短）时游标回退但去重键阻止重复展示。
+    pub fn sync_notifications(&mut self) -> bool {
+        let list = &self.data.notifications;
+        if list.len() < self.notify_cursor {
+            self.notify_cursor = 0;
+        }
+        let start = self.notify_cursor.min(list.len());
+        let mut new_texts: Vec<(String, i64)> = Vec::new();
+        for n in &list[start..] {
+            let key = notify_key(n);
+            if self.notify_seen.contains(&key) {
+                continue;
+            }
+            self.notify_seen.insert(key);
+            new_texts.push((ascii_reply(&notify_result_text(n)), n.ts));
+        }
+        self.notify_cursor = list.len();
+        if new_texts.is_empty() {
+            return false;
+        }
+        for (text, ts) in new_texts {
+            let t = if ts > 0 { ts } else { self.now };
+            self.chat.push(ChatMsg {
+                role: ChatRole::Aos,
+                text,
+                time: fmt_hms(t),
+            });
+        }
+        self.scroll[View::Result.index()] = 0;
+        true
+    }
+
     /// 输入行回车提交：本地命令直接处理；其余文本返回 `Action::Send`
     pub fn submit_input(&mut self) -> Action {
         let text = self.input.trim().to_string();
         self.input.clear();
         self.history_idx = None;
+        self.note = None;
         if text.is_empty() {
             return Action::None;
         }
@@ -916,12 +937,8 @@ impl UiState {
                 "help" | "h" | "?" => {
                     self.help_open = true;
                 }
-                "alerts" | "notify" => self.set_view(View::Alerts),
-                "goals" => self.set_view(View::Goals),
-                "caps" => self.set_view(View::Caps),
-                "mind" => self.set_view(View::Mind),
-                "system" | "sys" => self.set_view(View::System),
-                "chat" => self.set_view(View::Chat),
+                "result" | "chat" | "home" => self.set_view(View::Result),
+                "knowledge" | "caps" | "mind" => self.set_view(View::Knowledge),
                 "quit" | "q" => return Action::Quit,
                 _ => {
                     let msg = format!("UNKNOWN COMMAND :{name} - TRY :help");
@@ -930,13 +947,13 @@ impl UiState {
             }
             return Action::None;
         }
-        // 普通文本 → 聊天记录 + 经 IPC 发 AgentPrompt
+        // 普通文本 → 结果流里的 You 轮次 + 经 IPC 发 AgentPrompt
         self.chat.push(ChatMsg {
             role: ChatRole::You,
             text: ascii_reply(&text),
             time: fmt_hms(self.now),
         });
-        self.scroll[View::Chat.index()] = 0;
+        self.scroll[View::Result.index()] = 0;
         Action::Send(text)
     }
 
@@ -948,6 +965,7 @@ impl UiState {
                 if self.input.chars().count() < 240 {
                     self.input.push(ch);
                 }
+                self.note = None;
                 Action::None
             }
             Key::Backspace => {
@@ -980,16 +998,18 @@ impl UiState {
             Key::CtrlC => Action::Quit,
             Key::PgUp => {
                 let v = self.view.index();
-                if self.view == View::Chat {
+                if self.view == View::Result {
+                    // 结果流：PgUp 往更早的内容滚（scroll = 距底部行数，增大）
                     self.scroll[v] = self.scroll[v].saturating_add(page);
                 } else {
+                    // 知识列表：PgUp 向上（顶部偏移减小）
                     self.scroll[v] = self.scroll[v].saturating_sub(page);
                 }
                 Action::None
             }
             Key::PgDn => {
                 let v = self.view.index();
-                if self.view == View::Chat {
+                if self.view == View::Result {
                     self.scroll[v] = self.scroll[v].saturating_sub(page);
                 } else {
                     self.scroll[v] = self.scroll[v].saturating_add(page);
@@ -1108,6 +1128,20 @@ mod tests {
     }
 
     #[test]
+    fn manifest_parse_accepts_int_and_bool_available() {
+        let text = "{\"name\":\"disk_free_mb\",\"kind\":\"sensor\",\"source\":\"aos-body\",\"available\":1,\"detail\":\"ok\"}\n{\"name\":\"body_temp_c\",\"kind\":\"sensor\",\"source\":\"aos-body\",\"available\":0,\"detail\":\"no device\"}\n{\"name\":\"gpio_relay\",\"kind\":\"actuator\",\"source\":\"aos-body\",\"available\":true,\"detail\":\"\"}\n{\"name\":\"relay_off\",\"kind\":\"actuator\",\"source\":\"aos-body\",\"available\":false,\"detail\":\"\"}\nnot json\n{\"kind\":\"x\"}\n";
+        let m = parse_manifest(text);
+        assert_eq!(m.len(), 4, "缺 name / 非 JSON 行跳过");
+        assert_eq!(m[0].name, "disk_free_mb");
+        assert!(m[0].available);
+        assert_eq!(m[1].name, "body_temp_c");
+        assert!(!m[1].available);
+        assert!(m[2].available);
+        assert!(!m[3].available);
+        assert_eq!(m.iter().filter(|x| x.available).count(), 2);
+    }
+
+    #[test]
     fn skill_md_frontmatter_parse() {
         let body = "---\nname: aos-fix-goal-exec-qemu-fix\ndescription: 修复目标规则 qemu-fix 的 exec 动作失败\norigin: distilled\nrisk: low\nstatus: retired\nsuccess: 3\nfailure: 2\ngate: hold:attribution\n---\n# 步骤\n";
         let s = parse_skill_md("dir-name", body);
@@ -1130,6 +1164,63 @@ mod tests {
     }
 
     #[test]
+    fn load_data_reads_real_formats_and_aggregates_knowledge_counts() {
+        let base = std::env::temp_dir().join(format!("aos-desktop-state-test-{}", std::process::id()));
+        let goal = base.join("goal");
+        let state = base.join("state");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(goal.join("caps")).unwrap();
+        std::fs::create_dir_all(state.join("mind")).unwrap();
+        for (dir, status) in [("s-active", "active"), ("s-draft", "draft"), ("s-retired", "retired")] {
+            let d = state.join("skills-drafts").join(dir);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("SKILL.md"), format!("---\nname: {dir}\nstatus: {status}\nsuccess: 1\nfailure: 0\n---\n")).unwrap();
+        }
+        std::fs::write(
+            goal.join("notify.jsonl"),
+            "{\"ts\":1700000001,\"id\":\"n1\",\"message\":\"hot\",\"sensor\":\"body_temp_c\",\"op\":\">\",\"threshold\":35,\"value\":36}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            goal.join("rules.jsonl"),
+            "{\"id\":\"goal-a\",\"sensor\":\"disk_free_mb\",\"op\":\"<\",\"threshold\":200,\"cooldown_s\":900,\"action\":\"notify\",\"message\":\"low\",\"enabled\":true}\n{\"id\":\"goal-b\",\"sensor\":\"mem_avail_mb\",\"op\":\"<\",\"threshold\":100,\"action\":\"notify\",\"enabled\":true}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            goal.join("caps/leases.jsonl"),
+            "cap\tdisk_free_mb\trule\tgoal-a\tactor\tagent\tgranted\t1700000100\ncap\tdisk_used_mb\trule\tgoal-b\tactor\tagent\tgranted\t1700000200\n",
+        )
+        .unwrap();
+        std::fs::write(
+            goal.join("caps/manifest.jsonl"),
+            "{\"name\":\"disk_free_mb\",\"kind\":\"sensor\",\"source\":\"aos-body\",\"available\":1,\"detail\":\"\"}\n{\"name\":\"mem_avail_mb\",\"kind\":\"sensor\",\"source\":\"aos-body\",\"available\":1,\"detail\":\"\"}\n{\"name\":\"gpio_relay\",\"kind\":\"actuator\",\"source\":\"aos-body\",\"available\":0,\"detail\":\"\"}\n",
+        )
+        .unwrap();
+        std::fs::write(goal.join("caps/grants.jsonl"), "{\"seq\":1,\"ts\":1700000100,\"op\":\"grant\",\"cap\":\"disk_free_mb\",\"rule\":\"goal-a\",\"actor\":\"agent\",\"reason\":\"nl\",\"refcount\":1}\n").unwrap();
+        std::fs::write(
+            state.join("mind/experiences.jsonl"),
+            "{\"id\":\"e1\",\"kind\":\"pitfall\"}\n{\"id\":\"e2\",\"kind\":\"success\"}\n{\"id\":\"e3\",\"kind\":\"preference\"}\n{\"id\":\"e4\",\"kind\":\"success\"}\n",
+        )
+        .unwrap();
+        std::fs::write(state.join("will.jsonl"), "{\"goal\":\"a\"}\n{\"goal\":\"b\"}\n\n{\"goal\":\"c\"}\n").unwrap();
+
+        let d = load_data(&goal, &state);
+        assert_eq!(d.experiences, 4);
+        assert_eq!(d.skills.len(), 3);
+        assert_eq!(d.skills_approved, 1, "approved 口径 = status==active 计数");
+        assert_eq!((d.manifest_total, d.manifest_available), (3, 2));
+        assert_eq!(d.manifest.len(), 3);
+        assert_eq!(d.manifest[2].name, "gpio_relay");
+        assert!(!d.manifest[2].available);
+        assert_eq!(d.leases.len(), 2);
+        assert_eq!(d.rules.len(), 2);
+        assert_eq!(d.notifications.len(), 1);
+        assert_eq!(d.ledger_rows, 3, "will.jsonl 只数非空行");
+        assert_eq!(d.knowledge_total(), 7, "KNOWLEDGE = experiences + skills");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn ascii_reply_folds_cjk_and_keeps_ascii_lines() {
         let out = ascii_reply("能力与授权状态：\nCAP_STATUS caps_dir=/var/lib/aos/goal/caps leases=0");
         assert!(out.contains("CAP_STATUS caps_dir=/var/lib/aos/goal/caps leases=0"));
@@ -1144,6 +1235,18 @@ mod tests {
     fn status_line_matches_contract_format() {
         let mut data = Data::default();
         data.goal_dir = "/var/lib/aos/goal".into();
+        data.experiences = 14;
+        data.skills_approved = 1;
+        data.skills = vec![
+            SkillDraft { name: "a".into(), status: "active".into(), ..Default::default() },
+            SkillDraft { name: "b".into(), status: "draft".into(), ..Default::default() },
+            SkillDraft { name: "c".into(), status: "draft".into(), ..Default::default() },
+        ];
+        data.manifest_total = 9;
+        data.manifest_available = 7;
+        data.leases = vec![Lease::default(), Lease::default()];
+        data.rules = vec![GoalRule::default(), GoalRule::default()];
+        data.ledger_rows = 42;
         let mut ui = UiState::new(1024, 768, data, 1700000000);
         ui.frame.nonblack_pct = 42;
         ui.frame.amber_px = 1234;
@@ -1156,57 +1259,107 @@ mod tests {
         ui.msgs = 3;
         ui.input = "hello".into();
         ui.snap = true;
+        ui.rot_deg = 90;
         let line = ui.status_line();
         assert_eq!(
             line,
-            "DESKTOP_STATUS view=chat msgs=3 input_len=5 model=aos-local/Bonsai state=ready w=1024 h=768 nonblack_pct=42 amber_px=1234 snap=1 t=1700000000"
+            "DESKTOP_STATUS view=result msgs=3 input_len=5 model=aos-local/Bonsai state=ready w=1024 h=768 nonblack_pct=42 amber_px=1234 snap=1 know_exp=14 know_skills=3 know_skills_ok=1 caps_total=9 caps_avail=7 caps_leases=2 goals=2 ledger=42 rot_deg=90 t=1700000000"
         );
+        for field in [
+            "view=", "msgs=", "input_len=", "model=", "state=", "w=", "h=", "nonblack_pct=", "amber_px=", "snap=",
+            "know_exp=", "know_skills=", "know_skills_ok=", "caps_total=", "caps_avail=", "caps_leases=", "goals=",
+            "ledger=", "rot_deg=", "t=",
+        ] {
+            assert!(line.contains(field), "状态行缺字段 {field}: {line}");
+        }
         let mut offline = UiState::new(2560, 1600, Data::default(), 1700000001);
         offline.agent_state = AgentState::Offline;
+        assert!(offline.status_line().contains("view=result"));
         assert!(offline.status_line().contains("model=none state=offline"));
         assert!(offline.status_line().contains("snap=0"));
         assert!(offline.status_line().contains("w=2560 h=1600"));
+        assert!(offline.status_line().contains("rot_deg=0"));
+        offline.set_view(View::Knowledge);
+        assert!(offline.status_line().starts_with("DESKTOP_STATUS view=knowledge "));
+    }
+
+    #[test]
+    fn view_names_labels_and_aliases() {
+        assert_eq!(View::ALL.len(), VIEW_COUNT);
+        assert_eq!(VIEW_COUNT, 2);
+        assert_eq!(View::Result.name(), "result");
+        assert_eq!(View::Knowledge.name(), "knowledge");
+        assert_eq!(View::Result.label(), "RESULT");
+        assert_eq!(View::Knowledge.label(), "KNOWLEDGE");
+        assert_eq!(View::from_fkey(1), Some(View::Result));
+        assert_eq!(View::from_fkey(2), Some(View::Knowledge));
+        assert_eq!(View::from_fkey(3), None);
+        assert_eq!(View::from_fkey(6), None);
+        for alias in ["result", "chat", "home"] {
+            assert_eq!(View::from_name(alias), Some(View::Result), "{alias}");
+        }
+        for alias in ["knowledge", "caps", "mind"] {
+            assert_eq!(View::from_name(alias), Some(View::Knowledge), "{alias}");
+        }
+        assert_eq!(View::from_name("system"), None);
+        assert_eq!(View::Result.index(), 0);
+        assert_eq!(View::Knowledge.index(), 1);
     }
 
     #[test]
     fn function_keys_switch_views_and_f10_quits() {
         let mut ui = UiState::new(1024, 768, Data::default(), 1700000000);
-        assert_eq!(ui.view, View::Chat);
-        for (n, expected) in [
-            (2, View::Alerts),
-            (3, View::Goals),
-            (4, View::Caps),
-            (5, View::Mind),
-            (6, View::System),
-            (1, View::Chat),
-        ] {
-            assert_eq!(ui.handle_key(Key::F(n)), Action::None);
-            assert_eq!(ui.view, expected);
-        }
+        assert_eq!(ui.view, View::Result, "默认视图应为 Result");
+        assert_eq!(ui.handle_key(Key::F(2)), Action::None);
+        assert_eq!(ui.view, View::Knowledge);
+        assert_eq!(ui.handle_key(Key::F(3)), Action::None);
+        assert_eq!(ui.view, View::Knowledge, "F3..F6 不再映射视图");
+        assert_eq!(ui.handle_key(Key::F(1)), Action::None);
+        assert_eq!(ui.view, View::Result);
         assert_eq!(ui.handle_key(Key::F(10)), Action::Quit);
     }
 
+    fn type_and_enter(ui: &mut UiState, text: &str) -> Action {
+        for ch in text.chars() {
+            let _ = ui.handle_key(Key::Char(ch));
+        }
+        assert_eq!(ui.input, text);
+        ui.handle_key(Key::Enter)
+    }
+
     #[test]
-    fn typing_local_command_caps_switches_view_without_ipc() {
+    fn local_commands_switch_views_help_quit_and_unknown() {
         let mut ui = UiState::new(1024, 768, Data::default(), 1700000000);
-        for ch in ":caps".chars() {
-            assert_eq!(ui.handle_key(Key::Char(ch)), Action::None);
+        for cmd in [":knowledge", ":caps", ":mind", ":KNOWLEDGE"] {
+            assert_eq!(type_and_enter(&mut ui, cmd), Action::None, "{cmd}");
+            assert_eq!(ui.view, View::Knowledge, "{cmd}");
+            assert_eq!(ui.input, "");
         }
-        assert_eq!(ui.input, ":caps");
-        assert_eq!(ui.handle_key(Key::Enter), Action::None);
-        assert_eq!(ui.view, View::Caps);
-        assert_eq!(ui.input, "");
-        // :notify / :alerts 别名
-        for ch in ":notify".chars() {
-            ui.handle_key(Key::Char(ch));
+        for cmd in [":result", ":chat", ":home"] {
+            assert_eq!(type_and_enter(&mut ui, cmd), Action::None, "{cmd}");
+            assert_eq!(ui.view, View::Result, "{cmd}");
         }
-        assert_eq!(ui.handle_key(Key::Enter), Action::None);
-        assert_eq!(ui.view, View::Alerts);
-        // :quit 返回 Quit
-        for ch in ":quit".chars() {
-            ui.handle_key(Key::Char(ch));
+        for cmd in [":help", ":h", ":?"] {
+            ui.help_open = false;
+            assert_eq!(type_and_enter(&mut ui, cmd), Action::None, "{cmd}");
+            assert!(ui.help_open, "{cmd} 应打开 help");
         }
-        assert_eq!(ui.handle_key(Key::Enter), Action::Quit);
+        // 未知命令：只提示，不切视图、不发 IPC、不进结果流
+        ui.help_open = false;
+        ui.set_view(View::Knowledge);
+        let before = ui.chat.len();
+        assert_eq!(type_and_enter(&mut ui, ":bogus"), Action::None);
+        assert_eq!(ui.view, View::Knowledge);
+        assert!(ui.note.as_deref().unwrap_or("").contains("UNKNOWN COMMAND :bogus - TRY :help"), "note={:?}", ui.note);
+        assert_eq!(ui.chat.len(), before + 1);
+        assert_eq!(ui.chat.last().unwrap().role, ChatRole::System, "未知命令只留 System 提示，不进结果流");
+        // 再次输入会清掉 note
+        ui.handle_key(Key::Char('x'));
+        assert!(ui.note.is_none());
+        // :quit
+        ui.input.clear();
+        assert_eq!(type_and_enter(&mut ui, ":quit"), Action::Quit);
+        assert_eq!(type_and_enter(&mut ui, ":q"), Action::Quit);
     }
 
     #[test]
@@ -1214,10 +1367,9 @@ mod tests {
         let mut ui = UiState::new(1024, 768, Data::default(), 1700000000);
         ui.on_ipc_connected();
         assert_eq!(ui.agent_state, AgentState::Idle);
-        for ch in "hello".chars() {
-            ui.handle_key(Key::Char(ch));
-        }
-        assert_eq!(ui.handle_key(Key::Enter), Action::Send("hello".into()));
+        assert_eq!(type_and_enter(&mut ui, "hello"), Action::Send("hello".into()));
+        assert_eq!(ui.view, View::Result);
+        assert_eq!(ui.chat.last().unwrap().role, ChatRole::You);
         ui.on_prompt_sent();
         assert_eq!(ui.agent_state, AgentState::Thinking);
         ui.on_reply(":: hi from atlas", 1700000002);
@@ -1225,6 +1377,62 @@ mod tests {
         assert_eq!(ui.agent_state, AgentState::Ready);
         assert_eq!(ui.chat.last().unwrap().role, ChatRole::Aos);
         assert!(ui.chat.last().unwrap().text.contains("hi from atlas"));
+        assert_eq!(ui.scroll[View::Result.index()], 0, "新回执应滚到底");
+    }
+
+    #[test]
+    fn notifications_are_appended_once_deduped_and_prefixed() {
+        let mut data = Data::default();
+        data.notifications = vec![Notification {
+            id: "old".into(),
+            message: "already there".into(),
+            ts: 100,
+            ..Default::default()
+        }];
+        let mut ui = UiState::new(1024, 768, data, 1700000000);
+        assert!(ui.chat.is_empty(), "启动时基线通知不重放");
+        assert!(!ui.sync_notifications());
+        // 新通知到达
+        ui.data.notifications.push(Notification {
+            id: "goal-body-temp-gt-35".into(),
+            sensor: "body_temp_c".into(),
+            op: ">".into(),
+            value: Some(36),
+            threshold: Some(35),
+            message: "balcony hot".into(),
+            ts: 200,
+            ..Default::default()
+        });
+        assert!(ui.sync_notifications(), "新通知应追加");
+        assert_eq!(ui.chat.len(), 1);
+        assert_eq!(ui.chat[0].role, ChatRole::Aos);
+        assert!(ui.chat[0].text.starts_with("NOTIFY: "), "前缀应为 NOTIFY: {}", ui.chat[0].text);
+        assert!(ui.chat[0].text.contains("balcony hot"));
+        assert!(ui.chat[0].text.contains("body_temp_c=36 > 35"));
+        assert_eq!(ui.chat[0].time, fmt_hms(200));
+        // 再同步不重复
+        assert!(!ui.sync_notifications());
+        assert_eq!(ui.chat.len(), 1);
+        // 文件被截断后重新长回同样内容：去重键阻止重复展示
+        let keep = ui.data.notifications.clone();
+        ui.data.notifications.truncate(0);
+        assert!(!ui.sync_notifications());
+        ui.data.notifications = keep.clone();
+        assert!(!ui.sync_notifications(), "同 (ts,id) 不应重复追加");
+        assert_eq!(ui.chat.len(), 1);
+        // 再来一条新的（无 id，用 ts|message 去重）
+        ui.data.notifications.push(Notification {
+            message: "disk low".into(),
+            ts: 300,
+            ..Default::default()
+        });
+        assert!(ui.sync_notifications());
+        assert_eq!(ui.chat.len(), 2);
+        assert!(ui.chat[1].text.contains("NOTIFY: disk low"));
+        assert!(!ui.sync_notifications());
+        // 无 message 时用 id 兜底
+        let n = Notification { id: "only-id".into(), ts: 5, ..Default::default() };
+        assert_eq!(notify_result_text(&n), "NOTIFY: only-id");
     }
 
     #[test]
@@ -1239,6 +1447,12 @@ mod tests {
         assert_eq!(ui.input, "abc", "关闭浮层时不清输入");
         assert_eq!(ui.handle_key(Key::Esc), Action::None);
         assert_eq!(ui.input, "");
+        // Enter 在浮层打开时先关浮层
+        ui.help_open = true;
+        ui.input = "keep".into();
+        assert_eq!(ui.handle_key(Key::Enter), Action::None);
+        assert!(!ui.help_open);
+        assert_eq!(ui.input, "keep");
     }
 
     #[test]
@@ -1261,12 +1475,32 @@ mod tests {
     }
 
     #[test]
+    fn page_keys_scroll_result_from_bottom_and_knowledge_from_top() {
+        let mut ui = UiState::new(1024, 768, Data::default(), 1700000000);
+        assert_eq!(ui.view, View::Result);
+        let _ = ui.handle_key(Key::PgUp);
+        assert_eq!(ui.scroll[View::Result.index()], 8, "PgUp 应增加距底行数");
+        let _ = ui.handle_key(Key::PgDn);
+        assert_eq!(ui.scroll[View::Result.index()], 0);
+        let _ = ui.handle_key(Key::PgDn);
+        assert_eq!(ui.scroll[View::Result.index()], 0, "贴底后再 PgDn 不越界");
+        ui.set_view(View::Knowledge);
+        let _ = ui.handle_key(Key::PgDn);
+        assert_eq!(ui.scroll[View::Knowledge.index()], 8);
+        let _ = ui.handle_key(Key::PgUp);
+        assert_eq!(ui.scroll[View::Knowledge.index()], 0);
+        let _ = ui.handle_key(Key::PgUp);
+        assert_eq!(ui.scroll[View::Knowledge.index()], 0);
+    }
+
+    #[test]
     fn model_event_sets_ready_and_status_errors_release_thinking() {
         let mut ui = UiState::new(1024, 768, Data::default(), 1700000000);
         ui.on_ipc_connected();
         ui.on_model("aos-local", "Bonsai-2-27B", "ready");
         assert_eq!(ui.agent_state, AgentState::Ready);
         assert_eq!(ui.model.as_ref().unwrap().label(), "aos-local/Bonsai-2-27B [ready]");
+        assert_eq!(ui.model.as_ref().unwrap().short(), "aos-local/Bonsai-2-27B");
         ui.on_prompt_sent();
         assert_eq!(ui.agent_state, AgentState::Thinking);
         ui.on_status("BUSY");
@@ -1275,6 +1509,8 @@ mod tests {
         assert_eq!(ui.agent_state, AgentState::Ready);
         ui.on_ipc_disconnected();
         assert_eq!(ui.agent_state, AgentState::Offline);
+        ui.on_prompt_failed("agent runtime not connected");
+        assert!(ui.note.as_deref().unwrap_or("").contains("offline:"));
     }
 
     #[test]
@@ -1295,8 +1531,14 @@ mod tests {
         assert!(d.rules.is_empty());
         assert!(d.leases.is_empty());
         assert!(d.grants.is_empty());
+        assert!(d.manifest.is_empty());
         assert_eq!(d.experiences, 0);
         assert!(d.skills.is_empty());
+        assert_eq!(d.skills_approved, 0);
         assert_eq!(d.manifest_total, 0);
+        assert_eq!(d.manifest_available, 0);
+        assert_eq!(d.ledger_rows, 0);
+        assert_eq!(d.knowledge_total(), 0);
+        assert_eq!(data_fingerprint(&d), data_fingerprint(&Data::default()));
     }
 }

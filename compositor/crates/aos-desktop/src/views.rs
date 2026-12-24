@@ -1,18 +1,23 @@
-//! DECK 图形桌面渲染：顶栏 + 左 72% 主区（6 视图）+ 右 28% 坞（5 卡片）+ 底输入行 + :help 浮层。
+//! AOS v2 "MÖBIUS" 桌面渲染：3D 莫比斯环（由 `mobius.rs` 绘制）+ 居中面板（Result / Knowledge）
+//! + 左上品牌（六边形 + AOS + 2.1.0）+ 右上模型/时钟 + 底部输入行 + `:help` 浮层。
 //!
-//! 布局以 2560×1600 为基准，`k = h / 1600`，所有尺寸 `round(px * k)`，并受所选字号的行高约束
-//! （顶栏 ≥ hero 行高、输入行 ≥ body 行高、卡片内边距随 pad 缩放）；1024×768 与 2560×1600
-//! 双尺寸自适应、不写死像素、不越界。字号按屏幕高度选两档（见 [`pick_faces`]）：
+//! 没有顶栏页签、没有右坞卡、没有平铺面板：环是唯一常驻背景，面板浮在环心上方。
+//! 布局以 2560×1600 为基准，`k = h / 1600`，另按 `s = min(h/1600, w/2560)` 缩放环半径
+//! （2560×1600 → 832px，1024×768 → 333px）；字号按屏幕高度选两档（见 [`pick_faces`]）：
 //!   h >= 1400（真机 2560×1600 14 寸 OLED ≈2x 缩放）→ label 18 / body 26 / hero 40
 //!   h <  1400（1024×768 等）                       → label 14 / body 18 / hero 26
 //! 纯 ASCII 英文大写标签（无 CJK 字形，中文回执按 `state::ascii_reply` 折叠为 `.`）。
 
 use crate::canvas::Canvas;
-use crate::font::{wrap_text, FontSet};
-use crate::state::{fmt_hms, AgentState, ChatRole, UiState, View};
-use crate::theme;
+use crate::font::{truncate_to_width, wrap_text, FontSet};
+use crate::mobius;
+use crate::state::{fmt_hms, AgentState, ChatMsg, ChatRole, Data, Lease, UiState, View};
+use crate::theme::{self, Rgb};
 
-#[derive(Debug, Clone, Copy)]
+/// 左上品牌版本号（`AOS 2.1.0`）
+pub const VERSION: &str = "2.1.0";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rect {
     pub x: i32,
     pub y: i32,
@@ -35,11 +40,11 @@ impl Rect {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Faces {
-    /// hero 字号：品牌标题、主区标题、help 标题（1600p 档 40px / 窄档 26px）
+    /// hero 字号：品牌 AOS、面板标题、idle hero、help 标题、大数字（1600p 档 40px / 窄档 26px）
     pub title: usize,
-    /// 正文（1600p 档 26px / 窄档 18px）：聊天流、列表、输入行、AGENT STATE 状态词
+    /// 正文（1600p 档 26px / 窄档 18px）：结果正文、输入行、时钟
     pub body: usize,
-    /// label 字号（1600p 档 18px / 窄档 14px）：顶栏标签/时钟/模型、卡片正文与标题、提示
+    /// label 字号（1600p 档 18px / 窄档 14px）：YOU/RESULT 标签、模型行、明细、列表、提示
     pub small: usize,
     pub lh_title: usize,
     pub lh_body: usize,
@@ -53,20 +58,23 @@ pub struct Layout {
     pub k: f32,
     pub margin: i32,
     pub pad: i32,
-    #[allow(dead_code)]
-    pub topbar_h: i32,
+    /// 顶部 chrome 区高度（品牌 / 模型时钟）
+    pub chrome_h: i32,
     #[allow(dead_code)]
     pub input_h: i32,
-    pub topbar: Rect,
-    pub main: Rect,
-    pub dock: Rect,
     pub input: Rect,
+    /// 居中面板（PANEL 实底 + 1px BORDER + 琥珀角标）
+    pub panel: Rect,
+    pub ring_cx: f32,
+    pub ring_cy: f32,
+    /// 环半径（环半径 R=1 对应的像素数）
+    pub ring_r: f32,
     pub faces: Faces,
 }
 
-/// 按屏幕高度选字号档位（不随宽度变，宽度只影响布局与顶栏 hostname 显隐）：
-///   h >= 1400 → hero 40 / body 26 / label 18（2560×1600 真机 14 寸 OLED ≈2x 缩放）
-///   h <  1400 → hero 26 / body 18 / label 14（1024×768 等）
+/// 按屏幕高度选字号档位：
+///   h >= 1400 → hero 40 / body 26 / label 18
+///   h <  1400 → hero 26 / body 18 / label 14
 pub fn pick_faces(font: &FontSet, h: i32) -> Faces {
     let (hero_px, body_px, label_px) = if h >= 1400 {
         (40u32, 26u32, 18u32)
@@ -92,45 +100,43 @@ pub fn compute_layout(w: usize, h: usize, font: &FontSet) -> Layout {
     let k = h as f32 / 1600.0;
     let faces = pick_faces(font, h);
     let margin = (32.0 * k).round().max(8.0) as i32;
-    // 顶栏/输入行高度按比例推导，同时不低于「对应字号行高 + 上下呼吸（随 k 缩放）」，
-    // 保证 hero 字在顶栏、body 字与光标在输入行内上下居中且不贴边（1024×768 仍由字号行高兜底）。
-    let topbar_h = ((64.0 * k).round() as i32)
+    // 顶部 chrome 与底部输入行：比例高度 + 不低于字号行高 + 上下呼吸
+    let chrome_h = ((64.0 * k).round() as i32)
         .max(faces.lh_title as i32 + (16.0 * k).round().max(8.0) as i32)
         .max(30);
     let input_h = ((72.0 * k).round() as i32)
         .max(faces.lh_body as i32 + (20.0 * k).round().max(8.0) as i32)
         .max(30);
     let pad = (24.0 * k).round().max(8.0) as i32;
-    let gap = margin;
-    let inner_w = (w - 2 * margin).max(64);
-    let main_w = ((inner_w - gap) as f32 * 0.72).round() as i32;
-    let dock_w = inner_w - gap - main_w;
-    let content_top = topbar_h + margin;
-    let content_bottom = h - input_h - margin;
-    let content_h = (content_bottom - content_top).max(64);
-    let topbar = Rect {
-        x: 0,
-        y: 0,
-        w,
-        h: topbar_h,
-    };
-    let main = Rect {
-        x: margin,
-        y: content_top,
-        w: main_w,
-        h: content_h,
-    };
-    let dock = Rect {
-        x: margin + main_w + gap,
-        y: content_top,
-        w: dock_w,
-        h: content_h,
-    };
     let input = Rect {
         x: 0,
         y: h - input_h,
         w,
         h: input_h,
+    };
+
+    // 莫比斯环：中心略偏上，半径按 min(h/1600, w/2560) 缩放
+    let s = (h as f32 / 1600.0).min(w as f32 / 2560.0).clamp(0.15, 2.0);
+    let ring_r = 832.0 * s;
+    let ring_cx = w as f32 / 2.0;
+    let ring_cy = h as f32 * 0.44;
+
+    // 居中面板：夹在 chrome 与输入行之间，占宽 ~42%、高 ~50%
+    let top = chrome_h + margin;
+    let bottom = h - input_h - margin;
+    let avail_h = (bottom - top).max(120);
+    let max_pw = (w - 2 * margin).max(160);
+    let pw = ((w as f32) * 0.42).round() as i32;
+    let pw = pw.clamp(160.min(max_pw), max_pw);
+    let ph = ((h as f32) * 0.50).round() as i32;
+    let ph = ph.clamp(160.min(avail_h), avail_h);
+    let px = (w - pw) / 2;
+    let py = top + (avail_h - ph) / 2;
+    let panel = Rect {
+        x: px,
+        y: py,
+        w: pw,
+        h: ph,
     };
     Layout {
         w,
@@ -138,833 +144,889 @@ pub fn compute_layout(w: usize, h: usize, font: &FontSet) -> Layout {
         k,
         margin,
         pad,
-        topbar_h,
+        chrome_h,
         input_h,
-        topbar,
-        main,
-        dock,
         input,
+        panel,
+        ring_cx,
+        ring_cy,
+        ring_r,
         faces,
     }
 }
 
-struct Line {
-    text: String,
-    color: [u8; 3],
-}
-
-fn line(text: impl Into<String>, color: [u8; 3]) -> Line {
-    Line {
-        text: text.into(),
-        color,
+fn line_h(l: &Layout, face: usize) -> i32 {
+    if face == l.faces.title {
+        l.faces.lh_title as i32
+    } else if face == l.faces.body {
+        l.faces.lh_body as i32
+    } else {
+        l.faces.lh_small as i32
     }
 }
 
-fn state_word(state: AgentState) -> &'static str {
-    match state {
-        AgentState::Idle => "IDLE",
-        AgentState::Thinking => "THINKING",
-        AgentState::Ready => "READY",
-        AgentState::Offline => "OFFLINE",
+// ===== 顶部 chrome：左上品牌 + 右上模型/时钟 =====
+
+/// 左上：六边形 AOS 标记 + `AOS`(amber) + `2.1.0`(muted)
+fn draw_brand(c: &mut Canvas, font: &FontSet, l: &Layout) {
+    let cy = l.chrome_h as f32 / 2.0;
+    let r = ((l.chrome_h as f32) * 0.36).max(10.0);
+    let cx = l.margin as f32 + r;
+    let thick = if l.k >= 0.6 { 2 } else { 1 };
+    let mut pts = [(0i32, 0i32); 6];
+    for (i, p) in pts.iter_mut().enumerate() {
+        let ang = (-90.0f32 + 60.0 * i as f32).to_radians();
+        *p = (
+            (cx + r * ang.cos()).round() as i32,
+            (cy + r * ang.sin()).round() as i32,
+        );
     }
+    for i in 0..6 {
+        let a = pts[i];
+        let b = pts[(i + 1) % 6];
+        mobius::draw_thick_line(c, a.0, a.1, b.0, b.1, thick, theme::ACCENT);
+    }
+    // 六边形中心 A
+    let a_w = font.measure(l.faces.small, "A") as i32;
+    let a_x = cx.round() as i32 - a_w / 2;
+    let a_y = cy.round() as i32 - l.faces.lh_small as i32 / 2;
+    c.text(font, l.faces.small, a_x, a_y, "A", theme::ACCENT_STRONG);
+    // AOS + 版本号
+    let tx = cx.round() as i32 + r.round() as i32 + (l.pad / 2).max(4);
+    let ty = cy.round() as i32 - l.faces.lh_title as i32 / 2;
+    let end = c.text(font, l.faces.title, tx, ty, "AOS", theme::ACCENT);
+    let vx = end + (l.pad / 2).max(3);
+    let vy = ty + l.faces.lh_title as i32 - l.faces.lh_small as i32;
+    c.text(font, l.faces.small, vx, vy, VERSION, theme::MUTED);
 }
 
-fn fmt_opt(v: Option<i64>) -> String {
-    v.map(|x| x.to_string()).unwrap_or_else(|| "N/A".to_string())
-}
+/// 右上：`provider/model [state]`（state 用 `theme::state_color`）+ `HH:MM:SS`(fg)
+fn draw_model_clock(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &UiState) {
+    let xr = l.w - l.margin;
+    let total_h = l.faces.lh_small as i32 + l.faces.lh_body as i32;
+    let y0 = ((l.chrome_h - total_h) / 2).max(0);
 
-/// 按主区内容宽度折行正文（body 字号）：预留 `prefix_chars` 个等宽字符前缀 + pad/2 像素余量，
-/// 保证「前缀 + 折行正文」整体不超出 max_w（26px 正文下 2 空格前缀 = 32px，必须计入）。
-fn wrap_body(font: &FontSet, l: &Layout, text: &str, max_w: i32, prefix_chars: usize) -> Vec<String> {
-    let reserve = font.measure(l.faces.body, &" ".repeat(prefix_chars)) as i32 + l.pad / 2;
-    wrap_text(font, l.faces.body, text, (max_w - reserve).max(40) as usize)
-}
-
-/// 顶栏：左 AOS // DESKTOP + hostname + uptime；中 F1..F6 视图标签；右模型徽标 + HH:MM:SS
-fn draw_topbar(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &UiState) {
-    let tb = l.topbar;
-    c.fill_rect(tb.x, tb.y, tb.w, tb.h, theme::PANEL);
-    c.fill_rect(tb.x, tb.bottom() - 1, tb.w, 1, theme::BORDER);
-
-    let cy = tb.y + (tb.h - l.faces.lh_title as i32).max(0) / 2;
-    // 右侧：时钟 + 模型徽标
-    let clock = fmt_hms(ui.now);
-    let clock_w = font.measure(l.faces.small, &clock) as i32;
-    let clock_x = tb.right() - l.margin - clock_w;
-    c.text(
-        font,
-        l.faces.small,
-        clock_x,
-        tb.y + (tb.h - l.faces.lh_small as i32).max(0) / 2,
-        &clock,
-        theme::FG,
-    );
-    let model_text = match &ui.model {
-        Some(m) => m.label().to_uppercase(),
-        None => "MODEL N/A".to_string(),
-    };
-    let model_color = match ui.model {
-        Some(_) => theme::FG,
-        None => theme::MUTED,
-    };
-    let model_right = clock_x - l.pad;
-    let model_x = c.text_right(
-        font,
-        l.faces.small,
-        model_right,
-        tb.y + (tb.h - l.faces.lh_small as i32).max(0) / 2,
-        &model_text,
-        model_color,
-    );
-
-    // 中间：F1 AGENT | F2 ALERTS | ...（活动项 amber + 下划线）
-    let sep = "  ";
-    let labels: Vec<(String, View)> = View::ALL
-        .iter()
-        .enumerate()
-        .map(|(i, v)| (format!("F{} {}", i + 1, v.label()), *v))
-        .collect();
-    let mut total = 0i32;
-    for (i, (lab, _)) in labels.iter().enumerate() {
-        if i > 0 {
-            total += font.measure(l.faces.small, sep) as i32;
-        }
-        total += font.measure(l.faces.small, lab) as i32;
-    }
-    let center_x = (tb.w - total) / 2;
-    // 若中间标签与左右区重叠，优先保留左标题与右时钟，标签左移裁剪
-    let tabs_start = center_x.max(l.margin + 150);
-    let mut tx = tabs_start;
-    let tabs_limit = model_x - l.pad;
-    let tabs_y = tb.y + (tb.h - l.faces.lh_small as i32).max(0) / 2;
-    for (i, (lab, view)) in labels.iter().enumerate() {
-        if i > 0 {
-            tx = c.text(font, l.faces.small, tx, tabs_y, sep, theme::FAINT);
-        }
-        let active = *view == ui.view;
-        let color = if active { theme::ACCENT } else { theme::MUTED };
-        if tx + font.measure(l.faces.small, lab) as i32 > tabs_limit {
-            break;
-        }
-        let end = c.text(font, l.faces.small, tx, tabs_y, lab, color);
-        if active {
-            c.fill_rect(tx, tabs_y + l.faces.lh_small as i32 + 2, end - tx, 2, theme::ACCENT);
-        }
-        tx = end;
-    }
-
-    // 左：AOS // DESKTOP [+ hostname + uptime]
-    // 左侧可用宽度截止到「标签起点 - pad」，保证标题/主机名与 F1 标签之间始终留出 ≥ pad 的间距。
-    let left_max = (tabs_start - l.pad - l.margin).max(40);
-    // 窄档（k < 0.6 或 w < 1400，如 1024×768）隐藏 hostname/uptime，只留品牌，避免截断后贴住 F1 标签；
-    // 1600p 等宽屏档位正常显示。
-    let show_host = l.k >= 0.6 && l.w >= 1400;
-    let mut x = l.margin;
-    let brand = "AOS // DESKTOP";
-    let brand_w = font.measure(l.faces.title, brand) as i32;
-    if brand_w <= left_max {
-        x = c.text(font, l.faces.title, x, cy, brand, theme::ACCENT);
-        if show_host {
-            let host = format!(" // {} // {}", ui.data.hostname, crate::state::format_uptime(ui.data.uptime_s));
-            let gap = l.pad / 2;
-            let rest = (left_max - (x - l.margin) - gap).max(0);
-            if rest > l.pad {
-                let host_fit =
-                    crate::font::truncate_to_width(font, l.faces.small, &host.to_uppercase(), rest as usize);
+    // 模型行（small）
+    let avail_w = (l.w - 2 * l.margin).max(40);
+    match &ui.model {
+        Some(m) => {
+            let mp = format!("{}/{}", m.provider, m.model);
+            let st = if m.state.is_empty() {
+                ui.agent_state.name().to_string()
+            } else {
+                m.state.to_lowercase()
+            };
+            let suffix = format!(" [{st}]");
+            let st_w = font.measure(l.faces.small, &suffix) as i32;
+            let mp_w = font.measure(l.faces.small, &mp) as i32;
+            if mp_w + st_w <= avail_w {
+                let sx = xr - st_w;
+                c.text(font, l.faces.small, sx - mp_w, y0, &mp, theme::MUTED);
+                c.text(font, l.faces.small, sx, y0, &suffix, theme::state_color(&st));
+            } else {
+                let full = format!("{mp}{suffix}");
+                let fitted = truncate_to_width(font, l.faces.small, &full, avail_w as usize);
+                let fw = font.measure(l.faces.small, &fitted) as i32;
                 c.text(
                     font,
                     l.faces.small,
-                    x + gap,
-                    tb.y + (tb.h - l.faces.lh_small as i32).max(0) / 2,
-                    &host_fit,
+                    (xr - fw).max(l.margin),
+                    y0,
+                    &fitted,
                     theme::MUTED,
                 );
             }
         }
-    } else {
-        c.text_clipped(font, l.faces.title, x, cy, left_max, brand, theme::ACCENT);
+        None => {
+            c.text_right(font, l.faces.small, xr, y0, "MODEL N/A", theme::MUTED);
+        }
+    }
+
+    // 时钟行（body，FG）
+    let clock = fmt_hms(ui.now);
+    c.text_right(
+        font,
+        l.faces.body,
+        xr,
+        y0 + l.faces.lh_small as i32,
+        &clock,
+        theme::FG,
+    );
+}
+
+// ===== 居中面板：底 + 边框 + 角标 =====
+
+fn draw_panel_frame(c: &mut Canvas, l: &Layout) -> Rect {
+    let p = l.panel;
+    c.fill_rect(p.x, p.y, p.w, p.h, theme::PANEL);
+    c.rect(p.x, p.y, p.w, p.h, theme::BORDER);
+    let cs = ((18.0 * l.k).round() as i32).max(8);
+    c.corner_brackets(p.x, p.y, p.w, p.h, cs, theme::ACCENT);
+    Rect {
+        x: p.x + l.pad,
+        y: p.y + l.pad,
+        w: (p.w - 2 * l.pad).max(16),
+        h: (p.h - 2 * l.pad).max(16),
     }
 }
 
-/// 通用列表渲染：顶部偏移 = ui.scroll[view]，裁到 rect 内
-fn draw_list(
-    c: &mut Canvas,
-    font: &FontSet,
-    l: &Layout,
-    ui: &mut UiState,
-    rect: Rect,
-    view: View,
-    lines: &[Line],
-) {
-    let lh = l.faces.lh_body as i32;
-    let visible = (rect.h / lh).max(1) as usize;
-    let max_scroll = lines.len().saturating_sub(visible);
-    let idx = view.index();
-    if ui.scroll[idx] > max_scroll {
-        ui.scroll[idx] = max_scroll;
+/// 按词折行（比 `wrap_text` 的逐字符断行更可读）：保留显式换行；贪心装词，词间一个空格；
+/// 单个词超过 max_w 时退回逐字符断开。任何一行的像素宽都 ≤ max_w。
+fn wrap_words(font: &FontSet, face: usize, text: &str, max_w: usize) -> Vec<String> {
+    let max_w = max_w.max(1);
+    let space_w = font.advance(face, ' ');
+    let mut lines: Vec<String> = Vec::new();
+    for para in text.split('\n') {
+        let words: Vec<&str> = para.split_whitespace().collect();
+        if words.is_empty() {
+            lines.push(String::new());
+            continue;
+        }
+        let mut cur = String::new();
+        let mut cur_w = 0usize;
+        for word in words {
+            let ww = font.measure(face, word);
+            if !cur.is_empty() && cur_w + space_w + ww <= max_w {
+                cur.push(' ');
+                cur.push_str(word);
+                cur_w += space_w + ww;
+                continue;
+            }
+            if !cur.is_empty() {
+                lines.push(std::mem::take(&mut cur));
+                cur_w = 0;
+            }
+            if ww <= max_w {
+                cur.push_str(word);
+                cur_w = ww;
+            } else {
+                // 超长词：按字符断开，最后一段留在当前行
+                let parts = wrap_text(font, face, word, max_w);
+                let n = parts.len();
+                for (i, p) in parts.into_iter().enumerate() {
+                    if i + 1 == n {
+                        cur_w = font.measure(face, &p);
+                        cur = p;
+                    } else {
+                        lines.push(p);
+                    }
+                }
+            }
+        }
+        if !cur.is_empty() {
+            lines.push(cur);
+        }
     }
-    let start = ui.scroll[idx];
     if lines.is_empty() {
-        c.text(
-            font,
-            l.faces.body,
-            rect.x,
-            rect.y,
-            ":: none",
-            theme::MUTED,
-        );
+        lines.push(String::new());
+    }
+    lines
+}
+
+/// 面板内一行：正文（左，可裁剪）+ 可选右对齐附注
+struct RLine {
+    face: usize,
+    text: String,
+    color: Rgb,
+    right: Option<(String, Rgb)>,
+}
+
+impl RLine {
+    fn simple(face: usize, text: impl Into<String>, color: Rgb) -> Self {
+        RLine {
+            face,
+            text: text.into(),
+            color,
+            right: None,
+        }
+    }
+    fn blank(face: usize) -> Self {
+        RLine::simple(face, String::new(), theme::MUTED)
+    }
+}
+
+fn draw_rline(c: &mut Canvas, font: &FontSet, l: &Layout, inner: &Rect, ln: &RLine, y: i32) {
+    let lh = line_h(l, ln.face);
+    if y < inner.y || y + lh > inner.y + inner.h {
         return;
     }
-    for (row, item) in lines.iter().skip(start).take(visible).enumerate() {
-        let y = rect.y + row as i32 * lh;
-        c.text_clipped(font, l.faces.body, rect.x, y, rect.w, &item.text, item.color);
+    let mut left_w = inner.w;
+    if let Some((rtxt, rc)) = &ln.right {
+        let rw = font.measure(ln.face, rtxt) as i32;
+        let rx = (inner.x + inner.w - rw).max(inner.x);
+        if rw <= inner.w {
+            c.text(font, ln.face, rx, y, rtxt, *rc);
+        } else {
+            c.text_clipped(font, ln.face, inner.x, y, inner.w, rtxt, *rc);
+        }
+        left_w = (rx - inner.x - l.pad / 2).max(0);
     }
-    if max_scroll > 0 {
-        let hint = format!("{}/{}  PGUP/PGDN", start + 1, lines.len());
+    if !ln.text.is_empty() && left_w > 0 {
+        c.text_clipped(font, ln.face, inner.x, y, left_w, &ln.text, ln.color);
+    }
+}
+
+// ===== Result 视图 =====
+
+struct Round {
+    you: Option<String>,
+    results: Vec<String>,
+}
+
+/// 把 chat 切成轮次：`You` 开新轮；`Aos` 归入最后一轮（没有轮则建无 YOU 的轮）；`System` 丢弃。
+fn build_rounds(chat: &[ChatMsg]) -> Vec<Round> {
+    let mut rounds: Vec<Round> = Vec::new();
+    for m in chat {
+        match m.role {
+            ChatRole::System => {}
+            ChatRole::You => rounds.push(Round {
+                you: Some(m.text.clone()),
+                results: Vec::new(),
+            }),
+            ChatRole::Aos => {
+                if let Some(last) = rounds.last_mut() {
+                    last.results.push(m.text.clone());
+                } else {
+                    rounds.push(Round {
+                        you: None,
+                        results: vec![m.text.clone()],
+                    });
+                }
+            }
+        }
+    }
+    rounds
+}
+
+/// 结果流 → 渲染行（YOU 小字 + 输入最多 2 行 muted；每条结果带 `RESULT` 标签 + 折行正文 FG；
+/// 最后一轮在 `thinking` 时右列显示 `WORKING`）。
+fn build_result_lines(font: &FontSet, l: &Layout, ui: &UiState, inner_w: i32) -> Vec<RLine> {
+    let rounds = build_rounds(&ui.chat);
+    let mut out: Vec<RLine> = Vec::new();
+    let thinking = ui.agent_state == AgentState::Thinking;
+    let max_w = inner_w.max(40) as usize;
+    let n_rounds = rounds.len();
+    for (ri, r) in rounds.iter().enumerate() {
+        let last = ri + 1 == n_rounds;
+        if let Some(you) = &r.you {
+            out.push(RLine::simple(l.faces.small, "YOU", theme::ACCENT_STRONG));
+            let mut lines = wrap_words(font, l.faces.body, you.trim(), max_w);
+            if lines.len() > 2 {
+                let second = format!("{}...", lines[1].trim_end());
+                lines.truncate(2);
+                lines[1] = truncate_to_width(font, l.faces.body, &second, max_w);
+            }
+            for ln in lines {
+                out.push(RLine::simple(l.faces.body, ln, theme::MUTED));
+            }
+            out.push(RLine::blank(l.faces.small));
+        }
+        for (k, res) in r.results.iter().enumerate() {
+            let mut rl = RLine::simple(l.faces.small, "RESULT", theme::ACCENT);
+            if last && thinking && k + 1 == r.results.len() {
+                rl.right = Some(("WORKING".to_string(), theme::ACCENT_STRONG));
+            }
+            out.push(rl);
+            for ln in wrap_words(font, l.faces.body, res.trim(), max_w) {
+                out.push(RLine::simple(l.faces.body, ln, theme::FG));
+            }
+            out.push(RLine::blank(l.faces.small));
+        }
+        if last && thinking && r.results.is_empty() {
+            let mut rl = RLine::simple(l.faces.small, "RESULT", theme::ACCENT);
+            rl.right = Some(("WORKING".to_string(), theme::ACCENT_STRONG));
+            out.push(rl);
+        }
+    }
+    // 去掉尾部空白行（贴底更紧凑）
+    while let Some(last) = out.last() {
+        if last.text.is_empty() && last.right.is_none() {
+            out.pop();
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+fn draw_idle_hero(c: &mut Canvas, font: &FontSet, l: &Layout, inner: &Rect) {
+    let max_w = (inner.w - l.pad).max(40) as usize;
+    const HERO: &str = "WHAT DO YOU WANT TO GET DONE?";
+    const SUB: &str = "ASK FOR A RESULT. AOS HANDLES THE REST.";
+    // 窄屏（1024×768）下 hero 降一档（26 → 18px）保持单行居中；副句随之降到 label，层级不变
+    let hero_face = if font.measure(l.faces.title, HERO) <= max_w {
+        l.faces.title
+    } else {
+        l.faces.body
+    };
+    let sub_face = if hero_face == l.faces.title {
+        l.faces.body
+    } else {
+        l.faces.small
+    };
+    let hero = wrap_words(font, hero_face, HERO, max_w);
+    let sub = wrap_words(font, sub_face, SUB, max_w);
+    let gap = l.pad;
+    let bar_h = ((3.0 * l.k).round() as i32).max(2);
+    let hero_lh = line_h(l, hero_face);
+    let sub_lh = line_h(l, sub_face);
+    let total = hero.len() as i32 * hero_lh + gap + bar_h + gap + sub.len() as i32 * sub_lh;
+    let mut y = inner.y + (inner.h - total).max(0) / 2;
+    for ln in &hero {
+        let w = font.measure(hero_face, ln) as i32;
+        let x = inner.x + (inner.w - w).max(0) / 2;
+        c.text(font, hero_face, x, y, ln, theme::ACCENT_STRONG);
+        y += hero_lh;
+    }
+    y += gap;
+    let bw = ((inner.w as f32) * 0.16).round().max(40.0) as i32;
+    let bw = bw.min(inner.w);
+    let bx = inner.x + (inner.w - bw) / 2;
+    c.fill_rect(bx, y, bw, bar_h, theme::ACCENT);
+    y += bar_h + gap;
+    for ln in &sub {
+        let w = font.measure(sub_face, ln) as i32;
+        let x = inner.x + (inner.w - w).max(0) / 2;
+        c.text(font, sub_face, x, y, ln, theme::MUTED);
+        y += sub_lh;
+    }
+}
+
+fn draw_result_view(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &mut UiState) {
+    let inner = draw_panel_frame(c, l);
+    let v = View::Result.index();
+    let rounds = build_rounds(&ui.chat);
+    if rounds.is_empty() {
+        draw_idle_hero(c, font, l, &inner);
+        ui.scroll[v] = 0;
+        return;
+    }
+    let lines = build_result_lines(font, l, ui, inner.w);
+    // 以「行」为单位从底部向上取可见窗：scroll = 距底部的行数
+    let calc = |scroll: usize| -> (usize, usize) {
+        let mut used = 0i32;
+        let mut skip = scroll;
+        let mut end = lines.len();
+        let mut i = lines.len();
+        while i > 0 {
+            i -= 1;
+            let h = line_h(l, lines[i].face);
+            if skip > 0 {
+                skip -= 1;
+                end = i;
+                continue;
+            }
+            if used + h > inner.h {
+                i += 1;
+                break;
+            }
+            used += h;
+        }
+        (i, end)
+    };
+    let max_scroll = calc(0).0;
+    let s = ui.scroll[v].min(max_scroll);
+    ui.scroll[v] = s;
+    let (start, end) = calc(s);
+    let mut y = inner.y;
+    for ln in &lines[start..end] {
+        draw_rline(c, font, l, &inner, ln, y);
+        y += line_h(l, ln.face);
+    }
+    if s > 0 {
+        let hint = format!("SCROLL +{s}  PGDN BACK TO LATEST");
+        let hy = (l.panel.y - l.faces.lh_small as i32 - (l.pad / 2).max(2)).max(2);
         c.text_right(
             font,
             l.faces.small,
-            rect.right(),
-            rect.y - l.faces.lh_small as i32 - 2,
+            l.panel.right() - l.pad,
+            hy,
             &hint,
             theme::GHOST,
         );
     }
 }
 
-fn build_alerts_lines(font: &FontSet, l: &Layout, ui: &UiState, max_w: i32) -> Vec<Line> {
-    let mut out = Vec::new();
-    for n in ui.data.notifications.iter().rev() {
-        let head = format!("[{}] {}", fmt_hms(n.ts), if n.id.is_empty() { "N/A" } else { &n.id });
-        out.push(line(head, theme::ACCENT_STRONG));
-        let detail = format!(
-            "  {}={} {} {}   action={}   channel={}",
-            if n.sensor.is_empty() { "N/A" } else { &n.sensor },
-            fmt_opt(n.value),
-            if n.op.is_empty() { "?" } else { &n.op },
-            fmt_opt(n.threshold),
-            if n.action.is_empty() { "N/A" } else { &n.action },
-            if n.channel.is_empty() { "N/A" } else { &n.channel },
-        );
-        out.push(line(detail, theme::FG));
-        if !n.message.is_empty() {
-            for w in wrap_body(font, l, &n.message, max_w, 4) {
-                out.push(line(format!("  \"{}\"", w), theme::MUTED));
-            }
-        }
-        out.push(line("", theme::BG));
+// ===== Knowledge 视图 =====
+
+fn skill_status_color(status_lower: &str) -> Rgb {
+    match status_lower {
+        "active" => theme::SUCCESS,
+        "draft" => theme::WARNING,
+        "retired" => theme::DANGER,
+        _ => theme::MUTED,
     }
-    if out.is_empty() {
-        out.push(line(":: none - no notifications in notify.jsonl", theme::MUTED));
-    }
-    out
 }
 
-fn build_goals_lines(font: &FontSet, l: &Layout, ui: &UiState, max_w: i32) -> Vec<Line> {
-    let mut out = Vec::new();
-    out.push(line(
-        format!("RULES={}  (rules.jsonl)", ui.data.rules.len()),
-        theme::MUTED,
-    ));
-    out.push(line("", theme::BG));
-    for r in ui.data.rules.iter().rev() {
-        out.push(line(format!("{}", r.id), theme::ACCENT_STRONG));
-        out.push(line(
-            format!(
-                "  {} {} {}   cooldown={}s   action={}   channel={}",
-                if r.sensor.is_empty() { "N/A" } else { &r.sensor },
-                if r.op.is_empty() { "?" } else { &r.op },
-                fmt_opt(r.threshold),
-                fmt_opt(r.cooldown_s),
-                if r.action.is_empty() { "N/A" } else { &r.action },
-                if r.notify_channel.is_empty() { "N/A" } else { &r.notify_channel },
-            ),
-            theme::FG,
-        ));
-        out.push(line(
-            format!(
-                "  actor={}  priority={}  enabled={}",
-                if r.actor.is_empty() { "N/A" } else { &r.actor },
-                fmt_opt(r.priority),
-                r.enabled.map(|b| b.to_string()).unwrap_or_else(|| "N/A".to_string()),
-            ),
-            theme::MUTED,
-        ));
-        if !r.message.is_empty() {
-            for w in wrap_body(font, l, &r.message, max_w, 4) {
-                out.push(line(format!("  \"{}\"", w), theme::MUTED));
-            }
-        }
-        out.push(line("", theme::BG));
+fn cap_status(name: &str, available: bool, leases: &[Lease]) -> (&'static str, Rgb) {
+    if !available {
+        return ("UNAVAILABLE", theme::GHOST);
     }
-    if ui.data.rules.is_empty() {
-        out.push(line(":: none - no goal rules in rules.jsonl", theme::MUTED));
+    if leases.iter().any(|x| x.cap == name) {
+        return ("LEASED", theme::ACCENT);
     }
-    out
+    ("AVAILABLE", theme::SUCCESS)
 }
 
-fn build_caps_lines(font: &FontSet, l: &Layout, ui: &UiState, max_w: i32) -> Vec<Line> {
-    let mut out = Vec::new();
-    out.push(line(
-        format!(
-            "MANIFEST total={} available={}   LEASES={}   GRANTS={}",
-            ui.data.manifest_total,
-            ui.data.manifest_available,
-            ui.data.leases.len(),
-            ui.data.grants.len()
+/// 明细六项：(标签, 值文本)
+fn knowledge_detail_pairs(d: &Data) -> [(&'static str, String); 6] {
+    [
+        ("EXPERIENCES", d.experiences.to_string()),
+        (
+            "SKILLS",
+            format!("{} ({} APPROVED)", d.skills.len(), d.skills_approved),
         ),
-        theme::MUTED,
-    ));
-    out.push(line("", theme::BG));
-    out.push(line("LEASES  (caps/leases.jsonl)", theme::ACCENT));
-    if ui.data.leases.is_empty() {
-        out.push(line("  :: none", theme::MUTED));
-    }
-    for lease in ui.data.leases.iter().rev() {
-        out.push(line(
-            format!(
-                "  {} -> {}   actor={}   granted={}",
-                lease.rule, lease.cap, lease.actor, lease.granted
-            ),
-            theme::FG,
-        ));
-    }
-    out.push(line("", theme::BG));
-    out.push(line("GRANTS  (caps/grants.jsonl)", theme::ACCENT));
-    if ui.data.grants.is_empty() {
-        out.push(line("  :: none", theme::MUTED));
-    }
-    for g in ui.data.grants.iter().rev().take(12) {
-        let text = format!(
-            "  #{} {} {} cap={} rule={} actor={} reason={}",
-            g.seq,
-            fmt_hms(g.ts),
-            if g.op.is_empty() { "?" } else { &g.op },
-            g.cap,
-            g.rule,
-            g.actor,
-            g.reason
-        );
-        let _ = max_w;
-        out.push(line(text, theme::FG));
-    }
-    let _ = font;
-    let _ = l;
-    out
-}
-
-fn build_mind_lines(font: &FontSet, l: &Layout, ui: &UiState, max_w: i32) -> Vec<Line> {
-    let mut out = Vec::new();
-    out.push(line(
-        format!(
-            "EXPERIENCES={}   SKILL DRAFTS={}",
-            ui.data.experiences,
-            ui.data.skills.len()
+        (
+            "CAPABILITIES",
+            format!("{}/{}", d.manifest_available, d.manifest_total),
         ),
-        theme::MUTED,
-    ));
-    out.push(line("", theme::BG));
-    out.push(line("EXPERIENCES  (mind/experiences.jsonl)", theme::ACCENT));
-    out.push(line(
-        format!("  entries={}", ui.data.experiences),
-        theme::FG,
-    ));
-    out.push(line("", theme::BG));
-    out.push(line("SKILL DRAFTS  (skills-drafts/*/SKILL.md)", theme::ACCENT));
-    if ui.data.skills.is_empty() {
-        out.push(line("  :: none", theme::MUTED));
-    }
-    for s in &ui.data.skills {
-        let color = match s.status.as_str() {
-            "active" => theme::SUCCESS,
-            "retired" => theme::DANGER,
-            "draft" => theme::WARNING,
-            _ => theme::FG,
-        };
-        out.push(line(
-            format!(
-                "  {}   status={}   gate={}   success={}   failure={}",
-                s.name,
-                if s.status.is_empty() { "N/A" } else { &s.status },
-                if s.gate.is_empty() { "N/A" } else { &s.gate },
-                s.success.map(|v| v.to_string()).unwrap_or_else(|| "N/A".to_string()),
-                s.failure.map(|v| v.to_string()).unwrap_or_else(|| "N/A".to_string()),
-            ),
-            color,
-        ));
-    }
-    let _ = font;
-    let _ = l;
-    let _ = max_w;
-    out
+        ("LEASES", d.leases.len().to_string()),
+        ("GOALS", d.rules.len().to_string()),
+        ("MEMORY", d.ledger_rows.to_string()),
+    ]
 }
 
-fn build_system_lines(font: &FontSet, l: &Layout, ui: &UiState, max_w: i32) -> Vec<Line> {
-    let mut out = Vec::new();
-    let model = ui
-        .model
-        .as_ref()
-        .map(|m| m.label())
-        .unwrap_or_else(|| "N/A".to_string());
-    out.push(line(format!("HOST        {}", ui.data.hostname), theme::FG));
-    out.push(line(
-        format!("UPTIME      {}", crate::state::format_uptime(ui.data.uptime_s)),
-        theme::FG,
-    ));
-    out.push(line(
-        format!(
-            "IPC         {}",
-            if ui.ipc_connected { "connected" } else { "offline" }
-        ),
-        if ui.ipc_connected { theme::SUCCESS } else { theme::DANGER },
-    ));
-    out.push(line(format!("MODEL       {}", model), theme::FG));
-    let disk = match (ui.data.disk_free_mb, ui.data.disk_total_mb) {
-        (Some(f), Some(t)) => format!("free={f}MB total={t}MB"),
-        _ => "N/A".to_string(),
-    };
-    out.push(line(format!("DISK        /var/lib/aos  {}", disk), theme::FG));
-    out.push(line(format!("GOAL_DIR    {}", ui.data.goal_dir), theme::MUTED));
-    out.push(line(format!("STATE_DIR   {}", ui.data.state_dir), theme::MUTED));
-    out.push(line("", theme::BG));
-    out.push(line("SERVICES  (systemctl is-active, 5s refresh)", theme::ACCENT));
-    if ui.data.services.is_empty() {
-        out.push(line("  :: none - service state N/A", theme::MUTED));
-    }
-    for (name, state) in &ui.data.services {
-        let color = match state.as_str() {
-            "active" => theme::SUCCESS,
-            "failed" | "inactive" | "deactivating" => theme::DANGER,
-            "N/A" | "" => theme::MUTED,
-            _ => theme::WARNING,
-        };
-        out.push(line(format!("  {:<22} {}", name, state), color));
-    }
-    let _ = font;
-    let _ = l;
-    let _ = max_w;
-    out
+fn is_all_empty(d: &Data) -> bool {
+    d.experiences == 0
+        && d.skills.is_empty()
+        && d.manifest.is_empty()
+        && d.leases.is_empty()
+        && d.rules.is_empty()
+        && d.ledger_rows == 0
 }
 
-fn build_chat_lines(font: &FontSet, l: &Layout, ui: &UiState, max_w: i32) -> Vec<Line> {
-    let mut out = Vec::new();
-    for msg in &ui.chat {
-        let (tag, tag_color) = match msg.role {
-            ChatRole::You => ("YOU >", theme::ACCENT_STRONG),
-            ChatRole::Aos => ("AOS >", theme::SUCCESS),
-            ChatRole::System => ("SYS >", theme::MUTED),
-        };
-        out.push(line(format!("{}  {}", tag, msg.time), tag_color));
-        let body_color = match msg.role {
-            ChatRole::System => theme::MUTED,
-            _ => theme::FG,
-        };
-        for w in wrap_body(font, l, &msg.text, max_w, 2) {
-            out.push(line(format!("  {}", w), body_color));
-        }
-        out.push(line("", theme::BG));
+/// 知识能力下半区列表：`SKILLS`（name + active/draft/retired）+ `CAPABILITIES`
+/// （manifest name + AVAILABLE/LEASED/UNAVAILABLE）；空则 `:: none`。不打印任何原始 TSV/JSON。
+fn build_knowledge_lines(l: &Layout, d: &Data) -> Vec<RLine> {
+    let mut out: Vec<RLine> = Vec::new();
+    if is_all_empty(d) {
+        out.push(RLine::simple(l.faces.body, "NO DATA YET", theme::MUTED));
     }
-    out
-}
-
-/// 主区外框 + 标题行；返回内容区 Rect
-fn draw_main_frame(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &UiState) -> Rect {
-    let m = l.main;
-    c.fill_rect(m.x, m.y, m.w, m.h, theme::PANEL);
-    c.rect(m.x, m.y, m.w, m.h, theme::BORDER);
-    c.corner_brackets(m.x, m.y, m.w, m.h, (14.0 * l.k).round().max(6.0) as i32, theme::ACCENT);
-
-    let header_h = l.faces.lh_title as i32 + l.pad;
-    let title = format!("{} // {}", ui.view.label(), ui.view.name().to_uppercase());
-    c.text(font, l.faces.title, m.x + l.pad, m.y + l.pad / 2, &title, theme::ACCENT);
-    let sub = match ui.view {
-        View::Chat => format!("MSGS={}  {}", ui.msgs, state_word(ui.agent_state)),
-        View::Alerts => format!("COUNT={}", ui.data.notifications.len()),
-        View::Goals => format!("COUNT={}", ui.data.rules.len()),
-        View::Caps => format!("LEASES={}  GRANTS={}", ui.data.leases.len(), ui.data.grants.len()),
-        View::Mind => format!("EXP={}  SKILLS={}", ui.data.experiences, ui.data.skills.len()),
-        View::System => "SERVICES + DISK + MODEL".to_string(),
-    };
-    c.text_right(
-        font,
+    out.push(RLine::simple(
         l.faces.small,
-        m.right() - l.pad,
-        m.y + l.pad / 2 + (l.faces.lh_title as i32 - l.faces.lh_small as i32).max(0),
-        &sub,
-        theme::MUTED,
-    );
-    c.fill_rect(m.x + l.pad, m.y + header_h, m.w - 2 * l.pad, 1, theme::BORDER);
-    Rect {
-        x: m.x + l.pad,
-        y: m.y + header_h + l.pad / 2,
-        w: m.w - 2 * l.pad,
-        h: m.h - header_h - l.pad / 2 - l.pad / 2,
+        format!("SKILLS  ({})", d.skills.len()),
+        theme::ACCENT,
+    ));
+    if d.skills.is_empty() {
+        out.push(RLine::simple(l.faces.small, "  :: none", theme::MUTED));
+    } else {
+        for s in &d.skills {
+            let st = if s.status.is_empty() {
+                "unknown".to_string()
+            } else {
+                s.status.to_lowercase()
+            };
+            let mut rl = RLine::simple(l.faces.small, s.name.clone(), theme::FG);
+            rl.right = Some((st.clone(), skill_status_color(&st)));
+            out.push(rl);
+        }
     }
+    out.push(RLine::blank(l.faces.small));
+    out.push(RLine::simple(
+        l.faces.small,
+        format!(
+            "CAPABILITIES  ({}/{})",
+            d.manifest_available, d.manifest_total
+        ),
+        theme::ACCENT,
+    ));
+    if d.manifest.is_empty() {
+        out.push(RLine::simple(l.faces.small, "  :: none", theme::MUTED));
+    } else {
+        for m in &d.manifest {
+            let (word, col) = cap_status(&m.name, m.available, &d.leases);
+            let mut rl = RLine::simple(
+                l.faces.small,
+                m.name.clone(),
+                if m.available { theme::FG } else { theme::MUTED },
+            );
+            rl.right = Some((word.to_string(), col));
+            out.push(rl);
+        }
+    }
+    out
 }
 
-fn draw_main(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &mut UiState) {
-    let rect = draw_main_frame(c, font, l, ui);
-    if rect.w <= 8 || rect.h <= 8 {
-        return;
-    }
-    match ui.view {
-        View::Chat => {
-            let lines = build_chat_lines(font, l, ui, rect.w);
-            let lh = l.faces.lh_body as i32;
-            let visible = (rect.h / lh).max(1) as usize;
-            let idx = View::Chat.index();
-            let max_scroll = lines.len().saturating_sub(visible);
-            if ui.scroll[idx] > max_scroll {
-                ui.scroll[idx] = max_scroll;
+fn draw_knowledge_view(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &mut UiState) {
+    let inner = draw_panel_frame(c, l);
+    let v = View::Knowledge.index();
+    let new_scroll;
+    {
+        let d = &ui.data;
+        let small = l.faces.small;
+        let gap = l.pad;
+        let half_gap = (gap / 2).max(4);
+        let lh_s = l.faces.lh_small as i32;
+        let mut y = inner.y;
+
+        // 标题
+        c.text_clipped(
+            font,
+            l.faces.title,
+            inner.x,
+            y,
+            inner.w,
+            "KNOWLEDGE & CAPABILITY",
+            theme::ACCENT,
+        );
+        y += l.faces.lh_title as i32 + half_gap;
+
+        // 大数字：KNOWLEDGE = experiences + skills_total；CAPABILITY = available/total
+        let col_w = inner.w / 2;
+        let lx = inner.x;
+        let rx = inner.x + col_w;
+        let know_txt = d.knowledge_total().to_string();
+        let cap_txt = format!("{}/{}", d.manifest_available, d.manifest_total);
+        c.text_clipped(font, small, lx, y, col_w - half_gap, "KNOWLEDGE", theme::MUTED);
+        c.text_clipped(font, small, rx, y, inner.right() - rx, "CAPABILITY", theme::MUTED);
+        y += lh_s;
+        c.text_clipped(
+            font,
+            l.faces.title,
+            lx,
+            y,
+            col_w - half_gap,
+            &know_txt,
+            theme::ACCENT_STRONG,
+        );
+        c.text_clipped(
+            font,
+            l.faces.title,
+            rx,
+            y,
+            inner.right() - rx,
+            &cap_txt,
+            theme::ACCENT,
+        );
+        y += l.faces.lh_title as i32 + half_gap;
+
+        // 分隔线
+        if y + 1 <= inner.bottom() {
+            c.fill_rect(inner.x, y, inner.w, 1, theme::LINE_HOT);
+        }
+        y += 1 + half_gap;
+
+        // 明细六项：放得下两列（3 行×2 列），否则单列 6 行
+        let pairs = knowledge_detail_pairs(d);
+        let label_w = pairs
+            .iter()
+            .map(|(k, _)| font.measure(small, k) as i32)
+            .max()
+            .unwrap_or(0);
+        let val_w = pairs
+            .iter()
+            .map(|(_, val)| font.measure(small, val) as i32)
+            .max()
+            .unwrap_or(0);
+        let two_col = inner.w >= 2 * (label_w + gap + val_w);
+        let rows_per_col = if two_col { 3 } else { 6 };
+        for (i, (label, value)) in pairs.iter().enumerate() {
+            let (col, row) = if two_col { (i / 3, i % 3) } else { (0, i) };
+            let (x0, w_col) = if two_col && col == 1 {
+                (rx, inner.right() - rx)
+            } else if two_col {
+                (lx, col_w)
+            } else {
+                (lx, inner.w)
+            };
+            let yy = y + row as i32 * lh_s;
+            if yy + lh_s > inner.bottom() {
+                continue;
             }
-            let start = lines.len().saturating_sub(visible + ui.scroll[idx]);
-            for (row, item) in lines.iter().skip(start).take(visible).enumerate() {
-                let y = rect.y + row as i32 * lh;
-                c.text_clipped(font, l.faces.body, rect.x, y, rect.w, &item.text, item.color);
+            c.text_clipped(
+                font,
+                small,
+                x0,
+                yy,
+                (label_w + 2).min(w_col),
+                label,
+                theme::MUTED,
+            );
+            let vx = x0 + label_w + gap;
+            c.text_clipped(font, small, vx, yy, (x0 + w_col - vx).max(0), value, theme::FG);
+        }
+        y += rows_per_col as i32 * lh_s + half_gap;
+
+        // 列表（按 label 行高滚动）
+        let avail_h = inner.bottom() - y;
+        if avail_h < lh_s {
+            new_scroll = 0;
+        } else {
+            let lines = build_knowledge_lines(l, d);
+            let avail_rows = (avail_h / lh_s) as usize;
+            let total = lines.len();
+            let need_scroll = total > avail_rows;
+            let vis_rows = if need_scroll {
+                avail_rows.saturating_sub(1)
+            } else {
+                avail_rows
             }
-            if ui.scroll[idx] > 0 {
-                let hint = format!("SCROLL +{}", ui.scroll[idx]);
+            .max(1);
+            let max_start = total.saturating_sub(vis_rows);
+            let start = ui.scroll[v].min(max_start);
+            let mut yy = y;
+            for ln in lines.iter().skip(start).take(vis_rows) {
+                if yy + lh_s > inner.bottom() {
+                    break;
+                }
+                draw_rline(c, font, l, &inner, ln, yy);
+                yy += lh_s;
+            }
+            if need_scroll {
+                let ind = format!(
+                    "{}-{}/{}  PGUP/PGDN",
+                    start + 1,
+                    (start + vis_rows).min(total),
+                    total
+                );
                 c.text_right(
                     font,
-                    l.faces.small,
-                    rect.right(),
-                    rect.y - l.faces.lh_small as i32 - 2,
-                    &hint,
+                    small,
+                    inner.right(),
+                    inner.bottom() - lh_s,
+                    &ind,
                     theme::GHOST,
                 );
             }
-        }
-        View::Alerts => {
-            let lines = build_alerts_lines(font, l, ui, rect.w);
-            draw_list(c, font, l, ui, rect, View::Alerts, &lines);
-        }
-        View::Goals => {
-            let lines = build_goals_lines(font, l, ui, rect.w);
-            draw_list(c, font, l, ui, rect, View::Goals, &lines);
-        }
-        View::Caps => {
-            let lines = build_caps_lines(font, l, ui, rect.w);
-            draw_list(c, font, l, ui, rect, View::Caps, &lines);
-        }
-        View::Mind => {
-            let lines = build_mind_lines(font, l, ui, rect.w);
-            draw_list(c, font, l, ui, rect, View::Mind, &lines);
-        }
-        View::System => {
-            let lines = build_system_lines(font, l, ui, rect.w);
-            draw_list(c, font, l, ui, rect, View::System, &lines);
+            new_scroll = start;
         }
     }
+    ui.scroll[v] = new_scroll;
 }
 
-/// 坞卡片：返回内容区 Rect
-fn draw_card(c: &mut Canvas, font: &FontSet, l: &Layout, rect: Rect, title: &str) -> Rect {
-    c.fill_rect(rect.x, rect.y, rect.w, rect.h, theme::PANEL_RAISED);
-    c.rect(rect.x, rect.y, rect.w, rect.h, theme::BORDER);
-    let head_h = l.faces.lh_small as i32 + l.pad / 2;
-    c.fill_rect(rect.x, rect.y, 3, head_h, theme::ACCENT);
-    c.text(
+// ===== 底部输入行 + note =====
+
+/// 从尾部截取能在 max_w 内放下的文本（长输入时保留光标附近内容）
+fn tail_fit(font: &FontSet, face: usize, text: &str, max_w: usize) -> String {
+    if max_w == 0 {
+        return String::new();
+    }
+    if font.measure(face, text) <= max_w {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    let mut w = 0usize;
+    for ch in chars.into_iter().rev() {
+        let cw = font.advance(face, ch);
+        if w + cw > max_w {
+            break;
+        }
+        w += cw;
+        out.insert(0, ch);
+    }
+    out
+}
+
+fn draw_note(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &UiState) {
+    let Some(note) = &ui.note else { return };
+    let small = l.faces.small;
+    let lh = l.faces.lh_small as i32;
+    let vp = ((8.0 * l.k).round() as i32).max(4);
+    let nh = lh + 2 * vp;
+    let max_bw = ((l.w as f32) * 0.8) as i32;
+    let max_tw = (max_bw - l.pad * 2 - 6 - l.margin).max(40) as usize;
+    let fitted = truncate_to_width(font, small, note, max_tw);
+    let tw = font.measure(small, &fitted) as i32;
+    let bw = (tw + l.pad * 2 + 6).clamp(60, max_bw);
+    let ny = (l.input.y - nh - 4).max(l.chrome_h + 2);
+    let nx = l.margin;
+    c.fill_rect(nx, ny, bw, nh, theme::PANEL);
+    c.rect(nx, ny, bw, nh, theme::BORDER);
+    c.fill_rect(nx, ny, 3, nh, theme::ACCENT);
+    c.text_clipped(
         font,
-        l.faces.small,
-        rect.x + l.pad / 2 + 4,
-        rect.y + l.pad / 4,
-        title,
-        theme::MUTED,
+        small,
+        nx + l.pad + 3,
+        ny + (nh - lh) / 2,
+        bw - l.pad - 6,
+        &fitted,
+        theme::WARNING,
     );
-    c.fill_rect(rect.x + 1, rect.y + head_h, rect.w - 2, 1, theme::BORDER);
-    Rect {
-        x: rect.x + l.pad / 2,
-        y: rect.y + head_h + l.pad / 4,
-        w: rect.w - l.pad,
-        h: rect.h - head_h - l.pad / 4 - l.pad / 4,
-    }
 }
 
-fn draw_card_lines(c: &mut Canvas, font: &FontSet, l: &Layout, rect: Rect, lines: &[Line]) {
-    let lh = l.faces.lh_small as i32;
-    let visible = (rect.h / lh).max(0) as usize;
-    for (row, item) in lines.iter().take(visible).enumerate() {
-        let y = rect.y + row as i32 * lh;
-        c.text_clipped(font, l.faces.small, rect.x, y, rect.w, &item.text, item.color);
-    }
-}
-
-/// 坞 5 张卡片矩形（按比例权重分高；最后一张 KEYS 吃掉余量）。绘制与测试同源。
-/// 权重偏向 AGENT STATE/KEYS 以容纳大字号：AGENT STATE 需放下 body 状态词 + 3 行 label，
-/// KEYS 需完整显示 6 行键位；1600p 档位下 NOTIFICATIONS 可显示 5 条 × 2 行（12 行可见 ≥ 10）。
-fn dock_card_rects(l: &Layout) -> Vec<Rect> {
-    let d = l.dock;
-    let gap = l.pad / 2;
-    let weights = [17.0f32, 23.0, 21.0, 18.0, 21.0];
-    let total_w: f32 = weights.iter().sum();
-    let usable = d.h - gap * (weights.len() as i32 - 1);
-    let mut y = d.y;
-    let mut rects = Vec::new();
-    for (i, w) in weights.iter().enumerate() {
-        let h = if i == weights.len() - 1 {
-            d.bottom() - y
-        } else {
-            ((usable as f32) * w / total_w).round() as i32
-        };
-        rects.push(Rect {
-            x: d.x,
-            y,
-            w: d.w,
-            h: h.max(l.faces.lh_small as i32 * 2),
-        });
-        y += h + gap;
-    }
-    rects
-}
-
-fn draw_dock(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &UiState) {
-    let rects = dock_card_rects(l);
-
-    // 1) AGENT STATE（状态词用 body 字；下方 3 行 label 只画放得下的行数，绝不越出卡片底边）
-    let r = draw_card(c, font, l, rects[0], "AGENT STATE");
-    let st = ui.agent_state;
-    c.text(font, l.faces.body, r.x, r.y, state_word(st), st.color());
-    let lh = l.faces.lh_small as i32;
-    let body_h = l.faces.lh_body as i32;
-    let model_line = ui
-        .model
-        .as_ref()
-        .map(|m| m.label().to_uppercase())
-        .unwrap_or_else(|| "MODEL N/A".to_string());
-    let small_rows: [(String, [u8; 3]); 3] = [
-        (
-            format!("IPC {}", if ui.ipc_connected { "CONNECTED" } else { "OFFLINE" }),
-            if ui.ipc_connected { theme::SUCCESS } else { theme::DANGER },
-        ),
-        (
-            format!("MSGS={}  INPUT_LEN={}", ui.msgs, ui.input.chars().count()),
-            theme::FG,
-        ),
-        (model_line, theme::MUTED),
-    ];
-    let fit_rows = ((r.h - body_h).max(0) / lh.max(1)) as usize;
-    for (i, (text, color)) in small_rows.iter().take(fit_rows).enumerate() {
-        let y = r.y + body_h + i as i32 * lh;
-        c.text_clipped(font, l.faces.small, r.x, y, r.w, text, *color);
-    }
-
-    // 2) NOTIFICATIONS（最近 5 条；1600p 档 12 行可见 → 5 条 × 2 行完整显示）
-    let r = draw_card(c, font, l, rects[1], "NOTIFICATIONS");
-    let mut lines = Vec::new();
-    if ui.data.notifications.is_empty() {
-        lines.push(line(":: none", theme::MUTED));
-    }
-    for n in ui.data.notifications.iter().rev().take(5) {
-        lines.push(line(
-            format!("[{}] {}", fmt_hms(n.ts), if n.id.is_empty() { "N/A" } else { &n.id }),
-            theme::ACCENT_STRONG,
-        ));
-        lines.push(line(
-            format!(
-                " {}={}{}{} {}",
-                if n.sensor.is_empty() { "N/A" } else { &n.sensor },
-                fmt_opt(n.value),
-                if n.op.is_empty() { "?" } else { &n.op },
-                fmt_opt(n.threshold),
-                if n.action.is_empty() { "N/A" } else { &n.action },
-            ),
-            theme::FG,
-        ));
-    }
-    draw_card_lines(c, font, l, r, &lines);
-
-    // 3) GOALS（总数 + 最近 3 条）
-    let r = draw_card(c, font, l, rects[2], "GOALS");
-    let mut lines = vec![line(format!("TOTAL={}", ui.data.rules.len()), theme::FG)];
-    if ui.data.rules.is_empty() {
-        lines.push(line(":: none", theme::MUTED));
-    }
-    for rule in ui.data.rules.iter().rev().take(3) {
-        lines.push(line(rule.id.clone(), theme::ACCENT_STRONG));
-        lines.push(line(
-            format!(
-                " {}{}{} CD={}S {}",
-                if rule.sensor.is_empty() { "N/A" } else { &rule.sensor },
-                if rule.op.is_empty() { "?" } else { &rule.op },
-                fmt_opt(rule.threshold),
-                fmt_opt(rule.cooldown_s),
-                if rule.action.is_empty() { "N/A" } else { &rule.action },
-            ),
-            theme::MUTED,
-        ));
-    }
-    draw_card_lines(c, font, l, r, &lines);
-
-    // 4) LEASES（总数 + 最近 2 条）
-    let r = draw_card(c, font, l, rects[3], "LEASES");
-    let mut lines = vec![line(
-        format!("TOTAL={}  MANIFEST={}/{}", ui.data.leases.len(), ui.data.manifest_available, ui.data.manifest_total),
-        theme::FG,
-    )];
-    if ui.data.leases.is_empty() {
-        lines.push(line(":: none", theme::MUTED));
-    }
-    for lease in ui.data.leases.iter().rev().take(2) {
-        lines.push(line(
-            format!(" {} -> {}", lease.rule, lease.cap),
-            theme::ACCENT_STRONG,
-        ));
-        lines.push(line(
-            format!(" actor={} granted={}", lease.actor, lease.granted),
-            theme::MUTED,
-        ));
-    }
-    draw_card_lines(c, font, l, r, &lines);
-
-    // 5) KEYS
-    let r = draw_card(c, font, l, rects[4], "KEYS");
-    let keys = [
-        "F1-F6    SWITCH VIEW",
-        "PGUP/PGDN SCROLL",
-        "UP/DOWN  HISTORY",
-        "ENTER    SEND",
-        "ESC      CLEAR",
-        "F10      QUIT",
-    ];
-    let lines: Vec<Line> = keys.iter().map(|k| line(*k, theme::FG)).collect();
-    draw_card_lines(c, font, l, r, &lines);
-}
-
-/// 底部输入行：`aos>` + 输入 + 光标 + 右侧提示
 fn draw_input(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &UiState) {
     let r = l.input;
     c.fill_rect(r.x, r.y, r.w, r.h, theme::PANEL);
     c.fill_rect(r.x, r.y, r.w, 1, theme::BORDER);
+    let body = l.faces.body;
+    let small = l.faces.small;
     let lh = l.faces.lh_body as i32;
     let ty = r.y + (r.h - lh).max(0) / 2;
-    let prompt = "aos>";
-    let px = c.text(font, l.faces.body, l.margin + l.pad / 2, ty, prompt, theme::ACCENT);
+
+    // 右侧提示
     let hint = if ui.help_open {
-        "ESC close help"
+        "ESC CLOSE HELP"
     } else {
-        "ENTER send  F1-F6 views  F10 quit"
+        "ENTER SEND  F1 RESULT  F2 KNOWLEDGE  F10 QUIT"
     };
-    let hint_w = font.measure(l.faces.small, hint) as i32;
-    let hint_x = r.right() - l.margin - l.pad / 2 - hint_w;
-    c.text(
-        font,
-        l.faces.small,
-        hint_x,
-        r.y + (r.h - l.faces.lh_small as i32).max(0) / 2,
-        hint,
-        theme::GHOST,
-    );
-    let text_x = px + l.pad / 2;
-    let max_text_w = (hint_x - l.pad - text_x).max(20);
-    // 只显示输入尾部（超宽时左侧裁剪），保证光标可见
-    let mut shown = ui.input.as_str();
-    while font.measure(l.faces.body, shown) > max_text_w as usize && !shown.is_empty() {
-        let mut chars = shown.chars();
-        chars.next();
-        shown = chars.as_str();
+    let hint_w = font.measure(small, hint) as i32;
+    let hint_x = r.right() - l.margin - hint_w;
+    let hy = ty + (lh - l.faces.lh_small as i32) / 2;
+
+    // 提示符 + 输入 + 光标
+    let end = c.text(font, body, l.margin, ty, "aos>", theme::ACCENT);
+    let gap_w = (font.measure(body, " ").max(4)) as i32;
+    let x0 = end + gap_w;
+    let input_right = (hint_x - l.pad).max(x0 + 4);
+    let avail_w = (input_right - x0).max(0) as usize;
+    let shown = tail_fit(font, body, &ui.input, avail_w);
+    let end_x = c.text(font, body, x0, ty, &shown, theme::FG);
+    let cw = (font.measure(body, "M") / 2).max(4) as i32;
+    let ch = (lh - 4).max(4);
+    let cls_x = end_x + 1;
+    let cls_y = ty + 2;
+    if cls_x + cw <= input_right.max(0) + l.pad {
+        c.fill_rect(cls_x, cls_y, cw, ch, theme::ACCENT);
     }
-    let end_x = c.text(font, l.faces.body, text_x, ty, shown, theme::FG);
-    // 块状光标
-    let cur_w = (font.measure(l.faces.body, "M") as i32 / 2).max(4);
-    c.fill_rect(end_x + 1, ty + 2, cur_w, lh - 4, theme::ACCENT);
-    if let Some(note) = &ui.note {
-        let note_fit = crate::font::truncate_to_width(font, l.faces.small, note, max_text_w as usize);
-        c.text(font, l.faces.small, text_x, ty + lh + 2, &note_fit, theme::WARNING);
+
+    if hint_x > l.margin {
+        // 输入为空或光标未顶到提示区时才绘制提示，避免重叠
+        let cursor_end = (cls_x + cw).min(input_right + l.pad);
+        if cursor_end + l.pad <= hint_x || ui.input.is_empty() {
+            let hx = hint_x.max(l.margin);
+            c.text_clipped(font, small, hx, hy, r.right() - l.margin - hx, hint, theme::GHOST);
+        }
     }
 }
 
-/// :help 浮层：命令与键位说明
-fn draw_help(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &UiState) {
-    let w = (l.w as f32 * 0.62).round() as i32;
-    let h = (l.h as f32 * 0.72).round() as i32;
-    let x = (l.w - w) / 2;
-    let y = (l.h - h) / 2;
-    c.fill_rect(x, y, w, h, theme::PANEL_RAISED);
-    c.rect(x, y, w, h, theme::ACCENT);
-    c.corner_brackets(x, y, w, h, (16.0 * l.k).round().max(6.0) as i32, theme::ACCENT);
+// ===== :help 浮层 =====
+
+pub fn help_rect(l: &Layout) -> Rect {
+    let hw = ((l.w as f32) * 0.66).round() as i32;
+    let hh = ((l.h as f32) * 0.70).round() as i32;
+    Rect {
+        x: (l.w - hw) / 2,
+        y: (l.h - hh) / 2,
+        w: hw,
+        h: hh,
+    }
+}
+
+fn draw_help(c: &mut Canvas, font: &FontSet, l: &Layout) {
+    let hr = help_rect(l);
+    c.fill_rect(hr.x, hr.y, hr.w, hr.h, theme::PANEL_RAISED);
+    c.rect(hr.x, hr.y, hr.w, hr.h, theme::ACCENT);
+    let cs = ((18.0 * l.k).round() as i32).max(8);
+    c.corner_brackets(hr.x, hr.y, hr.w, hr.h, cs, theme::ACCENT);
     let pad = l.pad;
-    c.text(font, l.faces.title, x + pad, y + pad / 2, "COMMANDS & KEYS", theme::ACCENT);
-    c.fill_rect(x + pad, y + pad / 2 + l.faces.lh_title as i32 + 2, w - 2 * pad, 1, theme::LINE_HOT);
-    let lines: Vec<(&str, &str)> = vec![
-        ("LOCAL COMMANDS (NO IPC)", ""),
-        (":help", "THIS HELP OVERLAY"),
-        (":alerts  /  :notify", "VIEW NOTIFICATIONS (notify.jsonl)"),
-        (":goals", "VIEW GOAL RULES (rules.jsonl)"),
-        (":caps", "VIEW CAPABILITY LEASES + GRANTS"),
-        (":mind", "VIEW EXPERIENCES + SKILL DRAFTS"),
-        (":system", "VIEW SERVICES + DISK + MODEL"),
-        (":quit  /  :q", "EXIT (systemd restarts me)"),
-        ("", ""),
-        ("KEYS", ""),
-        ("F1..F6", "SWITCH VIEWS: AGENT ALERTS GOALS CAPS MIND SYSTEM"),
-        ("PGUP / PGDN", "SCROLL CURRENT VIEW"),
-        ("UP / DOWN", "INPUT HISTORY"),
-        ("ENTER", "SUBMIT (LOCAL COMMAND OR AGENT PROMPT)"),
-        ("ESC", "CLEAR INPUT / CLOSE THIS OVERLAY"),
-        ("F10", "QUIT"),
-        ("", ""),
-        ("ANY OTHER TEXT IS SENT TO THE AGENT VIA aos-ipc.", ""),
+    let inner = Rect {
+        x: hr.x + pad,
+        y: hr.y + pad,
+        w: hr.w - 2 * pad,
+        h: hr.h - 2 * pad,
+    };
+
+    // (左列, 右列, 是否小节标题)
+    let rows: Vec<(&str, &str, bool)> = vec![
+        ("KEYS", "", true),
+        ("F1", "RESULT", false),
+        ("F2", "KNOWLEDGE & CAPABILITY", false),
+        ("PGUP / PGDN", "SCROLL", false),
+        ("UP / DOWN", "HISTORY", false),
+        ("ENTER", "SEND", false),
+        ("ESC", "CLOSE HELP / CLEAR INPUT", false),
+        ("F10", "QUIT", false),
+        ("", "", false),
+        ("COMMANDS", "", true),
+        (":knowledge  :caps  :mind", "OPEN KNOWLEDGE & CAPABILITY", false),
+        (":result  :chat  :home", "BACK TO RESULTS", false),
+        (":help  :h  :?", "THIS HELP", false),
+        (":quit  :q", "QUIT", false),
+        ("", "", false),
+        ("", "ANY OTHER TEXT IS SENT TO AOS AS A PROMPT.", false),
     ];
-    let mut ty = y + pad / 2 + l.faces.lh_title as i32 + pad;
-    let inner_w = w - 2 * pad;
-    // 列宽按内容实测：key 列 = 最宽 key + pad/2；若 body 字号放不下「key 列 + 最宽 value」，
-    // 整表降档到 label 字号（1024×768 下与旧版观感一致），任何字号下都不越出浮层。
-    // 仅两列行（value 非空）参与列宽计算；整行标题（如 "ANY OTHER TEXT ..."）按整行宽度裁剪，不占 key 列
-    let key_w = |face: usize| -> i32 {
-        lines
-            .iter()
-            .filter(|(_, v)| !v.is_empty())
-            .map(|(k, _)| font.measure(face, k))
-            .max()
-            .unwrap_or(0) as i32
-    };
-    let val_w = |face: usize| -> i32 { lines.iter().map(|(_, v)| font.measure(face, v)).max().unwrap_or(0) as i32 };
-    let (face, lh, kw) = if key_w(l.faces.body) + l.pad / 2 + val_w(l.faces.body) <= inner_w {
-        (l.faces.body, l.faces.lh_body as i32, key_w(l.faces.body) + l.pad / 2)
+
+    // 标题
+    c.text_clipped(
+        font,
+        l.faces.title,
+        inner.x,
+        inner.y,
+        inner.w,
+        "COMMANDS & KEYS",
+        theme::ACCENT,
+    );
+    let start_y = inner.y + l.faces.lh_title as i32 + (l.pad / 2).max(4);
+    let avail_h = (inner.bottom() - start_y).max(0);
+
+    // body 放不下则降档 label
+    let lh_body = l.faces.lh_body as i32;
+    let lh_small = l.faces.lh_small as i32;
+    let face = if rows.len() as i32 * lh_body <= avail_h {
+        l.faces.body
     } else {
-        (l.faces.small, l.faces.lh_small as i32, key_w(l.faces.small) + l.pad / 2)
+        l.faces.small
     };
-    let bottom = y + h - pad;
-    for (k, v) in lines.iter() {
-        let step = if k.is_empty() && v.is_empty() { lh / 2 } else { lh };
-        if ty + step > bottom {
+    let lh = if face == l.faces.body { lh_body } else { lh_small };
+
+    // 列宽实测（只统计右列非空的行）
+    let left_w = rows
+        .iter()
+        .filter(|(_, r, _)| !r.is_empty())
+        .map(|(k, _, _)| font.measure(face, k) as i32)
+        .max()
+        .unwrap_or(0);
+    let gap = l.pad;
+    let right_x = inner.x + left_w + gap;
+    let right_w = (inner.right() - right_x).max(0);
+
+    let mut y = start_y;
+    for (left, right, is_header) in &rows {
+        if y + lh > inner.bottom() {
             break;
         }
-        if k.is_empty() && v.is_empty() {
-            ty += step;
-            continue;
-        }
-        if v.is_empty() {
-            c.text_clipped(font, face, x + pad, ty, inner_w, k, theme::ACCENT);
+        if *is_header {
+            c.text_clipped(font, face, inner.x, y, inner.w, left, theme::ACCENT_STRONG);
         } else {
-            c.text_clipped(font, face, x + pad, ty, (kw - l.pad / 2).max(8), k, theme::FG);
-            c.text_clipped(font, face, x + pad + kw, ty, (inner_w - kw).max(8), v, theme::MUTED);
+            if !left.is_empty() {
+                let col = if right.is_empty() { theme::FG } else { theme::ACCENT };
+                c.text_clipped(font, face, inner.x, y, left_w + 2, left, col);
+            }
+            if !right.is_empty() {
+                if left.is_empty() {
+                    // 整行说明（无左列）：占满内部宽度，避免被 key 列挤压截断
+                    c.text_clipped(font, face, inner.x, y, inner.w, right, theme::MUTED);
+                } else {
+                    c.text_clipped(font, face, right_x, y, right_w, right, theme::FG);
+                }
+            }
         }
-        ty += step;
+        y += lh;
     }
-    let _ = ui;
 }
 
-/// 渲染一整帧（不写状态文件；像素统计由调用方用 `canvas.stats()` 计算）
+// ===== 入口 =====
+
 pub fn render(ui: &mut UiState, font: &FontSet) -> Canvas {
-    let w = ui.w;
-    let h = ui.h;
-    let l = compute_layout(w, h, font);
-    let mut c = Canvas::new(w, h);
-    // 背景细网格（很暗，只做层次）
-    let grid_step = (64.0 * l.k).round().max(24.0) as i32;
-    let mut gy = l.topbar.bottom();
-    while gy < l.input.y {
-        c.fill_rect(0, gy, l.w, 1, theme::GRID);
-        gy += grid_step;
+    let mut c = Canvas::new(ui.w, ui.h);
+    let l = compute_layout(ui.w, ui.h, font);
+
+    // 1) 3D 莫比斯环 + 知识/能力节点（最底层）
+    let n = mobius::node_count(
+        ui.data.experiences,
+        ui.data.skills.len(),
+        ui.data.manifest_available,
+    );
+    let nodes = mobius::node_kinds(n, ui.data.manifest_available);
+    let yaw = (ui.rot_deg as f32).to_radians();
+    mobius::draw_ring(&mut c, l.ring_cx, l.ring_cy, l.ring_r, yaw, &nodes);
+
+    // 2) 居中面板
+    match ui.view {
+        View::Result => draw_result_view(&mut c, font, &l, ui),
+        View::Knowledge => draw_knowledge_view(&mut c, font, &l, ui),
     }
 
-    draw_topbar(&mut c, font, &l, ui);
-    draw_main(&mut c, font, &l, ui);
-    draw_dock(&mut c, font, &l, ui);
+    // 3) chrome
+    draw_brand(&mut c, font, &l);
+    draw_model_clock(&mut c, font, &l, ui);
+    draw_note(&mut c, font, &l, ui);
     draw_input(&mut c, font, &l, ui);
+
+    // 4) help 浮层（最上层）
     if ui.help_open {
-        draw_help(&mut c, font, &l, ui);
+        draw_help(&mut c, font, &l);
     }
     c
 }
@@ -976,429 +1038,702 @@ pub fn render_and_measure(ui: &mut UiState, font: &FontSet) -> Canvas {
     c
 }
 
-/// 供测试/预览：构造一份真实格式的示例数据（不写盘，仅内存）
+// ===== 测试辅助与单测 =====
+
+/// 演示数据：非零，覆盖 Result 通知与 Knowledge 列表/大数字的全部路径
 #[cfg(test)]
-pub fn demo_data() -> crate::state::Data {
-    use crate::state::*;
-    let mut d = Data::default();
-    d.goal_dir = "/var/lib/aos/goal".into();
-    d.state_dir = "/var/lib/aos".into();
-    d.hostname = "aos-strict".into();
-    d.uptime_s = Some(3 * 3600 + 17 * 60);
-    d.disk_free_mb = Some(512);
-    d.disk_total_mb = Some(974);
-    d.manifest_total = 14;
-    d.manifest_available = 12;
-    d.experiences = 3;
-    d.notifications = vec![
-        Notification {
-            id: "goal-body-temp-gt-35".into(),
-            sensor: "body_temp_c".into(),
-            op: ">".into(),
-            value: Some(36),
-            threshold: Some(35),
-            action: "notify".into(),
-            message: "balcony temp 36C above 35C".into(),
-            channel: "phone-lan".into(),
-            ts: 1_766_500_000,
-        },
-        Notification {
-            id: "goal-mem-avail-lt-100".into(),
-            sensor: "mem_avail_mb".into(),
-            op: "<".into(),
-            value: Some(88),
-            threshold: Some(100),
-            action: "notify".into(),
-            message: "memory low".into(),
-            channel: "local".into(),
-            ts: 1_766_500_120,
-        },
+pub fn demo_data() -> Data {
+    use crate::state::{GoalRule, GrantRow, ManifestCap, Notification, SkillDraft};
+    let manifest_src = [
+        ("disk_free_mb", true),
+        ("mem_avail_mb", true),
+        ("disk_used_mb", true),
+        ("body_temp_c", true),
+        ("cpu_load_1m", true),
+        ("uptime_s", true),
+        ("notify_lan", true),
+        ("gpio_relay", false),
+        ("sd_write_sectors", false),
     ];
-    d.rules = vec![
-        GoalRule {
-            id: "goal-mem-avail-lt-100".into(),
-            sensor: "mem_avail_mb".into(),
-            op: "<".into(),
-            threshold: Some(100),
-            cooldown_s: Some(1800),
-            action: "notify".into(),
-            notify_channel: "phone-lan".into(),
-            message: "memory low".into(),
-            actor: "agent".into(),
-            priority: Some(5),
-            enabled: Some(true),
-            ..Default::default()
-        },
-        GoalRule {
-            id: "goal-body-temp-gt-35".into(),
-            sensor: "body_temp_c".into(),
-            op: ">".into(),
-            threshold: Some(35),
-            cooldown_s: Some(600),
-            action: "notify".into(),
-            notify_channel: "phone-lan".into(),
-            message: "balcony hot".into(),
-            actor: "agent".into(),
-            priority: Some(0),
-            enabled: Some(true),
-            ..Default::default()
-        },
-    ];
-    d.leases = vec![Lease {
-        cap: "disk_free_mb".into(),
-        rule: "goal-disk-free-lt-200".into(),
-        actor: "agent".into(),
-        granted: 1_766_500_200,
-    }];
-    d.grants = vec![
-        GrantRow {
-            seq: 1,
-            ts: 1_766_500_200,
-            op: "grant".into(),
-            cap: "disk_free_mb".into(),
-            rule: "goal-disk-free-lt-200".into(),
-            actor: "agent".into(),
-            reason: "nl-cap-grant".into(),
-        },
-        GrantRow {
-            seq: 2,
-            ts: 1_766_500_260,
-            op: "release".into(),
-            cap: "disk_free_mb".into(),
-            rule: "goal-disk-free-lt-200".into(),
-            actor: "system".into(),
-            reason: "caps:release".into(),
-        },
-    ];
-    d.skills = vec![SkillDraft {
-        name: "aos-fix-goal-exec-qemu-fix".into(),
-        status: "draft".into(),
-        gate: "hold:attribution".into(),
-        success: Some(3),
-        failure: Some(1),
-    }];
-    d.services = SERVICE_NAMES
+    let manifest: Vec<ManifestCap> = manifest_src
         .iter()
-        .map(|s| (s.to_string(), if *s == "aos-core" || *s == "dropbear" { "active".to_string() } else { "inactive".to_string() }))
+        .map(|(name, avail)| ManifestCap {
+            name: name.to_string(),
+            available: *avail,
+        })
         .collect();
-    d
+    let manifest_total = manifest.len();
+    let manifest_available = manifest.iter().filter(|m| m.available).count();
+    let skills = vec![
+        SkillDraft {
+            name: "aos-fix-goal-exec-qemu-fix".to_string(),
+            status: "active".to_string(),
+            gate: "qemu".to_string(),
+            success: Some(4),
+            failure: Some(0),
+        },
+        SkillDraft {
+            name: "aos-restart-and-verify".to_string(),
+            status: "draft".to_string(),
+            gate: "manual".to_string(),
+            success: Some(2),
+            failure: Some(0),
+        },
+        SkillDraft {
+            name: "aos-theme-switch".to_string(),
+            status: "draft".to_string(),
+            gate: "manual".to_string(),
+            success: Some(1),
+            failure: Some(1),
+        },
+    ];
+    let skills_approved = skills.iter().filter(|s| s.status == "active").count();
+    Data {
+        goal_dir: "/var/lib/aos/goal".to_string(),
+        state_dir: "/var/lib/aos".to_string(),
+        notifications: vec![
+            Notification {
+                id: "ntf-1".to_string(),
+                sensor: "disk_free_mb".to_string(),
+                op: "<".to_string(),
+                value: Some(180),
+                threshold: Some(200),
+                action: "notify".to_string(),
+                message: "disk free below 200MB - clean up".to_string(),
+                channel: "lan".to_string(),
+                ts: 1_766_500_120,
+            },
+            Notification {
+                id: "ntf-2".to_string(),
+                sensor: "body_temp_c".to_string(),
+                op: ">".to_string(),
+                value: Some(71),
+                threshold: Some(70),
+                action: "notify".to_string(),
+                message: "aos-goald self-check fired".to_string(),
+                channel: "lan".to_string(),
+                ts: 1_766_500_240,
+            },
+        ],
+        rules: vec![
+            GoalRule {
+                id: "rule-disk".to_string(),
+                sensor: "disk_free_mb".to_string(),
+                op: "<".to_string(),
+                threshold: Some(200),
+                action: "notify".to_string(),
+                enabled: Some(true),
+                ..Default::default()
+            },
+            GoalRule {
+                id: "rule-temp".to_string(),
+                sensor: "body_temp_c".to_string(),
+                op: ">".to_string(),
+                threshold: Some(70),
+                action: "notify".to_string(),
+                enabled: Some(true),
+                ..Default::default()
+            },
+        ],
+        leases: vec![
+            Lease {
+                cap: "disk_free_mb".to_string(),
+                rule: "rule-disk".to_string(),
+                actor: "aos-goald".to_string(),
+                granted: 1_766_500_100,
+            },
+            Lease {
+                cap: "body_temp_c".to_string(),
+                rule: "rule-temp".to_string(),
+                actor: "aos-goald".to_string(),
+                granted: 1_766_500_110,
+            },
+        ],
+        grants: vec![
+            GrantRow {
+                seq: 1,
+                ts: 1_766_500_100,
+                op: "grant".to_string(),
+                cap: "disk_free_mb".to_string(),
+                rule: "rule-disk".to_string(),
+                actor: "aos-tui".to_string(),
+                reason: "rule needs sensor".to_string(),
+            },
+            GrantRow {
+                seq: 2,
+                ts: 1_766_500_110,
+                op: "grant".to_string(),
+                cap: "body_temp_c".to_string(),
+                rule: "rule-temp".to_string(),
+                actor: "aos-tui".to_string(),
+                reason: "rule needs sensor".to_string(),
+            },
+        ],
+        manifest_total,
+        manifest_available,
+        manifest,
+        experiences: 14,
+        skills,
+        skills_approved,
+        ledger_rows: 42,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::font::FontSet;
-    use crate::state::{AgentState, Data, ModelIdentity, UiState, VIEW_COUNT};
+    use crate::input::Key;
+    use crate::state::{Action, ChatMsg, ManifestCap, ModelIdentity, VIEW_COUNT};
+
+    const NOW: i64 = 1_766_500_300;
+
+    fn font() -> &'static FontSet {
+        FontSet::embedded()
+    }
 
     fn demo_ui(w: usize, h: usize) -> UiState {
-        let mut ui = UiState::new(w, h, demo_data(), 1_766_500_300);
-        ui.ipc_connected = true;
-        ui.agent_state = AgentState::Ready;
+        let mut ui = UiState::new(w, h, demo_data(), NOW);
         ui.model = Some(ModelIdentity {
-            provider: "aos-local".into(),
-            model: "Bonsai-2-27B".into(),
-            state: "ready".into(),
+            provider: "deepseek".to_string(),
+            model: "deepseek-chat".to_string(),
+            state: "ready".to_string(),
         });
-        ui.msgs = 2;
-        ui.chat.push(crate::state::ChatMsg {
-            role: crate::state::ChatRole::You,
-            text: "查看能力".into(),
-            time: "12:00:01".into(),
-        });
-        ui.chat.push(crate::state::ChatMsg {
-            role: crate::state::ChatRole::Aos,
-            text: "CAP_STATUS caps_dir=/var/lib/aos/goal/caps goal_dir=/var/lib/aos/goal manifest_total=14 manifest_available=12 leases=1 grants=2 notify_lan=ok core=/run/aos/aos-core.sock".into(),
-            time: "12:00:01".into(),
-        });
+        ui.agent_state = AgentState::Ready;
         ui
     }
 
-    const SIZES: [(usize, usize); 6] = [
-        (2560, 1600),
-        (2560, 1440),
-        (1920, 1080),
-        (1366, 768),
-        (1024, 768),
-        (800, 600),
-    ];
+    fn push_chat(ui: &mut UiState) {
+        ui.chat.push(ChatMsg {
+            role: ChatRole::You,
+            text: "what is the disk space?".to_string(),
+            time: "10:00:01".to_string(),
+        });
+        ui.chat.push(ChatMsg {
+            role: ChatRole::Aos,
+            text: "disk_free_mb=180 below threshold 200. clean up /var/lib/aos first.".to_string(),
+            time: "10:00:02".to_string(),
+        });
+        ui.chat.push(ChatMsg {
+            role: ChatRole::You,
+            text: ":nope".to_string(),
+            time: "10:00:03".to_string(),
+        });
+        ui.chat.push(ChatMsg {
+            role: ChatRole::Aos,
+            text: "NOTIFY: disk free below 200MB - clean up [disk_free_mb=180 < 200]".to_string(),
+            time: "10:00:04".to_string(),
+        });
+    }
 
     #[test]
     fn layout_fits_both_reference_sizes_without_overflow() {
-        let font = FontSet::embedded();
-        for (w, h) in SIZES {
+        let font = font();
+        for (w, h) in [
+            (2560usize, 1600usize),
+            (1024, 768),
+            (1920, 1080),
+            (1280, 800),
+            (800, 600),
+            (640, 480),
+        ] {
             let l = compute_layout(w, h, font);
-            assert!(l.topbar.inside_canvas(w, h), "{w}x{h} topbar 越界: {:?}", l.topbar);
-            assert!(l.main.inside_canvas(w, h), "{w}x{h} main 越界: {:?}", l.main);
-            assert!(l.dock.inside_canvas(w, h), "{w}x{h} dock 越界: {:?}", l.dock);
-            assert!(l.input.inside_canvas(w, h), "{w}x{h} input 越界: {:?}", l.input);
-            assert!(l.main.w > l.dock.w, "{w}x{h} 主区应宽于坞");
-            assert!(l.main.x + l.main.w < l.dock.x, "{w}x{h} 主区与坞不应重叠");
-            assert!(l.main.bottom() <= l.input.y, "{w}x{h} 主区不应压到输入行");
-            assert!(l.main.bottom() <= l.dock.bottom() && l.dock.bottom() <= l.input.y, "{w}x{h} 坞不应压到输入行");
-            // 72% / 28% 比例（±2px 舍入）
-            let inner = (w as i32 - 2 * l.margin - l.margin) as f32;
-            let ratio = l.main.w as f32 / inner;
-            assert!((ratio - 0.72).abs() < 0.02, "{w}x{h} 主区占比 {ratio}");
-            // 字号档位：h >= 1400 → hero 40 / body 26 / label 18；h < 1400 → hero 26 / body 18 / label 14
-            let px = |face: usize| font.faces[face].px;
-            let (hero, body, label) = if h >= 1400 { (40, 26, 18) } else { (26, 18, 14) };
-            assert_eq!(px(l.faces.title), hero, "{w}x{h} hero 字号");
-            assert_eq!(px(l.faces.body), body, "{w}x{h} body 字号");
-            assert_eq!(px(l.faces.small), label, "{w}x{h} label 字号");
-            // 顶栏容得下 hero 字、输入行容得下 body 字（上下不裁切）
-            assert!(l.topbar.h >= l.faces.lh_title as i32, "{w}x{h} 顶栏高 {} < hero 行高 {}", l.topbar.h, l.faces.lh_title);
-            assert!(l.input.h >= l.faces.lh_body as i32, "{w}x{h} 输入行高 {} < body 行高 {}", l.input.h, l.faces.lh_body);
-            // 主区标题行（hero）不压到右侧副标题（label）
-            let content_w = l.main.w - 2 * l.pad;
-            let title_w = font.measure(l.faces.title, "SYSTEM // SYSTEM") as i32;
-            let sub_w = font.measure(l.faces.small, "SERVICES + DISK + MODEL") as i32;
-            assert!(title_w + sub_w + l.pad <= content_w, "{w}x{h} 主区标题与副标题重叠: {title_w}+{sub_w} > {content_w}");
+            assert_eq!((l.w, l.h), (w as i32, h as i32));
+            assert!(l.input.inside_canvas(w, h), "{w}x{h} input 不越界");
+            assert!(l.panel.inside_canvas(w, h), "{w}x{h} panel 不越界");
+            assert_eq!(l.input.y, h as i32 - l.input_h);
+            assert!(l.chrome_h >= l.faces.lh_title as i32, "{w}x{h} chrome 容得下标题");
+            assert!(l.input_h >= l.faces.lh_body as i32, "{w}x{h} 输入行容得下正文");
+            assert!(l.panel.y >= l.chrome_h, "{w}x{h} panel 不压 top chrome");
+            assert!(l.panel.bottom() <= l.input.y, "{w}x{h} panel 不压输入行");
+            assert!(l.panel.x >= l.margin && l.panel.right() <= w as i32 - l.margin);
+            assert!(l.ring_r >= 8.0);
+            assert!(l.ring_cx > 0.0 && l.ring_cx < w as f32);
+            assert!(l.ring_cy > 0.0 && l.ring_cy < h as f32);
         }
+        // 字号两档
+        let wide = compute_layout(2560, 1600, font);
+        assert_eq!(font.face(wide.faces.title).unwrap().px, 40);
+        assert_eq!(font.face(wide.faces.body).unwrap().px, 26);
+        assert_eq!(font.face(wide.faces.small).unwrap().px, 18);
+        let narrow = compute_layout(1024, 768, font);
+        assert_eq!(font.face(narrow.faces.title).unwrap().px, 26);
+        assert_eq!(font.face(narrow.faces.body).unwrap().px, 18);
+        assert_eq!(font.face(narrow.faces.small).unwrap().px, 14);
+        // 2560×1600：面板居中、环半径 832
+        assert!((wide.ring_r - 832.0).abs() < 0.01);
+        assert_eq!(wide.panel.x, (2560 - wide.panel.w) / 2);
+        assert!((wide.ring_cy - 1600.0 * 0.44).abs() < 0.01);
+        // 1024×768：环按 min(h/1600, w/2560) 缩放且不超出屏宽
+        assert!((narrow.ring_r - 332.8).abs() < 0.1);
+        assert!(narrow.ring_cx - narrow.ring_r * 1.3 > 0.0);
     }
 
     #[test]
-    fn dock_cards_fit_content_without_overflow_or_overlap() {
-        let font = FontSet::embedded();
-        for (w, h) in [(2560usize, 1600usize), (2560, 1440), (1920, 1080), (1366, 768), (1024, 768)] {
-            let l = compute_layout(w, h, font);
-            let rects = dock_card_rects(&l);
-            assert_eq!(rects.len(), 5);
-            let lh_small = l.faces.lh_small as i32;
-            let lh_body = l.faces.lh_body as i32;
-            for (i, r) in rects.iter().enumerate() {
-                assert!(r.inside_canvas(w, h), "{w}x{h} card {i} 越界: {r:?}");
-                assert!(
-                    r.x >= l.dock.x && r.right() <= l.dock.right() && r.y >= l.dock.y && r.bottom() <= l.dock.bottom(),
-                    "{w}x{h} card {i} 超出坞: {r:?}"
-                );
-                if i > 0 {
-                    assert_eq!(r.y, rects[i - 1].bottom() + l.pad / 2, "{w}x{h} card {i} 与上一张间距应为 pad/2");
-                }
-            }
-            // 卡片内容区高度（与 draw_card 同口径）：card.h - (lh_small + pad/2) - pad/4 - pad/4
-            let content = |r: &Rect| -> i32 { r.h - (lh_small + l.pad / 2) - l.pad / 4 - l.pad / 4 };
-            let rows = |r: &Rect| -> i32 { content(r) / lh_small.max(1) };
-            // AGENT STATE：状态词(body) + 3 行 label 必须放得下
-            assert!(
-                content(&rects[0]) >= lh_body + 3 * lh_small,
-                "{w}x{h} AGENT STATE 溢出: content={} < {}",
-                content(&rects[0]),
-                lh_body + 3 * lh_small
-            );
-            // KEYS：6 行键位全部可见
-            assert!(rows(&rects[4]) >= 6, "{w}x{h} KEYS 可见行 {} < 6", rows(&rects[4]));
-            // LEASES：TOTAL + 2 条 × 2 行
-            assert!(rows(&rects[3]) >= 5, "{w}x{h} LEASES 可见行 {} < 5", rows(&rects[3]));
-            // GOALS：1600p/大屏 TOTAL + 3 条 × 2 行；768p 至少 5 行
-            let need_goals = if h >= 1080 { 7 } else { 5 };
-            assert!(rows(&rects[2]) >= need_goals, "{w}x{h} GOALS 可见行 {} < {need_goals}", rows(&rects[2]));
-            // NOTIFICATIONS：1600p/大屏 5 条 × 2 行 = 10 行；768p 至少 3 条 × 2 行 = 6 行
-            let need_notif = if h >= 1080 { 10 } else { 6 };
-            assert!(rows(&rects[1]) >= need_notif, "{w}x{h} NOTIFICATIONS 可见行 {} < {need_notif}", rows(&rects[1]));
-        }
-    }
-
-    #[test]
-    fn chat_body_wraps_within_main_width_at_both_tiers() {
-        let font = FontSet::embedded();
-        for (w, h) in [(2560usize, 1600usize), (1024, 768)] {
-            let l = compute_layout(w, h, font);
-            let mut ui = demo_ui(w, h);
-            for i in 0..30 {
-                ui.chat.push(crate::state::ChatMsg {
-                    role: crate::state::ChatRole::Aos,
-                    text: format!(
-                        "line {i} THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG 0123456789 CAP_STATUS caps_dir=/var/lib/aos/goal/caps leases=2 grants=4"
-                    ),
-                    time: "12:00:00".into(),
-                });
-            }
-            let content_w = l.main.w - 2 * l.pad;
-            let lines = build_chat_lines(font, &l, &ui, content_w);
-            for ln in &lines {
-                let wpx = font.measure(l.faces.body, &ln.text);
-                assert!(wpx <= content_w as usize, "{w}x{h} 折行越界 {wpx} > {content_w}: {}", ln.text);
-            }
-            // 长聊天滚动：夹紧后重绘不 panic，PgUp 后仍可回滚
-            ui.scroll[View::Chat.index()] = usize::MAX / 2;
-            let _ = render_and_measure(&mut ui, font);
-            let clamped = ui.scroll[View::Chat.index()];
-            assert!(clamped > 0 && clamped < lines.len(), "{w}x{h} 滚动量应被夹紧: {clamped}/{}", lines.len());
-            // 顶部时 PgDn 向下（scroll 减小），再 PgUp 向上（scroll 增大）；重绘不 panic
-            let _ = ui.handle_key(crate::input::Key::PgDn);
-            let after_pgdn = ui.scroll[View::Chat.index()];
-            assert!(after_pgdn < clamped, "{w}x{h} PgDn 应向下滚动: {after_pgdn} !< {clamped}");
-            let _ = render_and_measure(&mut ui, font);
-            let _ = ui.handle_key(crate::input::Key::PgUp);
-            assert!(ui.scroll[View::Chat.index()] > after_pgdn, "{w}x{h} PgUp 应向上滚动");
-            let _ = render_and_measure(&mut ui, font);
-        }
-    }
-
-    #[test]
-    fn topbar_hides_hostname_in_narrow_tier_and_shows_it_at_1600p() {
-        let font = FontSet::embedded();
-        // 窄档（1024×768）：顶栏只留 AOS // DESKTOP，hostname 变化不影响任何像素
-        let mut a = demo_ui(1024, 768);
-        let mut b = demo_ui(1024, 768);
-        a.data.hostname = "aos-strict-very-long-hostname".into();
-        b.data.hostname = "x".into();
-        let pa = render_and_measure(&mut a, font).to_ppm();
-        let pb = render_and_measure(&mut b, font).to_ppm();
-        assert_eq!(pa, pb, "窄档顶栏应隐藏 hostname（避免截断后贴住 F1 标签）");
-        // 1366×768 同样属窄档（k < 0.6 且 w < 1400）
-        let mut c = demo_ui(1366, 768);
-        let mut d = demo_ui(1366, 768);
-        c.data.hostname = "aos-strict-very-long-hostname".into();
-        d.data.hostname = "x".into();
-        assert_eq!(
-            render_and_measure(&mut c, font).to_ppm(),
-            render_and_measure(&mut d, font).to_ppm(),
-            "1366×768 顶栏应隐藏 hostname"
-        );
-        // 1600p 档位：hostname 正常显示
-        let mut e = demo_ui(2560, 1600);
-        let mut f = demo_ui(2560, 1600);
-        e.data.hostname = "aos-strict-very-long-hostname".into();
-        f.data.hostname = "x".into();
-        let pe = render_and_measure(&mut e, font).to_ppm();
-        let pf = render_and_measure(&mut f, font).to_ppm();
-        assert_ne!(pe, pf, "1600p 顶栏应显示 hostname");
-    }
-
-    #[test]
-    fn help_overlay_stays_within_its_rect_at_all_tiers() {
-        let font = FontSet::embedded();
-        for (w, h) in [(2560usize, 1600usize), (1920, 1080), (1024, 768), (1366, 768), (800, 600)] {
-            let mut ui = demo_ui(w, h);
-            let base = render_and_measure(&mut ui, font);
-            ui.help_open = true;
-            let with_help = render_and_measure(&mut ui, font);
-            let hw = (w as f32 * 0.62).round() as i32;
-            let hh = (h as f32 * 0.72).round() as i32;
-            let hx = (w as i32 - hw) / 2;
-            let hy = (h as i32 - hh) / 2;
-            assert!(hx >= 0 && hy >= 0 && hx + hw <= w as i32 && hy + hh <= h as i32);
-            // 打开 help 时底输入行右侧提示会切到 "ESC close help"（预期差异）；除此之外的像素变化
-            // 必须全部落在浮层矩形内（含文字、分隔线、角标），即浮层内容不越界。
-            let input_top = compute_layout(w, h, font).input.y;
-            let mut diff_overlay = 0usize;
-            for y in 0..h as i32 {
-                for x in 0..w as i32 {
-                    let i = (y as usize * w + x as usize) * 3;
-                    if base.px[i..i + 3] != with_help.px[i..i + 3] {
-                        let in_overlay = x >= hx && x < hx + hw && y >= hy && y < hy + hh;
-                        if in_overlay {
-                            diff_overlay += 1;
-                        } else {
-                            assert!(
-                                y >= input_top,
-                                "{w}x{h} help 浮层越界像素 ({x},{y}) 不在 ({hx},{hy},{hw},{hh})"
-                            );
-                        }
-                    }
-                }
-            }
-            assert!(diff_overlay > 1000, "{w}x{h} help 浮层应有实际绘制（浮层内差异像素 {diff_overlay}）");
+    fn mobius_render_is_deterministic_and_yaw_changes_pixels() {
+        let font = font();
+        for (w, h) in [(1024usize, 768usize), (2560, 1600)] {
+            let mut a = demo_ui(w, h);
+            a.rot_deg = 0;
+            let mut b = demo_ui(w, h);
+            b.rot_deg = 0;
+            let ca = render(&mut a, font);
+            let cb = render(&mut b, font);
+            assert_eq!(ca.px, cb.px, "{w}x{h} 相同 rot_deg 应逐像素一致");
+            let mut c90 = demo_ui(w, h);
+            c90.rot_deg = 90;
+            let cc = render(&mut c90, font);
+            let diff = ca.px.iter().zip(cc.px.iter()).filter(|(x, y)| x != y).count();
+            assert!(diff > 800, "{w}x{h} yaw 0 vs 90° 应显著不同（差异字节 {diff}）");
         }
     }
 
     #[test]
     fn render_both_sizes_has_ink_and_amber() {
-        let font = FontSet::embedded();
-        for (w, h) in [(2560usize, 1600usize), (1024, 768), (1366, 768)] {
+        let font = font();
+        for (w, h) in [(2560usize, 1600usize), (1024, 768)] {
             let mut ui = demo_ui(w, h);
+            push_chat(&mut ui);
             let c = render_and_measure(&mut ui, font);
-            assert_eq!(c.w, w);
-            assert_eq!(c.h, h);
-            let st = c.stats();
-            assert!(st.nonblack_pct >= 1, "{w}x{h} nonblack_pct={} 应 ≥1", st.nonblack_pct);
-            assert!(st.amber_px > 0, "{w}x{h} amber_px 应 >0: {:?}", st);
-            assert_eq!(ui.frame, st, "render_and_measure 应回写 frame 统计");
-            // P6 PPM 头部与像素数
-            let ppm = c.to_ppm();
-            assert!(ppm.starts_with(format!("P6\n{w} {h}\n255\n").as_bytes()));
-            assert_eq!(ppm.len(), format!("P6\n{w} {h}\n255\n").len() + w * h * 3);
+            assert_eq!(ui.frame.total_px, (w * h) as u64);
+            assert!(
+                ui.frame.nonblack_pct >= 1,
+                "{w}x{h} nonblack_pct={}",
+                ui.frame.nonblack_pct
+            );
+            assert!(ui.frame.amber_px >= 1, "{w}x{h} amber_px={}", ui.frame.amber_px);
+            // 知识节点（cyan SUCCESS）应出现在环上
+            let cyan_like = c
+                .px
+                .chunks_exact(3)
+                .filter(|p| p[0] < 120 && p[1] > 150 && p[2] > 150)
+                .count();
+            assert!(cyan_like > 20, "{w}x{h} 应绘制知识节点/青色像素（{cyan_like}）");
         }
     }
 
     #[test]
-    fn every_view_renders_without_panic_and_differs() {
-        let font = FontSet::embedded();
+    fn result_and_knowledge_render_without_panic_and_differ() {
+        let font = font();
         for (w, h) in [(2560usize, 1600usize), (1024, 768)] {
             let mut ui = demo_ui(w, h);
-            let mut hashes = Vec::new();
-            for view in View::ALL {
-                ui.view = view;
-                let c = render_and_measure(&mut ui, font);
-                assert!(c.stats().amber_px > 0, "{w}x{h} {} 应含 amber", view.name());
-                // 简单 FNV 指纹，验证不同视图画面不同
-                let mut hsh: u64 = 1469598103934665603;
-                for b in c.px.iter().step_by(997) {
-                    hsh ^= *b as u64;
-                    hsh = hsh.wrapping_mul(1099511628211);
+            push_chat(&mut ui);
+            assert_eq!(ui.view, View::Result);
+            let cr = render(&mut ui, font);
+            assert!(cr.stats().nonblack_pct >= 1);
+            ui.set_view(View::Knowledge);
+            let ck = render(&mut ui, font);
+            assert!(ck.stats().nonblack_pct >= 1);
+            let diff = cr.px.iter().zip(ck.px.iter()).filter(|(x, y)| x != y).count();
+            assert!(diff > 2000, "{w}x{h} Result 与 Knowledge 画面应不同（差异 {diff}）");
+            // 两个视图之间只有面板区域（含其上方滚动提示）变化
+            let l = compute_layout(w, h, font);
+            let (px, py, pw, ph) = (l.panel.x, l.panel.y, l.panel.w, l.panel.h);
+            let top_limit = py - l.faces.lh_small as i32 - l.pad;
+            for y in 0..h {
+                for x in 0..w {
+                    let i = (y * w + x) * 3;
+                    if cr.px[i..i + 3] != ck.px[i..i + 3] {
+                        let (xi, yi) = (x as i32, y as i32);
+                        let inside = xi >= px
+                            && xi < px + pw
+                            && yi >= top_limit.max(0)
+                            && yi <= py + ph;
+                        assert!(inside, "{w}x{h} 视图差异出现在面板之外 ({x},{y})");
+                    }
                 }
-                hashes.push(hsh);
             }
-            hashes.sort_unstable();
-            hashes.dedup();
-            assert_eq!(hashes.len(), VIEW_COUNT, "{w}x{h} 六个视图画面应各不相同");
         }
     }
 
     #[test]
     fn empty_data_renders_placeholders_without_panic() {
-        let font = FontSet::embedded();
-        let mut ui = UiState::new(1024, 768, Data::default(), 1_700_000_000);
-        for view in View::ALL {
-            ui.view = view;
-            let c = render_and_measure(&mut ui, font);
-            assert!(c.stats().nonblack_pct >= 1, "{} 空数据仍应有界面", view.name());
+        let font = font();
+        let data = Data::default();
+        let l = compute_layout(1024, 768, font);
+        let lines = build_knowledge_lines(&l, &data);
+        let texts: Vec<&str> = lines.iter().map(|ln| ln.text.as_str()).collect();
+        assert!(
+            texts.iter().any(|t| *t == "NO DATA YET"),
+            "空数据应有 NO DATA YET：{texts:?}"
+        );
+        assert!(
+            texts.iter().filter(|t| **t == "  :: none").count() >= 2,
+            "SKILLS/CAPABILITIES 均应为 :: none：{texts:?}"
+        );
+        for (w, h) in [(1024usize, 768usize), (2560, 1600)] {
+            let mut ui = UiState::new(w, h, Data::default(), NOW);
+            assert_eq!(ui.view, View::Result);
+            let cr = render_and_measure(&mut ui, font);
+            assert!(cr.stats().nonblack_pct >= 1, "{w}x{h} idle hero 应有内容");
+            ui.set_view(View::Knowledge);
+            let ck = render_and_measure(&mut ui, font);
+            assert!(ck.stats().nonblack_pct >= 1);
+            assert!(ui.frame.amber_px >= 1, "{w}x{h} 空数据 Knowledge 仍应有 amber（标题/环/光标）");
+            assert_eq!(ui.frame, ck.stats());
+            // 空数据无节点（环仍画）
+            assert_eq!(mobius::node_count(0, 0, 0), 0);
         }
-        // :help 浮层
-        ui.help_open = true;
-        let c = render_and_measure(&mut ui, font);
-        assert!(c.stats().amber_px > 0);
     }
 
     #[test]
-    fn long_chat_and_many_rows_clamp_scroll_without_panic() {
-        let font = FontSet::embedded();
+    fn long_text_wraps_within_panel_and_scroll_clamps() {
+        let font = font();
+        let long_word = "x".repeat(180);
         let mut ui = demo_ui(1024, 768);
-        for i in 0..40 {
-            ui.chat.push(crate::state::ChatMsg {
-                role: crate::state::ChatRole::Aos,
-                text: format!("line {i} THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG 0123456789"),
-                time: "12:00:00".into(),
+        ui.chat.push(ChatMsg {
+            role: ChatRole::You,
+            text: format!("please explain {long_word} and more"),
+            time: "10:00:01".to_string(),
+        });
+        ui.chat.push(ChatMsg {
+            role: ChatRole::Aos,
+            text: (0..40)
+                .map(|i| format!("line {i:02} {long_word}"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            time: "10:00:02".to_string(),
+        });
+        for (w, h) in [(1024usize, 768usize), (2560, 1600)] {
+            let l = compute_layout(w, h, font);
+            let inner_w = l.panel.w - 2 * l.pad;
+            let lines = build_result_lines(font, &l, &ui, inner_w);
+            assert!(lines.len() > 20);
+            for ln in &lines {
+                let tw = font.measure(ln.face, &ln.text) as i32;
+                assert!(
+                    tw <= inner_w,
+                    "{w}x{h} 行超出面板宽：{tw} > {inner_w} ({:?})",
+                    ln.text
+                );
+            }
+            // YOU 输入最多 2 行（YOU + ≤2 行 + 空行）
+            let you_block = lines.iter().take_while(|ln| ln.text != "RESULT").count();
+            assert!(you_block <= 4, "YOU 区应 ≤ YOU + 2 行 + 空行，实际 {you_block}");
+        }
+        // 滚动夹紧：贴底默认 0 → PgUp 增大 → 超大值被夹紧 → PgDn 回到 0
+        let mut ui = demo_ui(1024, 768);
+        let l = compute_layout(1024, 768, font);
+        let inner_w = l.panel.w - 2 * l.pad;
+        ui.chat.push(ChatMsg {
+            role: ChatRole::Aos,
+            text: (0..60)
+                .map(|i| format!("row {i} THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG 0123456789"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            time: "10:00:00".to_string(),
+        });
+        assert_eq!(ui.scroll[View::Result.index()], 0);
+        ui.handle_key(Key::PgUp);
+        let s1 = ui.scroll[View::Result.index()];
+        assert_eq!(s1, 8);
+        render(&mut ui, font);
+        let s_after_pgup = ui.scroll[View::Result.index()];
+        assert!(s_after_pgup > 0 && s_after_pgup <= s1);
+        ui.scroll[View::Result.index()] = 100_000;
+        render(&mut ui, font);
+        let clamped = ui.scroll[View::Result.index()];
+        let total_rows = build_result_lines(font, &l, &ui, inner_w).len();
+        assert!(clamped <= total_rows, "scroll 应被夹紧：{clamped} <= {total_rows}");
+        for _ in 0..1000 {
+            ui.handle_key(Key::PgDn);
+        }
+        render(&mut ui, font);
+        assert_eq!(ui.scroll[View::Result.index()], 0, "PgDn 到底后回贴底");
+    }
+
+    #[test]
+    fn result_view_marks_working_when_thinking_and_hides_system_notes() {
+        let font = font();
+        let l = compute_layout(1024, 768, font);
+        let inner_w = l.panel.w - 2 * l.pad;
+        let mut ui = demo_ui(1024, 768);
+        ui.chat.push(ChatMsg {
+            role: ChatRole::You,
+            text: "status?".to_string(),
+            time: "10:00:00".to_string(),
+        });
+        ui.agent_state = AgentState::Thinking;
+        let lines = build_result_lines(font, &l, &ui, inner_w);
+        assert!(
+            lines
+                .iter()
+                .any(|ln| ln.right.as_ref().map(|(t, _)| t == "WORKING").unwrap_or(false)),
+            "thinking 时应显示 WORKING"
+        );
+        // 非 thinking 时不显示 WORKING
+        ui.agent_state = AgentState::Ready;
+        let lines = build_result_lines(font, &l, &ui, inner_w);
+        assert!(!lines.iter().any(|ln| ln.right.is_some()));
+        // System 消息不进结果流，只进 note
+        ui.input = ":zz".to_string();
+        let act = ui.submit_input();
+        assert_eq!(act, Action::None);
+        assert!(ui.note.as_ref().unwrap().contains("UNKNOWN COMMAND :zz"));
+        let lines = build_result_lines(font, &l, &ui, inner_w);
+        assert!(
+            !lines.iter().any(|ln| ln.text.contains("UNKNOWN COMMAND")),
+            "System 不应出现在结果流"
+        );
+        assert!(!lines.iter().any(|ln| ln.text == ":zz"));
+        // 渲染无 panic
+        let c = render(&mut ui, font);
+        assert!(c.stats().nonblack_pct >= 1);
+    }
+
+    #[test]
+    fn help_overlay_stays_within_its_rect_at_all_tiers() {
+        let font = font();
+        for (w, h) in [(1024usize, 768usize), (2560, 1600), (1920, 1080), (800, 600)] {
+            let l = compute_layout(w, h, font);
+            let hr = help_rect(&l);
+            assert!(hr.inside_canvas(w, h), "{w}x{h} help 浮层应在画布内: {hr:?}");
+            assert!(hr.w <= w as i32 && hr.h <= h as i32);
+            let mut ui = demo_ui(w, h);
+            push_chat(&mut ui);
+            let closed = render(&mut ui, font);
+            ui.help_open = true;
+            let open = render(&mut ui, font);
+            let diff = closed.px.iter().zip(open.px.iter()).filter(|(x, y)| x != y).count();
+            assert!(diff > 500, "{w}x{h} help 浮层应可见（差异 {diff}）");
+            let inp = l.input;
+            for y in 0..h {
+                for x in 0..w {
+                    let i = (y * w + x) * 3;
+                    if closed.px[i..i + 3] != open.px[i..i + 3] {
+                        let (xi, yi) = (x as i32, y as i32);
+                        let in_help = xi >= hr.x
+                            && xi < hr.right()
+                            && yi >= hr.y
+                            && yi < hr.bottom();
+                        let in_input = yi >= inp.y && yi < inp.bottom();
+                        assert!(in_help || in_input, "{w}x{h} help 变化出现在浮层外 ({x},{y})");
+                    }
+                }
+            }
+        }
+    }
+
+    /// 生成预览 PPM（默认 ignored）：
+    ///   cargo test -p aos-desktop preview_ppms -- --ignored --nocapture
+    /// 输出 `/tmp/aos-mobius-preview/particle-*.ppm`（G2b 粒子莫比斯环：idle / result / knowledge）
+    #[test]
+    #[ignore]
+    fn preview_ppms() {
+        let font = font();
+        let dir = std::path::PathBuf::from("/tmp/aos-mobius-preview");
+        std::fs::create_dir_all(&dir).unwrap();
+        for (w, h) in [(2560usize, 1600usize), (1024, 768)] {
+            // idle：demo 数据、无对话、模型空闲（Result 默认视图 hero）
+            let mut idle = demo_ui(w, h);
+            idle.model = Some(ModelIdentity {
+                provider: "deepseek".to_string(),
+                model: "deepseek-chat".to_string(),
+                state: "idle".to_string(),
             });
+            idle.agent_state = AgentState::Idle;
+            let c = render_and_measure(&mut idle, font);
+            crate::canvas::write_atomic(&dir.join(format!("particle-idle-{w}x{h}.ppm")), &c.to_ppm()).unwrap();
+            println!("PREVIEW particle-idle-{w}x{h}.ppm nonblack_pct={} amber_px={} nodes={}", idle.frame.nonblack_pct, idle.frame.amber_px, mobius::node_count(idle.data.experiences, idle.data.skills.len(), idle.data.manifest_available));
+
+            // result：两轮对话
+            let mut ui = demo_ui(w, h);
+            push_chat(&mut ui);
+            ui.msgs = 2;
+            let c = render_and_measure(&mut ui, font);
+            crate::canvas::write_atomic(&dir.join(format!("particle-result-{w}x{h}.ppm")), &c.to_ppm()).unwrap();
+            println!("PREVIEW particle-result-{w}x{h}.ppm nonblack_pct={} amber_px={}", ui.frame.nonblack_pct, ui.frame.amber_px);
+            // thinking 态（RESULT 右列 WORKING，光晕脉冲帧可另截）
+            ui.agent_state = AgentState::Thinking;
+            ui.chat.push(ChatMsg {
+                role: ChatRole::You,
+                text: "scan the balcony sensor and report the trend".to_string(),
+                time: "10:00:05".to_string(),
+            });
+            let c = render_and_measure(&mut ui, font);
+            crate::canvas::write_atomic(&dir.join(format!("particle-result-working-{w}x{h}.ppm")), &c.to_ppm()).unwrap();
+            println!("PREVIEW particle-result-working-{w}x{h}.ppm nonblack_pct={} amber_px={}", ui.frame.nonblack_pct, ui.frame.amber_px);
+            ui.agent_state = AgentState::Ready;
+            // 另一自转角（环旋转 + 粒子闪烁相位）
+            ui.rot_deg = 120;
+            let c = render_and_measure(&mut ui, font);
+            crate::canvas::write_atomic(&dir.join(format!("particle-result-rot120-{w}x{h}.ppm")), &c.to_ppm()).unwrap();
+            println!("PREVIEW particle-result-rot120-{w}x{h}.ppm nonblack_pct={} amber_px={}", ui.frame.nonblack_pct, ui.frame.amber_px);
+            ui.rot_deg = 0;
+            // Knowledge 视图
+            ui.set_view(View::Knowledge);
+            let c = render_and_measure(&mut ui, font);
+            crate::canvas::write_atomic(&dir.join(format!("particle-knowledge-{w}x{h}.ppm")), &c.to_ppm()).unwrap();
+            println!("PREVIEW particle-knowledge-{w}x{h}.ppm nonblack_pct={} amber_px={}", ui.frame.nonblack_pct, ui.frame.amber_px);
+            // help 浮层
+            ui.help_open = true;
+            let c = render_and_measure(&mut ui, font);
+            crate::canvas::write_atomic(&dir.join(format!("particle-help-{w}x{h}.ppm")), &c.to_ppm()).unwrap();
+            println!("PREVIEW particle-help-{w}x{h}.ppm nonblack_pct={} amber_px={}", ui.frame.nonblack_pct, ui.frame.amber_px);
+            ui.help_open = false;
+            // 空数据 idle hero（环无节点，只有星尘）
+            let mut empty = UiState::new(w, h, Data::default(), NOW);
+            empty.model = Some(ModelIdentity {
+                provider: "deepseek".to_string(),
+                model: "deepseek-chat".to_string(),
+                state: "idle".to_string(),
+            });
+            empty.agent_state = AgentState::Idle;
+            let c = render_and_measure(&mut empty, font);
+            crate::canvas::write_atomic(&dir.join(format!("particle-idle-empty-{w}x{h}.ppm")), &c.to_ppm()).unwrap();
+            println!("PREVIEW particle-idle-empty-{w}x{h}.ppm nonblack_pct={} amber_px={}", empty.frame.nonblack_pct, empty.frame.amber_px);
         }
-        ui.scroll[View::Chat.index()] = 9999;
-        let _ = render_and_measure(&mut ui, font);
-        assert!(ui.scroll[View::Chat.index()] <= 400, "滚动量应被夹紧");
-        for view in [View::Alerts, View::Goals, View::Caps, View::Mind, View::System] {
-            ui.view = view;
-            ui.scroll[view.index()] = 9999;
-            let _ = render_and_measure(&mut ui, font);
-        }
-        // PgUp/PgDn 不 panic
-        let _ = ui.handle_key(crate::input::Key::PgUp);
-        let _ = ui.handle_key(crate::input::Key::PgDn);
-        ui.view = View::Chat;
-        let _ = ui.handle_key(crate::input::Key::PgUp);
-        let _ = ui.handle_key(crate::input::Key::PgDn);
-        let _ = render_and_measure(&mut ui, font);
     }
 
     #[test]
-    fn view_switching_changes_pixels() {
-        let font = FontSet::embedded();
+    fn demo_data_matches_v2_expectations() {
+        let d = demo_data();
+        assert_eq!(d.experiences, 14);
+        assert_eq!(d.skills.len(), 3);
+        assert_eq!(d.skills_approved, 1);
+        assert_eq!(d.skills.iter().filter(|s| s.status == "active").count(), 1);
+        assert_eq!(d.manifest.len(), 9);
+        assert_eq!(d.manifest_total, 9);
+        assert_eq!(d.manifest_available, 7);
+        assert_eq!(d.manifest.iter().filter(|m| m.available).count(), 7);
+        assert_eq!(d.leases.len(), 2);
+        assert_eq!(d.rules.len(), 2);
+        assert_eq!(d.grants.len(), 2);
+        assert_eq!(d.ledger_rows, 42);
+        assert_eq!(d.notifications.len(), 2);
+        assert_eq!(d.knowledge_total(), 17);
+        // 节点数：min(64, 14 + 3 + 7) = 24
+        assert_eq!(
+            mobius::node_count(d.experiences, d.skills.len(), d.manifest_available),
+            24
+        );
+        let pairs = knowledge_detail_pairs(&d);
+        assert_eq!(pairs[0], ("EXPERIENCES", "14".to_string()));
+        assert_eq!(pairs[1], ("SKILLS", "3 (1 APPROVED)".to_string()));
+        assert_eq!(pairs[2], ("CAPABILITIES", "7/9".to_string()));
+        assert_eq!(pairs[3], ("LEASES", "2".to_string()));
+        assert_eq!(pairs[4], ("GOALS", "2".to_string()));
+        assert_eq!(pairs[5], ("MEMORY", "42".to_string()));
+        assert!(!is_all_empty(&d));
+        assert!(is_all_empty(&Data::default()));
+    }
+
+    #[test]
+    fn knowledge_lines_list_skills_and_capabilities_without_raw_data() {
+        let font = font();
+        let l = compute_layout(1024, 768, font);
+        let d = demo_data();
+        let lines = build_knowledge_lines(&l, &d);
+        let find = |name: &str| -> &RLine {
+            lines.iter().find(|ln| ln.text == name).unwrap_or_else(|| {
+                panic!(
+                    "缺少行 {name}: {:?}",
+                    lines.iter().map(|l| &l.text).collect::<Vec<_>>()
+                )
+            })
+        };
+        // SKILLS：name + active/draft/retired
+        let s1 = find("aos-fix-goal-exec-qemu-fix");
+        assert_eq!(s1.right.as_ref().map(|(t, _)| t.as_str()), Some("active"));
+        assert_eq!(s1.right.as_ref().unwrap().1, theme::SUCCESS);
+        let s2 = find("aos-restart-and-verify");
+        assert_eq!(s2.right.as_ref().map(|(t, _)| t.as_str()), Some("draft"));
+        assert_eq!(s2.right.as_ref().unwrap().1, theme::WARNING);
+        // CAPABILITIES：AVAILABLE / LEASED / UNAVAILABLE
+        let c_avail = find("mem_avail_mb");
+        assert_eq!(c_avail.right.as_ref().map(|(t, _)| t.as_str()), Some("AVAILABLE"));
+        assert_eq!(c_avail.right.as_ref().unwrap().1, theme::SUCCESS);
+        let c_leased = find("disk_free_mb");
+        assert_eq!(c_leased.right.as_ref().map(|(t, _)| t.as_str()), Some("LEASED"));
+        assert_eq!(c_leased.right.as_ref().unwrap().1, theme::ACCENT);
+        let c_unavail = find("gpio_relay");
+        assert_eq!(
+            c_unavail.right.as_ref().map(|(t, _)| t.as_str()),
+            Some("UNAVAILABLE")
+        );
+        assert_eq!(c_unavail.right.as_ref().unwrap().1, theme::GHOST);
+        // 标题行
+        assert!(lines.iter().any(|ln| ln.text == "SKILLS  (3)"));
+        assert!(lines.iter().any(|ln| ln.text == "CAPABILITIES  (7/9)"));
+        // 不打印任何原始 JSON/TSV
+        for ln in &lines {
+            for bad in ['{', '}', '\t', '"'] {
+                assert!(
+                    !ln.text.contains(bad),
+                    "列表不应含原始数据字符 {bad:?}: {:?}",
+                    ln.text
+                );
+            }
+            if let Some((r, _)) = &ln.right {
+                assert!(
+                    !r.contains('{') && !r.contains('\t'),
+                    "右列不应含原始数据: {r:?}"
+                );
+            }
+        }
+        // 右列宽度 + gap 不超过 1024 面板内容宽（列表在窄屏不被裁掉状态词）
+        let inner_w = l.panel.w - 2 * l.pad;
+        let name_w = lines
+            .iter()
+            .filter(|ln| ln.right.is_some())
+            .map(|ln| font.measure(l.faces.small, &ln.text) as i32)
+            .max()
+            .unwrap_or(0);
+        let status_w = lines
+            .iter()
+            .filter_map(|ln| ln.right.as_ref())
+            .map(|(t, _)| font.measure(l.faces.small, t) as i32)
+            .max()
+            .unwrap_or(0);
+        assert!(
+            name_w + status_w + l.pad / 2 <= inner_w,
+            "窄屏下列表 name({name_w}) + status({status_w}) 应放得进 {inner_w}"
+        );
+        // 渲染 Knowledge 无 panic
+        let mut ui = UiState::new(1024, 768, d, NOW);
+        ui.set_view(View::Knowledge);
+        let c = render(&mut ui, font);
+        assert!(c.stats().nonblack_pct >= 1);
+        // 空列表占位（只有能力、技能为空 → 只出现一次 :: none）
+        let mut only_caps = Data::default();
+        only_caps.manifest = vec![ManifestCap {
+            name: "disk_free_mb".to_string(),
+            available: true,
+        }];
+        only_caps.manifest_total = 1;
+        only_caps.manifest_available = 1;
+        let lines = build_knowledge_lines(&l, &only_caps);
+        let none_rows = lines.iter().filter(|ln| ln.text == "  :: none").count();
+        assert_eq!(none_rows, 1, "SKILLS 空应显示 :: none");
+    }
+
+    #[test]
+    fn view_switching_changes_pixels_and_views_are_two() {
+        assert_eq!(VIEW_COUNT, 2);
+        assert_eq!(View::ALL.len(), 2);
+        let font = font();
         let mut ui = demo_ui(1024, 768);
-        ui.view = View::Chat;
-        let chat = render_and_measure(&mut ui, font).to_ppm();
-        ui.view = View::Caps;
-        let caps = render_and_measure(&mut ui, font).to_ppm();
-        assert_eq!(chat.len(), caps.len());
-        let diff = chat.iter().zip(caps.iter()).filter(|(a, b)| a != b).count();
-        assert!(diff > 1000, "切换视图应真实重绘（差异字节 {diff}）");
+        push_chat(&mut ui);
+        let r0 = render(&mut ui, font);
+        // F2 → Knowledge
+        ui.handle_key(Key::F(2));
+        assert_eq!(ui.view, View::Knowledge);
+        let k = render(&mut ui, font);
+        assert_ne!(r0.px, k.px);
+        // F1 → Result
+        ui.handle_key(Key::F(1));
+        assert_eq!(ui.view, View::Result);
+        let r1 = render(&mut ui, font);
+        assert_eq!(r0.px, r1.px, "切回 Result 应还原同一画面");
+        // :knowledge / :caps / :result
+        ui.input = ":knowledge".to_string();
+        assert_eq!(ui.submit_input(), Action::None);
+        assert_eq!(ui.view, View::Knowledge);
+        ui.input = ":caps".to_string();
+        ui.submit_input();
+        assert_eq!(ui.view, View::Knowledge);
+        ui.input = ":result".to_string();
+        ui.submit_input();
+        assert_eq!(ui.view, View::Result);
+        assert!(!ui.help_open);
     }
 }
