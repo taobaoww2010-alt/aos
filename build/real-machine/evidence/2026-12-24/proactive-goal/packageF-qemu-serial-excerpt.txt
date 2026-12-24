@@ -1,0 +1,16 @@
+QEMU_NL_GOAL_REPLY=goal-mem-avail-lt-100
+QEMU_E_CAPS_GRANT_RC=0
+QEMU_E_CAPS_RELEASE_RC=0
+QEMU_E_FINAL_LEDGER=LEDGER_VERIFY_PASS entries=36
+QEMU_F_DISCOVER_RC=0
+QEMU_F_TUI_CAPS=CAP_STATUS caps_dir=/var/lib/aos/goal/caps goal_dir=/var/lib/aos/goal manifest_total=14 manifest_available=12 leases=0 grants=2 notify_lan=off core=/run/aos/aos-core.sock
+QEMU_F_NL_CAPS=CAP_STATUS caps_dir=/var/lib/aos/goal/caps goal_dir=/var/lib/aos/goal manifest_total=14 manifest_available=12 leases=0 grants=2 notify_lan=off core=/run/aos/aos-core.sock
+QEMU_F_NL_GRANT=CAP_GRANT cap=disk_free_mb rule=f-rule
+QEMU_F_TUI_RELEASE=CAP_RELEASE rule=f-rule removed=1 released=1
+QEMU_F_LEASES_AFTER_RELEASE=leases=0
+QEMU_F_TUI_GRANT=CAP_GRANT cap=disk_free_mb rule=f-rule2
+QEMU_F_LEASES_AFTER_GRANT=leases=1
+QEMU_F_TUI_RELEASE2=CAP_RELEASE rule=f-rule2 removed=1 released=1
+QEMU_F_LEASES_FINAL=leases=0
+QEMU_F_LEDGER=LEDGER_VERIFY_PASS entries=40
+QEMU_CHECK_DONE

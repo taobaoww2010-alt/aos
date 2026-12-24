@@ -1,0 +1,34 @@
+# 包 F rootfs tar 证据（构建机 aos-builder） 2026-12-24
+# rootfs 目录：/tmp/aos-realmachine-l3-rootfs-infer（包 E 状态上执行 inject-tui-network.sh）
+# inject 命令（凭据仅经环境变量传入，不落盘/不打印）：
+#   PSK  <- etc/wpa_supplicant/wpa_supplicant.conf 的 psk= 行
+#   PWHASH <- etc/shadow 的 root 哈希
+#   AOS_WIFI_DNS=192.168.31.1
+#   AOS_SSH_AUTHKEY=/tmp/aos-pkgf-id_ed25519.pub（= 本机 ~/.ssh/id_ed25519.pub，指纹 SHA256:c+mP6Hng2iqzPjgTVCcglsofLOVHFRvIdrFa85LWv/0，与 rootfs authorized_keys 同一把）
+#   REGDB=/tmp/aos-tui-regdb/regulatory.db（构建机既有文件）
+#   ROOTFS=/tmp/aos-realmachine-l3-rootfs-infer TUI=/tmp/aos-tui-build/aos-tui bash ~/aos-p8/build/real-machine/inject-tui-network.sh
+# inject_rc=0；INJECT_OK: 注入完成（清单为相对路径；严格链零宿主地址 192.0.2.160）
+# 清单项数不变：AOS_TUI_NETWORK_MANIFEST 38 项（38/38 OK）+ AOS_STRICT_INFERENCE_MANIFEST 4 项（4/4 OK）
+# 注入后 rootfs 关键件 sha256：
+df2dfb7271c05a8a73f2b7a84fa1eed1d00f8509efb1096ff667114ae190aeb6  usr/bin/aos-tui
+3e7985b504ab814c6880ece8bd7026b5ac3934e7885e4674a72b70a0d6b4626d  usr/bin/aos-agent-chat
+
+# 打包命令：sudo -n tar -C /tmp/aos-realmachine-l3-rootfs-infer -cf /tmp/aos-rootfs-tui-infer-pkgF.tar .
+TAR_SIZE=87572480
+TAR_SHA256=290658b0a50e2793d58e50a9823c1f20d1b314a84f2f041dc537f244e1ae52b4
+# 对比 pkgE：size=87562240 sha256=0ecaeac89673124ecf8eeeaf0c83c8eb5435993cf3ea4dd07e6f16af34a3a8ab（delta +10240 B）
+
+# 解包复核（/tmp/tarcheckF）
+AOS_TUI_NETWORK_MANIFEST.txt      : 38/38 OK
+AOS_STRICT_INFERENCE_MANIFEST.txt : 4/4 OK
+# 权限/属主（tar 内）：
+700 root:root    etc/dropbear
+600 ubuntu:ubuntu etc/shadow                      （flash 脚本解包 staging 时 chown root:root）
+600 ubuntu:ubuntu etc/wpa_supplicant/wpa_supplicant.conf
+600 ubuntu:ubuntu root/.ssh/authorized_keys       （flash 脚本解包 staging 时 chown root:root）
+755 ubuntu:ubuntu usr/bin/aos-tui
+755 ubuntu:ubuntu usr/bin/aos-agent-chat
+# 宿主地址残留（etc/aos + agent-runtime.service + inference.service）：zero_residue_count=0
+# 解包后 ELF sha256 与注入后 rootfs 一致（见上）
+# flash-tui-rootfs-to-realmachine.sh 已更新 TAR_SHA=290658b0…52b4 与注释（87,572,480 B，含包 A–F），
+# 保留工作区既有空间门卫与 root 属主修正；bash -n 通过；已同步到构建机 ~/aos-p8/build/real-machine/。

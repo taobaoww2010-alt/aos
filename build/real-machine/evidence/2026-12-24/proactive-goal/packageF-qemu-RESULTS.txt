@@ -1,0 +1,45 @@
+# 包 F QEMU 7.2 门禁结果（构建机 aos-builder） 2026-12-24
+# 命令：AOS_RUN=/tmp/aos-strict-inference-qemu-pkgF AOS_ROOTFS=/tmp/aos-realmachine-l3-rootfs-infer \
+#       bash ~/aos-p8/build/real-machine/verify-strict-inference-qemu.sh
+# 退出码：0
+# serial：/tmp/aos-strict-inference-qemu-pkgF/serial.log（size=52631，sha256=fd2aadad68ee16923f7737ad8b35e4b42f31d239b3439155a90dc71bfb9a002e）
+# 门禁日志：/tmp/aos-pkgf-qemu.log（sha256=7a3837319a006b359264cf7b9ce442259290ad736cc4b5909c7e991284eb8af6）
+
+STRICT_INF_QEMU_OK: rootfs 双清单 + 模型 pin + 零宿主地址
+STRICT_INF_QEMU_OK: QROOT 就绪（模型已入 /aos/models，清单自校通过）
+STRICT_INF_QEMU_OK: NVMe 镜像就绪
+STRICT_INF_QEMU_OK: ESP 就绪
+PYDRIVER: kernel=True banner=True prompt=True check_done=True
+PYDRIVER_OK: kernel + TUI banner/prompt + inference check done
+STRICT_INF_QEMU_OK: QEMU 冷启完成（串口日志 /tmp/aos-strict-inference-qemu-pkgF/serial.log）
+STRICT_INF_QEMU_OK: QEMU 门禁断言全通过（服务 active / 仅回环监听 / --status 自校 / /config 身份 / TUI / 零宿主残留）
+STRICT_INF_QEMU_RESULT: OK serial=/tmp/aos-strict-inference-qemu-pkgF/serial.log
+
+## 包 F 断言明细（guest 串口）
+QEMU_F_DISCOVER_RC=0
+QEMU_F_TUI_CAPS=CAP_STATUS caps_dir=/var/lib/aos/goal/caps goal_dir=/var/lib/aos/goal manifest_total=14 manifest_available=12 leases=0 grants=2 notify_lan=off core=/run/aos/aos-core.sock
+QEMU_F_NL_CAPS=CAP_STATUS caps_dir=/var/lib/aos/goal/caps goal_dir=/var/lib/aos/goal manifest_total=14 manifest_available=12 leases=0 grants=2 notify_lan=off core=/run/aos/aos-core.sock
+QEMU_F_NL_GRANT=CAP_GRANT cap=disk_free_mb rule=f-rule
+QEMU_F_TUI_RELEASE=CAP_RELEASE rule=f-rule removed=1 released=1
+QEMU_F_LEASES_AFTER_RELEASE=leases=0
+QEMU_F_TUI_GRANT=CAP_GRANT cap=disk_free_mb rule=f-rule2
+QEMU_F_LEASES_AFTER_GRANT=leases=1
+QEMU_F_TUI_RELEASE2=CAP_RELEASE rule=f-rule2 removed=1 released=1
+QEMU_F_LEASES_FINAL=leases=0
+QEMU_F_LEDGER=LEDGER_VERIFY_PASS entries=40
+QEMU_CHECK_DONE
+
+## 既有断言未回退（抽样）
+QEMU_E_FINAL_LEDGER=LEDGER_VERIFY_PASS entries=36   （E 段最终账本仍为 36；F 段在其后执行，授权/释放追加 4 行 → QEMU_F_LEDGER entries=40）
+QEMU_NL_GOAL_REPLY=goal-mem-avail-lt-100
+QEMU_E_CAPS_GRANT_RC=0 / QEMU_E_CAPS_RELEASE_RC=0
+
+## 断言接入（verify-strict-inference-qemu.sh）
+- CHK heredoc 内包 F 段位于包 E 清理之后、QEMU_CHECK_DONE 之前（约 323-347 行）。
+- [6/7] 新增 10 条 grep：QEMU_F_DISCOVER_RC / TUI_CAPS / NL_CAPS / NL_GRANT / TUI_RELEASE /
+  LEASES_AFTER_RELEASE / TUI_GRANT / LEASES_AFTER_GRANT / TUI_RELEASE2 / LEASES_FINAL / LEDGER（约 595-606 行）。
+- [7/7] RESULTS 摘要 grep 模式新增 QEMU_F_，head 由 140 调至 160。
+- 降级/偏差：F 段未使用 /run/goal-f + AOS_CAPS_LEDGER=0，而统一使用默认 /var/lib/aos/goal：
+  NL 路径经常驻 agent-chat（systemd 服务，环境不可由 TUI 传入），其状态目录固定为默认 goal 目录；
+  若 TUI 本地命令改用 /run/goal-f，则 NL 授权与 :release 不会作用于同一租约账本（实测不可行）。
+  E 段最终账本断言在 F 段之前已固定为 entries=36，不受影响；F 段末尾额外校验账本哈希链（entries=40）。

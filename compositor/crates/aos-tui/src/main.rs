@@ -39,6 +39,9 @@ Commands:
   :notify  show new notifications (proactive goals / aos-goald)
   :mind    show learned experiences and skill drafts (aos-distill / G4)
   :approve <name>  human-confirm a skill draft (APPROVED -> active)
+  :caps    show capabilities and active leases (aos-caps)
+  :grant <rule> <cap>  grant a capability lease to a goal rule
+  :release <rule>  release all capability leases of a goal rule
   :quit    exit (systemd will restart me)
 Any other text is sent to the Agent as a prompt.";
 
@@ -299,6 +302,38 @@ fn distill_cmd(args: &[&str]) -> String {
     }
 }
 
+/// 能力/授权命令输出（aos-caps；全部为 ASCII 键值行，framebuffer console 可直接显示）。
+/// 状态目录与二进制可用 AOS_GOALD_STATE_DIR / AOS_CAPS_BIN 覆盖（与 agent-chat 的 goal 目录一致）。
+fn caps_cmd(args: &[&str]) -> String {
+    let bin = std::env::var("AOS_CAPS_BIN")
+        .unwrap_or_else(|_| "/usr/bin/aos-caps".to_string());
+    let state = std::env::var("AOS_GOALD_STATE_DIR")
+        .unwrap_or_else(|_| "/var/lib/aos/goal".to_string());
+    match Command::new(&bin)
+        .arg("--state-dir")
+        .arg(&state)
+        .args(args)
+        .output()
+    {
+        Ok(out) => {
+            let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+            let err = String::from_utf8_lossy(&out.stderr);
+            if !err.trim().is_empty() {
+                if !text.is_empty() && !text.ends_with('\n') {
+                    text.push('\n');
+                }
+                text.push_str(err.trim_end());
+                text.push('\n');
+            }
+            if !out.status.success() && text.trim().is_empty() {
+                text = format!("aos-caps failed: exit={:?}\n", out.status.code());
+            }
+            text
+        }
+        Err(e) => format!("aos-caps unavailable: {e}\n"),
+    }
+}
+
 fn socket_path() -> PathBuf {
     default_socket_path()
 }
@@ -403,6 +438,44 @@ fn main() {
                 let name = text.trim_start_matches(":approve ").trim();
                 let out = distill_cmd(&["--approve", name]);
                 print!("{out}");
+            }
+            ":caps" | ":c" => {
+                print!("{}", caps_cmd(&["status"]));
+            }
+            ":release" => {
+                println!("Usage: :release <rule>");
+            }
+            _ if text.starts_with(":release ") => {
+                let rule = text.trim_start_matches(":release ").trim();
+                if rule.is_empty() {
+                    println!("Usage: :release <rule>");
+                } else {
+                    print!("{}", caps_cmd(&["release", "--for-rule", rule]));
+                }
+            }
+            ":grant" => {
+                println!("Usage: :grant <rule> <cap>");
+            }
+            _ if text.starts_with(":grant ") => {
+                let rest: Vec<&str> = text.trim_start_matches(":grant ").split_whitespace().collect();
+                if rest.len() < 2 {
+                    println!("Usage: :grant <rule> <cap>");
+                } else {
+                    print!(
+                        "{}",
+                        caps_cmd(&[
+                            "grant",
+                            "--for-rule",
+                            rest[0],
+                            "--cap",
+                            rest[1],
+                            "--actor",
+                            "agent",
+                            "--reason",
+                            "tui-grant",
+                        ])
+                    );
+                }
             }
             _ => match ask(&mut client, text, 30) {
                 Ok(reply) => {

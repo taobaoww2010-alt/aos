@@ -19,16 +19,20 @@
 #     multi-user.target.wants 已 enable）；aos-core 白名单扩 cap.grant.* / cap.release.* /
 #     notify.delivery.*；AOS_TUI_NETWORK_PATHS 由 35 项增至 38 项，
 #     严格链推理清单仍为 4 项。TAR_SHA 对应包 E 重打 tar。
+#   包 F 门卫说明（2026-12-24 已随新 tar 启用）：
+#     aos-tui 新增 :caps/:grant/:release 命令 + aos-agent-chat 新增 NL 能力查询/授权/释放
+#     （Route::Capability → /usr/bin/aos-caps status|grant|release，状态目录 /var/lib/aos/goal）；
+#     不新增 rootfs 路径，双清单仍为 38 项 + 4 项。TAR_SHA 对应包 F 重打 tar。
 # 在真机上以 aos 用户执行（内部 sudo），全程不自动重启。
 set -euo pipefail
 [ "${AOS_REALMACHINE_FLASH_CONFIRM:-}" = YES ] || { echo "REFUSE: need AOS_REALMACHINE_FLASH_CONFIRM=YES" >&2; exit 1; }
 
 IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
-# 2026-12-23 slim 版（inject-tui-network.sh 已剔除 /usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a）：
-# 87,562,240 B（含包 A/B/C/D/E：goald 权限/重试死信/轮转/优先级 + 严格链 core WillRollback 及
+# 2026-12-24 包 F slim 版（inject-tui-network.sh 已剔除 /usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a）：
+# 87,572,480 B（含包 A–F：goald 权限/重试死信/轮转/优先级 + 严格链 core WillRollback 及
 # cap.grant.*/cap.release.*/notify.delivery.* 白名单 + 身体遥测 + aos-recipe 事务回滚 +
-# aos-caps 能力租约 + aos-notify-d 出箱投递；旧版含构建残留 128,778,240 B）。
-TAR_SHA=0ecaeac89673124ecf8eeeaf0c83c8eb5435993cf3ea4dd07e6f16af34a3a8ab
+# aos-caps 能力租约 + aos-notify-d 出箱投递 + TUI/NL 能力与授权入口；旧版含构建残留 128,778,240 B）。
+TAR_SHA=290658b0a50e2793d58e50a9823c1f20d1b314a84f2f041dc537f244e1ae52b4
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new
@@ -50,13 +54,28 @@ echo "[0/6] 前置校验"
 [ "$(su_run sha256sum "$MODEL_SRC" | cut -d' ' -f1)" = "$MODEL_SHA" ] || die "模型 SHA 不符: $MODEL_SRC"
 MSIZE=$(su_run stat -c %s "$MODEL_SRC" 2>/dev/null || echo 0)
 [ "$MSIZE" = "$MODEL_BYTES" ] || die "模型字节数不符: got $MSIZE expected $MODEL_BYTES"
-[ -d "$ROOT" ] || die "当前 strict rootfs 不存在: $ROOT"
+[ -d "$ROOT" ] || die "当前 strict rootfs 不存在: $ROOT（旧栈可能未把 p7 挂到 /boot：查 findmnt /boot，必要时 sudo mount /dev/nvme0n1p7 /boot）"
 [ -x "$ROOT/sbin/init" ] || die "当前 rootfs 缺 sbin/init（状态异常，停止）"
-# p7 只有 974M，多个备份并存 + 模型（360M Q3_K_M ≈ 224M）时会被占满导致 tar 解包失败
+[ ! -L "$BACKUP" ] || die "备份路径是符号链接，拒绝删除: $BACKUP"
+# p7 只有 974M：写盘峰值 = 当前 rootfs 备份副本（cp -a，可能已含 360M Q3_K_M 模型 ≈ 224M）
+#                      + staging 解包（≈ tar 体积）+ 切换后模型落盘（通常由旧 rootfs 释放抵消）。
+# 旧 BACKUP（.pre-tui-wifi）会在 [1/6] 先被删除以腾空间，因此空间门卫必须把它计入可用量；
+# 计入门卫前不删目录（若计入后仍不足则直接 die，不破坏现状与旧回退）。
 USE_KB=$(( MODEL_BYTES / 1024 ))
-NEED_KB=$(( 204800 + USE_KB ))
+IN_KB=$(( ($(su_run stat -c %s "$IN") + 1023) / 1024 ))
+UNPACK_KB=$(( IN_KB + 16384 ))          # tar 未压缩，解包 ≈ tar 体积 + 16M 余量
+ROOT_KB=$(su_run du -sk "$ROOT" | awk '{print $1}')   # 当前 rootfs 实际占用（含 /aos/models）
+COPY_KB=$(( ROOT_KB > USE_KB ? ROOT_KB : USE_KB ))    # 峰值备份副本 / 切换后模型副本二者取大
+SAFETY_KB=16384                          # 留 16M 余量避免写满 p7
+NEED_KB=$(( UNPACK_KB + COPY_KB + SAFETY_KB ))
 AVAIL_KB=$(df -Pk /boot | awk 'NR==2{print $4}')
-[ "$AVAIL_KB" -ge "$NEED_KB" ] || die "p7 /boot 可用空间不足 ${NEED_KB}KB（rootfs 解包 200M + 模型 ${USE_KB}K；当前 ${AVAIL_KB}KB），请先清理旧备份"
+BACKUP_KB=0
+if [ -d "$BACKUP" ]; then
+  BACKUP_KB=$(su_run du -sk "$BACKUP" | awk '{print $1}')
+fi
+EFF_AVAIL_KB=$(( AVAIL_KB + BACKUP_KB ))
+[ "$EFF_AVAIL_KB" -ge "$NEED_KB" ] || die "p7 /boot 可用空间不足：需 ${NEED_KB}KB（备份副本 ${COPY_KB}K + 解包 ${UNPACK_KB}K + 余量 ${SAFETY_KB}K），当前可用 ${AVAIL_KB}K，可回收旧 BACKUP ${BACKUP_KB}K，合计 ${EFF_AVAIL_KB}K；请先清理 p7 其它旧备份"
+ok "空间门卫：可用 ${AVAIL_KB}K + 可回收旧 BACKUP ${BACKUP_KB}K = ${EFF_AVAIL_KB}K ≥ 需 ${NEED_KB}K（备份副本 ${COPY_KB}K + 解包 ${UNPACK_KB}K + 余量 ${SAFETY_KB}K）"
 # 确认当前引导栈是旧栈（不允许在严格链运行时写自己的 rootfs）
 CUR=$(su_run efibootmgr 2>/dev/null | grep -oP 'BootCurrent: \K[0-9A-F]+' || true)
 [ "$CUR" = "0004" ] || die "BootCurrent=$CUR 非旧栈 0004（可能在严格链运行时，停止）"
@@ -72,6 +91,22 @@ echo "[2/6] 解包新 rootfs 到 staging"
 su_run rm -rf "$STAGE"
 su_run mkdir -p "$STAGE"
 su_run tar -xf "$IN" -C "$STAGE"
+# 修正 /root 与密钥属主（tar 由非 root 打包，/root 可能是 uid1000；dropbear 要求密钥文件属主 root 或本人）
+# 并修正 /etc 关键文件属主。失败即中止，绝不能切换一个无法密钥登录的 rootfs。
+if [ -d "$STAGE/root" ]; then
+  su_run chown root:root "$STAGE/root"
+  su_run chmod 700 "$STAGE/root"
+  if [ -d "$STAGE/root/.ssh" ]; then
+    su_run chown -R root:root "$STAGE/root/.ssh"
+    su_run chmod 700 "$STAGE/root/.ssh"
+    if [ -f "$STAGE/root/.ssh/authorized_keys" ]; then
+      su_run chmod 600 "$STAGE/root/.ssh/authorized_keys"
+    fi
+  fi
+fi
+for f in etc/shadow etc/passwd etc/group etc/gshadow; do
+  if [ -f "$STAGE/$f" ]; then su_run chown root:root "$STAGE/$f"; fi
+done
 [ -x "$STAGE/sbin/init" ] || die "新 rootfs 缺 sbin/init"
 [ -x "$STAGE/usr/bin/aos-tui" ] || die "新 rootfs 缺 aos-tui"
 [ -f "$STAGE/usr/lib/firmware/iwlwifi-so-a0-gf-a0-89.ucode" ] || die "新 rootfs 缺 AX211 固件"

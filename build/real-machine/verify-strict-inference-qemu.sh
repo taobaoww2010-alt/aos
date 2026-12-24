@@ -7,6 +7,7 @@
 #   ④ HTTP /config、/global/health 响应模型身份
 #   ⑤ aos-tui banner/prompt 在串口可见，agent 日志分流（无宿主残留 192.0.2.160）
 #   ⑥ 包 E 严格链能力/通知闭环（QEMU_E_*）：discover/resolve/grant/release + 回环 HTTP 投递幂等
+#   ⑦ 包 F 能力/授权 TUI 命令与自然语言入口（QEMU_F_*）：:caps/:grant/:release + NL 查看/授权
 #      guest 检查脚本 /usr/bin/aos-qemu-inf-check.sh 由本文件 [2/7] 的 CHK heredoc 生成。
 #
 # 说明：严格链 rootfs 无 python3/curl，test-opencode-bridge.py 与 TUI 真实问答无法在 QEMU 内
@@ -319,6 +320,31 @@ CGI
   /usr/bin/aos-goald --state-dir "$E_GOAL" remove "$E_RULE" >/dev/null 2>&1 || true
   rm -f "$E_CAPSDIR/notify-lan.json" "$E_WWW/cgi-bin/notify" "$E_RECV" "$E_COUNT"
   grep -v '"id":"qemu-e-rule"' "$E_GOAL/notify.jsonl" >/run/aos-e-notify.tmp 2>/dev/null && mv /run/aos-e-notify.tmp "$E_GOAL/notify.jsonl" || true
+  # 包 F：能力/授权的 TUI 命令与自然语言入口（:caps/:grant/:release + NL 查看能力/授权）
+  # 说明：NL 经 TUI → IPC → 常驻 agent-chat（systemd 服务，状态目录为默认 /var/lib/aos/goal），
+  # TUI 进程的环境变量无法传入 agent-chat，因此 F 段统一使用默认 goal 目录，保证 NL 授权
+  # 与 TUI :release 作用于同一租约账本；末尾清理 f-rule/f-rule2 租约，不污染既有规则。
+  # （QEMU_E_FINAL_LEDGER 已在上方打印；F 段授权/释放会追加账本行，末尾再校验哈希链。）
+  F_CAPS=/usr/bin/aos-caps
+  F_GOAL=/var/lib/aos/goal
+  $F_CAPS --state-dir "$F_GOAL" discover >/run/aos-f-discover.log 2>&1
+  echo "QEMU_F_DISCOVER_RC=$?"
+  F_TUI_CAPS=$(/usr/bin/busybox timeout 20 sh -c "printf ':caps\n' | XDG_RUNTIME_DIR=/run/aos /usr/bin/aos-tui 2>&1" 2>&1)
+  echo "QEMU_F_TUI_CAPS=$(printf '%s' "$F_TUI_CAPS" | grep -o 'CAP_STATUS .*' | head -1)"
+  F_NL_CAPS=$(/usr/bin/busybox timeout 25 sh -c "printf '查看能力\n' | XDG_RUNTIME_DIR=/run/aos /usr/bin/aos-tui 2>&1" 2>&1)
+  echo "QEMU_F_NL_CAPS=$(printf '%s' "$F_NL_CAPS" | grep -o 'CAP_STATUS .*' | head -1)"
+  F_NL_GRANT=$(/usr/bin/busybox timeout 25 sh -c "printf '授权 f-rule 使用 disk_free_mb\n' | XDG_RUNTIME_DIR=/run/aos /usr/bin/aos-tui 2>&1" 2>&1)
+  echo "QEMU_F_NL_GRANT=$(printf '%s' "$F_NL_GRANT" | grep -o 'CAP_GRANT cap=disk_free_mb rule=f-rule' | head -1)"
+  F_TUI_RELEASE=$(/usr/bin/busybox timeout 20 sh -c "printf ':release f-rule\n' | XDG_RUNTIME_DIR=/run/aos /usr/bin/aos-tui 2>&1" 2>&1)
+  echo "QEMU_F_TUI_RELEASE=$(printf '%s' "$F_TUI_RELEASE" | grep -o 'CAP_RELEASE rule=f-rule removed=1 released=1' | head -1)"
+  echo "QEMU_F_LEASES_AFTER_RELEASE=$($F_CAPS --state-dir "$F_GOAL" status 2>&1 | grep -o 'leases=[0-9]*' | head -1)"
+  F_TUI_GRANT=$(/usr/bin/busybox timeout 20 sh -c "printf ':grant f-rule2 disk_free_mb\n' | XDG_RUNTIME_DIR=/run/aos /usr/bin/aos-tui 2>&1" 2>&1)
+  echo "QEMU_F_TUI_GRANT=$(printf '%s' "$F_TUI_GRANT" | grep -o 'CAP_GRANT cap=disk_free_mb rule=f-rule2' | head -1)"
+  echo "QEMU_F_LEASES_AFTER_GRANT=$($F_CAPS --state-dir "$F_GOAL" status 2>&1 | grep -o 'leases=[0-9]*' | head -1)"
+  F_TUI_RELEASE2=$(/usr/bin/busybox timeout 20 sh -c "printf ':release f-rule2\n' | XDG_RUNTIME_DIR=/run/aos /usr/bin/aos-tui 2>&1" 2>&1)
+  echo "QEMU_F_TUI_RELEASE2=$(printf '%s' "$F_TUI_RELEASE2" | grep -o 'CAP_RELEASE rule=f-rule2 removed=1 released=1' | head -1)"
+  echo "QEMU_F_LEASES_FINAL=$($F_CAPS --state-dir "$F_GOAL" status 2>&1 | grep -o 'leases=[0-9]*' | head -1)"
+  echo "QEMU_F_LEDGER=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)"
   echo "QEMU_CHECK_DONE"
 } >/dev/console 2>&1
 CHK
@@ -566,6 +592,18 @@ grep -q 'QEMU_E_CAPS_LEASE_GONE=0' "$SERIAL" || die "QEMU 内 release 后测试�
 grep -qE 'QEMU_E_CAPS_RELEASE_WILL=[1-9]' "$SERIAL" || die "QEMU 内 will 账本缺 cap.release.disk_free_mb"
 grep -q 'QEMU_E_RELEASE_LEDGER=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内 release 后 will 账本哈希链校验失败"
 grep -q 'QEMU_E_FINAL_LEDGER=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内包 E 清理后 will 账本哈希链校验失败"
+# 包 F：能力/授权的 TUI 命令与自然语言入口（:caps/:grant/:release + NL 查看/授权）
+grep -q 'QEMU_F_DISCOVER_RC=0' "$SERIAL" || die "QEMU 内包 F aos-caps discover 失败"
+grep -q 'QEMU_F_TUI_CAPS=CAP_STATUS caps_dir=' "$SERIAL" || die "QEMU 内 TUI :caps 未输出 CAP_STATUS"
+grep -q 'QEMU_F_NL_CAPS=CAP_STATUS caps_dir=' "$SERIAL" || die "QEMU 内 NL「查看能力」未输出 CAP_STATUS"
+grep -q 'QEMU_F_NL_GRANT=CAP_GRANT cap=disk_free_mb rule=f-rule' "$SERIAL" || die "QEMU 内 NL「授权 f-rule 使用 disk_free_mb」未产生 CAP_GRANT"
+grep -q 'QEMU_F_TUI_RELEASE=CAP_RELEASE rule=f-rule removed=1 released=1' "$SERIAL" || die "QEMU 内 TUI :release f-rule 未释放租约"
+grep -q 'QEMU_F_LEASES_AFTER_RELEASE=leases=0' "$SERIAL" || die "QEMU 内 :release f-rule 后租约未清零"
+grep -q 'QEMU_F_TUI_GRANT=CAP_GRANT cap=disk_free_mb rule=f-rule2' "$SERIAL" || die "QEMU 内 TUI :grant f-rule2 disk_free_mb 未产生 CAP_GRANT"
+grep -q 'QEMU_F_LEASES_AFTER_GRANT=leases=1' "$SERIAL" || die "QEMU 内 :grant f-rule2 后租约数非 1"
+grep -q 'QEMU_F_TUI_RELEASE2=CAP_RELEASE rule=f-rule2 removed=1 released=1' "$SERIAL" || die "QEMU 内 TUI :release f-rule2 未释放租约"
+grep -q 'QEMU_F_LEASES_FINAL=leases=0' "$SERIAL" || die "QEMU 内包 F 清理后租约未清零"
+grep -q 'QEMU_F_LEDGER=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内包 F 后 will 账本哈希链校验失败"
 # QEMU 内不得出现宿主残留地址
 if grep -q '192\.0\.2\.160' "$SERIAL"; then die "串口日志出现宿主地址 192.0.2.160"; fi
 # 配置/单元/目录静态断言
@@ -584,7 +622,7 @@ echo "[7/7] 归档摘要"
   echo "model=$MODEL_FILE sha256=$MODEL_SHA"
   echo "serial=$SERIAL"
   echo "## 关键串口行"
-  grep -E 'QEMU_D_|QEMU_RB_|QEMU_RECIPE_|QEMU_E_|QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_SVC_HTTP=|QEMU_TRIG_RULE=|QEMU_NOTIFY_LINE=|QEMU_WILL_|QEMU_DISTILL_|QEMU_MIND_SKILL=|QEMU_APPROVE=|QEMU_SKILL_APPROVED=|QEMU_BODY_|QEMU_CHECK_DONE' "$SERIAL" | head -140
+  grep -E 'QEMU_F_|QEMU_D_|QEMU_RB_|QEMU_RECIPE_|QEMU_E_|QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_SVC_HTTP=|QEMU_TRIG_RULE=|QEMU_NOTIFY_LINE=|QEMU_WILL_|QEMU_DISTILL_|QEMU_MIND_SKILL=|QEMU_APPROVE=|QEMU_SKILL_APPROVED=|QEMU_BODY_|QEMU_CHECK_DONE' "$SERIAL" | head -160
 } > "$RUN/RESULTS.txt"
 cat "$RUN/RESULTS.txt"
 echo "STRICT_INF_QEMU_RESULT: OK serial=$SERIAL"

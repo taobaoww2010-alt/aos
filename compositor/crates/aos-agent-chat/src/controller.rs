@@ -36,6 +36,18 @@ pub enum GoalCommand {
     Remove { id: String, reply: String },
 }
 
+/// 能力/授权（包 F）：自然语言 → aos-caps 指令，执行器在 `main.rs`
+///（调 `/usr/bin/aos-caps --state-dir ...`），不经过 LLM。
+#[derive(Debug, Clone, PartialEq)]
+pub enum CapCommand {
+    /// 查看能力清单与租约状态（aos-caps status）
+    List,
+    /// 给长期目标规则授权一项能力（aos-caps grant）
+    Grant { rule: String, cap: String, reply: String },
+    /// 释放某个长期目标规则的全部能力租约（aos-caps release）
+    Release { rule: String, reply: String },
+}
+
 /// 一条输入的处理路由
 #[derive(Debug, Clone, PartialEq)]
 pub enum Route {
@@ -56,6 +68,8 @@ pub enum Route {
     Rollback { to_generation: u64, reply: String },
     /// 长期目标指令：由调用方驱动 aos-goald（新增/列表/取消），不调用模型
     Goal { command: GoalCommand },
+    /// 能力/授权指令：由调用方驱动 aos-caps（查看/授权/释放），不调用模型
+    Capability { command: CapCommand },
     /// 需要 LLM：携带相关切片作为 context
     Llm { context: String },
 }
@@ -503,6 +517,117 @@ pub fn extract_goal(prompt: &str) -> Option<GoalCommand> {
     })
 }
 
+/// 从文本里切出连续的 ASCII 标识符片段（字母/数字/`-` `_` `.` `:` `/`）。
+/// 中文/空白/标点天然作为分隔符，因此「授权 goal-x 使用 disk_free_mb」与
+/// 「授权goal-x使用disk_free_mb」都能切出 `goal-x`、`disk_free_mb`。
+fn ascii_tokens(text: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    for ch in text.chars() {
+        let allowed = ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | ':' | '/');
+        if allowed {
+            current.push(ch);
+        } else if !current.is_empty() {
+            tokens.push(std::mem::take(&mut current));
+        }
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+    tokens
+}
+
+/// 是否像规则 id：`goal-` 前缀优先；否则允许含 `-` 的 ASCII 规则名（如 QEMU 用的 `f-rule`）
+fn is_rule_token(token: &str) -> bool {
+    if token.starts_with("goal-") && token.len() > 5 {
+        return true;
+    }
+    token.len() >= 3
+        && token.contains('-')
+        && !token.starts_with('-')
+        && token
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
+}
+
+/// 是否像能力名：允许 `[A-Za-z0-9_.:-]`，另加 HTTP 探针路径里的 `/`（如 `http:4096/global/health`）
+fn is_cap_token(token: &str) -> bool {
+    !token.is_empty()
+        && token.chars().next().is_some_and(|ch| ch.is_ascii_alphanumeric())
+        && token
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | ':' | '-' | '/'))
+}
+
+/// 自然语言 → 能力/授权指令。非能力/授权话术一律返回 None（继续后面的路由，fail-closed）。
+///
+/// 注意：不得劫持长期目标话术（「提醒我…」「查看提醒列表」「取消提醒 goal-xxx」）：
+/// 列表必须同时含意图词与能力词；释放/授权必须含相应动词 + 规则 id。
+pub fn extract_cap(prompt: &str) -> Option<CapCommand> {
+    let text = prompt.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let lowered = text.to_lowercase();
+
+    // 1) 列表：「查看能力」「能力清单」「授权情况」「有哪些授权」
+    let intent_words = [
+        "查看", "看看", "有哪些", "列出", "清单", "状态", "多少", "显示", "情况",
+    ];
+    let cap_words = ["能力", "授权", "租约", "权限", "capability", "leases"];
+    if intent_words.iter().any(|word| text.contains(word))
+        && cap_words.iter().any(|word| lowered.contains(word))
+    {
+        return Some(CapCommand::List);
+    }
+
+    let tokens = ascii_tokens(text);
+    // 规则 id：优先 `goal-` 前缀；否则取含 `-` 的 ASCII 规则名
+    let rule = tokens
+        .iter()
+        .find(|token| token.starts_with("goal-") && token.len() > 5)
+        .or_else(|| tokens.iter().find(|token| is_rule_token(token)))
+        .cloned();
+
+    // 2) 释放：「释放授权 goal-xxx」「撤销 goal-xxx 的授权」「释放 goal-xxx 的能力」
+    let release_verbs = ["释放", "撤销", "收回", "取消授权", "解除"];
+    if release_verbs.iter().any(|verb| text.contains(verb)) {
+        if let Some(rule) = rule {
+            return Some(CapCommand::Release {
+                reply: format!(
+                    "已释放长期目标「{rule}」的能力授权（引用计数归零的租约已撤销）。"
+                ),
+                rule,
+            });
+        }
+    }
+
+    // 3) 授权：「授权 goal-xxx 使用 disk_free_mb」「授权 disk_free_mb 给 goal-xxx」
+    //    「授权 goal-xxx disk_free_mb」三种语序
+    let grant_verbs = ["授权", "许可", "允许", "授予"];
+    if grant_verbs.iter().any(|verb| text.contains(verb)) {
+        if let Some(rule) = rule {
+            let cap = tokens
+                .iter()
+                .find(|token| {
+                    **token != rule && !token.starts_with("goal-") && is_cap_token(token)
+                })
+                .cloned();
+            if let Some(cap) = cap {
+                return Some(CapCommand::Grant {
+                    reply: format!(
+                        "已授权长期目标「{rule}」使用能力 {cap}（写入租约与 will 账本审计）。"
+                    ),
+                    rule,
+                    cap,
+                });
+            }
+        }
+    }
+
+    None
+}
+
 /// 组装给 LLM 的相关切片（不放全量）
 fn build_context(knowledge: &KnowledgeStore) -> String {
     let mut block = String::new();
@@ -621,7 +746,16 @@ pub fn classify_with_known(
         };
     }
 
-    // 4) 回滚指令：一句话改系统且可回滚（账本追加新条目，不删改历史）
+    // 4) 能力/授权（包 F）：查看/授权/释放走 aos-caps（不调用模型）。
+    //    必须放在回滚与 extract_goal 之前：「撤销 goal-disk-free-lt-200 的授权」里的
+    //    `200` 会被回滚解析误当 generation；extract_cap 只在命中能力词/授权动词 +
+    //    规则 id 时返回，「回滚到第 3 代」「提醒我…」「查看提醒列表」「取消提醒 goal-xxx」
+    //    都不会命中（见单测）。
+    if let Some(command) = extract_cap(prompt) {
+        return Route::Capability { command };
+    }
+
+    // 4b) 回滚指令：一句话改系统且可回滚（账本追加新条目，不删改历史）
     if let Some(to_generation) = extract_rollback_target(prompt) {
         return Route::Rollback {
             to_generation,
@@ -1152,6 +1286,131 @@ mod tests {
         let knowledge = KnowledgeStore::from_parts(Some(mind()), vec![], vec![]);
         let route = classify_with_known("磁盘剩余少于 200MB 提醒我", &knowledge, None);
         assert!(route.is_direct(), "长期目标不应调用模型: {route:?}");
+        assert!(!requires_engine(&route));
+    }
+
+    // ===== 能力/授权（包 F：自然语言 → aos-caps） =====
+
+    fn cap_command(prompt: &str) -> CapCommand {
+        let knowledge = KnowledgeStore::from_parts(Some(mind()), vec![], vec![]);
+        match classify_with_known(prompt, &knowledge, None) {
+            Route::Capability { command } => command,
+            other => panic!("「{prompt}」应为 Capability，实际 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn cap_list_intents_route_to_capability() {
+        assert_eq!(cap_command("查看能力"), CapCommand::List);
+        assert_eq!(cap_command("能力清单"), CapCommand::List);
+        assert_eq!(cap_command("授权情况"), CapCommand::List);
+        assert_eq!(cap_command("有哪些授权"), CapCommand::List);
+        assert_eq!(cap_command("显示租约"), CapCommand::List);
+    }
+
+    #[test]
+    fn cap_grant_supports_three_word_orders() {
+        for (prompt, rule, cap) in [
+            ("授权 goal-disk-free-lt-200 使用 disk_free_mb", "goal-disk-free-lt-200", "disk_free_mb"),
+            ("授权 disk_free_mb 给 goal-disk-free-lt-200", "goal-disk-free-lt-200", "disk_free_mb"),
+            ("授权 goal-disk-free-lt-200 disk_free_mb", "goal-disk-free-lt-200", "disk_free_mb"),
+            ("授权 goal-body-temp 使用 body_temp_c", "goal-body-temp", "body_temp_c"),
+            ("授权 goal-x 使用 svc:aos-inference", "goal-x", "svc:aos-inference"),
+            ("授权 goal-x 使用 http:4096/global/health", "goal-x", "http:4096/global/health"),
+            ("授权 goal-x 使用 notify.phone-lan", "goal-x", "notify.phone-lan"),
+            // QEMU 门禁用例：非 goal- 前缀但含 '-' 的规则名同样可解析
+            ("授权 f-rule 使用 disk_free_mb", "f-rule", "disk_free_mb"),
+        ] {
+            match cap_command(prompt) {
+                CapCommand::Grant {
+                    rule: got_rule,
+                    cap: got_cap,
+                    reply,
+                } => {
+                    assert_eq!(got_rule, rule, "「{prompt}」rule");
+                    assert_eq!(got_cap, cap, "「{prompt}」cap");
+                    assert!(reply.contains(rule) && reply.contains(cap), "reply: {reply}");
+                }
+                other => panic!("「{prompt}」应为 Grant，实际 {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn cap_release_phrasings_route_to_release() {
+        for prompt in [
+            "释放授权 goal-disk-free-lt-200",
+            "撤销 goal-disk-free-lt-200 的授权",
+            "取消授权 goal-disk-free-lt-200",
+            "解除 goal-disk-free-lt-200 的能力",
+            "收回 goal-disk-free-lt-200 的授权",
+        ] {
+            match cap_command(prompt) {
+                CapCommand::Release { rule, reply } => {
+                    assert_eq!(rule, "goal-disk-free-lt-200", "「{prompt}」");
+                    assert!(reply.contains("goal-disk-free-lt-200"), "reply: {reply}");
+                }
+                other => panic!("「{prompt}」应为 Release，实际 {other:?}"),
+            }
+        }
+    }
+
+    /// 不劫持既有长期目标话术：提醒类仍走 Goal，不误入 Capability
+    #[test]
+    fn cap_does_not_hijack_goal_phrasings() {
+        let knowledge = KnowledgeStore::from_parts(Some(mind()), vec![], vec![]);
+        for prompt in [
+            "提醒我：内存低于 100MB 时通知我",
+            "查看提醒列表",
+            "取消提醒 goal-disk-free-lt-200",
+            "有哪些监测规则",
+            "磁盘剩余少于 200MB 提醒我",
+        ] {
+            assert_eq!(
+                extract_cap(prompt),
+                None,
+                "「{prompt}」不应被 extract_cap 命中"
+            );
+            let route = classify_with_known(prompt, &knowledge, None);
+            assert!(
+                !matches!(route, Route::Capability { .. }),
+                "「{prompt}」不应误入 Capability: {route:?}"
+            );
+        }
+        match goal_command("取消提醒 goal-disk-free-lt-200") {
+            GoalCommand::Remove { id, .. } => assert_eq!(id, "goal-disk-free-lt-200"),
+            other => panic!("应为 Remove，实际 {other:?}"),
+        }
+        match goal_command("提醒我：内存低于 100MB 时通知我") {
+            GoalCommand::Add { id, .. } => assert_eq!(id, "goal-mem-avail-lt-100"),
+            other => panic!("应为 Add，实际 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn unrelated_prompts_are_not_capability() {
+        let knowledge = KnowledgeStore::from_parts(Some(mind()), vec![], vec![]);
+        for prompt in [
+            "这个能力很重要",
+            "今天天气不错",
+            "帮我写一个排序算法",
+            "授权是什么意思",
+            "帮我回滚一下",
+        ] {
+            assert_eq!(extract_cap(prompt), None, "「{prompt}」不应命中 extract_cap");
+            let route = classify_with_known(prompt, &knowledge, None);
+            assert!(
+                !matches!(route, Route::Capability { .. }),
+                "「{prompt}」不应误入 Capability: {route:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn cap_route_is_direct_and_never_needs_engine() {
+        let knowledge = KnowledgeStore::from_parts(Some(mind()), vec![], vec![]);
+        let route = classify_with_known("查看能力", &knowledge, None);
+        assert!(route.is_direct(), "能力查询不应调用模型: {route:?}");
         assert!(!requires_engine(&route));
     }
 

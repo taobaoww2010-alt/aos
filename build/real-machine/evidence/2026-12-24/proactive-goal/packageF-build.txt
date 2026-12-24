@@ -1,0 +1,42 @@
+# 包 F 构建证据（构建机 aos-builder） 2026-12-24
+# 源码 sha256（本机 worktree → scp 到构建机 ~/aos-p8 与 ~/aos-l3-probe/ws）
+5e0817e4dfbcec7fc684f2a0b2d3753072d04615834c4dc0b49334940ecb2f7f  compositor/crates/aos-agent-chat/src/controller.rs
+2d6486a5240f1e7e5a246cd4d5073d434e10788edce772a8c01ad5908db4ce0e  compositor/crates/aos-agent-chat/src/main.rs
+f8799fe4440c75f3de063f6042efaab9aefd563f8502ced39444c6a8854a45a9  compositor/crates/aos-tui/src/main.rs
+fe383633a2b2b10460e089f697dc453a8851561eafc64cf8acdf3edcda0cf861  build/real-machine/verify-strict-inference-qemu.sh
+
+## aos-agent-chat（静态 pie，crt-static via ~/aos-l3-probe/shim/rustc）
+# 命令：cd /home/ubuntu/aos-l3-probe/ws && touch crates/aos-agent-chat/src/main.rs && \
+#       RUSTC=/home/ubuntu/aos-l3-probe/shim/rustc /home/ubuntu/.cargo/bin/cargo build --release -p aos-agent-chat
+# 编译：Finished `release` profile [optimized] target(s) in 21.38s（rc=0；1 个既有 dead_code 警告 requires_engine）
+# file：ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), static-pie linked, for GNU/Linux 3.2.0, BuildID[sha1]=2782c146543eddce9748bf606d039ab1c3ba0e36, not stripped
+NEW size=5015976  sha256=3e7985b504ab814c6880ece8bd7026b5ac3934e7885e4674a72b70a0d6b4626d  ws/target/release/aos-agent-chat
+OLD size=5004288  sha256=ce86ebc9129c1410ba5f5a6e1d3c848a4139553d09678ea74f276d4146d1317e  (pkgE tar usr/bin/aos-agent-chat)
+delta: +11688 B
+
+## aos-tui（静态 pie，crt-static via build-tui.sh 的 shim/rustc-tui）
+# 命令：bash ~/aos-p8/build/real-machine/build-tui.sh
+# 编译：Compiling aos-tui v0.1.0 → Finished `release` profile [optimized] target(s) in 2.72s
+# file：ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), static-pie linked, for GNU/Linux 3.2.0, BuildID[sha1]=c754e805b8413af955ba2cf5013a2da461d90c1b, not stripped
+# ldd：statically linked
+# 内置本地 IPC 快验：TUI_BUILD_OK: 本地 IPC 快验通过（banner + 提示符 + 离线回执 + :model）
+NEW size=2521608  sha256=df2dfb7271c05a8a73f2b7a84fa1eed1d00f8509efb1096ff667114ae190aeb6  /tmp/aos-tui-build/aos-tui
+OLD size=2517024  sha256=92a46844ab03226f88c6b5a556e6a8643c97bcd9a97ccadfad2a69123c3b4158  (pkgE tar usr/bin/aos-tui)
+delta: +4584 B
+
+## 构建机本地 IPC 冒烟（host-native aos-caps 仅用于冒烟；QEMU 内用严格链 /usr/bin/aos-caps）
+# 环境：XDG_* 指向 /tmp/aos-f-smoke，AOS_GOALD_STATE_DIR=/tmp/aos-f-smoke/goal，AOS_CAPS_LEDGER=0
+# 输入：:caps / 查看能力 / 授权 f-rule 使用 disk_free_mb / :release f-rule / :grant f-rule2 disk_free_mb / :release f-rule2 / :quit
+CAP_DISCOVER total=14 available=9
+aos> CAP_STATUS caps_dir=/tmp/aos-f-smoke/goal/caps goal_dir=/tmp/aos-f-smoke/goal manifest_total=14 manifest_available=9 leases=0 grants=0 notify_lan=off core=off
+aos> . (NL 查看能力 → 中文折点，ASCII 行保留)
+CAP_STATUS caps_dir=/tmp/aos-f-smoke/goal/caps goal_dir=/tmp/aos-f-smoke/goal manifest_total=14 manifest_available=9 leases=0 grants=0 notify_lan=off core=off
+aos> .f-rule. disk_free_mb. will .
+CAP_GRANT cap=disk_free_mb rule=f-rule actor=agent refcount=1 idempotent=0
+aos> CAP_RELEASE rule=f-rule removed=1 released=1
+aos> CAP_GRANT cap=disk_free_mb rule=f-rule2 actor=agent refcount=1 idempotent=0
+aos> CAP_RELEASE rule=f-rule2 removed=1 released=1
+# 冒烟后 status：leases=0 grants=4（4 条 grant/release 记录）
+# 结论：TUI 本地命令、NL 路由（TUI→IPC→agent-chat→aos-caps）、:release 清理链路端到端通过。
+# 备注：构建机宿主 glibc 2.35 无法直接运行严格链 GCC 15.2.0 编出的 aos-caps（需 GLIBC_2.38），
+#       故冒烟改用同源 gcc 临时编的 /tmp/aos-caps-host/aos-caps；不影响 rootfs/QEMU 结果。

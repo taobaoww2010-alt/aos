@@ -555,6 +555,10 @@ fn offline_reply(
             // 长期目标是本地守护进程操作，离线（引擎不可用）同样可执行
             lines.push(execute_goal(command));
         }
+        controller::Route::Capability { command } => {
+            // 能力/授权是本地 aos-caps 操作，离线同样可执行（包 F）
+            lines.push(execute_cap(command));
+        }
         _ => {
             lines.push("（离线状态下无法推理新问题；配置与知识仍可查询。）".to_string());
         }
@@ -666,6 +670,66 @@ fn execute_goal(command: controller::GoalCommand) -> String {
     }
 }
 
+/// 能力/授权状态目录（aos-caps 的 `--state-dir`，与 aos-goald 的 goal 目录一致；可覆盖）
+fn caps_goal_dir() -> String {
+    std::env::var("AOS_GOALD_STATE_DIR").unwrap_or_else(|_| "/var/lib/aos/goal".to_string())
+}
+
+/// aos-caps 二进制路径（可用 AOS_CAPS_BIN 覆盖，测试用）
+fn caps_bin() -> String {
+    std::env::var("AOS_CAPS_BIN").unwrap_or_else(|_| "/usr/bin/aos-caps".to_string())
+}
+
+/// 执行 aos-caps 子命令（纯本地进程，不经过 LLM / 网络）
+fn run_caps(args: &[&str]) -> std::result::Result<String, String> {
+    let bin = caps_bin();
+    let output = std::process::Command::new(&bin)
+        .arg("--state-dir")
+        .arg(caps_goal_dir())
+        .args(args)
+        .output()
+        .map_err(|error| format!("无法执行 {bin}：{error}"))?;
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if output.status.success() {
+        Ok(stdout)
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        Err(if stderr.is_empty() { stdout } else { stderr })
+    }
+}
+
+/// 把自然语言解析出的能力/授权指令落到 aos-caps，并返回给用户看的回执（包 F）
+fn execute_cap(command: controller::CapCommand) -> String {
+    use controller::CapCommand;
+    match command {
+        CapCommand::List => match run_caps(&["status"]) {
+            Ok(out) if !out.is_empty() => format!("能力与授权状态：\n{out}"),
+            Ok(_) => "当前没有能力记录。".to_string(),
+            Err(error) => format!("读取能力状态失败：{error}"),
+        },
+        CapCommand::Grant { rule, cap, reply } => match run_caps(&[
+            "grant",
+            "--for-rule",
+            &rule,
+            "--cap",
+            &cap,
+            "--actor",
+            "agent",
+            "--reason",
+            "nl-cap-grant",
+        ]) {
+            // 回执带上 aos-caps 的 ASCII 结果行（CAP_GRANT ...），既是用户确认也是门禁/审计证据
+            Ok(out) if !out.is_empty() => format!("{reply}\n{out}"),
+            Ok(_) => reply,
+            Err(error) => format!("授权失败：{error}"),
+        },
+        CapCommand::Release { rule, reply } => match run_caps(&["release", "--for-rule", &rule]) {
+            Ok(_) => reply,
+            Err(error) => format!("释放授权失败：{error}"),
+        },
+    }
+}
+
 /// 知识直达分支的落地：只发 IPC 回复 / WillPatch，完全不触碰引擎
 fn handle_direct(
     route: controller::Route,
@@ -767,6 +831,15 @@ fn handle_direct(
             copilot.mode = "idle".into();
             copilot.task.clear();
             copilot.detail = "长期目标（未调用模型）".into();
+            copilot.report(ipc);
+        }
+        controller::Route::Capability { command } => {
+            info!("知识直达：能力/授权（aos-caps）");
+            let reply = execute_cap(command);
+            send(ipc, &Request::AgentReply { text: reply });
+            copilot.mode = "idle".into();
+            copilot.task.clear();
+            copilot.detail = "能力/授权（未调用模型）".into();
             copilot.report(ipc);
         }
         // 非直达路由不会走到这里

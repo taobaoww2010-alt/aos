@@ -1,0 +1,52 @@
+# 包 F 本地单测（能力/授权的 TUI 命令与自然语言入口） 2026-12-24
+# 机器：本机 macOS（worktree p8-strict-chain-bootstrap-da10b7a7，HEAD 24ada6d + 包 F 工作区改动）
+# 命令：cd compositor && cargo test -p aos-agent-chat -p aos-ipc
+# 结果：rc=0
+#   aos-agent-chat (bin) : test result: ok. 59 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+#   aos-ipc (lib)        : test result: ok. 60 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+# 另：cd compositor && cargo check -p aos-tui → Finished `dev` profile，通过（无警告/错误）
+
+## 新增单测（compositor/crates/aos-agent-chat/src/controller.rs）
+- controller::tests::cap_list_intents_route_to_capability
+  「查看能力」「能力清单」「授权情况」「有哪些授权」「显示租约」→ CapCommand::List
+- controller::tests::cap_grant_supports_three_word_orders
+  三种语序（授权 goal-xxx 使用 cap / 授权 cap 给 goal-xxx / 授权 goal-xxx cap）→ Grant(rule, cap)；
+  覆盖 disk_free_mb / body_temp_c / svc:aos-inference / http:4096/global/health / notify.phone-lan；
+  另含 QEMU 用例「授权 f-rule 使用 disk_free_mb」→ Grant(f-rule, disk_free_mb)
+- controller::tests::cap_release_phrasings_route_to_release
+  释放授权/撤销 … 的授权/取消授权/解除 … 的能力/收回 … 的授权 → Release(goal-disk-free-lt-200)
+- controller::tests::cap_does_not_hijack_goal_phrasings
+  「提醒我：内存低于 100MB 时通知我」「查看提醒列表」「取消提醒 goal-disk-free-lt-200」
+  「有哪些监测规则」「磁盘剩余少于 200MB 提醒我」→ extract_cap 为 None 且路由非 Capability；
+  并断言「取消提醒 goal-…」仍走 GoalCommand::Remove、「提醒我：内存低于 100MB」仍走 GoalCommand::Add
+- controller::tests::unrelated_prompts_are_not_capability
+  「这个能力很重要」「今天天气不错」「帮我写一个排序算法」「授权是什么意思」「帮我回滚一下」→ 非 Capability
+- controller::tests::cap_route_is_direct_and_never_needs_engine
+  Route::Capability 满足 is_direct() 且 requires_engine()==false
+
+## 回归（既有 53 项单测全部仍通过）
+- 含 goal_*（长期目标 NL 解析）、rollback_*（「回滚到第 3 代」仍走 Rollback）、
+  skill/pitfall/known/offline_reply 等既有断言。
+
+## 说明（实现要点）
+- 路由顺序：classify_with_known 中 extract_cap 放在 extract_goal 之前，且放在回滚之前：
+  「撤销 goal-disk-free-lt-200 的授权」里的数字 200 会被 extract_rollback_target 误判为
+  generation（实测首轮单测暴露：Rollback{to_generation:200}），故 Capability 必须早于 Rollback；
+  extract_cap fail-closed（仅命中能力词/授权动词 + 规则 id 才返回），「回滚到第 3 代」等仍走 Rollback。
+- 规则 id 识别：优先 `goal-` 前缀；否则接受含 `-` 的 ASCII 规则名（QEMU 门禁 NL 用例用 f-rule）。
+- Grant 回执：execute_cap 成功时返回「回执文案 + aos-caps 原始 CAP_GRANT 行」，
+  使 TUI/NL 输出可直接被门禁与审计核对（偏离“成功只返回 reply”的细节，已在本报告说明）。
+
+## 本地 cargo test 原始输出摘要（/tmp/aos-pkgF-cargo-test.txt 138 行）
+     Running unittests src/main.rs (target/debug/deps/aos_agent_chat-14446b1624adb523)
+test controller::tests::cap_list_intents_route_to_capability ... ok
+test controller::tests::cap_grant_supports_three_word_orders ... ok
+test controller::tests::cap_route_is_direct_and_never_needs_engine ... ok
+test controller::tests::cap_release_phrasings_route_to_release ... ok
+test controller::tests::cap_does_not_hijack_goal_phrasings ... ok
+test controller::tests::unrelated_prompts_are_not_capability ... ok
+test tests::offline_reply_keeps_identity_and_knowledge ... ok
+test result: ok. 59 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+     Running unittests src/lib.rs (target/debug/deps/aos_ipc-9c27610458173c6f)
+test result: ok. 60 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
