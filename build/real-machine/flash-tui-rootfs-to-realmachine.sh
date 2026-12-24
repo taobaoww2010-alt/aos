@@ -36,20 +36,33 @@
 #     仅替换 usr/bin/aos-desktop（莫比斯环改为纯粒子渲染：约 4,920 颗星尘粒子，无任何线条；
 #     节点按深度叠在粒子之上；视图/命令/状态行契约不变）；不新增 rootfs 路径，
 #     双清单仍为 40 项 + 4 项。TAR_SHA 对应包 G2b 重打 tar。
+#   包 G2c 门卫说明（连续自转，已合入包 G3 的 usr/bin/aos-desktop）：
+#     莫比斯粒子环按真实时间连续自转（`rot_yaw` 弧度，不再 1° 量化）；`--dump` 新增 `--rot DEG`。
+#   包 G3 门卫说明（2026-12-24 已随新 tar 启用；aos-desktop v2.2 "WORLD" 世界地图 + 全球知识粒子流）：
+#     仅替换 usr/bin/aos-desktop（点阵世界地图背景：Natural Earth 1:110m land 公有领域数据离线栅格化
+#     内嵌 `world_data.rs`，钢青/蓝灰点阵 + 热点格，仍 0 amber，仅示意性陆地轮廓、不表示国界、
+#     无国界/地名/城市文字上屏；37 个全球知识枢纽（五大洲各 ≥4，按大洲周期均匀错开发射，
+#     静帧同时在飞 10–18 条）向旋转中的莫比斯环节点发射粒子流：亮头（3×3 亮心+hot+微 halo；
+#     2560 为 5×5）+ 14 颗沿尾线性渐隐（0.75→0.10）尾珠，沿弧线飞行、目标避开中央面板，
+#     无连续线段；到达时节点 0.45s 微光；`--dump` 新增 `--t SEC` 动画时刻，
+#     `--rot`+`--t` 固定输出逐字节可复现；状态行字段不变）。
+#     不新增 rootfs 路径，双清单仍为 40 项 + 4 项。TAR_SHA 对应包 G3 重打 tar（观感调优版）。
 # 在真机上以 aos 用户执行（内部 sudo），全程不自动重启。
 set -euo pipefail
 [ "${AOS_REALMACHINE_FLASH_CONFIRM:-}" = YES ] || { echo "REFUSE: need AOS_REALMACHINE_FLASH_CONFIRM=YES" >&2; exit 1; }
 
 IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
-# 2026-12-24 包 G2b slim 版（inject-tui-network.sh 已剔除 /usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a）：
-# 90,306,560 B（含包 A–G2b：goald 权限/重试死信/轮转/优先级 + 严格链 core WillRollback 及
+# 2026-12-24 包 G3 slim 版（inject-tui-network.sh 已剔除 /usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a）：
+# 90,388,480 B（含包 A–G3：goald 权限/重试死信/轮转/优先级 + 严格链 core WillRollback 及
 # cap.grant.*/cap.release.*/notify.delivery.* 白名单 + 身体遥测 + aos-recipe 事务回滚 +
-# aos-caps 能力租约 + aos-notify-d 出箱投递 + TUI/NL 能力与授权入口 + aos-desktop v2
-# "MÖBIUS" 图形桌面（fbdev 直写 + evdev 键盘，aos-desktop@tty1 替代 tty1 ASCII TUI；
-# 包 G2b 重打 tar 仅替换 usr/bin/aos-desktop 为粒子莫比斯环版：2,732,376 B sha256 3efb249d…b5287；
-# 包 G2 线条款二进制 2,733,768 B sha256 01ad20d8…4061，tar 90,306,560 B；旧包 G tar 90,511,360 B；
+# aos-caps 能力租约 + aos-notify-d 出箱投递 + TUI/NL 能力与授权入口 + aos-desktop v2.2
+# "WORLD" 图形桌面（fbdev 直写 + evdev 键盘，aos-desktop@tty1 替代 tty1 ASCII TUI；
+# 包 G3 重打 tar 仅替换 usr/bin/aos-desktop 为世界地图 + 知识粒子流 + 连续自转粒子环版（观感调优）：
+# 2,807,688 B sha256 cd88566a…d431e；
+# 包 G2b 粒子环二进制 2,732,376 B sha256 3efb249d…b5287，tar 90,306,560 B；包 G2c tar 90,327,040 B；
+# 包 G2 线条款二进制 2,733,768 B sha256 01ad20d8…4061；旧包 G tar 90,511,360 B；
 # 更旧版含构建残留 128,778,240 B）。
-TAR_SHA=1f4b4c425f2bf64b6a94041d111f99a314880238eb06aaf94c14ea1b8a38714c
+TAR_SHA=c06a7e1339a1be7766dfdb1d81a17772d693a0cfe1e7aac77c037f1cdd8acc8a
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new

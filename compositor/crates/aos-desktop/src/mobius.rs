@@ -706,4 +706,23 @@ mod tests {
         );
         assert!(ink < w * h / 4, "非 BG 像素过多（{ink}），不应是实心带面");
     }
+    #[test]
+    fn sub_degree_yaw_steps_change_pixels_continuously() {
+        // 自转不再量化到整度：相邻 0.5° 步进必须产生不同像素（主循环 ≤30fps 连续推进的前提）
+        let nodes = node_kinds(24, 7);
+        let render = |deg: f32| {
+            let mut c = Canvas::new(640, 400);
+            draw_ring(&mut c, 320.0, 200.0, 160.0, deg.to_radians(), &nodes);
+            c.px
+        };
+        let a = render(0.0);
+        let b = render(0.5);
+        let c = render(1.0);
+        let diff_ab = a.iter().zip(b.iter()).filter(|(x, y)| x != y).count();
+        let diff_bc = b.iter().zip(c.iter()).filter(|(x, y)| x != y).count();
+        assert!(diff_ab > 0, "0° → 0.5° 应有像素变化（连续自转）");
+        assert!(diff_bc > 0, "0.5° → 1.0° 应有像素变化（连续自转）");
+        // 0.5° 步进在 r=160 处弧长约 1.4px：像素差应远小于 90° 整步，避免过度抖动
+        assert!(diff_ab < 30_000, "0.5° 步进像素差过小或过大: {diff_ab}");
+    }
 }

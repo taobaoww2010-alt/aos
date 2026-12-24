@@ -732,8 +732,11 @@ pub struct UiState {
     pub ipc_connected: bool,
     /// 最近一次本地命令/错误提示（显示在输入行上方，下次输入或切换视图后消失）
     pub note: Option<String>,
-    /// 莫比斯环当前自转角（整数度，0..360；`--dump` 固定 0；主循环按时间推进）
-    pub rot_deg: i32,
+    /// 莫比斯环当前自转角（弧度，连续值；视图直接用 `rot_yaw` 绘制，避免 1° 量化造成的跳帧）
+    pub rot_yaw: f32,
+    /// 动画时间（秒）：知识粒子流的发射相位/飞行/到达微光与地图点阵呼吸都由它驱动；
+    /// `run_desktop` 每帧写 elapsed，`--dump --t SEC` 可指定（默认 0.0，保证可复现）
+    pub anim_t: f64,
     /// notify.jsonl 已消费到的游标（前 `notify_cursor` 条计入基线，不重放）
     pub notify_cursor: usize,
     /// 已展示过的通知去重键
@@ -766,10 +769,17 @@ impl UiState {
             frame: crate::canvas::FrameStats::default(),
             ipc_connected: false,
             note: None,
-            rot_deg: 0,
+            rot_yaw: 0.0,
+            anim_t: 0.0,
             notify_cursor,
             notify_seen,
         }
+    }
+
+    /// 状态文件里的自转角整数度（0..360，四舍五入；`--dump` 默认 0，主循环按时间连续推进）
+    pub fn rot_deg(&self) -> i32 {
+        let d = self.rot_yaw.to_degrees().round() as i64;
+        ((d % 360 + 360) % 360) as i32
     }
 
     /// 状态文件单行格式（字段名固定，供门禁解析）
@@ -799,7 +809,7 @@ impl UiState {
             self.data.leases.len(),
             self.data.rules.len(),
             self.data.ledger_rows,
-            self.rot_deg,
+            self.rot_deg(),
             self.now
         )
     }
@@ -1259,7 +1269,7 @@ mod tests {
         ui.msgs = 3;
         ui.input = "hello".into();
         ui.snap = true;
-        ui.rot_deg = 90;
+        ui.rot_yaw = 90.0_f32.to_radians();
         let line = ui.status_line();
         assert_eq!(
             line,
@@ -1281,6 +1291,23 @@ mod tests {
         assert!(offline.status_line().contains("rot_deg=0"));
         offline.set_view(View::Knowledge);
         assert!(offline.status_line().starts_with("DESKTOP_STATUS view=knowledge "));
+    }
+
+    #[test]
+    fn rot_deg_rounds_continuous_yaw_and_wraps() {
+        let mut ui = UiState::new(1024, 768, Data::default(), 0);
+        assert_eq!(ui.rot_deg(), 0);
+        ui.rot_yaw = 0.5_f32.to_radians();
+        assert_eq!(ui.rot_deg(), 1, "0.5° 应四舍五入为 1");
+        ui.rot_yaw = 12.3_f32.to_radians();
+        assert_eq!(ui.rot_deg(), 12);
+        ui.rot_yaw = 359.6_f32.to_radians();
+        assert_eq!(ui.rot_deg(), 0, "359.6° 回绕为 0");
+        ui.rot_yaw = (360.0 + 45.0_f32).to_radians();
+        assert_eq!(ui.rot_deg(), 45, "超过 360° 应取模");
+        ui.rot_yaw = (-10.0_f32).to_radians();
+        assert_eq!(ui.rot_deg(), 350, "负角应回绕");
+        assert!(ui.status_line().contains("rot_deg=350"));
     }
 
     #[test]

@@ -1,5 +1,6 @@
-//! AOS v2 "MÖBIUS" 桌面渲染：3D 莫比斯环（由 `mobius.rs` 绘制）+ 居中面板（Result / Knowledge）
-//! + 左上品牌（六边形 + AOS + 2.1.0）+ 右上模型/时钟 + 底部输入行 + `:help` 浮层。
+//! AOS v2.2 "WORLD" 桌面渲染：点阵世界地图背景（`world.rs`）+ 全球知识粒子流（`streams.rs`）
+//! + 3D 莫比斯粒子环（`mobius.rs`）+ 居中面板（Result / Knowledge）+ 左上品牌（六边形 + AOS + 2.1.0）
+//! + 右上模型/时钟 + 底部输入行 + `:help` 浮层。
 //!
 //! 没有顶栏页签、没有右坞卡、没有平铺面板：环是唯一常驻背景，面板浮在环心上方。
 //! 布局以 2560×1600 为基准，`k = h / 1600`，另按 `s = min(h/1600, w/2560)` 缩放环半径
@@ -12,7 +13,9 @@ use crate::canvas::Canvas;
 use crate::font::{truncate_to_width, wrap_text, FontSet};
 use crate::mobius;
 use crate::state::{fmt_hms, AgentState, ChatMsg, ChatRole, Data, Lease, UiState, View};
+use crate::streams;
 use crate::theme::{self, Rgb};
+use crate::world;
 
 /// 左上品牌版本号（`AOS 2.1.0`）
 pub const VERSION: &str = "2.1.0";
@@ -1002,15 +1005,39 @@ pub fn render(ui: &mut UiState, font: &FontSet) -> Canvas {
     let mut c = Canvas::new(ui.w, ui.h);
     let l = compute_layout(ui.w, ui.h, font);
 
-    // 1) 3D 莫比斯环 + 知识/能力节点（最底层）
     let n = mobius::node_count(
         ui.data.experiences,
         ui.data.skills.len(),
         ui.data.manifest_available,
     );
     let nodes = mobius::node_kinds(n, ui.data.manifest_available);
-    let yaw = (ui.rot_deg as f32).to_radians();
+    let yaw = ui.rot_yaw;
+
+    // 0) G3 世界地图点阵背景（暗尘；中央面板附近挖空；不含 amber 像素）
+    world::draw_background(
+        &mut c,
+        ui.anim_t,
+        Some((l.panel.x, l.panel.y, l.panel.w, l.panel.h)),
+    );
+
+    // 1) 全球知识粒子流（地图之上、环之下）+ 3D 莫比斯粒子环与节点 + 到达瞬间微光
+    let field = streams::Field {
+        w: ui.w,
+        h: ui.h,
+        ring_cx: l.ring_cx,
+        ring_cy: l.ring_cy,
+        ring_r: l.ring_r,
+        yaw,
+        nodes: &nodes,
+        experiences: ui.data.experiences,
+        skills: ui.data.skills.len(),
+        manifest_available: ui.data.manifest_available,
+        anim_t: ui.anim_t,
+        panel: (l.panel.x, l.panel.y, l.panel.w, l.panel.h),
+    };
+    streams::draw_streams(&mut c, &field);
     mobius::draw_ring(&mut c, l.ring_cx, l.ring_cy, l.ring_r, yaw, &nodes);
+    streams::draw_arrivals(&mut c, &field);
 
     // 2) 居中面板
     match ui.view {
@@ -1273,14 +1300,14 @@ mod tests {
         let font = font();
         for (w, h) in [(1024usize, 768usize), (2560, 1600)] {
             let mut a = demo_ui(w, h);
-            a.rot_deg = 0;
+            a.rot_yaw = 0.0;
             let mut b = demo_ui(w, h);
-            b.rot_deg = 0;
+            b.rot_yaw = 0.0;
             let ca = render(&mut a, font);
             let cb = render(&mut b, font);
-            assert_eq!(ca.px, cb.px, "{w}x{h} 相同 rot_deg 应逐像素一致");
+            assert_eq!(ca.px, cb.px, "{w}x{h} 相同 rot_yaw 应逐像素一致");
             let mut c90 = demo_ui(w, h);
-            c90.rot_deg = 90;
+            c90.rot_yaw = 90.0_f32.to_radians();
             let cc = render(&mut c90, font);
             let diff = ca.px.iter().zip(cc.px.iter()).filter(|(x, y)| x != y).count();
             assert!(diff > 800, "{w}x{h} yaw 0 vs 90° 应显著不同（差异字节 {diff}）");
@@ -1513,17 +1540,75 @@ mod tests {
         }
     }
 
+    #[test]
+    fn anim_t_changes_render_and_world_streams_visible_outside_panel() {
+        let font = font();
+        let (w, h) = (1280usize, 800usize);
+        let mut ui = demo_ui(w, h);
+        push_chat(&mut ui);
+        ui.msgs = 2;
+        ui.rot_yaw = 40.0_f32.to_radians();
+        ui.anim_t = 0.0;
+        let c0 = render_and_measure(&mut ui, font);
+        let c0b = render_and_measure(&mut ui, font);
+        assert_eq!(c0.px, c0b.px, "同 anim_t 渲染应逐像素一致");
+        ui.anim_t = 2.0;
+        let c2 = render_and_measure(&mut ui, font);
+        let diff = c0.px.iter().zip(c2.px.iter()).filter(|(a, b)| a != b).count();
+        assert!(diff > 500, "anim_t=0 与 2.0 渲染应显著不同（差异字节 {diff}）");
+        // 中央面板外能看到知识粒子流（cyan）与世界地图暗点
+        let l = compute_layout(w, h, font);
+        let in_panel = |x: usize, y: usize| {
+            let (xi, yi) = (x as i32, y as i32);
+            xi >= l.panel.x && xi < l.panel.right() && yi >= l.panel.y && yi < l.panel.bottom()
+        };
+        let mut cyan_out = 0usize;
+        let mut dark_out = 0usize;
+        let bg = theme::BG;
+        for y in 0..h {
+            for x in 0..w {
+                if in_panel(x, y) {
+                    continue;
+                }
+                let i = (y * w + x) * 3;
+                let (r, g, b) = (c2.px[i], c2.px[i + 1], c2.px[i + 2]);
+                if g > 110 && b > 110 && (g as i32 - r as i32) > 30 {
+                    cyan_out += 1;
+                }
+                if r <= 104 && g <= 124 && b <= 140 && [r, g, b] != bg {
+                    dark_out += 1;
+                }
+            }
+        }
+        assert!(cyan_out > 50, "面板外应可见知识粒子流/知识节点 cyan 像素（{cyan_out}）");
+        assert!(dark_out > 500, "面板外应可见世界地图暗点（{dark_out}）");
+        // Knowledge 视图同样有世界背景与粒子流，anim_t 变化也改变画面
+        ui.set_view(View::Knowledge);
+        ui.anim_t = 2.0;
+        let k2 = render_and_measure(&mut ui, font);
+        ui.anim_t = 3.1;
+        let k3 = render_and_measure(&mut ui, font);
+        assert_ne!(k2.px, k3.px, "Knowledge 视图 anim_t 变化也应改变画面");
+        let dark: usize = k2
+            .px
+            .chunks_exact(3)
+            .filter(|p| p[0] <= 104 && p[1] <= 124 && p[2] <= 140 && *p != bg)
+            .count();
+        assert!(dark > 200, "Knowledge 视图应有世界地图暗点（{dark}）");
+    }
+
     /// 生成预览 PPM（默认 ignored）：
     ///   cargo test -p aos-desktop preview_ppms -- --ignored --nocapture
-    /// 输出 `/tmp/aos-mobius-preview/particle-*.ppm`（G2b 粒子莫比斯环：idle / result / knowledge）
+    /// 输出 `/tmp/aos-mobius-preview/world-*.ppm`（G3 世界地图 + 知识粒子流 + 粒子莫比斯环）
     #[test]
     #[ignore]
     fn preview_ppms() {
         let font = font();
         let dir = std::path::PathBuf::from("/tmp/aos-mobius-preview");
         std::fs::create_dir_all(&dir).unwrap();
-        for (w, h) in [(2560usize, 1600usize), (1024, 768)] {
-            // idle：demo 数据、无对话、模型空闲（Result 默认视图 hero）
+        for (w, h) in [(2560usize, 1600usize), (1280, 800), (1024, 768)] {
+            let sz = format!("{w}x{h}");
+            // idle：demo 数据、无对话、模型空闲、rot=0 t=0
             let mut idle = demo_ui(w, h);
             idle.model = Some(ModelIdentity {
                 provider: "deepseek".to_string(),
@@ -1532,17 +1617,25 @@ mod tests {
             });
             idle.agent_state = AgentState::Idle;
             let c = render_and_measure(&mut idle, font);
-            crate::canvas::write_atomic(&dir.join(format!("particle-idle-{w}x{h}.ppm")), &c.to_ppm()).unwrap();
-            println!("PREVIEW particle-idle-{w}x{h}.ppm nonblack_pct={} amber_px={} nodes={}", idle.frame.nonblack_pct, idle.frame.amber_px, mobius::node_count(idle.data.experiences, idle.data.skills.len(), idle.data.manifest_available));
+            crate::canvas::write_atomic(&dir.join(format!("world-idle-{sz}.ppm")), &c.to_ppm()).unwrap();
+            println!("PREVIEW world-idle-{sz}.ppm nonblack_pct={} amber_px={} nodes={}", idle.frame.nonblack_pct, idle.frame.amber_px, mobius::node_count(idle.data.experiences, idle.data.skills.len(), idle.data.manifest_available));
 
-            // result：两轮对话
+            // result：两轮对话，rot=40° t=2.0（与 lead 要求的预览命令一致）
             let mut ui = demo_ui(w, h);
             push_chat(&mut ui);
             ui.msgs = 2;
+            ui.rot_yaw = 40.0_f32.to_radians();
+            ui.anim_t = 2.0;
             let c = render_and_measure(&mut ui, font);
-            crate::canvas::write_atomic(&dir.join(format!("particle-result-{w}x{h}.ppm")), &c.to_ppm()).unwrap();
-            println!("PREVIEW particle-result-{w}x{h}.ppm nonblack_pct={} amber_px={}", ui.frame.nonblack_pct, ui.frame.amber_px);
-            // thinking 态（RESULT 右列 WORKING，光晕脉冲帧可另截）
+            crate::canvas::write_atomic(&dir.join(format!("world-result-rot40-t2-{sz}.ppm")), &c.to_ppm()).unwrap();
+            println!("PREVIEW world-result-rot40-t2-{sz}.ppm nonblack_pct={} amber_px={}", ui.frame.nonblack_pct, ui.frame.amber_px);
+            // 同一 rot、不同 t（t=5.0）：粒子流相位/位置/到达微光变化
+            ui.anim_t = 5.0;
+            let c = render_and_measure(&mut ui, font);
+            crate::canvas::write_atomic(&dir.join(format!("world-result-rot40-t5-{sz}.ppm")), &c.to_ppm()).unwrap();
+            println!("PREVIEW world-result-rot40-t5-{sz}.ppm nonblack_pct={} amber_px={}", ui.frame.nonblack_pct, ui.frame.amber_px);
+            // working 态
+            ui.anim_t = 2.0;
             ui.agent_state = AgentState::Thinking;
             ui.chat.push(ChatMsg {
                 role: ChatRole::You,
@@ -1550,27 +1643,23 @@ mod tests {
                 time: "10:00:05".to_string(),
             });
             let c = render_and_measure(&mut ui, font);
-            crate::canvas::write_atomic(&dir.join(format!("particle-result-working-{w}x{h}.ppm")), &c.to_ppm()).unwrap();
-            println!("PREVIEW particle-result-working-{w}x{h}.ppm nonblack_pct={} amber_px={}", ui.frame.nonblack_pct, ui.frame.amber_px);
+            crate::canvas::write_atomic(&dir.join(format!("world-result-working-{sz}.ppm")), &c.to_ppm()).unwrap();
+            println!("PREVIEW world-result-working-{sz}.ppm nonblack_pct={} amber_px={}", ui.frame.nonblack_pct, ui.frame.amber_px);
             ui.agent_state = AgentState::Ready;
-            // 另一自转角（环旋转 + 粒子闪烁相位）
-            ui.rot_deg = 120;
-            let c = render_and_measure(&mut ui, font);
-            crate::canvas::write_atomic(&dir.join(format!("particle-result-rot120-{w}x{h}.ppm")), &c.to_ppm()).unwrap();
-            println!("PREVIEW particle-result-rot120-{w}x{h}.ppm nonblack_pct={} amber_px={}", ui.frame.nonblack_pct, ui.frame.amber_px);
-            ui.rot_deg = 0;
-            // Knowledge 视图
+            // Knowledge 视图（另一自转角/时刻）
+            ui.rot_yaw = 220.0_f32.to_radians();
+            ui.anim_t = 6.3;
             ui.set_view(View::Knowledge);
             let c = render_and_measure(&mut ui, font);
-            crate::canvas::write_atomic(&dir.join(format!("particle-knowledge-{w}x{h}.ppm")), &c.to_ppm()).unwrap();
-            println!("PREVIEW particle-knowledge-{w}x{h}.ppm nonblack_pct={} amber_px={}", ui.frame.nonblack_pct, ui.frame.amber_px);
+            crate::canvas::write_atomic(&dir.join(format!("world-knowledge-rot220-t6-{sz}.ppm")), &c.to_ppm()).unwrap();
+            println!("PREVIEW world-knowledge-rot220-t6-{sz}.ppm nonblack_pct={} amber_px={}", ui.frame.nonblack_pct, ui.frame.amber_px);
             // help 浮层
             ui.help_open = true;
             let c = render_and_measure(&mut ui, font);
-            crate::canvas::write_atomic(&dir.join(format!("particle-help-{w}x{h}.ppm")), &c.to_ppm()).unwrap();
-            println!("PREVIEW particle-help-{w}x{h}.ppm nonblack_pct={} amber_px={}", ui.frame.nonblack_pct, ui.frame.amber_px);
+            crate::canvas::write_atomic(&dir.join(format!("world-help-{sz}.ppm")), &c.to_ppm()).unwrap();
+            println!("PREVIEW world-help-{sz}.ppm nonblack_pct={} amber_px={}", ui.frame.nonblack_pct, ui.frame.amber_px);
             ui.help_open = false;
-            // 空数据 idle hero（环无节点，只有星尘）
+            // 空数据 idle hero（无节点、无数据：环只有星尘 + 基础知识粒子流）
             let mut empty = UiState::new(w, h, Data::default(), NOW);
             empty.model = Some(ModelIdentity {
                 provider: "deepseek".to_string(),
@@ -1578,9 +1667,10 @@ mod tests {
                 state: "idle".to_string(),
             });
             empty.agent_state = AgentState::Idle;
+            empty.anim_t = 1.5;
             let c = render_and_measure(&mut empty, font);
-            crate::canvas::write_atomic(&dir.join(format!("particle-idle-empty-{w}x{h}.ppm")), &c.to_ppm()).unwrap();
-            println!("PREVIEW particle-idle-empty-{w}x{h}.ppm nonblack_pct={} amber_px={}", empty.frame.nonblack_pct, empty.frame.amber_px);
+            crate::canvas::write_atomic(&dir.join(format!("world-idle-empty-{sz}.ppm")), &c.to_ppm()).unwrap();
+            println!("PREVIEW world-idle-empty-{sz}.ppm nonblack_pct={} amber_px={}", empty.frame.nonblack_pct, empty.frame.amber_px);
         }
     }
 

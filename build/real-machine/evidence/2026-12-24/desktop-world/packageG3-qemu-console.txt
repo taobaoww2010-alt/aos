@@ -1,0 +1,197 @@
+[1/7] 前置检查与 rootfs 双清单自校
+STRICT_INF_QEMU_OK: rootfs 双清单 + 模型 pin + 零宿主地址
+[2/7] 准备 QEMU rootfs 副本：加模型到 /aos/models + ttyS0 跑 TUI + QEMU 推理检查
+STRICT_INF_QEMU_OK: QROOT 就绪（模型已入 /aos/models，清单自校通过）
+[3/7] 造 GPT NVMe 镜像：rootfs 放 p7 子目录 aos-strict-rootfs
+STRICT_INF_QEMU_OK: NVMe 镜像就绪
+[4/7] 造 ESP（sd-boot + bzImage + initrd + BLS console=ttyS0）
+STRICT_INF_QEMU_OK: ESP 就绪
+[5/7] QEMU UEFI 冷启（等待串口出现 QEMU_CHECK_DONE + TUI 提示符；VGA std + monitor socket 供桌面截图/发键）
+PYDRIVER: kernel=True banner=True prompt=True g_ready=True g_snap2=True g_check_done=True check_done=True
+PYDRIVER_OK: kernel + TUI banner/prompt + inference check + desktop G check done
+STRICT_INF_QEMU_OK: QEMU 冷启完成（串口日志 /tmp/aos-strict-inference-qemu-pkgG3/serial.log）
+[6/7] 断言串口输出
+STRICT_INF_QEMU_OK: QEMU 内桌面 hello 回执到达（msgs>=1）
+QEMU_G_PPM_EXPECT=1280x800
+QEMU_G_PPM0=1
+QEMU_G_PPM0_GEOM=1280x800
+QEMU_G_PPM0_BYTES=3072000
+QEMU_G_PPM0_NONBLACK_PCT=100.00
+QEMU_G_PPM0_AMBER=3251
+QEMU_G_PPM0_NONBLACK_OK=1
+QEMU_G_PPM0_AMBER_OK=1
+QEMU_G_PPM1=1
+QEMU_G_PPM1_GEOM=1280x800
+QEMU_G_PPM1_BYTES=3072000
+QEMU_G_PPM1_NONBLACK_PCT=100.00
+QEMU_G_PPM1_AMBER=4934
+QEMU_G_PPM1_NONBLACK_OK=1
+QEMU_G_PPM1_AMBER_OK=1
+QEMU_G_PPM_DIFF=224895
+QEMU_G_PPM_DIFF_OK=1
+STRICT_INF_QEMU_OK: QEMU 门禁断言全通过（服务 active / 仅回环监听 / --status 自校 / /config 身份 / TUI / 零宿主残留）
+[7/7] 归档摘要
+# T04 QEMU 门禁结果 2026-12-24T08:41:26Z
+rootfs=/tmp/aos-realmachine-l3-rootfs-pkgG3
+model=SmolLM2-360M-Instruct-Q3_K_M.gguf sha256=39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63
+serial=/tmp/aos-strict-inference-qemu-pkgG3/serial.log
+## 关键串口行
+aos> QEMU_INF_STATE=active
+QEMU_LISTEN_COUNT=1
+QEMU_LISTEN_WILDCARD=0
+MODEL_SHA_OK 39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63
+BINARY_SHA_OK 996f81241fddad7e29e027c883bb7e71880fdc76a872ac0bbb2ebbc107b3b346
+MODEL_SHA_OK
+MODEL=aos-strict/SmolLM2-360M-Instruct-Q3_K_M
+LLAMA_COMMIT=b580dc116e822c85138c7dfcfc396ec60645cb23
+READY=1
+LISTEN=127.0.0.1:4096
+QEMU_CONFIG={"model":"aos-strict/SmolLM2-360M-Instruct-Q3_K_M"}
+QEMU_HEALTH={"healthy":true,"model":"aos-strict/SmolLM2-360M-Instruct-Q3_K_M","ready":true,"version":"aos-strict-inference"}
+QEMU_GOALD_STATE=active
+QEMU_GOALD_RUN=GOAL_WILL path=goal.event.qemu-demo gen=2 GOAL_FIRED id=qemu-demo sensor=uptime_s value=90 op=> threshold=0 action=notify exit=0 RUN_ONCE evaluated=1 fired=1 skipped_sensor=0 skipped_cooldown=0 skipped_rate=0 
+QEMU_GOALD_STATUS=GOALD_STATUS dir=/run/goald-qemu rules=1 events=1 notify=1 daemon_pid=0 daemon_alive=no will_socket=/run/aos/aos-core.sock dead=0
+QEMU_NL_GOAL_REPLY=goal-mem-avail-lt-100
+QEMU_NL_GOAL_LIST=1
+QEMU_SVC_HTTP=GOAL_WILL path=goal.event.qemu-svc gen=6 GOAL_FIRED id=qemu-svc sensor=svc:aos-inference value=1 op=== threshold=1 action=log exit=0 GOAL_WILL path=goal.event.qemu-http gen=7 GOAL_FIRED id=qemu-http sensor=http:4096/global/health value=200 op=== threshold=200 action=log exit=0 RUN_ONCE evaluated=2 fired=2 skipped_sensor=0 skipped_cooldown=0 skipped_rate=0 
+QEMU_TRIG_RULE=goal-uptime-gt-0
+QEMU_NOTIFY_LINE=[NOTIFY] id=goal-uptime-gt-0 uptime_s=93>0 action=notify t=1798101631 msg=. 0 .
+QEMU_WILL_VERIFY=LEDGER_VERIFY_PASS entries=9
+QEMU_WILL_RULE_ROWS=2
+QEMU_WILL_EVENT_ROWS=1
+QEMU_WILL_ACTOR="actor":"agent"
+QEMU_DISTILL_DRAFT=SKILL name=aos-fix-goal-exec-qemu-fix subject=goal.exec.qemu-fix status=draft risk=low success=0 failure=1 streak=0 gate=hold:feedback approved=0 invalidated=0 will_invalidate=none
+QEMU_DISTILL_EXP=1
+QEMU_DISTILL_SKILL_STATUS=draft
+QEMU_DISTILL_VERIFIED=SKILL name=aos-fix-goal-exec-qemu-fix subject=goal.exec.qemu-fix status=draft risk=low success=3 failure=1 streak=3 gate=hold:attribution approved=0 invalidated=0 will_invalidate=none
+QEMU_MIND_SKILL=SKILL name=aos-fix-goal-exec-qemu-fix subject=goal.exec.qemu-fix status=draft risk=low success=3 failure=1 streak=3 gate=hold:attribution approved=0 invalidated=0 will_invalidate=none
+QEMU_APPROVE=DISTILL_APPROVE name=aos-fix-goal-exec-qemu-fix status=active approved=1 reopened=0
+QEMU_SKILL_APPROVED=1
+QEMU_DISTILL_REGRESS=SKILL name=aos-fix-goal-exec-qemu-fix subject=goal.exec.qemu-fix status=retired risk=low success=3 failure=2 streak=0 gate=hold:feedback approved=1 invalidated=1 will_invalidate=too_many_failures
+QEMU_DISTILL_INVALIDATED=reason: too_many_failures
+QEMU_DISTILL_RETIRED_STATUS=retired
+QEMU_DISTILL_AUDIT=1
+QEMU_WILL_VERIFY2=LEDGER_VERIFY_PASS entries=19
+QEMU_BODY_STATE=active
+QEMU_BODY_ID=esp32c3-01
+QEMU_BODY_TEMP_PRE=31
+QEMU_BODY_HUM_PRE=58
+QEMU_BODY_RULE=goal-body-temp-gt-35
+QEMU_BODY_LIST=1
+QEMU_BODY_PRE_FIRED=0
+QEMU_BODY_TEMP_POST=36
+QEMU_BODY_SAMPLE_POST=97
+QEMU_BODY_FIRED=1
+QEMU_BODY_NOTIFY=[NOTIFY] id=goal-body-temp-gt-35 body_temp_c=36>35 action=notify t=1798101646 msg=. 35.
+QEMU_BODY_WILL=1
+QEMU_D_POLICY=exec_actors=root exec_prefixes=* max_exec_rules=8 max_rules_per_actor=32 max_exec_per_min=12 exec_retries=1 log_max_bytes=262144
+QEMU_D_AGENT_EXEC_RC=2
+QEMU_D_RETRY=1
+QEMU_D_DEAD=1
+QEMU_D_DEAD_CLEAR=1
+QEMU_D_ROTATE=1
+QEMU_RB_GEN0=30
+QEMU_RB_PATCH=1
+QEMU_RB_STATE1=QemuRollbackTheme
+QEMU_RB_PATCH2=1
+QEMU_RB_STATE_PRE=QemuSecondTheme
+QEMU_RB_ROLLBACK=1
+QEMU_RB_STATE2=QemuRollbackTheme
+QEMU_RB_LEDGER=1
+QEMU_RB_BAD_RC=1
+QEMU_RB_GET=theme.package|QemuRollbackTheme
+QEMU_RB_VERIFY=LEDGER_VERIFY_PASS entries=33
+QEMU_RECIPE_INIT=body.period_ms=1000 prev=no
+QEMU_RECIPE_APPLY=RECIPE_APPLIED key=body.period_ms old=1000 new=500 apply_exit=0 verify_exit=0
+QEMU_RECIPE_PROC1=1
+QEMU_RECIPE_MANUAL=RECIPE_MANUAL_ROLLBACK key=body.period_ms old=500 restored=1000 apply_exit=0
+QEMU_RECIPE_PROC2=1
+QEMU_RECIPE_ROLLBACK=RECIPE_ROLLBACK key=body.period_ms old=1000 new=99999 apply_exit=0 verify_exit=1 restored=1000 restore_apply_exit=0 restored_verify=ok
+QEMU_RECIPE_AFTER=body.period_ms=1000
+QEMU_RECIPE_HIST=1
+QEMU_RECIPE_STATE=active
+QEMU_RECIPE_PROC3=1
+QEMU_E_CAPS_DISCOVER_RC=0
+QEMU_E_CAPS_DISCOVER=CAP_DISCOVER total=14 available=12
+QEMU_E_CAPS_MANIFEST=1
+QEMU_E_CAPS_RESOLVE_RC=0
+QEMU_E_CAPS_RESOLVE=CAP_RESOLVE name=disk_free_mb available=1
+QEMU_E_CAPS_RESOLVE_BAD_RC=1
+QEMU_E_CAPS_RESOLVE_BAD=CAP_RESOLVE name=nonexistent_cap available=0
+QEMU_E_CAPS_GRANT_RC=0
+QEMU_E_CAPS_LEASES=leases=1
+QEMU_E_CAPS_LEASE=CAP_LEASE cap=disk_free_mb rule=qemu-e-rule actor=root
+QEMU_E_CAPS_GRANT_WILL=1
+QEMU_E_GRANT_LEDGER=LEDGER_VERIFY_PASS entries=34
+QEMU_E_NOTIFY_RECEIVER=1
+QEMU_E_NOTIFY_ONCE_RC=0
+QEMU_E_NOTIFY_DELIVERED=1
+QEMU_E_NOTIFY_RECV=1
+QEMU_E_NOTIFY_WILL=1
+QEMU_E_NOTIFY_ONCE2_RC=0
+QEMU_E_NOTIFY_DELIVERED2=1
+QEMU_E_NOTIFY_RECV2=1
+QEMU_E_CAPS_RELEASE_RC=0
+QEMU_E_CAPS_LEASES_AFTER=leases=0
+QEMU_E_CAPS_LEASE_GONE=0
+QEMU_E_CAPS_RELEASE_WILL=1
+QEMU_E_RELEASE_LEDGER=LEDGER_VERIFY_PASS entries=36
+QEMU_E_FINAL_LEDGER=LEDGER_VERIFY_PASS entries=36
+QEMU_F_DISCOVER_RC=0
+QEMU_F_TUI_CAPS=CAP_STATUS caps_dir=/var/lib/aos/goal/caps goal_dir=/var/lib/aos/goal manifest_total=14 manifest_available=12 leases=0 grants=2 notify_lan=off core=/run/aos/aos-core.sock
+QEMU_F_NL_CAPS=CAP_STATUS caps_dir=/var/lib/aos/goal/caps goal_dir=/var/lib/aos/goal manifest_total=14 manifest_available=12 leases=0 grants=2 notify_lan=off core=/run/aos/aos-core.sock
+QEMU_F_NL_GRANT=CAP_GRANT cap=disk_free_mb rule=f-rule
+QEMU_F_TUI_RELEASE=CAP_RELEASE rule=f-rule removed=1 released=1
+QEMU_F_LEASES_AFTER_RELEASE=leases=0
+QEMU_F_TUI_GRANT=CAP_GRANT cap=disk_free_mb rule=f-rule2
+QEMU_F_LEASES_AFTER_GRANT=leases=1
+QEMU_F_TUI_RELEASE2=CAP_RELEASE rule=f-rule2 removed=1 released=1
+QEMU_F_LEASES_FINAL=leases=0
+QEMU_F_LEDGER=LEDGER_VERIFY_PASS entries=40
+QEMU_G_SERVICE=active
+QEMU_G_STATUS=DESKTOP_STATUS view=result msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=ready w=1280 h=800 nonblack_pct=29 amber_px=3295 snap=0 know_exp=8 know_skills=2 know_skills_ok=0 caps_total=14 caps_avail=12 caps_leases=1 goals=3 ledger=39 rot_deg=222 t=1798101674
+QEMU_G_VIEW=result
+QEMU_G_NONBLACK=29
+QEMU_G_AMBER=3295
+QEMU_G_GEOM=1280x800
+QEMU_G_KNOW=8
+QEMU_G_KNOW_SKILLS=2
+QEMU_G_KNOW_SKILLS_OK=0
+QEMU_G_CAPS=14
+QEMU_G_CAPS_AVAIL=12
+QEMU_G_CAPS_LEASES=1
+QEMU_G_GOALS=3
+QEMU_G_LEDGER=39
+QEMU_G_ROT=222
+QEMU_G_SNAP=1
+QEMU_G_SNAP_BYTES=3072016
+QEMU_G_READY
+QEMU_G_VIEW_KNOWLEDGE=1
+QEMU_G_STATUS2=DESKTOP_STATUS view=knowledge msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=ready w=1280 h=800 nonblack_pct=29 amber_px=4952 snap=1 know_exp=8 know_skills=2 know_skills_ok=0 caps_total=14 caps_avail=12 caps_leases=0 goals=3 ledger=40 rot_deg=285 t=1798101679
+QEMU_G_KNOW2=8
+QEMU_G_ROT2=285
+QEMU_G_SNAP2=1
+QEMU_G_MSGS=5
+QEMU_G_STATE=ready
+QEMU_G_CHECK_DONE
+QEMU_CHECK_DONE
+## 桌面 PPM 校验（host）
+QEMU_G_PPM_EXPECT=1280x800
+QEMU_G_PPM0=1
+QEMU_G_PPM0_GEOM=1280x800
+QEMU_G_PPM0_BYTES=3072000
+QEMU_G_PPM0_NONBLACK_PCT=100.00
+QEMU_G_PPM0_AMBER=3251
+QEMU_G_PPM0_NONBLACK_OK=1
+QEMU_G_PPM0_AMBER_OK=1
+QEMU_G_PPM1=1
+QEMU_G_PPM1_GEOM=1280x800
+QEMU_G_PPM1_BYTES=3072000
+QEMU_G_PPM1_NONBLACK_PCT=100.00
+QEMU_G_PPM1_AMBER=4934
+QEMU_G_PPM1_NONBLACK_OK=1
+QEMU_G_PPM1_AMBER_OK=1
+QEMU_G_PPM_DIFF=224895
+QEMU_G_PPM_DIFF_OK=1
+STRICT_INF_QEMU_RESULT: OK serial=/tmp/aos-strict-inference-qemu-pkgG3/serial.log
+QEMU_SCRIPT_RC=0

@@ -1,0 +1,45 @@
+# package G3（aos-desktop v2.2 · WORLD：世界地图点阵 + 全球知识粒子流 + 连续自转）QEMU serial 摘录 2026-12-24
+# 完整串口日志保留在 builder /tmp/aos-strict-inference-qemu-pkgG3/serial.log
+# full serial.log sha256=5bd4e20b103ef5ae7b953a44663cb5f152f10f57b30629d1b9c69a572eb3927c bytes=52976
+
+[    3.313340] efifb: probing for efifb
+[    3.315880] efifb: framebuffer at 0x80000000, using 4000k, total 4000k
+[    3.317564] efifb: mode is 1280x800x32, linelength=5120, pages=1
+[    3.319129] efifb: scrolling: redraw
+[    3.320596] efifb: Truecolor: size=8:8:8:8, shift=24:16:8:0
+[    3.338656] Console: switching to colour frame buffer device 160x50
+[    3.357292] fb0: EFI VGA frame buffer device
+[    8.598967] systemd[1]: Created slice Slice /system/aos-desktop.
+[[0;32m  OK  [0m] Created slice [0;1;39mSlice /system/aos-desktop[0m.
+         Starting [0;1;39mAOS desktop GUI on tty1 (fbdev + evdev)[0m...
+[[0;32m  OK  [0m] Started [0;1;39mAOS desktop GUI on tty1 (fbdev + evdev)[0m.
+QEMU_LISTEN_COUNT=1
+QEMU_LISTEN_WILDCARD=0
+QEMU_F_LEDGER=LEDGER_VERIFY_PASS entries=40
+QEMU_G_SERVICE=active
+QEMU_G_STATUS=DESKTOP_STATUS view=result msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=ready w=1280 h=800 nonblack_pct=29 amber_px=3295 snap=0 know_exp=8 know_skills=2 know_skills_ok=0 caps_total=14 caps_avail=12 caps_leases=1 goals=3 ledger=39 rot_deg=222 t=1798101674
+QEMU_G_VIEW=result
+QEMU_G_NONBLACK=29
+QEMU_G_AMBER=3295
+QEMU_G_GEOM=1280x800
+QEMU_G_KNOW=8
+QEMU_G_KNOW_SKILLS=2
+QEMU_G_KNOW_SKILLS_OK=0
+QEMU_G_CAPS=14
+QEMU_G_CAPS_AVAIL=12
+QEMU_G_CAPS_LEASES=1
+QEMU_G_GOALS=3
+QEMU_G_LEDGER=39
+QEMU_G_ROT=222
+QEMU_G_SNAP=1
+QEMU_G_SNAP_BYTES=3072016
+QEMU_G_READY
+QEMU_G_VIEW_KNOWLEDGE=1
+QEMU_G_STATUS2=DESKTOP_STATUS view=knowledge msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=ready w=1280 h=800 nonblack_pct=29 amber_px=4952 snap=1 know_exp=8 know_skills=2 know_skills_ok=0 caps_total=14 caps_avail=12 caps_leases=0 goals=3 ledger=40 rot_deg=285 t=1798101679
+QEMU_G_KNOW2=8
+QEMU_G_ROT2=285
+QEMU_G_SNAP2=1
+QEMU_G_MSGS=5
+QEMU_G_STATE=ready
+QEMU_G_CHECK_DONE
+QEMU_CHECK_DONE

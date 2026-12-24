@@ -7,7 +7,10 @@
 //!
 //! 用法：
 //!   aos-desktop                                   # 正常运行（systemd 拉起，tty1）
-//!   aos-desktop --dump out.ppm [--size WxH]       # 无头渲染一帧写 P6 PPM 后退出（默认 2560x1600）
+//!   aos-desktop --dump out.ppm [--size WxH] [--rot DEG] [--t SEC]
+//!                                                 # 无头渲染一帧写 P6 PPM 后退出（默认 2560x1600、rot=0、t=0）
+//!                                                 # --rot 指定自转角（度，可小数）；--t 指定动画时间（秒）
+//!                                                 # 固定 --rot/--t 时输出逐字节可复现（逐帧渲染动画预览）
 //!
 //! 环境变量（全部有默认值，便于单测/门禁隔离）：
 //!   AOS_DESKTOP_FB=/dev/fb0  AOS_DESKTOP_TTY=/dev/tty1  AOS_DESKTOP_INPUT=（空=自动扫描）
@@ -24,8 +27,11 @@ mod font;
 mod input;
 mod mobius;
 mod state;
+mod streams;
 mod theme;
 mod views;
+mod world;
+mod world_data;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -96,8 +102,16 @@ fn parse_size(s: &str) -> Result<(usize, usize), String> {
 
 fn usage() {
     println!(
-        "usage:\n  aos-desktop                              run on /dev/fb0 + /dev/tty1 + evdev keyboard\n  aos-desktop --dump <out.ppm> [--size WxH]  headless render one frame (default 2560x1600)\n  aos-desktop --help"
+        "usage:\n  aos-desktop                              run on /dev/fb0 + /dev/tty1 + evdev keyboard\n  aos-desktop --dump <out.ppm> [--size WxH] [--rot DEG] [--t SEC]  headless render one frame (default 2560x1600, rot 0, t 0)\n  aos-desktop --help"
     );
+}
+
+/// 解析 `--t SEC`（动画时间，秒）：有限且 >= 0
+fn parse_t(s: &str) -> Result<f64, String> {
+    match s.parse::<f64>() {
+        Ok(v) if v.is_finite() && v >= 0.0 => Ok(v),
+        _ => Err(format!("--t 时间无效（需有限且 >= 0 的秒数）: {s}")),
+    }
 }
 
 fn now_epoch() -> i64 {
@@ -105,12 +119,14 @@ fn now_epoch() -> i64 {
 }
 
 /// 无头渲染一帧写 P6 PPM（读当前状态目录/环境变量）
-fn run_dump(out_path: &str, w: usize, h: usize, font: &FontSet) -> i32 {
+fn run_dump(out_path: &str, w: usize, h: usize, rot_deg: f32, t: f64, font: &FontSet) -> i32 {
     let gdir = goal_dir();
     let sdir = state_dir();
-    // `--dump` 固定 rot_deg=0（可复现的一帧；动画只在 run_desktop 主循环推进）
+    // `--dump` 默认 rot=0、t=0（可复现的一帧）；`--rot DEG` / `--t SEC` 可指定任意角度与动画时刻
     let data = state::load_data(&gdir, &sdir);
     let mut ui = UiState::new(w, h, data, now_epoch());
+    ui.rot_yaw = rot_deg.to_radians();
+    ui.anim_t = t;
     ui.agent_state = state::AgentState::Offline;
     let canvas = render_and_measure(&mut ui, font);
     let ppm = canvas.to_ppm();
@@ -120,10 +136,12 @@ fn run_dump(out_path: &str, w: usize, h: usize, font: &FontSet) -> i32 {
         return 1;
     }
     println!(
-        "DESKTOP_DUMP path={} w={} h={} nonblack_pct={} amber_px={} bytes={}",
+        "DESKTOP_DUMP path={} w={} h={} rot_deg={} t={} nonblack_pct={} amber_px={} bytes={}",
         out_path,
         canvas.w,
         canvas.h,
+        rot_deg,
+        t,
         ui.frame.nonblack_pct,
         ui.frame.amber_px,
         ppm.len()
@@ -253,9 +271,11 @@ fn run_desktop(font: &FontSet) -> i32 {
     let mut last_data_sec: i64 = 0;
     let mut next_ipc_try = Instant::now() + Duration::from_secs(2);
     let mut quit = false;
-    // 莫比斯环自转：按真实时间推进 yaw（OMEGA rad/s），rot_deg 变化才重绘
+    // 莫比斯环自转 + 知识粒子流动画：按真实时间连续推进 yaw（OMEGA rad/s）与 anim_t（秒）；
+    // yaw 不再量化到整度，每帧（≤30fps）只要角度或动画时间有微小变化就重绘，
+    // 避免 1° 一跳到约 14fps 的阶梯感，并让粒子流/到达微光/地图呼吸连续运动。
     let anim_start = Instant::now();
-    let mut last_rot_deg: i32 = ui.rot_deg;
+    let mut last_yaw: f32 = ui.rot_yaw;
 
     while !quit {
         if QUIT_FLAG.load(Ordering::SeqCst) {
@@ -264,14 +284,15 @@ fn run_desktop(font: &FontSet) -> i32 {
         let now = now_epoch();
         ui.now = now;
 
-        // 动画：yaw = OMEGA * elapsed（f64 秒，避免长时间累积误差）；rot_deg ∈ [0, 360)
+        // 动画：yaw = OMEGA * elapsed（f64 秒，避免长时间累积误差），归一化到 [0, 2π)
         {
             let elapsed = anim_start.elapsed().as_secs_f64();
-            let deg = (elapsed * (mobius::OMEGA as f64) * 180.0 / std::f64::consts::PI) as i64;
-            let rot = ((deg % 360 + 360) % 360) as i32;
-            if rot != last_rot_deg {
-                ui.rot_deg = rot;
-                last_rot_deg = rot;
+            let two_pi = std::f64::consts::TAU;
+            let yaw = ((elapsed * mobius::OMEGA as f64) % two_pi) as f32;
+            if (yaw - last_yaw).abs() > 1e-5 || (elapsed - ui.anim_t).abs() > 1e-4 {
+                ui.rot_yaw = yaw;
+                ui.anim_t = elapsed;
+                last_yaw = yaw;
                 dirty = true;
                 status_dirty = true;
             }
@@ -431,6 +452,8 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut dump_out: Option<String> = None;
     let mut size = (2560usize, 1600usize);
+    let mut dump_rot: f32 = 0.0;
+    let mut dump_t: f64 = 0.0;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -450,6 +473,34 @@ fn main() {
                 }
                 match parse_size(&args[i]) {
                     Ok(s) => size = s,
+                    Err(e) => {
+                        eprintln!("aos-desktop: {e}");
+                        std::process::exit(2);
+                    }
+                }
+            }
+            "--rot" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("aos-desktop: --rot 需要角度（度）");
+                    std::process::exit(2);
+                }
+                match args[i].parse::<f32>() {
+                    Ok(v) if v.is_finite() => dump_rot = v,
+                    _ => {
+                        eprintln!("aos-desktop: --rot 角度无效: {}", args[i]);
+                        std::process::exit(2);
+                    }
+                }
+            }
+            "--t" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("aos-desktop: --t 需要动画时间（秒）");
+                    std::process::exit(2);
+                }
+                match parse_t(&args[i]) {
+                    Ok(v) => dump_t = v,
                     Err(e) => {
                         eprintln!("aos-desktop: {e}");
                         std::process::exit(2);
@@ -476,7 +527,7 @@ fn main() {
     }
 
     let code = match dump_out {
-        Some(out) => run_dump(&out, size.0, size.1, font),
+        Some(out) => run_dump(&out, size.0, size.1, dump_rot, dump_t, font),
         None => run_desktop(font),
     };
     std::process::exit(code);
@@ -509,7 +560,7 @@ mod tests {
         for (w, h) in [(2560usize, 1600usize), (1024, 768)] {
             let out = dir.join(format!("frame-{w}x{h}.ppm"));
             let out_s = out.display().to_string();
-            let rc = run_dump(&out_s, w, h, font);
+            let rc = run_dump(&out_s, w, h, 0.0, 0.0, font);
             assert_eq!(rc, 0, "run_dump 应返回 0");
             let data = std::fs::read(&out).unwrap();
             let header = format!("P6\n{w} {h}\n255\n");
@@ -535,6 +586,39 @@ mod tests {
             assert!(pct >= 1, "{w}x{h} nonblack_pct={pct}");
             assert!(amber > 0, "{w}x{h} amber_px 应 >0");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parse_t_accepts_seconds_and_rejects_garbage() {
+        assert_eq!(parse_t("0").unwrap(), 0.0);
+        assert_eq!(parse_t("2.0").unwrap(), 2.0);
+        assert_eq!(parse_t("12.75").unwrap(), 12.75);
+        assert!(parse_t("-1").is_err());
+        assert!(parse_t("abc").is_err());
+        assert!(parse_t("NaN").is_err());
+        assert!(parse_t("inf").is_err());
+        assert!(parse_t("").is_err());
+    }
+
+    #[test]
+    fn dump_rot_and_t_are_reproducible_and_t_changes_pixels() {
+        let font = FontSet::embedded();
+        let dir = std::env::temp_dir().join(format!("aos-desktop-test-t-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (w, h) = (640usize, 400usize);
+        let a = dir.join("a.ppm");
+        let b = dir.join("b.ppm");
+        let c = dir.join("c.ppm");
+        // 固定 --rot 40 --t 2.0：两次 dump 逐字节一致
+        assert_eq!(run_dump(&a.display().to_string(), w, h, 40.0, 2.0, font), 0);
+        assert_eq!(run_dump(&b.display().to_string(), w, h, 40.0, 2.0, font), 0);
+        let (pa, pb) = (std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap());
+        assert_eq!(pa, pb, "固定 --rot/--t 输出应逐字节可复现");
+        // --t 不同：画面不同（rot 相同）
+        assert_eq!(run_dump(&c.display().to_string(), w, h, 40.0, 2.7, font), 0);
+        let pc = std::fs::read(&c).unwrap();
+        assert_ne!(pa, pc, "--t 2.0 与 --t 2.7 画面应不同");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
