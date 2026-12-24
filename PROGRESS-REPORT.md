@@ -188,7 +188,7 @@ git rev-parse --short HEAD   # 应显示本分支最新提交（如 1ac8e67）�
 - **门禁抓到的真 bug（首轮 FAIL → 修复 → 复跑 PASS）**：`fb.rs` `FbInfo::parse` 读 `fb_var_screeninfo` 位域偏移错 4 字节（28/40/52 实为 `grayscale`/`red.msb_right`/`green.msb_right`）→ efifb 下三值全 0 → `pack=r|g|b` 只写最低字节 → 内存 `[r|g|b,0,0,0]` 被当 XRGB8888 读成**整屏蓝单色**；`--dump` 与状态统计走 RGB24 画布看不出，QEMU `screendump` 的 `QEMU_G_PPM0_AMBER=0` 抓到。修为 red.offset@32/green@44/blue@56 + length@36/48/60（≠8 或 offset+len>32 fail-closed）、`pack` 按 length 掩码，`fake_var` 改真实布局并新增 3 个防回归单测（52 passed）。
 - **结果**：`cargo test -p aos-desktop` **52 passed**；二进制 `aos-desktop` 2,931,728 B sha256 `6c71936fcfda644321a3aef7e5b7093c2b55876835cc62dae846a0defc794464`（static-pie、无 `NEEDED`）；QEMU 7.2 门禁 `STRICT_INF_QEMU_RESULT: OK`：`QEMU_G_SERVICE=active`、`QEMU_G_GEOM=1280x800`、`QEMU_G_NONBLACK=92`、`QEMU_G_AMBER=2370`、`QEMU_G_SNAP=1`（3,072,016 B）、`QEMU_G_VIEW_CAPS=1`、`QEMU_G_SNAP2=1`、`QEMU_G_MSGS=5`、`QEMU_G_STATE=ready`；`QEMU_G_PPM0_AMBER=2370`（与状态文件一致）、`QEMU_G_PPM1_AMBER=3428`、`QEMU_G_PPM_DIFF=194289`、`PPM0/1_NONBLACK_OK=1`、`AMBER_OK=1`、`DIFF_OK=1`；tar `f887f7fd02d20d57f8faa2052f3ca7c9fa499a283ac798cf2d05da8fcf8082a8`（**90,511,360 B**，解包 40/40 + 4/4 OK），`flash` `TAR_SHA` 已同步。
 - **证据**：`evidence/2026-12-24/desktop/`（`packageG-inject.txt`、`packageG-tar.txt`、`packageG-qemu-RESULTS.txt`、`packageG-qemu-console.txt`、`packageG-qemu-serial-excerpt.txt`、`ppm-check.txt`、`desktop-0.ppm`、`desktop-1.ppm`、`EVIDENCE.SHA256SUMS` 8/8 OK）。
-- **诚实边界（不得写成 PASS）**：真机重刷/真机桌面 **BLOCKED**（需旧栈 `BootCurrent=0004` + 属主修复，当前严格链 102 SSH 不可用；真机 efifb 2560×1600 实拍未做，仅 2560×1600 与 1024×768 无头预览 + QEMU 1280×800 实机截屏）；ASCII-only（无 CJK 字形，中文回执按 `ascii_reply` 折叠为 `.`）；无鼠标/触控板指针（键盘驱动）；单显示器、单窗口、无合成器/动画；fbdev 仅 32bpp fail-closed；无长稳；`aos-desktop@tty1` 与 `aos-tui@tty1` 互斥（TUI 仅回退）。
+- **诚实边界（不得写成 PASS）**：真机重刷/真机桌面 **BLOCKED**（2026-12-24 13:22 旧栈写盘成功 `FLASH_RC=0`、`BootNext=0002`、新 rootfs 清单 40/40+4/4 自校通过，`sudo reboot` 后 `192.168.31.102:22` 与 `192.168.31.113:22` 均不可达，真机桌面屏幕未取到，待物理看屏/排查；真机 efifb 2560×1600 实拍未做，仅 2560×1600 与 1024×768 无头预览 + QEMU 1280×800 实机截屏）；ASCII-only（无 CJK 字形，中文回执按 `ascii_reply` 折叠为 `.`）；无鼠标/触控板指针（键盘驱动）；单显示器、单窗口、无合成器/动画；fbdev 仅 32bpp fail-closed；无长稳；`aos-desktop@tty1` 与 `aos-tui@tty1` 互斥（TUI 仅回退）。
 
 ---
 
@@ -250,6 +250,7 @@ git rev-parse --short HEAD   # 应显示本分支最新提交（如 1ac8e67）�
 - **QEMU 门禁截图/发键**：`-nographic` 没有 VGA 输出与 HMP；要 `-display none -vga std -monitor unix:$RUN/mon.sock,server=on,wait=off`，`-L` 目录须含 `vgabios-stdvga.bin`。HMP 连接后先读到 `(qemu) ` 再发命令；`sendkey` 组合键用 `-` 分隔（`shift-semicolon` 打出 `:`，不是 `+`）；`screendump <file>` 导出 P6 PPM。`QEMU_G_MSGS=0` 只能标 `DEGRADED`，不得写 PASS。
 - **包 F 的 QEMU F 段不能用隔离 state-dir**：NL 授权经常驻 `aos-agent-chat`（默认 `/var/lib/aos/goal`），TUI 本地命令若改 `AOS_GOALD_STATE_DIR` 会与 NL 不作用于同一租约账本（`removed=1` 不成立）；F 段统一用默认目录并在末尾另验 `QEMU_F_LEDGER`。
 - **dropbear 密钥登录被拒 ≠ 公钥不对**：tar 由非 root 打包会让 `/root/.ssh/authorized_keys` 属主成 uid 1000，dropbear 要求密钥属主为 root 或本人；`flash-tui-rootfs-to-realmachine.sh` 解包后已补 `chown root:root` + `chmod 700/600`（含 `/root`、`/etc/{shadow,passwd,group,gshadow}`），包 E 重刷后实测暴露此坑。
+- **写盘脚本内校 root 哈希要 `su_run`**：`flash-tui-rootfs-to-realmachine.sh` 前面刚把 staging 的 `etc/shadow` 改成 `root:root 600`，脚本自身仍以 `aos` 身份直接 `grep '^root:\$6\$'` 会「权限不够」而误判 `root 密码哈希未设置`（staging 已解包 90M、未切换、未设 BootNext，失败安全但白跑一轮）；改用 `su_run grep -q '^root:\$6\$' "$STAGE/etc/shadow"` 后 `FLASH_RC=0`。
 
 ---
 

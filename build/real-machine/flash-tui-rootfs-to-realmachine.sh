@@ -145,7 +145,8 @@ grep -aq 'WillSnapshot' "$STAGE/usr/bin/aos-tools" || die "aos-tools 非扩展�
 grep -q 'ExecStart=/usr/sbin/dropbear -F -R -p 22' "$STAGE/usr/lib/systemd/system/dropbear.service" || die "dropbear unit ExecStart 不符"
 ! grep -q 'dropbear -F -E' "$STAGE/usr/lib/systemd/system/dropbear.service" || die "dropbear unit 仍带 -E"
 [ -L "$STAGE/etc/systemd/system/multi-user.target.wants/dropbear.service" ] || die "dropbear 未 enable"
-grep -q '^root:\$6\$' "$STAGE/etc/shadow" || die "root 密码哈希未设置"
+# 注意：上面已把 staging 内 etc/shadow 修正为 root:root 600，必须用 su_run 读（aos 直接 grep 会权限不够）
+su_run grep -q '^root:\$6\$' "$STAGE/etc/shadow" || die "root 密码哈希未设置"
 # 严格链本机推理门卫（ELF + service + 本机配置 + 运行时清单 + 双清单）
 [ -x "$STAGE/usr/bin/aos-strict-inference" ] || die "新 rootfs 缺 aos-strict-inference"
 [ -f "$STAGE/usr/lib/systemd/system/aos-inference.service" ] || die "新 rootfs 缺 aos-inference.service"
