@@ -1,0 +1,37 @@
+# package G slim tar 证据（2026-12-24）
+## [1] tar 文件
+-rw-r--r-- 1 root root 90511360 Dec 24 03:45 /tmp/aos-rootfs-tui-infer-pkgG.tar
+f887f7fd02d20d57f8faa2052f3ca7c9fa499a283ac798cf2d05da8fcf8082a8  /tmp/aos-rootfs-tui-infer-pkgG.tar
+bytes=90511360 mtime=2026-12-24 03:45:26.888800860 +0000
+tar entries: 1289
+
+## [2] flash 脚本 TAR_SHA 绑定（本地与 builder 一致）
+41:TAR_SHA=f887f7fd02d20d57f8faa2052f3ca7c9fa499a283ac798cf2d05da8fcf8082a8
+214ccaf9291d9227f0d4fdfb342617521c405aef2cf8f5732372f66567833eb0  /home/ubuntu/aos-p8/build/real-machine/flash-tui-rootfs-to-realmachine.sh
+
+## [3] 解包复核（全新目录 /tmp/aos-pkgg-unpack）
+AOS_TUI_NETWORK_PATHS.txt lines=40
+AOS_TUI_NETWORK_MANIFEST.txt lines=40
+AOS_STRICT_INFERENCE_MANIFEST.txt lines=4
+sha256sum -c AOS_TUI_NETWORK_MANIFEST.txt: rc=0 ok=40/40
+sha256sum -c AOS_STRICT_INFERENCE_MANIFEST.txt: rc=0 ok=4/4
+
+## [4] 包 G 新件（权限/哈希/链接）
+lrwxrwxrwx 1 ubuntu ubuntu      44 Dec 24 03:45 etc/systemd/system/multi-user.target.wants/aos-desktop@tty1.service -> /usr/lib/systemd/system/aos-desktop@.service
+-rwxr-xr-x 1 ubuntu ubuntu 2931728 Dec 24 03:45 usr/bin/aos-desktop
+-rw-rw-r-- 1 ubuntu ubuntu     721 Dec 24 03:45 usr/lib/systemd/system/aos-desktop@.service
+/usr/lib/systemd/system/aos-desktop@.service
+6c71936fcfda644321a3aef7e5b7093c2b55876835cc62dae846a0defc794464  usr/bin/aos-desktop
+usr/bin/aos-desktop: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), static-pie linked, for GNU/Linux 3.2.0, BuildID[sha1]=c0b9306288392c0bc28d2ddcee58ece98115bdc4, not stripped
+readelf NEEDED: none (static-pie)
+wants 里 aos-* 交互界面项:
+aos-desktop@tty1.service
+aos-tui@tty1.service 存在? NO
+aos-tui@.service 保留? YES
+
+## [5] 零宿主地址 192.0.2.160 检查
+none
+
+## [6] manifest 中包 G 两行
+6c71936fcfda644321a3aef7e5b7093c2b55876835cc62dae846a0defc794464  usr/bin/aos-desktop
+374756bbd30b6115395fbea8f24d606b14138546498f84ca1c65eb1689026ac6  usr/lib/systemd/system/aos-desktop@.service

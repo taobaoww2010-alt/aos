@@ -8,6 +8,9 @@
 #   ⑤ aos-tui banner/prompt 在串口可见，agent 日志分流（无宿主残留 192.0.2.160）
 #   ⑥ 包 E 严格链能力/通知闭环（QEMU_E_*）：discover/resolve/grant/release + 回环 HTTP 投递幂等
 #   ⑦ 包 F 能力/授权 TUI 命令与自然语言入口（QEMU_F_*）：:caps/:grant/:release + NL 查看/授权
+#   ⑧ 包 G 严格链图形桌面（QEMU_G_*）：aos-desktop@tty1 active / desktop-status.txt /
+#      SIGUSR1 快照 / HMP sendkey :caps 切视图 / hello 回执 / host PPM 校验（P6、几何、
+#      非黑≥1%、amber 像素、两图字节差>0）；VGA std + monitor unix socket 截图发键。
 #      guest 检查脚本 /usr/bin/aos-qemu-inf-check.sh 由本文件 [2/7] 的 CHK heredoc 生成。
 #
 # 说明：严格链 rootfs 无 python3/curl，test-opencode-bridge.py 与 TUI 真实问答无法在 QEMU 内
@@ -345,6 +348,95 @@ CGI
   echo "QEMU_F_TUI_RELEASE2=$(printf '%s' "$F_TUI_RELEASE2" | grep -o 'CAP_RELEASE rule=f-rule2 removed=1 released=1' | head -1)"
   echo "QEMU_F_LEASES_FINAL=$($F_CAPS --state-dir "$F_GOAL" status 2>&1 | grep -o 'leases=[0-9]*' | head -1)"
   echo "QEMU_F_LEDGER=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)"
+  # 包 G：严格链图形桌面 aos-desktop@tty1（fbdev 直写 + evdev 键盘）
+  #   QEMU_G_SERVICE/STATUS/VIEW/NONBLACK/AMBER/GEOM → SIGUSR1 快照 → QEMU_G_READY（host 发键）
+  #   → 轮询 view=caps（host 发 :caps+Enter）→ SIGUSR1 二拍 → 等 host 发 hello（msgs>=1，≤90s 超时如实记 0/degraded）
+  G_SVC=aos-desktop@tty1.service
+  G_ST=/run/aos/desktop-status.txt
+  G_SNAP=/run/aos/desktop-snap.ppm
+  g_field() {  # $1=字段名 $2=状态单行；busybox sed 解析 key=value（字段由空格分隔）
+    printf '%s' "$2" | sed -n "s/.* $1=\([^ ]*\).*/\1/p" | head -1
+  }
+  g_pid() {  # busybox CONFIG_PIDOF=y；ps 兜底
+    p=$(pidof aos-desktop 2>/dev/null | awk '{print $1}')
+    [ -n "$p" ] || p=$(ps 2>/dev/null | awk '/\/usr\/bin\/aos-desktop/ && !/awk/ {print $1; exit}')
+    printf '%s' "$p"
+  }
+  g_int() {
+    case "$1" in ''|*[!0-9]*) printf '0' ;; *) printf '%s' "$1" ;; esac
+  }
+  # 1) 等 aos-desktop@tty1.service active（≤60s）
+  G_SVC_STATE=unknown
+  i=0
+  while [ $i -lt 60 ]; do
+    G_SVC_STATE=$(systemctl is-active "$G_SVC" 2>/dev/null || true)
+    [ "$G_SVC_STATE" = active ] && break
+    sleep 1; i=$((i+1))
+  done
+  echo "QEMU_G_SERVICE=$G_SVC_STATE"
+  # 2) 等状态文件出现并解析各字段
+  i=0
+  while [ $i -lt 60 ]; do
+    [ -s "$G_ST" ] && break
+    sleep 1; i=$((i+1))
+  done
+  G_LINE=$(cat "$G_ST" 2>/dev/null | head -1)
+  echo "QEMU_G_STATUS=$G_LINE"
+  echo "QEMU_G_VIEW=$(g_field view "$G_LINE")"
+  echo "QEMU_G_NONBLACK=$(g_field nonblack_pct "$G_LINE")"
+  echo "QEMU_G_AMBER=$(g_field amber_px "$G_LINE")"
+  echo "QEMU_G_GEOM=$(g_field w "$G_LINE")x$(g_field h "$G_LINE")"
+  # 3) SIGUSR1 触发快照（先删旧文件，存在即新拍）
+  G_PID=$(g_pid)
+  rm -f "$G_SNAP" 2>/dev/null || true
+  [ -n "$G_PID" ] && kill -USR1 "$G_PID" 2>/dev/null || true
+  i=0
+  while [ $i -lt 30 ]; do
+    [ -s "$G_SNAP" ] && break
+    sleep 1; i=$((i+1))
+  done
+  if [ -s "$G_SNAP" ]; then
+    echo "QEMU_G_SNAP=1"
+    echo "QEMU_G_SNAP_BYTES=$(g_int "$(wc -c < "$G_SNAP" 2>/dev/null)")"
+  else
+    echo "QEMU_G_SNAP=0"
+    echo "QEMU_G_SNAP_BYTES=0"
+  fi
+  # 4) 通知 host 驱动：可拍 desktop-0 并发键
+  echo "QEMU_G_READY"
+  # 5) 等 host 发 ":caps"+Enter → 轮询状态文件 view=caps → 再 SIGUSR1 二拍
+  i=0
+  G_VIEW_NOW=unknown
+  while [ $i -lt 60 ]; do
+    G_LINE2=$(cat "$G_ST" 2>/dev/null | head -1)
+    G_VIEW_NOW=$(g_field view "$G_LINE2")
+    [ "$G_VIEW_NOW" = caps ] && break
+    sleep 1; i=$((i+1))
+  done
+  if [ "$G_VIEW_NOW" = caps ]; then echo "QEMU_G_VIEW_CAPS=1"; else echo "QEMU_G_VIEW_CAPS=0"; fi
+  G_PID=$(g_pid)
+  rm -f "$G_SNAP" 2>/dev/null || true
+  [ -n "$G_PID" ] && kill -USR1 "$G_PID" 2>/dev/null || true
+  i=0
+  while [ $i -lt 30 ]; do
+    [ -s "$G_SNAP" ] && break
+    sleep 1; i=$((i+1))
+  done
+  if [ -s "$G_SNAP" ]; then echo "QEMU_G_SNAP2=1"; else echo "QEMU_G_SNAP2=0"; fi
+  # 6) 等 host 发 "hello"+Enter → msgs>=1（≤90s；超时如实记 0 + DEGRADED，不伪造 PASS）
+  G_MSGS=0
+  i=0
+  while [ $i -lt 90 ]; do
+    G_LINE3=$(cat "$G_ST" 2>/dev/null | head -1)
+    G_MSGS=$(g_int "$(g_field msgs "$G_LINE3")")
+    [ "$G_MSGS" -ge 1 ] && break
+    sleep 1; i=$((i+1))
+  done
+  G_LINE3=$(cat "$G_ST" 2>/dev/null | head -1)
+  echo "QEMU_G_MSGS=$G_MSGS"
+  echo "QEMU_G_STATE=$(g_field state "$G_LINE3")"
+  if [ "$G_MSGS" -lt 1 ]; then echo "QEMU_G_MSGS_DEGRADED=1"; fi
+  echo "QEMU_G_CHECK_DONE"
   echo "QEMU_CHECK_DONE"
 } >/dev/console 2>&1
 CHK
@@ -419,12 +511,12 @@ sudo -n umount "$ESPM"
 cp "$VARS" "$RUN/OVMF_VARS.fd"
 ok "ESP 就绪"
 
-echo "[5/7] QEMU UEFI 冷启（等待串口出现 QEMU_CHECK_DONE + TUI 提示符）"
+echo "[5/7] QEMU UEFI 冷启（等待串口出现 QEMU_CHECK_DONE + TUI 提示符；VGA std + monitor socket 供桌面截图/发键）"
 SERIAL=$RUN/serial.log
 AOS_CODE="$CODE" AOS_VARS="$VARS" AOS_RUN="$RUN" AOS_TIMEOUT="$BOOT_TIMEOUT" AOS_QEMU="$QEMU" \
 AOS_QEMU_DATA="$QEMU_DATA" \
 python3 - "$RUN" <<'PYEOF'
-import os, sys, time, subprocess, signal
+import os, sys, time, socket, signal, subprocess
 RUN = sys.argv[1]
 QEMU = os.environ.get("AOS_QEMU", "qemu-system-x86_64")
 QEMU_CPU = os.environ.get("AOS_QEMU_CPU", "max")  # TCG 下需 max 才暴露 AVX2（严格链 -march=x86-64-v3）；KVM 用 host
@@ -432,49 +524,147 @@ QEMU_DATA = os.environ.get("AOS_QEMU_DATA", "")   # 自编 QEMU 的 ROM/BIOS 目
 CODE = os.environ["AOS_CODE"]; VARS = os.environ["AOS_VARS"]
 TIMEOUT = int(os.environ.get("AOS_TIMEOUT", "240"))
 SERIAL = f"{RUN}/serial.log"
+MON = f"{RUN}/mon.sock"
 cmd = [QEMU] + (["-L", QEMU_DATA] if QEMU_DATA else []) + [
        "-machine", "q35,smm=on", "-accel", "tcg", "-cpu", QEMU_CPU, "-m", "1024", "-smp", "2",
        "-nic", "none",  # 无网卡：QEMU 门禁无需网络，也避开自编 QEMU 缺 iPXE option ROM 依赖
-       "-nographic", "-serial", f"file:{SERIAL}", "-monitor", "none",
+       "-display", "none", "-vga", "std",
+       "-serial", f"file:{SERIAL}", "-monitor", f"unix:{MON},server=on,wait=off",
        "-drive", f"if=pflash,format=raw,readonly=on,file={CODE}",
        "-drive", f"if=pflash,format=raw,file={VARS}",
        "-drive", f"file={RUN}/esp.img,format=raw,if=none,id=esp", "-device", "virtio-blk-pci,drive=esp",
        "-drive", f"file={RUN}/nvme-root.img,format=raw,if=none,id=nvm", "-device", "nvme,drive=nvm,serial=aosstrict",
        "-fw_cfg", "name=opt/org.tianocore/X-Cpuhp-Bugcheck-Override,string=yes", "-no-reboot"]
+
+class HMP:
+    """HMP (human monitor) over unix socket. QEMU 7.2 prints banner+'(qemu) ' on connect."""
+    def __init__(self, path, timeout=15):
+        self.s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.s.settimeout(timeout)
+        self.s.connect(path)
+        self.buf = b""
+        self._read_until(b"(qemu) ")
+
+    def _read_until(self, marker):
+        while marker not in self.buf:
+            chunk = self.s.recv(4096)
+            if not chunk:
+                raise RuntimeError("monitor EOF")
+            self.buf += chunk
+        i = self.buf.index(marker) + len(marker)
+        out, self.buf = self.buf[:i], self.buf[i:]
+        return out
+
+    def cmd(self, line):
+        self.s.sendall((line + "\n").encode())
+        return self._read_until(b"(qemu) ")
+
+    def close(self):
+        try:
+            self.s.close()
+        except Exception:
+            pass
+
+def wait_monitor(path, timeout=10):
+    last = None
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            return HMP(path)
+        except Exception as e:
+            last = e
+            time.sleep(0.2)
+    raise RuntimeError(f"monitor connect failed: {last}")
+
+def sendkeys(h, names, delay=0.15):
+    # QEMU 7.2 hmp_sendkey 只按 '-' 分隔同按组合（monitor/hmp-cmds.c 扫描 '-'；
+    # '+' 不是分隔符，'shift+semicolon' 会被当单个非法键名）；':' = shift-semicolon。
+    for k in names:
+        h.cmd("sendkey " + k)
+        time.sleep(delay)
+
+CAPS_KEYS = ["shift-semicolon", "c", "a", "p", "s", "ret"]
+HELLO_KEYS = ["h", "e", "l", "l", "o", "ret"]
+
 proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-deadline = time.time() + TIMEOUT
+# 超时放宽到 AOS_TIMEOUT+120（包 G 段含最多 60+60+30+60+30+90s 的 guest 轮询）
+deadline = time.time() + TIMEOUT + 120
 seen_kernel = seen_banner = seen_prompt = seen_done = False
-while time.time() < deadline:
-    try:
-        with open(SERIAL, "rb") as f:
-            data = f.read()
-    except FileNotFoundError:
-        data = b""
-    if b"Linux version 6.18.67" in data:
-        seen_kernel = True
-    if b"AOS" in data and b"Agent" in data:
-        seen_banner = True
-    if b"aos>" in data:
-        seen_prompt = True
-    if b"QEMU_CHECK_DONE" in data:
-        seen_done = True
-        break
-    if proc.poll() is not None:
-        break
-    time.sleep(1)
+seen_g_ready = seen_g_snap2 = seen_g_check = False
+g_done_ready = g_done_snap2 = False
+h = None
+hmp_err = ""
+try:
+    while time.time() < deadline:
+        try:
+            with open(SERIAL, "rb") as f:
+                data = f.read()
+        except FileNotFoundError:
+            data = b""
+        if b"Linux version 6.18.67" in data:
+            seen_kernel = True
+        if b"AOS" in data and b"Agent" in data:
+            seen_banner = True
+        if b"aos>" in data:
+            seen_prompt = True
+        if b"QEMU_G_READY" in data:
+            seen_g_ready = True
+        if b"QEMU_G_SNAP2=1" in data:
+            seen_g_snap2 = True
+        if b"QEMU_G_CHECK_DONE" in data:
+            seen_g_check = True
+        if b"QEMU_CHECK_DONE" in data:
+            seen_done = True
+        # ① 串口现 QEMU_G_READY：快照已就绪 → 拍 desktop-0 + 发 ":caps"+Enter
+        if seen_g_ready and not g_done_ready:
+            try:
+                h = wait_monitor(MON, timeout=10)
+                h.cmd(f"screendump {RUN}/desktop-0.ppm")
+                time.sleep(0.3)
+                sendkeys(h, CAPS_KEYS)
+                g_done_ready = True
+            except Exception as e:
+                hmp_err = f"g_ready step failed: {e}"
+                break
+        # ② 串口现 QEMU_G_SNAP2=1：视图已切 caps → 拍 desktop-1 + 发 "hello"+Enter
+        if seen_g_snap2 and not g_done_snap2:
+            try:
+                if h is None:
+                    h = wait_monitor(MON, timeout=10)
+                h.cmd(f"screendump {RUN}/desktop-1.ppm")
+                time.sleep(0.2)
+                sendkeys(h, HELLO_KEYS)
+                g_done_snap2 = True
+            except Exception as e:
+                hmp_err = f"g_snap2 step failed: {e}"
+                break
+        if seen_done and seen_g_check:
+            break
+        if proc.poll() is not None:
+            break
+        time.sleep(0.5)
+finally:
+    if h is not None:
+        h.close()
 try:
     proc.send_signal(signal.SIGTERM); proc.wait(timeout=10)
 except Exception:
     try: proc.kill()
     except Exception: pass
-print(f"PYDRIVER: kernel={seen_kernel} banner={seen_banner} prompt={seen_prompt} check_done={seen_done}")
+print(f"PYDRIVER: kernel={seen_kernel} banner={seen_banner} prompt={seen_prompt} "
+      f"g_ready={seen_g_ready} g_snap2={seen_g_snap2} g_check_done={seen_g_check} "
+      f"check_done={seen_done}")
+if hmp_err:
+    print(f"PYDRIVER_FAIL: {hmp_err}"); sys.exit(1)
 if not seen_kernel:
     print("PYDRIVER_FAIL: kernel not started"); sys.exit(1)
 if not (seen_banner and seen_prompt):
     print("PYDRIVER_FAIL: TUI banner/prompt not seen"); sys.exit(1)
+if not seen_g_check:
+    print("PYDRIVER_FAIL: QEMU_G_CHECK_DONE not seen"); sys.exit(1)
 if not seen_done:
     print("PYDRIVER_FAIL: QEMU_CHECK_DONE not seen"); sys.exit(1)
-print("PYDRIVER_OK: kernel + TUI banner/prompt + inference check done")
+print("PYDRIVER_OK: kernel + TUI banner/prompt + inference check + desktop G check done")
 PYEOF
 ok "QEMU 冷启完成（串口日志 $SERIAL）"
 
@@ -604,6 +794,132 @@ grep -q 'QEMU_F_LEASES_AFTER_GRANT=leases=1' "$SERIAL" || die "QEMU 内 :grant f
 grep -q 'QEMU_F_TUI_RELEASE2=CAP_RELEASE rule=f-rule2 removed=1 released=1' "$SERIAL" || die "QEMU 内 TUI :release f-rule2 未释放租约"
 grep -q 'QEMU_F_LEASES_FINAL=leases=0' "$SERIAL" || die "QEMU 内包 F 清理后租约未清零"
 grep -q 'QEMU_F_LEDGER=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内包 F 后 will 账本哈希链校验失败"
+# 包 G：严格链图形桌面 aos-desktop@tty1（fbdev + evdev；QEMU_G_*）
+grep -q 'QEMU_G_SERVICE=active' "$SERIAL" || die "QEMU 内 aos-desktop@tty1.service 非 active"
+grep -q 'QEMU_G_STATUS=DESKTOP_STATUS view=' "$SERIAL" || die "QEMU 内 /run/aos/desktop-status.txt 未写出或格式不符"
+grep -q 'QEMU_G_VIEW=chat' "$SERIAL" || die "QEMU 内桌面初始视图非 chat"
+grep -q 'QEMU_G_NONBLACK=' "$SERIAL" || die "QEMU 内缺 QEMU_G_NONBLACK"
+awk -F= '/QEMU_G_NONBLACK=/{if ($2+0 >= 1) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内桌面 nonblack_pct < 1%（黑屏/未渲染）"
+grep -q 'QEMU_G_AMBER=' "$SERIAL" || die "QEMU 内缺 QEMU_G_AMBER"
+awk -F= '/QEMU_G_AMBER=/{if ($2+0 >= 1) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内桌面 amber_px < 1（未见琥珀信号色）"
+grep -qE 'QEMU_G_GEOM=[0-9]+x[0-9]+' "$SERIAL" || die "QEMU 内缺桌面几何 QEMU_G_GEOM=WxH"
+grep -q 'QEMU_G_SNAP=1' "$SERIAL" || die "QEMU 内 SIGUSR1 快照 /run/aos/desktop-snap.ppm 未生成"
+grep -q 'QEMU_G_SNAP_BYTES=' "$SERIAL" || die "QEMU 内缺 QEMU_G_SNAP_BYTES"
+awk -F= '/QEMU_G_SNAP_BYTES=/{if ($2+0 > 100000) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内快照字节数 <= 100000"
+grep -q 'QEMU_G_READY' "$SERIAL" || die "QEMU 内缺 QEMU_G_READY（host 发键时机）"
+grep -q 'QEMU_G_VIEW_CAPS=1' "$SERIAL" || die "QEMU 内 HMP sendkey :caps 后桌面视图未切到 caps"
+grep -q 'QEMU_G_SNAP2=1' "$SERIAL" || die "QEMU 内第二次 SIGUSR1 快照未生成"
+grep -q 'QEMU_G_MSGS=' "$SERIAL" || die "QEMU 内缺 QEMU_G_MSGS"
+if awk -F= '/QEMU_G_MSGS=/{if ($2+0 >= 1) ok=1} END{exit !ok}' "$SERIAL"; then
+  ok "QEMU 内桌面 hello 回执到达（msgs>=1）"
+else
+  grep -q 'QEMU_G_MSGS_DEGRADED=1' "$SERIAL" || die "QEMU 内 msgs=0 且无 QEMU_G_MSGS_DEGRADED=1 标记"
+  echo "QEMU_G_MSGS_DEGRADED=1（msgs=0：未收到回执，如实降级，不计为 PASS）"
+fi
+grep -q 'QEMU_G_STATE=' "$SERIAL" || die "QEMU 内缺 QEMU_G_STATE"
+grep -q 'QEMU_G_CHECK_DONE' "$SERIAL" || die "QEMU 内缺 QEMU_G_CHECK_DONE"
+# host 侧 PPM 校验（desktop-0/1：P6、宽高==QEMU_G_GEOM、非黑≥1%、含 amber 像素、两图字节差>0）
+python3 - "$SERIAL" "$RUN/desktop-0.ppm" "$RUN/desktop-1.ppm" > "$RUN/ppm-check.txt" <<'PYEOF'
+import re, sys
+serial, p0, p1 = sys.argv[1:4]
+with open(serial, "rb") as f:
+    sdata = f.read()
+m = re.search(rb"^QEMU_G_GEOM=(\d+)x(\d+)", sdata, re.M)
+exp = (int(m.group(1)), int(m.group(2))) if m else None
+
+def load_ppm(path):
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+    except Exception as e:
+        return None, "open fail: %s" % e
+    pos, toks, n = 0, [], len(raw)
+    while len(toks) < 4:
+        while pos < n and raw[pos:pos+1].isspace():
+            pos += 1
+        if pos < n and raw[pos:pos+1] == b"#":
+            while pos < n and raw[pos:pos+1] != b"\n":
+                pos += 1
+            continue
+        start = pos
+        while pos < n and not raw[pos:pos+1].isspace():
+            pos += 1
+        if start == pos:
+            return None, "short header"
+        toks.append(raw[start:pos])
+    if toks[0] != b"P6":
+        return None, "magic not P6"
+    try:
+        w, h, maxv = int(toks[1]), int(toks[2]), int(toks[3])
+    except Exception:
+        return None, "bad header ints"
+    if maxv != 255:
+        return None, "maxval=%d" % maxv
+    # PPM 规范：maxval 后紧跟单个空白字节，随后即像素数据
+    pos += 1
+    px = raw[pos:]
+    if len(px) != w * h * 3:
+        return None, "pixel bytes %d != %d" % (len(px), w * h * 3)
+    return (w, h, px), None
+
+def stats(img):
+    if img is None:
+        return None
+    w, h, px = img
+    total = w * h
+    nonblack = amber = 0
+    for i in range(0, len(px), 3):
+        r, g, b = px[i], px[i + 1], px[i + 2]
+        if r or g or b:
+            nonblack += 1
+        if abs(r - 0xFF) <= 24 and abs(g - 0xA0) <= 24 and abs(b - 0x28) <= 24:
+            amber += 1
+    return {"w": w, "h": h, "bytes": len(px),
+            "pct": (100.0 * nonblack / total) if total else 0.0,
+            "amber": amber, "px": px}
+
+img0, err0 = load_ppm(p0)
+img1, err1 = load_ppm(p1)
+s0, s1 = stats(img0), stats(img1)
+if exp is None:
+    print("QEMU_G_PPM_EXPECT=NA")
+else:
+    print("QEMU_G_PPM_EXPECT=%dx%d" % exp)
+for tag, s, err in (("0", s0, err0), ("1", s1, err1)):
+    if s is None:
+        print("QEMU_G_PPM%s=0" % tag)
+        print("QEMU_G_PPM%s_ERR=%s" % (tag, err))
+        print("QEMU_G_PPM%s_BYTES=0" % tag)
+        print("QEMU_G_PPM%s_NONBLACK_PCT=0" % tag)
+        print("QEMU_G_PPM%s_AMBER=0" % tag)
+        print("QEMU_G_PPM%s_NONBLACK_OK=0" % tag)
+        print("QEMU_G_PPM%s_AMBER_OK=0" % tag)
+    else:
+        geom_ok = exp is not None and (s["w"], s["h"]) == exp
+        print("QEMU_G_PPM%s=%d" % (tag, 1 if geom_ok else 0))
+        print("QEMU_G_PPM%s_GEOM=%dx%d" % (tag, s["w"], s["h"]))
+        print("QEMU_G_PPM%s_BYTES=%d" % (tag, s["bytes"]))
+        print("QEMU_G_PPM%s_NONBLACK_PCT=%.2f" % (tag, s["pct"]))
+        print("QEMU_G_PPM%s_AMBER=%d" % (tag, s["amber"]))
+        print("QEMU_G_PPM%s_NONBLACK_OK=%d" % (tag, 1 if s["pct"] >= 1.0 else 0))
+        print("QEMU_G_PPM%s_AMBER_OK=%d" % (tag, 1 if s["amber"] >= 1 else 0))
+diff = -1
+if s0 is not None and s1 is not None:
+    if len(s0["px"]) == len(s1["px"]):
+        diff = sum(1 for a, b in zip(s0["px"], s1["px"]) if a != b)
+    else:
+        diff = abs(len(s0["px"]) - len(s1["px"]))
+print("QEMU_G_PPM_DIFF=%d" % diff)
+print("QEMU_G_PPM_DIFF_OK=%d" % (1 if diff > 0 else 0))
+PYEOF
+cat "$RUN/ppm-check.txt"
+grep -q 'QEMU_G_PPM0=1' "$RUN/ppm-check.txt" || die "desktop-0.ppm 非合法 P6 或宽高与 QEMU_G_GEOM 不符"
+grep -q 'QEMU_G_PPM1=1' "$RUN/ppm-check.txt" || die "desktop-1.ppm 非合法 P6 或宽高与 QEMU_G_GEOM 不符"
+grep -q 'QEMU_G_PPM0_NONBLACK_OK=1' "$RUN/ppm-check.txt" || die "desktop-0.ppm 非黑像素 <1%"
+grep -q 'QEMU_G_PPM0_AMBER_OK=1' "$RUN/ppm-check.txt" || die "desktop-0.ppm 不含 amber 像素"
+grep -q 'QEMU_G_PPM1_NONBLACK_OK=1' "$RUN/ppm-check.txt" || die "desktop-1.ppm 非黑像素 <1%"
+grep -q 'QEMU_G_PPM1_AMBER_OK=1' "$RUN/ppm-check.txt" || die "desktop-1.ppm 不含 amber 像素"
+grep -q 'QEMU_G_PPM_DIFF_OK=1' "$RUN/ppm-check.txt" || die "desktop-0/1 像素无差异（:caps 切视图未真实重绘）"
 # QEMU 内不得出现宿主残留地址
 if grep -q '192\.0\.2\.160' "$SERIAL"; then die "串口日志出现宿主地址 192.0.2.160"; fi
 # 配置/单元/目录静态断言
@@ -622,7 +938,11 @@ echo "[7/7] 归档摘要"
   echo "model=$MODEL_FILE sha256=$MODEL_SHA"
   echo "serial=$SERIAL"
   echo "## 关键串口行"
-  grep -E 'QEMU_F_|QEMU_D_|QEMU_RB_|QEMU_RECIPE_|QEMU_E_|QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_SVC_HTTP=|QEMU_TRIG_RULE=|QEMU_NOTIFY_LINE=|QEMU_WILL_|QEMU_DISTILL_|QEMU_MIND_SKILL=|QEMU_APPROVE=|QEMU_SKILL_APPROVED=|QEMU_BODY_|QEMU_CHECK_DONE' "$SERIAL" | head -160
+  grep -E 'QEMU_G_|QEMU_F_|QEMU_D_|QEMU_RB_|QEMU_RECIPE_|QEMU_E_|QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_SVC_HTTP=|QEMU_TRIG_RULE=|QEMU_NOTIFY_LINE=|QEMU_WILL_|QEMU_DISTILL_|QEMU_MIND_SKILL=|QEMU_APPROVE=|QEMU_SKILL_APPROVED=|QEMU_BODY_|QEMU_CHECK_DONE' "$SERIAL" | head -200
+  if [ -f "$RUN/ppm-check.txt" ]; then
+    echo "## 桌面 PPM 校验（host）"
+    cat "$RUN/ppm-check.txt"
+  fi
 } > "$RUN/RESULTS.txt"
 cat "$RUN/RESULTS.txt"
 echo "STRICT_INF_QEMU_RESULT: OK serial=$SERIAL"

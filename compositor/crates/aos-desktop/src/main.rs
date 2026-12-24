@@ -1,0 +1,545 @@
+//! AOS 严格链图形桌面（aos-desktop）
+//!
+//! 纯软件渲染直写 `/dev/fb0`（efifb，32bpp）+ `/dev/tty1`（KD_GRAPHICS 互斥）+
+//! `/dev/input/event*`（evdev 键盘，EVIOCGRAB 独占）；数据来自严格链既有账本与 IPC
+//! （aos-ipc → aos-agent-chat）。不引入 Wayland/X11/Slint 运行时、不新增 rootfs 系统库、
+//! 不读系统字体文件（字形图集编译期内嵌 `assets/atlas.bin`）。
+//!
+//! 用法：
+//!   aos-desktop                                   # 正常运行（systemd 拉起，tty1）
+//!   aos-desktop --dump out.ppm [--size WxH]       # 无头渲染一帧写 P6 PPM 后退出（默认 2560x1600）
+//!
+//! 环境变量（全部有默认值，便于单测/门禁隔离）：
+//!   AOS_DESKTOP_FB=/dev/fb0  AOS_DESKTOP_TTY=/dev/tty1  AOS_DESKTOP_INPUT=（空=自动扫描）
+//!   AOS_GOALD_STATE_DIR=/var/lib/aos/goal  AOS_STATE_DIR=/var/lib/aos
+//!   AOS_DESKTOP_STATUS=/run/aos/desktop-status.txt  AOS_DESKTOP_SNAPSHOT=/run/aos/desktop-snap.ppm
+//!   XDG_RUNTIME_DIR（IPC socket）
+//!
+//! 信号：SIGTERM/SIGINT → 退出并恢复 KD_TEXT + 释放 grab；SIGUSR1 → 最近一帧写 PPM 快照并置 snap=1。
+
+mod atlas;
+mod canvas;
+mod fb;
+mod font;
+mod input;
+mod state;
+mod theme;
+mod views;
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use aos_ipc::{Event, IpcClient, Request};
+use canvas::write_atomic;
+use font::FontSet;
+use state::{Action, UiState};
+use views::{render_and_measure, Layout};
+
+static QUIT_FLAG: AtomicBool = AtomicBool::new(false);
+static SNAP_FLAG: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn on_term(_sig: libc::c_int) {
+    QUIT_FLAG.store(true, Ordering::SeqCst);
+}
+
+extern "C" fn on_usr1(_sig: libc::c_int) {
+    SNAP_FLAG.store(true, Ordering::SeqCst);
+}
+
+fn install_signals() {
+    unsafe {
+        libc::signal(libc::SIGTERM, on_term as libc::sighandler_t);
+        libc::signal(libc::SIGINT, on_term as libc::sighandler_t);
+        libc::signal(libc::SIGUSR1, on_usr1 as libc::sighandler_t);
+        libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+    }
+}
+
+fn env_str(name: &str, default: &str) -> String {
+    match std::env::var(name) {
+        Ok(v) if !v.is_empty() => v,
+        _ => default.to_string(),
+    }
+}
+
+fn goal_dir() -> PathBuf {
+    PathBuf::from(env_str("AOS_GOALD_STATE_DIR", "/var/lib/aos/goal"))
+}
+
+fn state_dir() -> PathBuf {
+    PathBuf::from(env_str("AOS_STATE_DIR", "/var/lib/aos"))
+}
+
+fn status_path() -> PathBuf {
+    PathBuf::from(env_str("AOS_DESKTOP_STATUS", "/run/aos/desktop-status.txt"))
+}
+
+fn snapshot_path() -> PathBuf {
+    PathBuf::from(env_str("AOS_DESKTOP_SNAPSHOT", "/run/aos/desktop-snap.ppm"))
+}
+
+fn parse_size(s: &str) -> Result<(usize, usize), String> {
+    let lower = s.to_lowercase();
+    let (w, h) = lower
+        .split_once('x')
+        .ok_or_else(|| format!("--size 需要 WxH，收到: {s}"))?;
+    let w: usize = w.parse().map_err(|_| format!("--size 宽度非法: {s}"))?;
+    let h: usize = h.parse().map_err(|_| format!("--size 高度非法: {s}"))?;
+    if w < 320 || h < 240 || w > 16384 || h > 16384 {
+        return Err(format!("--size 超出范围 [320x240, 16384x16384]: {s}"));
+    }
+    Ok((w, h))
+}
+
+fn usage() {
+    println!(
+        "usage:\n  aos-desktop                              run on /dev/fb0 + /dev/tty1 + evdev keyboard\n  aos-desktop --dump <out.ppm> [--size WxH]  headless render one frame (default 2560x1600)\n  aos-desktop --help"
+    );
+}
+
+fn now_epoch() -> i64 {
+    state::now_epoch()
+}
+
+/// 无头渲染一帧写 P6 PPM（读当前状态目录/环境变量）
+fn run_dump(out_path: &str, w: usize, h: usize, font: &FontSet) -> i32 {
+    let gdir = goal_dir();
+    let sdir = state_dir();
+    let mut data = state::load_data(&gdir, &sdir);
+    data.services = state::load_services();
+    let mut ui = UiState::new(w, h, data, now_epoch());
+    ui.agent_state = state::AgentState::Offline;
+    let canvas = render_and_measure(&mut ui, font);
+    let ppm = canvas.to_ppm();
+    let path = Path::new(out_path);
+    if let Err(e) = write_atomic(path, &ppm) {
+        eprintln!("aos-desktop: write {out_path} failed: {e}");
+        return 1;
+    }
+    println!(
+        "DESKTOP_DUMP path={} w={} h={} nonblack_pct={} amber_px={} bytes={}",
+        out_path,
+        canvas.w,
+        canvas.h,
+        ui.frame.nonblack_pct,
+        ui.frame.amber_px,
+        ppm.len()
+    );
+    let _ = io_flush();
+    0
+}
+
+fn io_flush() -> std::io::Result<()> {
+    std::io::stdout().flush()
+}
+
+fn write_status(path: &Path, ui: &UiState) {
+    if let Err(e) = write_atomic(path, ui.status_line().as_bytes()) {
+        eprintln!("aos-desktop: write status {} failed: {e}", path.display());
+    }
+}
+
+fn connect_ipc() -> Option<IpcClient> {
+    let sock = aos_ipc::default_socket_path();
+    let mut client = IpcClient::connect(&sock).ok()?;
+    if let Err(e) = client.send(&Request::Subscribe {
+        name: "aos-desktop".to_string(),
+    }) {
+        eprintln!("aos-desktop: subscribe failed: {e}");
+        return None;
+    }
+    // 请求一次模型身份上报（agent-chat 会回 AgentModel）
+    let _ = client.send(&Request::AgentModelQuery);
+    Some(client)
+}
+
+fn dump_status_failclosed(path: &Path, reason: &str) -> i32 {
+    eprintln!("aos-desktop: {reason}");
+    let line = format!(
+        "DESKTOP_STATUS view=chat msgs=0 input_len=0 model=none state=offline w=0 h=0 nonblack_pct=0 amber_px=0 snap=0 t={}",
+        now_epoch()
+    );
+    let _ = write_atomic(path, line.as_bytes());
+    1
+}
+
+/// 正常运行模式（fbdev + tty1 + evdev + IPC）
+fn run_desktop(font: &FontSet) -> i32 {
+    let status_p = status_path();
+    let snap_p = snapshot_path();
+
+    // panic hook：尽力恢复 KD_TEXT 与释放 EVIOCGRAB
+    let prev_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        fb::emergency_restore();
+        prev_hook(info);
+    }));
+
+    install_signals();
+
+    let fb_path = env_str("AOS_DESKTOP_FB", "/dev/fb0");
+    let mut framebuffer = match fb::Framebuffer::open(&fb_path) {
+        Ok(f) => f,
+        Err(e) => return dump_status_failclosed(&status_p, &e),
+    };
+    let w = framebuffer.info.w;
+    let h = framebuffer.info.h;
+    eprintln!(
+        "aos-desktop: fb {fb_path} {}x{} stride={} bpp={}",
+        w, h, framebuffer.info.stride, framebuffer.info.bpp
+    );
+
+    // tty1：切 KD_GRAPHICS（与 fbcon 互斥）；失败仅告警（无 tty 的环境仍可渲染）
+    let tty_path = env_str("AOS_DESKTOP_TTY", "/dev/tty1");
+    let mut tty = match fb::TtyMode::open(&tty_path) {
+        Ok(t) => Some(t),
+        Err(e) => {
+            eprintln!("aos-desktop: warn: {e}");
+            None
+        }
+    };
+    if let Some(t) = tty.as_mut() {
+        if let Err(e) = t.set_graphics() {
+            eprintln!("aos-desktop: warn: {e}");
+        }
+    }
+
+    // 输入设备
+    let input_env = env_str("AOS_DESKTOP_INPUT", "");
+    let input_paths: Vec<PathBuf> = if input_env.is_empty() {
+        input::scan_event_devices()
+    } else {
+        input_env
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .collect()
+    };
+    let mut input_reader = input::InputReader::open(&input_paths);
+    let dev_paths = input_reader.device_paths();
+    if input_reader.is_empty() {
+        eprintln!("aos-desktop: warn: no evdev keyboard found (looked at {input_paths:?})");
+    } else {
+        eprintln!("aos-desktop: input devices: {dev_paths:?}");
+    }
+    input_reader.grab_all();
+
+    // IPC（aos-agent-chat）
+    let mut ipc = connect_ipc();
+    if ipc.is_none() {
+        eprintln!("aos-desktop: IPC not connected yet (will retry)");
+    }
+
+    // 初始数据
+    let gdir = goal_dir();
+    let sdir = state_dir();
+    let mut data = state::load_data(&gdir, &sdir);
+    data.services = state::load_services();
+    let mut ui = UiState::new(w, h, data, now_epoch());
+    if ipc.is_some() {
+        ui.on_ipc_connected();
+    } else {
+        ui.on_ipc_disconnected();
+    }
+
+    let mut last_canvas: Option<canvas::Canvas> = None;
+    let mut dirty = true;
+    let mut status_dirty = true;
+    let mut last_render = Instant::now() - Duration::from_secs(2);
+    let mut last_status_sec: i64 = 0;
+    let mut last_data_sec: i64 = 0;
+    let mut last_services_sec: i64 = -10;
+    let mut next_ipc_try = Instant::now() + Duration::from_secs(2);
+    let mut quit = false;
+
+    while !quit {
+        if QUIT_FLAG.load(Ordering::SeqCst) {
+            break;
+        }
+        let now = now_epoch();
+        ui.now = now;
+
+        // SIGUSR1：最近一帧写 P6 PPM 快照（原子重写）并置 snap=1
+        if SNAP_FLAG.swap(false, Ordering::SeqCst) {
+            if last_canvas.is_none() {
+                let c = render_and_measure(&mut ui, font);
+                framebuffer.write_frame(&c);
+                last_canvas = Some(c);
+            }
+            if let Some(c) = &last_canvas {
+                match write_atomic(&snap_p, &c.to_ppm()) {
+                    Ok(_) => {
+                        ui.snap = true;
+                        eprintln!("aos-desktop: snapshot written {} ({}x{})", snap_p.display(), c.w, c.h);
+                    }
+                    Err(e) => eprintln!("aos-desktop: snapshot {} failed: {e}", snap_p.display()),
+                }
+            }
+            dirty = true;
+            status_dirty = true;
+        }
+
+        // 键盘事件
+        let keys = input_reader.poll_keys();
+        for key in keys {
+            match ui.handle_key(key) {
+                Action::None => {
+                    dirty = true;
+                    status_dirty = true;
+                }
+                Action::Quit => {
+                    quit = true;
+                    break;
+                }
+                Action::Send(text) => {
+                    dirty = true;
+                    status_dirty = true;
+                    if let Some(client) = ipc.as_mut() {
+                        match client.send(&Request::AgentPrompt { text }) {
+                            Ok(_) => ui.on_prompt_sent(),
+                            Err(e) => {
+                                ui.on_prompt_failed(&format!("send failed: {e}"));
+                                ipc = None;
+                                ui.on_ipc_disconnected();
+                            }
+                        }
+                    } else {
+                        ui.on_prompt_failed("agent runtime not connected");
+                    }
+                }
+            }
+        }
+        if quit {
+            break;
+        }
+
+        // IPC 事件
+        if let Some(client) = ipc.as_mut() {
+            let events = client.poll();
+            for ev in events {
+                match ev {
+                    Event::AgentReply { text } => {
+                        ui.on_reply(&text, now);
+                        dirty = true;
+                        status_dirty = true;
+                    }
+                    Event::AgentModel {
+                        provider,
+                        model,
+                        state,
+                        ..
+                    } => {
+                        ui.on_model(&provider, &model, &state);
+                        dirty = true;
+                        status_dirty = true;
+                    }
+                    Event::AgentStatus { state, .. } => {
+                        ui.on_status(&state);
+                    }
+                    _ => {}
+                }
+            }
+        } else if Instant::now() >= next_ipc_try {
+            next_ipc_try = Instant::now() + Duration::from_secs(2);
+            if let Some(client) = connect_ipc() {
+                ipc = Some(client);
+                ui.on_ipc_connected();
+                dirty = true;
+                status_dirty = true;
+                eprintln!("aos-desktop: IPC connected");
+            } else if ui.agent_state != state::AgentState::Offline {
+                ui.on_ipc_disconnected();
+                dirty = true;
+                status_dirty = true;
+            }
+        }
+
+        // 数据刷新：状态文件 1s；systemd 服务 5s
+        if now != last_data_sec {
+            last_data_sec = now;
+            let before = state::data_fingerprint(&ui.data);
+            let fresh = state::load_data(&gdir, &sdir);
+            ui.data.notifications = fresh.notifications;
+            ui.data.rules = fresh.rules;
+            ui.data.leases = fresh.leases;
+            ui.data.grants = fresh.grants;
+            ui.data.manifest_total = fresh.manifest_total;
+            ui.data.manifest_available = fresh.manifest_available;
+            ui.data.experiences = fresh.experiences;
+            ui.data.skills = fresh.skills;
+            ui.data.disk_free_mb = fresh.disk_free_mb;
+            ui.data.disk_total_mb = fresh.disk_total_mb;
+            ui.data.uptime_s = fresh.uptime_s;
+            ui.data.hostname = fresh.hostname;
+            if now - last_services_sec >= 5 || ui.data.services.is_empty() {
+                ui.data.services = state::load_services();
+                last_services_sec = now;
+            }
+            if state::data_fingerprint(&ui.data) != before {
+                dirty = true;
+            }
+        }
+
+        // 重绘：30fps 上限（16ms），状态变化或 1s tick（时钟）触发
+        let due = dirty || last_render.elapsed() >= Duration::from_millis(1000);
+        if due && last_render.elapsed() >= Duration::from_millis(16) {
+            let c = render_and_measure(&mut ui, font);
+            framebuffer.write_frame(&c);
+            last_canvas = Some(c);
+            last_render = Instant::now();
+            dirty = false;
+            status_dirty = true;
+        }
+
+        // 状态文件：状态变化或 ≥1s 一次（原子重写）
+        if status_dirty || now != last_status_sec {
+            write_status(&status_p, &ui);
+            last_status_sec = now;
+            status_dirty = false;
+        }
+
+        std::thread::sleep(Duration::from_millis(16));
+    }
+
+    // 收尾：释放 grab + 恢复 KD_TEXT（Drop 也会兜底）+ 写最终状态
+    input_reader.ungrab_all();
+    if let Some(t) = tty.as_mut() {
+        t.set_text();
+    }
+    write_status(&status_p, &ui);
+    let _ = io_flush();
+    0
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut dump_out: Option<String> = None;
+    let mut size = (2560usize, 1600usize);
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--dump" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("aos-desktop: --dump 需要输出路径");
+                    std::process::exit(2);
+                }
+                dump_out = Some(args[i].clone());
+            }
+            "--size" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("aos-desktop: --size 需要 WxH");
+                    std::process::exit(2);
+                }
+                match parse_size(&args[i]) {
+                    Ok(s) => size = s,
+                    Err(e) => {
+                        eprintln!("aos-desktop: {e}");
+                        std::process::exit(2);
+                    }
+                }
+            }
+            "--help" | "-h" => {
+                usage();
+                return;
+            }
+            other => {
+                eprintln!("aos-desktop: unknown argument {other}");
+                usage();
+                std::process::exit(2);
+            }
+        }
+        i += 1;
+    }
+
+    let font = FontSet::embedded();
+    if font.faces.is_empty() {
+        eprintln!("aos-desktop: embedded font atlas invalid (build accident)");
+        std::process::exit(2);
+    }
+
+    let code = match dump_out {
+        Some(out) => run_dump(&out, size.0, size.1, font),
+        None => run_desktop(font),
+    };
+    std::process::exit(code);
+}
+
+/// 供单测/调试：布局参数（与 views 同源）
+#[allow(dead_code)]
+fn layout_for(w: usize, h: usize, font: &FontSet) -> Layout {
+    views::compute_layout(w, h, font)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_size_accepts_wxh_and_rejects_garbage() {
+        assert_eq!(parse_size("2560x1600").unwrap(), (2560, 1600));
+        assert_eq!(parse_size("1024X768").unwrap(), (1024, 768));
+        assert!(parse_size("1024").is_err());
+        assert!(parse_size("abcxdef").is_err());
+        assert!(parse_size("10x10").is_err());
+    }
+
+    #[test]
+    fn dump_writes_ppm_with_stats_for_both_sizes() {
+        let font = FontSet::embedded();
+        let dir = std::env::temp_dir().join(format!("aos-desktop-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (w, h) in [(2560usize, 1600usize), (1024, 768)] {
+            let out = dir.join(format!("frame-{w}x{h}.ppm"));
+            let out_s = out.display().to_string();
+            let rc = run_dump(&out_s, w, h, font);
+            assert_eq!(rc, 0, "run_dump 应返回 0");
+            let data = std::fs::read(&out).unwrap();
+            let header = format!("P6\n{w} {h}\n255\n");
+            assert!(data.starts_with(header.as_bytes()));
+            assert_eq!(data.len(), header.len() + w * h * 3);
+            // 解析像素统计：非黑比例 ≥1%、amber >0
+            let px = &data[header.len()..];
+            let mut nonblack = 0u64;
+            let mut amber = 0u64;
+            let bg = theme::BG;
+            let acc = theme::ACCENT;
+            for chunk in px.chunks_exact(3) {
+                let (r, g, b) = (chunk[0] as i32, chunk[1] as i32, chunk[2] as i32);
+                if (r - bg[0] as i32).abs() > 4 || (g - bg[1] as i32).abs() > 4 || (b - bg[2] as i32).abs() > 4 {
+                    nonblack += 1;
+                }
+                if (r - acc[0] as i32).abs() <= 24 && (g - acc[1] as i32).abs() <= 24 && (b - acc[2] as i32).abs() <= 24 {
+                    amber += 1;
+                }
+            }
+            let total = (w * h) as u64;
+            let pct = (nonblack * 100 + total / 2) / total;
+            assert!(pct >= 1, "{w}x{h} nonblack_pct={pct}");
+            assert!(amber > 0, "{w}x{h} amber_px 应 >0");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn env_defaults_and_overrides() {
+        // 默认值不依赖环境（仅在未设置时生效）
+        assert!(!goal_dir().as_os_str().is_empty());
+        assert!(!state_dir().as_os_str().is_empty());
+        assert!(!status_path().as_os_str().is_empty());
+        assert!(!snapshot_path().as_os_str().is_empty());
+    }
+
+    #[test]
+    fn layout_helper_matches_views() {
+        let font = FontSet::embedded();
+        let l = layout_for(2560, 1600, font);
+        assert_eq!(l.w, 2560);
+        assert_eq!(l.h, 1600);
+        assert!(l.main.w > l.dock.w);
+    }
+}

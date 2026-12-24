@@ -108,6 +108,23 @@ TUI 直接说人话就能设立/更新/查询/取消长期目标，不经过 LLM
 - **证据**：`build/real-machine/evidence/2026-12-23/proactive-goal/` 下 `packageE-qemu-RESULTS.txt`、`packageE-qemu-serial-excerpt.txt`、`packageE-rv32.txt`、`packageE-tar.txt`、`packageE-c-tests.txt`、`EVIDENCE.SHA256SUMS`（5/5 SHA 自校 OK）。
 - **诚实边界（BLOCKED / UNVERIFIED，不得写成 PASS）**：真机增量验证 **BLOCKED**（缺 `AOS_REALMACHINE_ROOT_PW`，未登录/未部署/未伪造真机证据）；「手机提醒」为受控本机回环 HTTP 通道，非真实手机推送网关；真实 ESP32-C3 硅片/ESP-IDF/物理传感器未验证；actor 非内核级隔离；无多小时长稳；真机 p7 全量重刷待授权（旧栈 `BootCurrent=0004` + 新 `TAR_SHA`）；凭据轮换仍未做。
 
+## 4.11 包 F：能力/授权 TUI 命令与自然语言入口（2026-12-24，QEMU 门禁，真机 BLOCKED）
+
+- **目标**：把包 E 的能力/授权从 CLI 提升到 TUI 与自然语言入口（VISION G6/G8）。
+- **实现**：`aos-agent-chat` `controller.rs` 增 `CapCommand{List,Grant,Release}` + `Route::Capability`，`extract_cap()` 确定性解析（查看/授权/释放三类话术，三种语序；fail-closed；置于 Rollback 与 `extract_goal` 之前，避免「撤销 goal-disk-free-lt-200 的授权」被回滚解析误吃 `200`）；`main.rs` 执行 `aos-caps status|grant|release`（Grant 成功返回 `{reply}\n{out}` 附 `CAP_GRANT` 行）；`aos-tui` 增 `:caps|:c`、`:grant <rule> <cap>`、`:release <rule>` 与 HELP 3 行。
+- **门禁**：`cargo test -p aos-agent-chat -p aos-ipc` 59 + 60 passed（新增 6 个 `cap_*` 用例）；QEMU `QEMU_F_*` 10 项全过（`:caps`/NL 查看 → `CAP_STATUS`、NL 授权 `CAP_GRANT cap=disk_free_mb rule=f-rule`、`:release f-rule removed=1 released=1` → `leases=0`、`:grant f-rule2` → `leases=1`、`:release f-rule2` → `leases=0`、`LEDGER_VERIFY_PASS entries=40`）；F 段统一用默认 `/var/lib/aos/goal`（NL 路径经常驻 agent-chat）。
+- **产物与证据**：`aos-agent-chat` `3e7985b5…`（5,015,976 B）、`aos-tui` `df2dfb72…`（2,521,608 B）；tar `290658b0…`（87,572,480 B，38 项清单）；`evidence/2026-12-24/proactive-goal/`（5 文件 + `EVIDENCE.SHA256SUMS` 5/5）。
+- **诚实边界**：真机 BLOCKED（严格链 dropbear 拒绝密钥登录：`authorized_keys` 属主非 root；`flash` 脚本已补 `chown`/`chmod`，待旧栈重启写盘）；NL 为确定性规则解析；ASCII-only。
+
+## 4.12 包 G：严格链图形桌面 `aos-desktop`（2026-12-24，QEMU 截图/发键门禁，真机 BLOCKED）
+
+- **目标**：tty1 从 ASCII TUI 升级为图形桌面（「GUI 图形桌面」边界首版）；纯软件渲染直写 `/dev/fb0`（efifb，32bpp）+ `/dev/input/event*`（evdev 键盘），不引入 Wayland/X11/Slint 运行时、不新增 rootfs 系统库/字体文件；数据来自既有账本与 `aos-ipc`；规格 `deliverables/software-company/aos-desktop-package-g-2026-12-24.md`。
+- **实现**：新静态 crate `compositor/crates/aos-desktop`（Rust 1.91 static-pie，依赖仅 `aos-ipc` + `libc`）：`fb.rs`（fbdev mmap/32bpp fail-closed/位域打包、`KD_GRAPHICS` 与 fbcon 互斥、退出恢复）、`input.rs`（evdev `EVIOCGRAB` + US 键位 + F1–F6/F10/PgUp/PgDn/历史）、`font.rs` + `assets/atlas.bin`（4 档 {14,18,26,40} × 95 字形，DejaVuSansMono 自由许可，`gen-desktop-font-atlas.py` 可重放）、`canvas.rs`/`theme.rs`/`views.rs`（DECK 16 色令牌、顶栏 F1–F6、左 72% 主区、右 28% 坞 5 卡、底 `aos>` 输入行、6 视图 chat/alerts/goals/caps/mind/system、`:help` 浮层、`h≥1400` 用 18/26/40 档、`h<1400` 用 14/18/26 档）、`state.rs`（真实读 `notify.jsonl`/`rules.jsonl`/`caps/leases.jsonl` TSV/`grants.jsonl`/`manifest.jsonl`/`mind/experiences.jsonl`/`SKILL.md`、磁盘、服务）、`main.rs`（30fps 上限循环、IPC `Subscribe{name:"aos-desktop"}` + `AgentPrompt`/`AgentReply`/`AgentModel`、状态行 `/run/aos/desktop-status.txt`、`SIGUSR1` PPM 快照 `/run/aos/desktop-snap.ppm`、`--dump <out.ppm> [--size WxH]`）。
+- **注入/门禁**：`inject-tui-network.sh` 注入 `aos-desktop` + `aos-desktop@tty1.service`（enable 桌面；`aos-tui@.service` 保留未 enable），清单 38→**40 项**；`verify-strict-inference-qemu.sh` 改 `-display none -vga std -monitor unix:$RUN/mon.sock,server=on,wait=off` + guest G 段 + host HMP（`screendump` 两拍、`sendkey` 发 `:caps`（`shift-semicolon`+`c a p s ret`）与 `hello`+`ret`）+ host PPM 校验（P6、几何、非黑≥1%、amber、两图差异）。
+- **门禁抓到的真 bug**：`fb_var_screeninfo` 位域偏移读错 4 字节（28/40/52 → 实为 grayscale/red.msb_right/green.msb_right）→ efifb 下 `pack=r|g|b` → 整屏蓝单色；修为 red@32/green@44/blue@56 + length@36/48/60 校验（首轮 FAIL 的 PPM 保留作诊断证据）。
+- **结果**：`cargo test -p aos-desktop` **52 passed**；`aos-desktop` 2,931,728 B `6c71936fcfda644321a3aef7e5b7093c2b55876835cc62dae846a0defc794464`（static-pie、无 NEEDED）；QEMU `STRICT_INF_QEMU_RESULT: OK`：`QEMU_G_SERVICE=active`、`GEOM=1280x800`、`NONBLACK=92`、`AMBER=2370`、`SNAP_BYTES=3072016`、`VIEW_CAPS=1`、`MSGS=5`、`STATE=ready`；`PPM0_AMBER=2370`、`PPM1_AMBER=3428`、`DIFF=194289`；tar `f887f7fd…`（90,511,360 B，解包 40/40 + 4/4），`flash` `TAR_SHA` 已同步；证据 `evidence/2026-12-24/desktop/`（8 文件 + `EVIDENCE.SHA256SUMS` 8/8）。
+- **诚实边界**：真机重刷/真机桌面 **BLOCKED**（需旧栈 0004 + 属主修复；真机 2560×1600 实拍未做，仅双尺寸无头预览 + QEMU 1280×800 实机截屏）；ASCII-only（无 CJK 字形，中文回执折叠为 `.`）；无鼠标/触控板指针；单显示器、单窗口、无合成器/动画；fbdev 仅 32bpp fail-closed；无长稳；`aos-desktop@tty1` 与 `aos-tui@tty1` 互斥（TUI 仅回退）。
+
 ## 5. 诚实边界（不得写成 PASS）
 
 - 规则仍由 root 写（CLI 或 TUI 自然语言解析后调 CLI）；自然语言解析是**确定性规则解析**（关键词+数字+单位），复杂/歧义表达会回退 LLM 或不被识别；
@@ -126,3 +143,5 @@ TUI 直接说人话就能设立/更新/查询/取消长期目标，不经过 LLM
 4. ~~ESP32 最小身体上报（包 C，VISION §9 终局场景）~~（已完成，见 §4.8）；
 5. ~~包 D 地基收尾：规则权限模型 + 严格链 `WillRollback` + `aos-recipe` 事务回滚 + slim tar 重打~~（已完成，见 §4.9）。**唯一遗留**：真机 p7 重刷（需用户授权回旧栈 `BootCurrent=0004` 后执行写盘 + 全链回归）；新增/修改目标用 `aos-goald add --actor <name>`，需要 exec 的自动化须在 `policy.conf` 显式列入 `exec_actor=`。
 6. **包 E 真机增量实证 + 后续真实手机通道 / 能力自动发现**：包 E 能力发现/授权租约/通知出箱投递已完成 QEMU/RV32 门禁 + C 单测（见 §4.10），但**真机增量验证 BLOCKED**（缺 `AOS_REALMACHINE_ROOT_PW`，未登录/未部署/未伪造真机证据）；待凭据到位后增量部署并复验 `QEMU_E_*` 对应真机链 + 新 tar 38 项清单，随后再推进真实手机推送网关与基于 manifest 的能力自动发现/安装（当前仅回环 HTTP 通道 + 显式授权租约）；真机 p7 全量重刷仍待授权。
+7. ~~包 F 能力/授权 TUI 与自然语言入口~~（已完成，见 §4.11）；
+8. ~~包 G 严格链图形桌面 `aos-desktop`（fbdev + evdev + DECK 视觉；QEMU 截图/发键门禁）~~（已完成，见 §4.12）。**遗留**：包 E/F/G 真机侧均 BLOCKED——需旧栈 `BootCurrent=0004` 重启（守护 `/tmp/aos-reflash-resume.sh` 自动修属主 + 写盘 `TAR_SHA=f887f7fd…`）后做真机 9 服务确认、`SIGUSR1` 取回桌面 PPM 实拍、包 E/F 真机增量实证；后续方向：桌面 CJK 字形（内嵌 CJK 点阵图集）、指针/触控板输入、`notify.jsonl` 桌面弹窗/声音、真实手机推送网关、能力自动发现/安装。

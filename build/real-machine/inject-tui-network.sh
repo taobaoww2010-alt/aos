@@ -12,6 +12,9 @@
 #      AOS_STRICT_INFERENCE_MANIFEST.txt 自校。全链零宿主地址 192.0.2.160。
 #   6) 包 E 严格链能力/通知：aos-caps + aos-notify-d + aos-notify-d.service
 #      （AOS_TUI_NETWORK_PATHS 38 项 + 严格链 4 项；VISION §9 第 2/3/4/6 步）。
+#   7) 包 G 严格链图形桌面：aos-desktop + aos-desktop@.service（tty1 由 ASCII TUI
+#      升级为 fbdev 直写 + evdev 键盘桌面；aos-tui@.service 仍安装但不再 enable，
+#      enable aos-desktop@tty1；AOS_TUI_NETWORK_PATHS 38→40 项，严格链清单仍 4 项）。
 #
 # 0) 注入前裁剪构建残留（/usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a，
 #    约 43MiB；SLIM_ROOTFS=NO 可跳过，2026-12-23 起默认开启）。
@@ -23,6 +26,7 @@ set -euo pipefail
 
 ROOTFS=${ROOTFS:-/tmp/aos-realmachine-l3-rootfs}
 TUI=${TUI:-/tmp/aos-tui-build/aos-tui}
+DESKTOP_BIN=${DESKTOP_BIN:-/tmp/aos-desktop-build/aos-desktop}   # 包 G：严格链图形桌面（build/real-machine/build-desktop.sh，static-pie）
 PROBE_WS=/home/ubuntu/aos-l3-probe/ws
 REGDB=${REGDB:-/lib/firmware/regulatory.db}
 FWDIR=${FWDIR:-/tmp/aos-tui-fw}   # 明文 ucode/pnvm（从真机固件解压）
@@ -54,6 +58,7 @@ ok(){ echo "INJECT_OK: $*"; }
 
 [ -d "$ROOTFS" ] || die "缺 rootfs $ROOTFS"
 [ -x "$TUI" ] || die "缺 aos-tui $TUI"
+[ -x "$DESKTOP_BIN" ] || die "缺 aos-desktop $DESKTOP_BIN（先跑 build/real-machine/build-desktop.sh）"
 [ -x "$PROBE_WS/target/release/aos-comp-headless" ] || die "缺 aos-comp-headless"
 [ -x "$PROBE_WS/target/release/aos-agent-chat" ] || die "缺 aos-agent-chat"
 [ -f "$REGDB" ] || die "缺 regulatory.db $REGDB"
@@ -70,7 +75,7 @@ ok(){ echo "INJECT_OK: $*"; }
 
 # 幂等：重复执行先清掉上次注入的件
 for f in \
-  usr/bin/aos-tui usr/bin/aos-comp-headless usr/bin/aos-agent-chat \
+  usr/bin/aos-tui usr/bin/aos-desktop usr/bin/aos-comp-headless usr/bin/aos-agent-chat \
   usr/bin/aos-strict-inference \
   usr/lib/systemd/system/aos-inference.service \
   usr/bin/aos-goald \
@@ -88,6 +93,9 @@ for f in \
   etc/aos/opencode-engine.json etc/aos/inference/model-manifest.json \
   usr/bin/aos-net-probe.sh \
   usr/lib/systemd/system/aos-tui@.service \
+  usr/lib/systemd/system/aos-desktop@.service \
+  etc/systemd/system/multi-user.target.wants/aos-tui@tty1.service \
+  etc/systemd/system/multi-user.target.wants/aos-desktop@tty1.service \
   usr/lib/systemd/system/aos-agent-runtime.service \
   usr/lib/systemd/system/wpa_supplicant@.service \
   usr/sbin/dropbear \
@@ -129,15 +137,20 @@ fi
 
 echo "=== 1/4 注入静态二进制 ==="
 install -m 0755 "$TUI" "$ROOTFS/usr/bin/aos-tui"
+# 包 G：图形桌面（static-pie，fbdev 直写 + evdev 键盘；替代 tty1 的 ASCII TUI）
+install -m 0755 "$DESKTOP_BIN" "$ROOTFS/usr/bin/aos-desktop"
 install -m 0755 "$PROBE_WS/target/release/aos-comp-headless" "$ROOTFS/usr/bin/aos-comp-headless"
 install -m 0755 "$PROBE_WS/target/release/aos-agent-chat" "$ROOTFS/usr/bin/aos-agent-chat"
 # 扩展版 aos-tools（含 willget/willpatch，让产品级意志账本可在真机读写/校验）
 install -m 0755 "$AOS_TOOLS_BIN" "$ROOTFS/usr/bin/aos-tools"
 readelf -p .comment "$AOS_TOOLS_BIN" | grep -q "15.2.0" || die "aos-tools 非 GCC 15.2.0 严格链产物"
-for f in aos-tui aos-comp-headless aos-agent-chat; do
+for f in aos-tui aos-desktop aos-comp-headless aos-agent-chat; do
   file "$ROOTFS/usr/bin/$f" | grep -q static || die "$f 非静态件"
 done
-ok "三个静态件已注入"
+if readelf -d "$DESKTOP_BIN" 2>/dev/null | grep -q NEEDED; then
+  die "aos-desktop 含动态依赖（应为 static-pie，无 libstdc++/libgcc_s）"
+fi
+ok "四个静态件已注入（aos-tui + aos-desktop + headless + chat）"
 
 # 严格链本机推理 ELF（动态依赖仅 glibc 系列；.comment 必须 15.2.0；非静态件但自编）
 file "$STRICT_BIN" | grep -q 'ELF 64-bit' || die "aos-strict-inference 非 ELF64"
@@ -309,11 +322,38 @@ UtmpIdentifier=tty%I
 WantedBy=multi-user.target
 UNIT
 
+# 包 G：图形桌面（fbdev 直写 + evdev 键盘）。仍保留上面的 aos-tui@.service 作
+# ASCII 回退（不 enable），tty1 默认启用 aos-desktop@tty1.service。
+cat > "$ROOTFS/usr/lib/systemd/system/aos-desktop@.service" <<'UNIT'
+[Unit]
+Description=AOS desktop GUI on %I (fbdev + evdev)
+After=aos-agent-runtime.service
+Wants=aos-agent-runtime.service
+Conflicts=getty@tty1.service serial-getty@.service aos-tui@tty1.service aos-console.service
+
+[Service]
+Type=simple
+Environment=XDG_RUNTIME_DIR=/run/aos
+ExecStartPre=/usr/bin/mkdir -p /run/aos
+# 与 TUI 同口径：降 console_loglevel 到 3，压掉 i915/snd_hda 内核 printk 刷屏
+# （不写 /proc/sys/kernel/console_loglevel——该文件不存在；printk 首值才是 console_loglevel）。
+ExecStartPre=/bin/sh -c 'echo 3 > /proc/sys/kernel/printk || true'
+ExecStart=/usr/bin/aos-desktop
+Restart=always
+RestartSec=2
+TTYPath=/dev/%I
+UtmpIdentifier=tty%I
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
 mkdir -p "$ROOTFS/etc/systemd/system/getty@tty1.service.d"
 cat > "$ROOTFS/etc/systemd/system/getty@tty1.service.d/override.conf" <<'UNIT'
 [Unit]
-# 让 getty@tty1 与 aos-tui@tty1 互斥；实际交互界面由 aos-tui 提供
+# 让 getty@tty1 与交互界面互斥（默认 aos-desktop@tty1；ASCII 回退 aos-tui@tty1）
 Conflicts=aos-tui@tty1.service
+Conflicts=aos-desktop@tty1.service
 UNIT
 
 # L3 验证 unit 默认把结果 tee 到 /dev/console，会刷屏（L3 跑得比 TUI 慢，
@@ -564,8 +604,9 @@ RULE
 mkdir -p "$ROOTFS/etc/systemd/system/multi-user.target.wants"
 ln -sf /usr/lib/systemd/system/aos-agent-runtime.service \
   "$ROOTFS/etc/systemd/system/multi-user.target.wants/aos-agent-runtime.service"
-ln -sf /usr/lib/systemd/system/aos-tui@.service \
-  "$ROOTFS/etc/systemd/system/multi-user.target.wants/aos-tui@tty1.service"
+# 包 G：tty1 默认启用图形桌面；aos-tui@.service 仅保留作 ASCII 回退，不 enable
+ln -sf /usr/lib/systemd/system/aos-desktop@.service \
+  "$ROOTFS/etc/systemd/system/multi-user.target.wants/aos-desktop@tty1.service"
 # 兜底：真机 AX211 接口名确定是 wlp0s20f3（与旧栈一致），显式 enable 一份；
 # 若接口名不同，udev 规则仍会按实际名字拉起。同一 unit 由 systemd 去重。
 ln -sf /usr/lib/systemd/system/wpa_supplicant@.service \
@@ -583,7 +624,7 @@ ln -sf /usr/lib/systemd/system/aos-body.service \
   "$ROOTFS/etc/systemd/system/multi-user.target.wants/aos-body.service"
 ln -sf /usr/lib/systemd/system/aos-notify-d.service \
   "$ROOTFS/etc/systemd/system/multi-user.target.wants/aos-notify-d.service"
-ok "systemd unit 已注入并 enable（agent-runtime + tui@tty1 + wpa_supplicant@wlp0s20f3 + aos-inference + aos-goald + aos-notify-d + aos-distill.timer + aos-body）"
+ok "systemd unit 已注入并 enable（agent-runtime + aos-desktop@tty1 + wpa_supplicant@wlp0s20f3 + aos-inference + aos-goald + aos-notify-d + aos-distill.timer + aos-body；aos-tui@.service 保留未 enable）"
 
 echo "=== 3/4 注入 Wi-Fi 配置 ==="
 mkdir -p "$ROOTFS/etc/wpa_supplicant" "$ROOTFS/etc/systemd/network" "$ROOTFS/usr/lib/firmware"
@@ -742,11 +783,13 @@ ok "opencode-engine.json（model=${PROVIDER_ID}/${MODEL_DEFAULT_ID} baseURL=http
 echo "=== 7/7 生成注入清单（相对路径，rootfs 内任意位置可校验）==="
 {
   echo "usr/bin/aos-tui"
+  echo "usr/bin/aos-desktop"
   echo "usr/bin/aos-comp-headless"
   echo "usr/bin/aos-agent-chat"
   echo "usr/bin/aos-net-probe.sh"
   echo "usr/lib/systemd/system/aos-agent-runtime.service"
   echo "usr/lib/systemd/system/aos-tui@.service"
+  echo "usr/lib/systemd/system/aos-desktop@.service"
   echo "usr/lib/systemd/system/wpa_supplicant@.service"
   echo "usr/sbin/dropbear"
   echo "usr/lib/systemd/system/dropbear.service"
@@ -777,8 +820,9 @@ echo "=== 7/7 生成注入清单（相对路径，rootfs 内任意位置可校�
   echo "usr/lib/firmware/regulatory.db.p7s"
   [ -n "$FW_MANIFEST" ] && printf '%s\n' "$FW_MANIFEST"
 } > "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt"
-# 清单项数门卫：原 35 项 + 包 E 2 个 ELF + 1 个 unit = 38 项（INJECT_FW=NO 时少 4 个固件项）
-EXPECTED_PATHS=38
+# 清单项数门卫：原 35 项 + 包 E 2 个 ELF + 1 个 unit + 包 G aos-desktop ELF + unit = 40 项
+# （INJECT_FW=NO 时少 4 个固件项）
+EXPECTED_PATHS=40
 [ "$INJECT_FW" = YES ] || EXPECTED_PATHS=$((EXPECTED_PATHS - 4))
 ACTUAL_PATHS=$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt")
 [ "$ACTUAL_PATHS" -eq "$EXPECTED_PATHS" ] || die "AOS_TUI_NETWORK_PATHS 项数不符: got $ACTUAL_PATHS expected $EXPECTED_PATHS"
@@ -795,4 +839,9 @@ if grep -rIn '192\.0\.2\.160' \
     "$ROOTFS/usr/lib/systemd/system/aos-inference.service"; then
   die "严格链配置/单元仍含宿主地址 192.0.2.160"
 fi
-ok "注入完成（清单为相对路径；严格链零宿主地址 192.0.2.160）"
+# 包 G 注入终检：aos-desktop 可执行 + 桌面 unit 与 tty1 启用位正确（TUI 保留但未 enable）
+[ -x "$ROOTFS/usr/bin/aos-desktop" ] || die "aos-desktop 未注入或不可执行"
+[ -f "$ROOTFS/usr/lib/systemd/system/aos-desktop@.service" ] || die "缺 aos-desktop@.service"
+[ -L "$ROOTFS/etc/systemd/system/multi-user.target.wants/aos-desktop@tty1.service" ] || die "aos-desktop@tty1.service 未 enable"
+[ ! -e "$ROOTFS/etc/systemd/system/multi-user.target.wants/aos-tui@tty1.service" ] || die "aos-tui@tty1.service 仍被 enable（应仅保留 aos-desktop@tty1）"
+ok "注入完成（清单为相对路径 40 项；严格链零宿主地址 192.0.2.160；tty1 启用 aos-desktop@tty1）"

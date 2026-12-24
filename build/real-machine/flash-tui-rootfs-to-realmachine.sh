@@ -23,16 +23,22 @@
 #     aos-tui 新增 :caps/:grant/:release 命令 + aos-agent-chat 新增 NL 能力查询/授权/释放
 #     （Route::Capability → /usr/bin/aos-caps status|grant|release，状态目录 /var/lib/aos/goal）；
 #     不新增 rootfs 路径，双清单仍为 38 项 + 4 项。TAR_SHA 对应包 F 重打 tar。
+#   包 G 门卫说明（2026-12-24 已随新 tar 启用；tty1 升级为图形桌面 aos-desktop）：
+#     usr/bin/aos-desktop（static-pie）+ usr/lib/systemd/system/aos-desktop@.service
+#     （ExecStart=/usr/bin/aos-desktop、printk 压制）；AOS_TUI_NETWORK_PATHS 38→40 项；
+#     aos-tui@.service 保留作回退但不 enable，multi-user.target.wants 启用
+#     aos-desktop@tty1.service。TAR_SHA 对应包 G 重打 tar。
 # 在真机上以 aos 用户执行（内部 sudo），全程不自动重启。
 set -euo pipefail
 [ "${AOS_REALMACHINE_FLASH_CONFIRM:-}" = YES ] || { echo "REFUSE: need AOS_REALMACHINE_FLASH_CONFIRM=YES" >&2; exit 1; }
 
 IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
-# 2026-12-24 包 F slim 版（inject-tui-network.sh 已剔除 /usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a）：
-# 87,572,480 B（含包 A–F：goald 权限/重试死信/轮转/优先级 + 严格链 core WillRollback 及
+# 2026-12-24 包 G slim 版（inject-tui-network.sh 已剔除 /usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a）：
+# 90,511,360 B（含包 A–G：goald 权限/重试死信/轮转/优先级 + 严格链 core WillRollback 及
 # cap.grant.*/cap.release.*/notify.delivery.* 白名单 + 身体遥测 + aos-recipe 事务回滚 +
-# aos-caps 能力租约 + aos-notify-d 出箱投递 + TUI/NL 能力与授权入口；旧版含构建残留 128,778,240 B）。
-TAR_SHA=290658b0a50e2793d58e50a9823c1f20d1b314a84f2f041dc537f244e1ae52b4
+# aos-caps 能力租约 + aos-notify-d 出箱投递 + TUI/NL 能力与授权入口 + aos-desktop 严格链
+# 图形桌面（fbdev 直写 + evdev 键盘，aos-desktop@tty1 替代 tty1 ASCII TUI）；旧版含构建残留 128,778,240 B）。
+TAR_SHA=f887f7fd02d20d57f8faa2052f3ca7c9fa499a283ac798cf2d05da8fcf8082a8
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new
@@ -109,6 +115,13 @@ for f in etc/shadow etc/passwd etc/group etc/gshadow; do
 done
 [ -x "$STAGE/sbin/init" ] || die "新 rootfs 缺 sbin/init"
 [ -x "$STAGE/usr/bin/aos-tui" ] || die "新 rootfs 缺 aos-tui"
+# 包 G：图形桌面（fbdev + evdev；tty1 默认界面，aos-tui 保留作 ASCII 回退）
+[ -x "$STAGE/usr/bin/aos-desktop" ] || die "新 rootfs 缺 aos-desktop"
+[ -f "$STAGE/usr/lib/systemd/system/aos-desktop@.service" ] || die "新 rootfs 缺 aos-desktop@.service"
+grep -q '^ExecStart=/usr/bin/aos-desktop' "$STAGE/usr/lib/systemd/system/aos-desktop@.service" || die "aos-desktop@.service ExecStart 不符"
+grep -q 'echo 3 > /proc/sys/kernel/printk' "$STAGE/usr/lib/systemd/system/aos-desktop@.service" || die "aos-desktop@.service 未压制内核 console 日志"
+[ -L "$STAGE/etc/systemd/system/multi-user.target.wants/aos-desktop@tty1.service" ] || die "aos-desktop@tty1.service 未 enable"
+[ ! -e "$STAGE/etc/systemd/system/multi-user.target.wants/aos-tui@tty1.service" ] || die "aos-tui@tty1.service 仍被 enable（应仅启用 aos-desktop@tty1）"
 [ -f "$STAGE/usr/lib/firmware/iwlwifi-so-a0-gf-a0-89.ucode" ] || die "新 rootfs 缺 AX211 固件"
 grep -q 'echo 3 > /proc/sys/kernel/printk' "$STAGE/usr/lib/systemd/system/aos-tui@.service" || die "新 rootfs 未压制内核 console 日志"
 # Wi-Fi 修复门卫（接口名匹配 + udev 自动拉起 + 探针）
@@ -178,11 +191,11 @@ grep -q '^Restart=always' "$STAGE/usr/lib/systemd/system/aos-notify-d.service" |
 grep -aq 'cap.grant.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 cap.grant.* 白名单"
 grep -aq 'cap.release.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 cap.release.* 白名单"
 grep -aq 'notify.delivery.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 notify.delivery.* 白名单"
-[ "$(wc -l < "$STAGE/AOS_TUI_NETWORK_PATHS.txt")" = 38 ] || die "AOS_TUI_NETWORK_PATHS 非 38 项"
-# 清单 SHA 自校（网络/TUI 清单 38 项 + 严格链推理清单 4 项）
+[ "$(wc -l < "$STAGE/AOS_TUI_NETWORK_PATHS.txt")" = 40 ] || die "AOS_TUI_NETWORK_PATHS 非 40 项"
+# 清单 SHA 自校（网络/TUI 清单 40 项 + 严格链推理清单 4 项）
 ( cd "$STAGE" && su_run sha256sum -c AOS_TUI_NETWORK_MANIFEST.txt ) || die "新 rootfs 清单 SHA 校验失败（AOS_TUI_NETWORK_MANIFEST）"
 ( cd "$STAGE" && su_run sha256sum -c AOS_STRICT_INFERENCE_MANIFEST.txt ) || die "新 rootfs 清单 SHA 校验失败（AOS_STRICT_INFERENCE_MANIFEST）"
-ok "新 rootfs 解包 + 双清单自校通过（含 aos-tui + 固件 + 本机严格链推理）"
+ok "新 rootfs 解包 + 双清单自校通过（含 aos-tui/aos-desktop + 固件 + 本机严格链推理）"
 
 echo "[3/6] 原子切换 rootfs + 模型单份落 /aos/models"
 # 先把旧的挪走（保留 BACKUP），再把 staging 移到 ROOT
@@ -219,9 +232,11 @@ echo "[6/6] 最终状态"
 su_run efibootmgr | grep -E '^BootNext|^BootCurrent|^BootOrder|^Boot0002|^Boot0003|^Boot0004'
 echo "--- rootfs ---"
 su_run ls -ld "$ROOT" "$BACKUP"
-echo "--- TUI + 推理件 ---"
-su_run ls -la "$ROOT/usr/bin/aos-tui" "$ROOT/usr/bin/aos-strict-inference" \
+echo "--- TUI + 桌面 + 推理件 ---"
+su_run ls -la "$ROOT/usr/bin/aos-tui" "$ROOT/usr/bin/aos-desktop" "$ROOT/usr/bin/aos-strict-inference" \
   "$ROOT/usr/lib/systemd/system/aos-tui@.service" \
+  "$ROOT/usr/lib/systemd/system/aos-desktop@.service" \
+  "$ROOT/etc/systemd/system/multi-user.target.wants/aos-desktop@tty1.service" \
   "$ROOT/usr/lib/systemd/system/aos-inference.service" \
   "$ROOT/etc/aos/opencode-engine.json" \
   "$ROOT/etc/aos/inference/model-manifest.json" \

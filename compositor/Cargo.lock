@@ -253,6 +253,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "aos-desktop"
+version = "0.1.0"
+dependencies = [
+ "aos-ipc",
+ "libc",
+]
+
+[[package]]
 name = "aos-glance"
 version = "0.1.0"
 dependencies = [

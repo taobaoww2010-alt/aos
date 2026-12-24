@@ -1,0 +1,80 @@
+=== 0/7 裁剪构建残留（/usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a）===
+INJECT_OK: 构建残留已剔除（与真机 p7 清理项一致）
+=== 1/4 注入静态二进制 ===
+INJECT_OK: 四个静态件已注入（aos-tui + aos-desktop + headless + chat）
+INJECT_OK: aos-strict-inference 已注入（sha256=996f81241fddad7e…）
+INJECT_OK: aos-goald 已注入（sha256=4d81383c4fe750b3…）
+INJECT_OK: aos-distill 已注入（sha256=583c4dab0648e088…）
+INJECT_OK: aos-body-sim 已注入（sha256=26c51fba839a94d9…）
+INJECT_OK: aos-body-bridge 已注入（sha256=1450c66317ddc58f…）
+INJECT_OK: aos-recipe 已注入（sha256=9022cd8c0888a8e4…）
+INJECT_OK: aos-caps 已注入（sha256=3346da2a79e4bbe7…）
+INJECT_OK: aos-notify-d 已注入（sha256=92ea347cfeb265e5…）
+INJECT_OK: aos-core 已注入（sha256=9f05ce32cac928bf…）
+=== 2/4 注入 systemd unit ===
+INJECT_OK: L3 guest console 输出已分流到文件（drop-in）
+INJECT_OK: aos-inference.service 已注入
+INJECT_OK: aos-goald.service 已注入
+INJECT_OK: aos-notify-d.service 已注入
+INJECT_OK: aos-distill.service + aos-distill.timer 已注入
+INJECT_OK: aos-body.service 已注入
+INJECT_OK: systemd unit 已注入并 enable（agent-runtime + aos-desktop@tty1 + wpa_supplicant@wlp0s20f3 + aos-inference + aos-goald + aos-notify-d + aos-distill.timer + aos-body；aos-tui@.service 保留未 enable）
+=== 3/4 注入 Wi-Fi 配置 ===
+INJECT_OK: Wi-Fi 配置已注入（SSID=803；regulatory.db + 签名已放）
+=== 4/4 注入 AX211 固件（D4 例外：闭源 blob，非严格链自编译件）===
+  [闭源固件] iwlwifi-so-a0-gf-a0-89.ucode fb3025e8033cd3e5
+  [闭源固件] iwlwifi-ty-a0-gf-a0-89.ucode ecea9a005669b812
+  [闭源固件] iwlwifi-so-a0-gf-a0.pnvm 1597d11ad821a8e0
+  [闭源固件] iwlwifi-ty-a0-gf-a0.pnvm 9ec7f36114c68d51
+INJECT_OK: AX211 固件已注入（D4 例外，4 件明文 ucode/pnvm）
+=== 5/5 注入 dropbear SSH 服务端（严格链自编）===
+INJECT_OK: dropbear SSH 已注入（:22，root 密码（见安全交接渠道），-R 首次启动自生成主机密钥）
+=== 6/6 注入严格链推理配置（仅本机回环 127.0.0.1:4096）===
+INJECT_OK: opencode-engine.json（model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M baseURL=http://127.0.0.1:4096/v1）与 model-manifest.json 已注入
+=== 7/7 生成注入清单（相对路径，rootfs 内任意位置可校验）===
+df2dfb7271c05a8a73f2b7a84fa1eed1d00f8509efb1096ff667114ae190aeb6  usr/bin/aos-tui
+6c71936fcfda644321a3aef7e5b7093c2b55876835cc62dae846a0defc794464  usr/bin/aos-desktop
+07bd02369a33985d8b444afc77b91e6a9c65c9e45fe8f74f8ae80eb2ef5808e8  usr/bin/aos-comp-headless
+3e7985b504ab814c6880ece8bd7026b5ac3934e7885e4674a72b70a0d6b4626d  usr/bin/aos-agent-chat
+95976acb0a19f6fa907297429ec50486748f8369bd61979fb565ca7a1fd6dcc5  usr/bin/aos-net-probe.sh
+1d35c05f24e070021080dcae5faeb4c6f8fe77ef69960c851c2cc8b89a71ce37  usr/lib/systemd/system/aos-agent-runtime.service
+a03924d45f9cc4ecfcbc850c023da3b2d7d24ebacade0c022792b7c430efdb59  usr/lib/systemd/system/aos-tui@.service
+374756bbd30b6115395fbea8f24d606b14138546498f84ca1c65eb1689026ac6  usr/lib/systemd/system/aos-desktop@.service
+35758d6fc983b0f4c8d3d3e36c4ec8362069b759e69f0b4af5883a706553a6e6  usr/lib/systemd/system/wpa_supplicant@.service
+3bef75d15898f83f563d765d8be17761a62119c4b4c855adfee29b377cfc7f10  usr/sbin/dropbear
+634ec6feb37f4cbd85667ea540a75ca0b3bb5c6d14b8b9965570d9fbeec8fd51  usr/lib/systemd/system/dropbear.service
+9834b3df2b19e55fd3abc9e8846d4e876713bf2ce41fdccadc9dff9ce65e961d  usr/bin/aos-tools
+996f81241fddad7e29e027c883bb7e71880fdc76a872ac0bbb2ebbc107b3b346  usr/bin/aos-strict-inference
+5b3d65bdae86a779d4fe379e54788986e81d1261973b84a6577d03582ff089bc  usr/lib/systemd/system/aos-inference.service
+4d81383c4fe750b3d4f94c8a271f7176673bd69518fab9843d7d8f9878733a5f  usr/bin/aos-goald
+3fd6aed42d83ee36b1a85f828922a0d4971a5837828658f73f74d35471c01964  usr/lib/systemd/system/aos-goald.service
+583c4dab0648e088fa372287b3d7728149bc2eed54269bd5cc247128cfb9e138  usr/bin/aos-distill
+8304e39bf875bca1f8972cb6466ddf7df7215003c56237250abce7be0d373478  usr/lib/systemd/system/aos-distill.service
+2b60c88da486c12a3be7611bdc648046a57aa3a251e3753c593e5838314d5238  usr/lib/systemd/system/aos-distill.timer
+26c51fba839a94d99d8e3a95b43727fdf706a612bc13a94c3b56b6b36f38ebb3  usr/bin/aos-body-sim
+1450c66317ddc58f4d7dda16139cbc2de401e84dc103b45677da89c92276e847  usr/bin/aos-body-bridge
+9022cd8c0888a8e4dc2dd8d05db76160b3259f1004c35fca8f5b10a7e289350c  usr/bin/aos-recipe
+6aebd0c19dcec06a8fc5c101b897fd1913de3732b44664cc3921c498fa2102fc  usr/lib/systemd/system/aos-body.service
+3346da2a79e4bbe7d02eaffe71d1232ad95869897f83c97999327fb7513cdf0e  usr/bin/aos-caps
+92ea347cfeb265e5a5c2a387d232f84b696158fcab8f7ad6d61084eac3091846  usr/bin/aos-notify-d
+f6aa3812ade0bb76be0bda0265f6657789fa0a11f42b5c5b65eb73cfa9f8554f  usr/lib/systemd/system/aos-notify-d.service
+3bbae556081cb2ccd47b2613c12ee2a83afa4c9ef4204c0128595ff29cafb61a  etc/aos/opencode-engine.json
+47ad75cac994f654f733caee73b2e9a84c1e40d97c2ecf4da38f003c36e85f7c  etc/aos/inference/model-manifest.json
+c69c2db9d4a958656c2c64006ed316c87056abbd659b5a0a2a250b2c2d07174c  etc/systemd/system/getty@tty1.service.d/override.conf
+ce1f8cb0ba6b7522fd35aea7478b79ca19c7cae492e9581c80cd688181f33901  etc/systemd/system/aos-l3-guest.service.d/override.conf
+0186f1c2f11b14768098c7cf0f413dc77136357411b25745f997909c850ac576  etc/wpa_supplicant/wpa_supplicant.conf
+5a7db2409998bfbbe580bd8bc87a9ffc81dcac0efa9dba93c7a6a8e4ac4eb23f  etc/nsswitch.conf
+f156196bdbeae801fdb256fd8ebc8ae7468b1d66b2fe090cf4bbcc4becd956fe  etc/systemd/network/25-wlan.network
+8db720aa14a0acc969789675a961458ad1cfd466aa79fc4bcfa1f298b7f9fb0d  etc/udev/rules.d/70-aos-wifi.rules
+7e236caecd939c8ec98be4870bf30422f28ffef2565a38aaaa2d9ddabd0c2641  usr/lib/firmware/regulatory.db
+a49fe9e0ad19cdb263f4d1e1baa15c1db5ade12c451ec26592fb1218e3c5cec5  usr/lib/firmware/regulatory.db.p7s
+fb3025e8033cd3e5a2872f3edbd475dc7d8a046041def6aae01e8db8cc6f3795  usr/lib/firmware/iwlwifi-so-a0-gf-a0-89.ucode
+ecea9a005669b81279eef906bfdd62cd8a0356e73dfa01901a16b3aae4356dc8  usr/lib/firmware/iwlwifi-ty-a0-gf-a0-89.ucode
+1597d11ad821a8e0c313c8bcac6201522407b10f60c78740bc057fac7f148d62  usr/lib/firmware/iwlwifi-so-a0-gf-a0.pnvm
+9ec7f36114c68d518f6c34212c3e7959ff60be0d1fae8e774a70cf6d9b7159fd  usr/lib/firmware/iwlwifi-ty-a0-gf-a0.pnvm
+996f81241fddad7e29e027c883bb7e71880fdc76a872ac0bbb2ebbc107b3b346  usr/bin/aos-strict-inference
+5b3d65bdae86a779d4fe379e54788986e81d1261973b84a6577d03582ff089bc  usr/lib/systemd/system/aos-inference.service
+3bbae556081cb2ccd47b2613c12ee2a83afa4c9ef4204c0128595ff29cafb61a  etc/aos/opencode-engine.json
+47ad75cac994f654f733caee73b2e9a84c1e40d97c2ecf4da38f003c36e85f7c  etc/aos/inference/model-manifest.json
+INJECT_OK: 注入完成（清单为相对路径 40 项；严格链零宿主地址 192.0.2.160；tty1 启用 aos-desktop@tty1）
+PATHS_COUNT=40

@@ -1,0 +1,15 @@
+[package]
+name = "aos-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "AOS 严格链图形桌面：纯软件渲染直写 /dev/fb0 + evdev 键盘 + DECK 深空视觉（无 Wayland/X11/Slint 运行时）"
+
+[[bin]]
+name = "aos-desktop"
+path = "src/main.rs"
+
+[dependencies]
+aos-ipc.workspace = true
+# 仅用于 fbdev/evdev/statvfs/signal 的 libc 绑定（构建机离线缓存有 libc-0.2.191）
+libc = "0.2"

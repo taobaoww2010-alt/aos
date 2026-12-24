@@ -1,0 +1,30 @@
+# package G QEMU serial 摘录（2026-12-24；完整日志由 builder /tmp/aos-strict-inference-qemu-pkgG/serial.log 保留）
+# sha256 of full serial.log: a690b09f4056e456ca2cbbffc489564355f2dfd1c3e6f6e64d75ce4e45155b25  bytes: 52692
+
+[    3.290557] efifb: probing for efifb
+[    3.292922] efifb: framebuffer at 0x80000000, using 4000k, total 4000k
+[    3.294877] efifb: mode is 1280x800x32, linelength=5120, pages=1
+[    3.296172] efifb: scrolling: redraw
+[    3.296947] efifb: Truecolor: size=8:8:8:8, shift=24:16:8:0
+[    3.323974] Console: switching to colour frame buffer device 160x50
+[    3.339381] fb0: EFI VGA frame buffer device
+[    8.779918] systemd[1]: Created slice Slice /system/aos-desktop.
+[[0;32m  OK  [0m] Created slice [0;1;39mSlice /system/aos-desktop[0m.
+         Starting [0;1;39mAOS desktop GUI on tty1 (fbdev + evdev)[0m...
+[[0;32m  OK  [0m] Started [0;1;39mAOS desktop GUI on tty1 (fbdev + evdev)[0m.
+QEMU_F_LEDGER=LEDGER_VERIFY_PASS entries=40
+QEMU_G_SERVICE=active
+QEMU_G_STATUS=DESKTOP_STATUS view=chat msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=ready w=1280 h=800 nonblack_pct=92 amber_px=2370 snap=0 t=1798084099
+QEMU_G_VIEW=chat
+QEMU_G_NONBLACK=92
+QEMU_G_AMBER=2370
+QEMU_G_GEOM=1280x800
+QEMU_G_SNAP=1
+QEMU_G_SNAP_BYTES=3072016
+QEMU_G_READY
+QEMU_G_VIEW_CAPS=1
+QEMU_G_SNAP2=1
+QEMU_G_MSGS=5
+QEMU_G_STATE=ready
+QEMU_G_CHECK_DONE
+QEMU_CHECK_DONE
