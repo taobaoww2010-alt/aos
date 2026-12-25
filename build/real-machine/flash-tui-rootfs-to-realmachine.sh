@@ -97,29 +97,48 @@
 #     新增门卫：[2/6] chown 段之后校验 staging `root/.ssh/authorized_keys` 属主 0:0、权限 600；
 #     Wi-Fi 段新增：wpa_supplicant.conf 不含 CHANGE-ME（staging 内为 root:root 600，须 su_run 读）、
 #     25-wlan.network 不含 192.0.2.1。其余门卫逻辑不变。
-#     注意：真机 .113 当前在线（仍为 G3）；G4/G5/G5b 包均仅备着，由 lead 决定何时同步（本脚本不自动刷写）。
+#   包 G5c 门卫说明（2026-12-24；pkgG5c = pkgG5b + wpa PSK 引号修复，G5b 其余内容不变）：
+#     G5c：wpa PSK 引号修复——clean conf 133 B sha 4afed923…0cb7，解析 len=11。
+#     背景：G5b 从 .pre-tui-wifi 拷回的 wpa conf（135 B，sha 0186f1c2…c576）第 7 行实际是 `psk="<11位>""`
+#     （闭合引号后多粘了一个 `"`；单行检查形如 `psk="<11位>"` 再跟一个 `"`），用 rootfs 内 wpa_supplicant 在 builder
+#     chroot 实测：坏配置解析出 `PSK (ASCII passphrase) - hexdump_ascii(len=13)`（把尾部引号算进口令）→ 仍关联失败；
+#     干净配置 `/tmp/aos-g5-wifi-fix/wpa_supplicant.clean.conf`（133 B，sha256
+#     4afed9232072598a512840e20ce4cb9af2069a06f428c60efe54cbad597e0cb7）解析出 `len=11`。正确口令本身未变
+#     （真机 11 位）。25-wlan.network 与 G5b 相同（78 B，f156196b…956fe，DNS=192.168.31.1）。
+#     基于 pkgG5b tar 重打：仅替换 `etc/wpa_supplicant/wpa_supplicant.conf` ← clean 文件（root:root 600，133 B）+
+#     更新 `AOS_TUI_NETWORK_MANIFEST.txt` 第 31 行该路径 sha（仍 3,976 B / 40 行；第 33 行与其余不动）；
+#     其余与 pkgG5b 逐字节一致（含 root/.ssh 0:0、25-wlan.network、desktop 2,863,232 B 8dd05c23…2a696、etc/dropbear）。
+#     pkgG5c tar：90,439,680 B，sha256 e9d5b6ab6a2a7b7954fc6eff44ac91917c209521fa6d59c8d44add74f9d210db
+#     （pkgG5b tar 07b91983…78ee，同 90,439,680 B）；与 pkgG5b 逐成员比对：1289 条名称/顺序/类型一致，
+#     `tar --full-time -tvf` 差异仅上述两项（文件大小/mtime）。
+#     新增门卫（Wi-Fi 段，su_run 读 wpa，因 staging 内为 root:root 600）：psk 行必须是单个合法 `psk="..."`（引号对），
+#     且不得出现 `psk="...""` 尾部多引号；原 CHANGE-ME / DNS 占位门卫保持不变。
+#     注意：真机 .113 当前在线（仍为 G3）；G4/G5/G5b/G5c 包均仅备着，由 lead 决定何时同步（本脚本不自动刷写）。
 # 在真机上以 aos 用户执行（内部 sudo），全程不自动重启。
 set -euo pipefail
 [ "${AOS_REALMACHINE_FLASH_CONFIRM:-}" = YES ] || { echo "REFUSE: need AOS_REALMACHINE_FLASH_CONFIRM=YES" >&2; exit 1; }
 
 IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
-# 2026-12-24 包 G5b slim 版（= pkgG5 tar 增量替换 Wi-Fi 两文件 + 清单对应两行 + 规范 root/.ssh 属主；
+# 2026-12-24 包 G5c slim 版（= pkgG5b tar 替换 etc/wpa_supplicant/wpa_supplicant.conf 为 clean 133 B
+# （wpa PSK 引号修复，解析 len=11）+ 更新 AOS_TUI_NETWORK_MANIFEST.txt 第 31 行 sha；
+# pkgG5b = pkgG5 tar 增量替换 Wi-Fi 两文件 + 清单对应两行 + 规范 root/.ssh 属主；
 # pkgG5 = pkgG4 tar 增量替换 usr/bin/aos-desktop 与其清单行；
 # inject-tui-network.sh 已剔除 /usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a）：
-# 90,439,680 B（含包 A–G5b：goald 权限/重试死信/轮转/优先级 + 严格链 core WillRollback 及
+# 90,439,680 B（含包 A–G5c：goald 权限/重试死信/轮转/优先级 + 严格链 core WillRollback 及
 # cap.grant.*/cap.release.*/notify.delivery.* 白名单 + 身体遥测 + aos-recipe 事务回滚 +
 # aos-caps 能力租约 + aos-notify-d 出箱投递 + TUI/NL 能力与授权入口 + aos-desktop v2.3
 # "NIGHT ATLAS · 夜航星图" 图形桌面（fbdev 直写 + evdev 键盘，aos-desktop@tty1 替代 tty1 ASCII TUI；
-# 包 G5b 修复占位 Wi-Fi PSK / 测试 DNS 回归：wpa_supplicant.conf 0186f1c2…c576（root:root 600）+
-# 25-wlan.network DNS=192.168.31.1（root:root 644）取自 .pre-tui-wifi，清单第 31/33 行同步，
-# root/.ssh 属主规范 root:root；桌面二进制与 pkgG5 相同 2,863,232 B sha256 8dd05c23…2a696）；
+# 包 G5c wpa PSK 引号修复：wpa_supplicant.conf 133 B sha 4afed923…0cb7（root:root 600，解析 len=11）+ 清单第 31 行；
+# 包 G5b 修复占位 Wi-Fi PSK / 测试 DNS 回归：25-wlan.network DNS=192.168.31.1（root:root 644，78 B f156196b…956fe）
+# 取自 .pre-tui-wifi，清单第 33 行同步，root/.ssh 属主规范 root:root；桌面二进制与 pkgG5 相同 2,863,232 B sha256 8dd05c23…2a696）；
+# 包 G5b tar 90,439,680 B（sha256 07b91983…78ee：Wi-Fi 两文件 + 清单两行 + root/.ssh 属主）；
 # 包 G5 tar 90,439,680 B（二进制 2,863,232 B sha256 8dd05c23…2a696：夜航星图 + 仅换二进制/清单行，不新增路径）；
 # 包 G4 tar 90,388,480 B（二进制 2,808,680 B sha256 83b72620…bbf09：居中面板默认收起 + --panel）；
 # 包 G3 tar 90,388,480 B（二进制 2,807,688 B sha256 cd88566a…d431e）；
 # 包 G2b 粒子环二进制 2,732,376 B sha256 3efb249d…b5287，tar 90,306,560 B；包 G2c tar 90,327,040 B；
 # 包 G2 线条款二进制 2,733,768 B sha256 01ad20d8…4061；旧包 G tar 90,511,360 B；
 # 更旧版含构建残留 128,778,240 B）。
-TAR_SHA=07b9198382da022ca66a15687930eee3ccb1a958fdccd05754e78d1eb20378ee
+TAR_SHA=e9d5b6ab6a2a7b7954fc6eff44ac91917c209521fa6d59c8d44add74f9d210db
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new
@@ -215,6 +234,9 @@ grep -q 'DHCP=yes' "$STAGE/etc/systemd/network/25-wlan.network" || die "25-wlan.
 # 包 G5b 硬门卫（占位回归）：wpa conf 不得是 inject 默认占位 PSK（CHANGE-ME），wlan 不得是占位测试网段 DNS
 # 注意：staging 内 wpa_supplicant.conf 由 tar 以 root:root 600 解出，aos 直接 grep 权限不够，必须 su_run 读
 ! su_run grep -q 'CHANGE-ME' "$STAGE/etc/wpa_supplicant/wpa_supplicant.conf" || die "wpa_supplicant.conf 仍为占位 PSK（含 CHANGE-ME）——Wi-Fi 关联会一直失败"
+# 包 G5c 硬门卫（PSK 引号 bug）：psk 行必须是单个合法 `psk="..."`（闭合引号后不得再粘引号；否则多余引号会被算进口令 → len 13 vs 11）
+su_run grep -qE '^[[:space:]]*psk="[^"]+"$' "$STAGE/etc/wpa_supplicant/wpa_supplicant.conf" || die "wpa_supplicant.conf 缺合法 psk=\"...\" 行（引号对）——PSK 无法正确解析"
+! su_run grep -qE 'psk="[^"]*""' "$STAGE/etc/wpa_supplicant/wpa_supplicant.conf" || die "wpa_supplicant.conf 的 psk 行尾部多粘了引号（psk=\"...\"\"）——会把多余引号算进口令（len 13 vs 11），关联必失败"
 ! grep -q '192\.0\.2\.1' "$STAGE/etc/systemd/network/25-wlan.network" || die "25-wlan.network 仍含占位测试网段 DNS 192.0.2.1（应为 DNS=192.168.31.1）"
 grep -q 'SYSTEMD_WANTS.*wpa_supplicant@%k.service' "$STAGE/etc/udev/rules.d/70-aos-wifi.rules" || die "缺 Wi-Fi udev 自动拉起规则"
 [ -x "$STAGE/usr/bin/aos-net-probe.sh" ] || die "缺网络探针脚本"
