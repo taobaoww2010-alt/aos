@@ -1,0 +1,11 @@
+# 重启前在旧栈 .113 上以 root 对新 rootfs（/boot/aos-strict-rootfs）复核（不输出明文） 2026-12-25 12:52 CST
+wpa_conf uid=0 gid=0 mode=600 bytes=133
+4afed9232072598a
+psk_len=11
+psk_sha12=71929c325bb2
+bad_quote_lines=0
+placeholder_lines=0
+wlan_network f156196bdbeae801
+dns_ok=yes
+root_ssh uid=0 gid=0 mode=600 bytes=116
+wpa_supplicant_present

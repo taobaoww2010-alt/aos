@@ -1,0 +1,44 @@
+# captured 2026-12-25 12:54:48 CST from 192.168.31.102 (strict chain) via root ed25519 SSH
+== id/uname ==
+root
+Linux 6.18.67 x86_64
+== cmdline ==
+rw
+root=/dev/nvme0n1p7
+aosroot=aos-strict-rootfs
+== os-release ==
+PRETTY_NAME="AOS P5 strict base (systemd 255.7 / Linux 6.18.67)"
+== systemctl is-active ==
+aos-desktop@tty1.service=active
+aos-tui@tty1.service=inactive
+aos-core.service=active
+aos-inference.service=active
+== processes ==
+  296 root      0:01 /usr/bin/aos-strict-inference
+  305 aostest   0:00 /usr/bin/aos-core --socket /run/aos/aos-core.sock --state-dir /var/lib/aos
+  335 root      1:20 /usr/bin/aos-desktop
+  364 root      0:00 /usr/sbin/wpa_supplicant -i wlp0s20f3 -c /etc/wpa_supplicant/wpa_supplicant.conf -D nl80211
+== link ==
+up
+4c:49:6c:61:01:bb
+== wpa_cli ==
+key_mgmt=WPA2-PSK
+wpa_state=COMPLETED
+ip_address=192.168.31.102
+== route ==
+default via 192.168.31.1 dev wlp0s20f3  src 192.168.31.102  metric 100 
+192.168.31.0/24 dev wlp0s20f3 scope link  src 192.168.31.102  metric 100 
+192.168.31.1 dev wlp0s20f3 scope link  src 192.168.31.102  metric 100 
+== resolv ==
+nameserver 192.168.31.1
+== desktop-status ==
+DESKTOP_STATUS view=result msgs=0 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=ready w=2560 h=1600 nonblack_pct=13 amber_px=3763 snap=1 know_exp=0 know_skills=0 know_skills_ok=0 caps_total=0 caps_avail=0 caps_leases=0 goals=0 ledger=0 rot_deg=305 t=1798174488
+== /run/aos ==
+-rw-r--r--    1 root     root      12288017 Dec 25 04:53 /run/aos/desktop-snap.ppm
+-rw-r--r--    1 root     root           278 Dec 25 04:54 /run/aos/desktop-status.txt
+== ppm sha256 (computed on host after transfer) ==
+56e40eba23095051f97fcbd935a33cfca4e8050adeab11fd31232af4a4507507  desktop-snap.ppm
+== failed units ==
+● systemd-remount-fs.service loaded failed failed Remount Root and Kernel File Systems
+== uptime ==
+149.36

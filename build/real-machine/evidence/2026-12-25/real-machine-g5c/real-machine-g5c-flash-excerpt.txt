@@ -1,0 +1,20 @@
+[0/6] 前置校验
+TUI_FLASH_OK: 空间门卫：可用 143716K + 可回收旧 BACKUP 319800K = 463516K ≥ 需 440944K（备份副本 319856K + 解包 104704K + 余量 16384K）
+TUI_FLASH_OK: SHA 一致（tar+模型）、当前旧栈 0004、rootfs 就位
+[1/6] 备份当前 rootfs → /boot/aos-strict-rootfs.pre-tui-wifi
+TUI_FLASH_OK: 备份完成：/boot/aos-strict-rootfs.pre-tui-wifi
+[2/6] 解包新 rootfs 到 staging
+TUI_FLASH_OK: 新 rootfs 解包 + 双清单自校通过（含 aos-tui/aos-desktop + 固件 + 本机严格链推理）
+[3/6] 原子切换 rootfs + 模型单份落 /aos/models
+TUI_FLASH_OK: rootfs 已切换为 TUI+本机推理版；模型单份已落 /boot/aos-strict-rootfs/aos/models/SmolLM2-360M-Instruct-Q3_K_M.gguf（SHA 校验通过）
+[4/6] 确认系统 unit 未受影响（ESP 内核/initrd/BLS 不动）
+[5/6] 设 BootNext=0002（一次性，不改 BootOrder/Windows）
+BootNext: 0002
+BootCurrent: 0004
+TUI_FLASH_OK: BootNext=0002
+[6/6] 最终状态
+BootNext: 0002
+BootCurrent: 0004
+-rw-r--r--. 1 root root 234686880 12月25日 12:51 /boot/aos-strict-rootfs/aos/models/SmolLM2-360M-Instruct-Q3_K_M.gguf
+TUI_FLASH_DONE
+回退：重启回旧栈后，sudo rm -rf /boot/aos-strict-rootfs && sudo mv /boot/aos-strict-rootfs.pre-tui-wifi /boot/aos-strict-rootfs && sudo efibootmgr -n 0004（或直接 BootNext 回落）

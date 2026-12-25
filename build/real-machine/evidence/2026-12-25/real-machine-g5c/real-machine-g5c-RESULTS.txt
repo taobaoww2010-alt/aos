@@ -1,0 +1,62 @@
+AOS G5c 真机写盘与上线实测 — RESULTS（2026-12-25）
+
+目标真机：AOS 严格链 192.168.31.102（Wi-Fi AX211 MAC 4c:49:6c:61:01:bb），Wi-Fi 6GHz/2.4G 关联 SSID 记为 <redacted>
+旧栈：192.168.31.113（MAC 62:e6:26:c4:8f:2f，AOS 7.2.15-200.fc44.x86_64）
+严格链：Linux 6.18.67 x86_64，内核 cmdline：initrd=\EFI\aos-strict\initrd-v3.cpio rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs
+
+时间线（2026-12-25，本机 GMT+8）：
+  12:50:47  .113 回到旧栈（SSH 可达）
+  12:51     pkgG5c tar 与 G5c flash 脚本上传并复核 sha256
+            tar   e9d5b6ab6a2a7b7954fc6eff44ac91917c209521fa6d59c8d44add74f9d210db  90,439,680 B  rootfs-tui.tar
+            脚本  eb686963b3c25ba050f414de0e4651c49999af557e81432654b39599fde1f617  33,144 B      flash-tui-rootfs-to-realmachine.sh（bash -n OK）
+  12:51:xx  旧栈上执行写盘脚本（AOS_REALMACHINE_FLASH_CONFIRM=YES）
+            [0/6] 前置校验 空间门卫 OK / SHA 一致 / BootCurrent 0004
+            [1/6] 备份 → /boot/aos-strict-rootfs.pre-tui-wifi（旧备份已更名保留）
+            [2/6] staging 解包 + 双清单自校（40+4）通过
+            [3/6] 原子切换 rootfs，模型落 /boot/aos-strict-rootfs/aos/models/SmolLM2-360M-Instruct-Q3_K_M.gguf（234,686,880 B，SHA 校验通过）
+            [4/6] ESP 内核/initrd/BLS 未动
+            [5/6] BootNext=0002（一次性）
+            [6/6] 最终状态正常；TUI_FLASH_DONE；SSH 返回 RC=0
+  12:52:xx  重启前对已切换 rootfs 以 root 复核（不输出明文）：
+            wpa_supplicant.conf  uid=0 gid=0 mode=600 bytes=133  sha256 前缀 4afed9232072598a
+                                 psk_len=11  psk_sha12=71929c325bb2  bad_quote_lines=0  placeholder_lines=0
+            25-wlan.network      sha256 前缀 f156196bdbeae801  dns_ok=yes
+            root/.ssh/authorized_keys  uid=0 gid=0 mode=600 bytes=116
+            /usr/sbin/wpa_supplicant 存在
+  12:52:10  systemctl reboot（旧栈）
+  12:52:36  192.168.31.102:22 开放（重启后 26 s）
+  12:52:xx  ARP 192.168.31.102 → 4c:49:6c:61:1:bb（AX211）
+            SSH 登录成功（root，ed25519 公钥，dropbear_2026.95）：SSH_OK
+
+运行状态（严格链）：
+  systemctl is-active：aos-desktop@tty1=active  aos-inference=active  aos-core=active  aos-tui@tty1=inactive（tty1 由桌面接管）
+  进程：/usr/bin/aos-strict-inference、/usr/bin/aos-core、/usr/bin/aos-desktop、/usr/sbin/wpa_supplicant -i wlp0s20f3
+  /run/aos/desktop-status.txt（首次）：
+    DESKTOP_STATUS view=result msgs=0 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=ready w=2560 h=1600 nonblack_pct=13 amber_px=3771 snap=0 know_exp=0 know_skills=0 know_skills_ok=0 caps_total=0 caps_avail=0 caps_leases=0 goals=0 ledger=0 rot_deg=96 t=1798174373
+  网络：wlp0s20f3 operstate=up；wpa_state=COMPLETED；default via 192.168.31.1 dev wlp0s20f3 src 192.168.31.102；resolv.conf nameserver 192.168.31.1
+
+G5 渲染快照（真机屏幕 2560×1600）：
+  触发：kill -USR1 $(pidof aos-desktop | awk '{print $1}')
+  落盘：/run/aos/desktop-snap.ppm  12,288,017 B（P6 2560 1600 255，背景基色 05 08 0b）
+        sha256 56e40eba23095051f97fcbd935a33cfca4e8050adeab11fd31232af4a4507507（PPM 原件未入 git）
+  转 PNG：real-machine-g5c-snap-2560x1600.png  861,552 B  sha256 bc7fa13527fb174ab8dbc7f41db030a419725628b65a39c51250f102417c9947
+  快照后 desktop-status：snap=1 rot_deg=240（随后再次读取为 rot_deg=33，连续自转在跑）
+  本机像素统计（自定阈值，与 desktop-status 内部阈值不同，仅作参考）：
+    dim=2560x1600；任意非零像素占比=100.00%（背景为 05 08 0b 非纯黑）；
+    amber_px=26747（r>150,g>70,b<120,r>b+60,r>=g）；cyan_px=42052（b>150,g>150,r<170,b>r+40）
+  目视：G5 NIGHT ATLAS 要素齐全 —— 青色夜光海岸线世界地图（含内陆压暗暗点阵）、琥珀莫比斯环（含粒子景深与亮臂）、
+        青色/琥珀极光弧珠链（多洲在飞）、37 个城市光点、左下字幕带两行（WHAT DO YOU WANT TO GET DONE? / ASK FOR A RESULT. AOS HANDLES THE REST.）、
+        底部 aos> 输入与提示（ENTER SEND  TAB PANEL  F1 HISTORY  F2 KNOWLEDGE  F10 QUIT）、顶栏 AOS 2.1.0 + 模型名/时钟；无国界、无地名、无城市文字。
+
+既有观察（与本包 G5c 无关，供后续排查）：
+  - systemd-remount-fs.service 处于 failed（映像既有）
+  - wpa_supplicant@wlp0s20f3.service 报 exit-code，但独立启动的 /usr/sbin/wpa_supplicant 进程在跑、Wi-Fi wpa_state=COMPLETED
+  - kernel iwlwifi missed beacons 警示（数据仍通）
+  - 严格链 rootfs 内 efibootmgr 无输出（不可用）；部署脚本在旧栈侧执行，不影响。
+  - 启动期 systemd-tmpfiles 报 unsafe path transition（/ 属主 aostest）为映像既有特征。
+
+回退：
+  BootNext 为一次性；再次重启将回落 BootOrder 0004 旧栈。
+  旧栈上可：sudo rm -rf /boot/aos-strict-rootfs && sudo mv /boot/aos-strict-rootfs.pre-tui-wifi /boot/aos-strict-rootfs && sudo efibootmgr -n 0004
+
+结论：G5c 真机 PASS —— 严格链在真实硬件上正常启动，Wi-Fi 上线，root SSH 实测可用，G5 NIGHT ATLAS 桌面在 2560×1600 正确渲染。

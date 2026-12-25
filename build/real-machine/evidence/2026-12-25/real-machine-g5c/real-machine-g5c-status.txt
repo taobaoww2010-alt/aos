@@ -1,0 +1,4 @@
+DESKTOP_STATUS view=result msgs=0 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=ready w=2560 h=1600 nonblack_pct=13 amber_px=3745 snap=1 know_exp=0 know_skills=0 know_skills_ok=0 caps_total=0 caps_avail=0 caps_leases=0 goals=0 ledger=0 rot_deg=33 t=1798174444
+Linux 6.18.67 x86_64
+PRETTY_NAME="AOS P5 strict base (systemd 255.7 / Linux 6.18.67)"
+initrd=\EFI\aos-strict\initrd-v3.cpio rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs
