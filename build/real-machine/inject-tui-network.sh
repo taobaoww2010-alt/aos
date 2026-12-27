@@ -15,6 +15,9 @@
 #   7) 包 G 严格链图形桌面：aos-desktop + aos-desktop@.service（tty1 由 ASCII TUI
 #      升级为 fbdev 直写 + evdev 键盘桌面；aos-tui@.service 仍安装但不再 enable，
 #      enable aos-desktop@tty1；AOS_TUI_NETWORK_PATHS 38→40 项，严格链清单仍 4 项）。
+#   8) 包 H1 联网阅读「查一下并讲清楚」最小闭环：aos-net（纯 libc，GCC 15.2.0 严格链 ELF，
+#      fetch/read 的能力门卫 + will 账本审计；CJK 字模已内嵌进 aos-desktop 的 atlas.bin）。
+#      AOS_TUI_NETWORK_PATHS 40→41 项（+usr/bin/aos-net），严格链清单仍 4 项不变。
 #
 # 0) 注入前裁剪构建残留（/usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a，
 #    约 43MiB；SLIM_ROOTFS=NO 可跳过，2026-12-23 起默认开启）。
@@ -49,7 +52,8 @@ BODY_BRIDGE_BIN=${BODY_BRIDGE_BIN:-/tmp/aos-body-out/aos-body-bridge}   # 身体
 RECIPE_BIN=${RECIPE_BIN:-/tmp/aos-recipe-out/aos-recipe}   # 配方事务应用器/自动回滚（build/agent-core/build-recipe.sh，严格链 GCC 15.2.0）
 CAPS_BIN=${CAPS_BIN:-/tmp/aos-caps-out/aos-caps}   # 包 E：能力发现/授权租约（build/agent-core/build-caps.sh，严格链 GCC 15.2.0）
 NOTIFY_D_BIN=${NOTIFY_D_BIN:-/tmp/aos-notify-d-out/aos-notify-d}   # 包 E：通知投递守护（build/agent-core/build-notify-d.sh，严格链 GCC 15.2.0）
-CORE_BIN=${CORE_BIN:-/tmp/aos-core-out/aos-core}   # 可选：严格链 aos-core（build/agent-core/build.sh strict；含 goal.*/cap.*/notify.delivery.* 账本白名单）
+CORE_BIN=${CORE_BIN:-/tmp/aos-core-out/aos-core}   # 可选：严格链 aos-core（build/agent-core/build.sh strict；含 goal.*/cap.*/notify.delivery.*/net.*/web.* 账本白名单）
+NET_BIN=${NET_BIN:-/tmp/aos-net-out/aos-net}   # 包 H1：网页抓取/转文本 aos-net（build/agent-core/build-net.sh，严格链 GCC 15.2.0）
 # root 密码设为 <见安全交接渠道>（与旧栈一致；sha512crypt 哈希，salt=REDACTED）
 AOS_ROOT_PWHASH=${AOS_ROOT_PWHASH:-'$6$REDACTED$REDACTED'}
 
@@ -72,6 +76,7 @@ ok(){ echo "INJECT_OK: $*"; }
 [ -x "$RECIPE_BIN" ] || die "缺 aos-recipe ${RECIPE_BIN}（先跑 build/agent-core/build-recipe.sh）"
 [ -x "$CAPS_BIN" ] || die "缺 aos-caps ${CAPS_BIN}（先跑 build/agent-core/build-caps.sh）"
 [ -x "$NOTIFY_D_BIN" ] || die "缺 aos-notify-d ${NOTIFY_D_BIN}（先跑 build/agent-core/build-notify-d.sh）"
+[ -x "$NET_BIN" ] || die "缺 aos-net ${NET_BIN}（先跑 build/agent-core/build-net.sh）"
 
 # 幂等：重复执行先清掉上次注入的件
 for f in \
@@ -88,6 +93,7 @@ for f in \
   usr/lib/systemd/system/aos-body.service \
   usr/bin/aos-recipe \
   usr/bin/aos-caps \
+  usr/bin/aos-net \
   usr/bin/aos-notify-d \
   usr/lib/systemd/system/aos-notify-d.service \
   etc/aos/opencode-engine.json etc/aos/inference/model-manifest.json \
@@ -244,6 +250,20 @@ for pair in "CAPS:$CAPS_BIN:aos-caps" "NOTIFY_D:$NOTIFY_D_BIN:aos-notify-d"; do
   E_SHA=$(sha256sum "$bin" | awk '{print $1}')
   ok "$name 已注入（sha256=${E_SHA:0:16}…）"
 done
+
+# 包 H1：aos-net（fetch/read 能力门卫 + will 账本审计；纯 libc，GCC 15.2.0 严格链 ELF）
+file "$NET_BIN" | grep -q 'ELF 64-bit' || die "aos-net 非 ELF64"
+readelf -p .comment "$NET_BIN" | grep -q "15.2.0" || die "aos-net 非 GCC 15.2.0 严格链产物"
+NEEDED_NET=$(readelf -d "$NET_BIN" 2>/dev/null | grep '(NEEDED)' | sed -E 's/.*\[([^]]+)\].*/\1/' | sort -u || true)
+for lib in $NEEDED_NET; do
+  case "$lib" in
+    libc.so.6|libm.so.6|libpthread.so.0|libdl.so.2|librt.so.1|ld-linux-x86-64.so.2) ;;
+    *) die "aos-net NEEDED 含非白名单库: $lib" ;;
+  esac
+done
+install -m 0755 "$NET_BIN" "$ROOTFS/usr/bin/aos-net"
+NET_BIN_SHA=$(sha256sum "$NET_BIN" | awk '{print $1}')
+ok "aos-net 已注入（sha256=${NET_BIN_SHA:0:16}…）"
 
 # 可选：严格链 aos-core（will 账本 goal.* 审计命名空间）。未设置 CORE_BIN 时保留 rootfs 内既有件。
 if [ -n "$CORE_BIN" ] && [ -x "$CORE_BIN" ]; then
@@ -806,6 +826,7 @@ echo "=== 7/7 生成注入清单（相对路径，rootfs 内任意位置可校�
   echo "usr/bin/aos-recipe"
   echo "usr/lib/systemd/system/aos-body.service"
   echo "usr/bin/aos-caps"
+  echo "usr/bin/aos-net"
   echo "usr/bin/aos-notify-d"
   echo "usr/lib/systemd/system/aos-notify-d.service"
   echo "etc/aos/opencode-engine.json"
@@ -820,9 +841,9 @@ echo "=== 7/7 生成注入清单（相对路径，rootfs 内任意位置可校�
   echo "usr/lib/firmware/regulatory.db.p7s"
   [ -n "$FW_MANIFEST" ] && printf '%s\n' "$FW_MANIFEST"
 } > "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt"
-# 清单项数门卫：原 35 项 + 包 E 2 个 ELF + 1 个 unit + 包 G aos-desktop ELF + unit = 40 项
+# 清单项数门卫：原 35 项 + 包 E 2 个 ELF + 1 个 unit + 包 G aos-desktop ELF + unit + 包 H1 aos-net ELF = 41 项
 # （INJECT_FW=NO 时少 4 个固件项）
-EXPECTED_PATHS=40
+EXPECTED_PATHS=41
 [ "$INJECT_FW" = YES ] || EXPECTED_PATHS=$((EXPECTED_PATHS - 4))
 ACTUAL_PATHS=$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt")
 [ "$ACTUAL_PATHS" -eq "$EXPECTED_PATHS" ] || die "AOS_TUI_NETWORK_PATHS 项数不符: got $ACTUAL_PATHS expected $EXPECTED_PATHS"
@@ -844,4 +865,6 @@ fi
 [ -f "$ROOTFS/usr/lib/systemd/system/aos-desktop@.service" ] || die "缺 aos-desktop@.service"
 [ -L "$ROOTFS/etc/systemd/system/multi-user.target.wants/aos-desktop@tty1.service" ] || die "aos-desktop@tty1.service 未 enable"
 [ ! -e "$ROOTFS/etc/systemd/system/multi-user.target.wants/aos-tui@tty1.service" ] || die "aos-tui@tty1.service 仍被 enable（应仅保留 aos-desktop@tty1）"
-ok "注入完成（清单为相对路径 40 项；严格链零宿主地址 192.0.2.160；tty1 启用 aos-desktop@tty1）"
+# 包 H1 注入终检：aos-net 已落盘且可执行（桌面 :read / TUI :read 的能力门卫）
+[ -x "$ROOTFS/usr/bin/aos-net" ] || die "aos-net 未注入或不可执行"
+ok "注入完成（清单为相对路径 41 项；严格链零宿主地址 192.0.2.160；tty1 启用 aos-desktop@tty1）"

@@ -494,23 +494,25 @@ pub fn data_fingerprint(d: &Data) -> u64 {
 
 // ===== 视图 / 代理状态 =====
 
-/// v2 "MÖBIUS" 只有两个面向用户的视图：结果（Result）与知识能力（Knowledge）。
+/// 三个面向用户的视图：结果（Result）、知识能力（Knowledge）与阅读（Reader，包 H1）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
     Result,
     Knowledge,
+    Reader,
 }
 
-pub const VIEW_COUNT: usize = 2;
+pub const VIEW_COUNT: usize = 3;
 
 impl View {
     #[allow(dead_code)]
-    pub const ALL: [View; VIEW_COUNT] = [View::Result, View::Knowledge];
+    pub const ALL: [View; VIEW_COUNT] = [View::Result, View::Knowledge, View::Reader];
 
     pub fn index(self) -> usize {
         match self {
             View::Result => 0,
             View::Knowledge => 1,
+            View::Reader => 2,
         }
     }
 
@@ -519,6 +521,7 @@ impl View {
         match self {
             View::Result => "result",
             View::Knowledge => "knowledge",
+            View::Reader => "reader",
         }
     }
 
@@ -528,24 +531,27 @@ impl View {
         match self {
             View::Result => "RESULT",
             View::Knowledge => "KNOWLEDGE",
+            View::Reader => "READER",
         }
     }
 
-    /// 兼容旧名：result/chat/home → Result；knowledge/caps/mind → Knowledge
+    /// 兼容旧名：result/chat/home → Result；knowledge/caps/mind → Knowledge；reader/read → Reader
     #[allow(dead_code)]
     pub fn from_name(s: &str) -> Option<View> {
         match s {
             "result" | "chat" | "home" => Some(View::Result),
             "knowledge" | "caps" | "mind" => Some(View::Knowledge),
+            "reader" | "read" => Some(View::Reader),
             _ => None,
         }
     }
 
-    /// F1 → Result，F2 → Knowledge
+    /// F1 → Result，F2 → Knowledge，F3 → Reader
     pub fn from_fkey(n: u8) -> Option<View> {
         match n {
             1 => Some(View::Result),
             2 => Some(View::Knowledge),
+            3 => Some(View::Reader),
             _ => None,
         }
     }
@@ -609,57 +615,89 @@ pub struct ChatMsg {
     pub time: String,
 }
 
-/// 输入行提交后的动作（由 main.rs 执行 IPC / 退出）
+/// 输入行提交后的动作（由 main.rs 执行 IPC / 子进程 / 退出）
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     None,
     Send(String),
     Quit,
+    /// `:read <url>` → main.rs 异步执行 `aos-net read`
+    Read(String),
+    /// `:grant <rule> <cap>` / `:grant web.read` → main.rs 异步执行 `aos-caps grant`
+    Grant { rule: String, cap: String },
+    /// `:release <rule>` → main.rs 异步执行 `aos-caps release`
+    Release(String),
 }
 
-/// 回执 ASCII 化：与 aos-tui `ascii_reply` 同口径（同源逻辑，显示层转写，不改数据）。
-/// 已知离线回执短语按语义映射；其余非 ASCII 字符折叠为单个 `.`，连续折叠为一个。
-pub fn ascii_reply(text: &str) -> String {
-    const RULES: &[(&str, &str)] = &[
-        ("我是「", "I am "),
-        ("」（", " ("),
-        (
-            "），引擎未运行，请检查 aos-opencode 服务。",
-            "): engine not running, check aos-opencode service.",
-        ),
-        (
-            "（离线状态下无法推理新问题；配置与知识仍可查询。）",
-            "(offline: no inference; config and knowledge still queryable.)",
-        ),
-        ("引擎未运行", "engine not running"),
-        ("离线", "offline"),
-        ("磁盘剩余低于 200MB，请清理", "disk free below 200MB - clean up"),
-        ("aos-goald 真机自检：主动感知触发", "aos-goald self-check fired"),
-    ];
-    let mut out = text.to_string();
-    for (from, to) in RULES {
-        out = out.replace(from, to);
-    }
-    let mut folded = String::with_capacity(out.len());
-    let mut last_was_dot = false;
-    for ch in out.chars() {
-        if ch.is_ascii() {
-            if ch == '\n' || ch == '\t' {
-                folded.push(ch);
-                last_was_dot = false;
-            } else if ch.is_ascii_control() {
-                folded.push(' ');
-                last_was_dot = false;
-            } else {
-                folded.push(ch);
-                last_was_dot = false;
-            }
-        } else if !last_was_dot {
-            folded.push('.');
-            last_was_dot = true;
+/// 显示层文本清洗（包 H1 起放开 UTF-8）：保留全部可打印字符（含中文），
+/// 换行/回车/制表折成空格，其余控制字符（NUL/ESC/DEL/C1…）剔除。只做显示层处理，不改数据。
+pub fn display_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if ch == '\n' || ch == '\r' || ch == '\t' {
+            out.push(' ');
+        } else if ch.is_control() || ch == '\u{FEFF}' {
+            // 控制字符 / BOM 剔除
+        } else {
+            out.push(ch);
         }
     }
-    folded
+    out
+}
+
+/// 兼容旧名：桌面端已内嵌 CJK 字模，不再把中文折叠为 `.`，直接转 `display_text`
+pub fn ascii_reply(text: &str) -> String {
+    display_text(text)
+}
+
+fn field_value<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let pat = format!("{key}=");
+    let i = line.find(&pat)? + pat.len();
+    let rest = &line[i..];
+    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+    Some(&rest[..end])
+}
+
+/// `aos-net read` 失败 → 桌面 note 文案（失败 stderr 首行 + 退出码）
+///
+///   * rc=3 / `NET_DENY reason=no-lease` → `READ DENIED - NO LEASE - TYPE :grant web.read`
+///   * `NET_ERR reason=tls-unsupported`  → `READ FAILED - TLS UNSUPPORTED (HTTP ONLY)`
+///   * 其它 `NET_ERR reason=<slug>`      → `READ FAILED - <slug>`
+///   * 无 reason（崩溃/找不到二进制）     → `READ FAILED - exit-<n>` / `READ FAILED - aos-net-missing`
+pub fn read_failure_note(exit: Option<i32>, stderr_first_line: &str) -> String {
+    let line = stderr_first_line.trim();
+    let reason = field_value(line, "reason");
+    if exit == Some(3) || reason == Some("no-lease") || line.starts_with("NET_DENY") {
+        return "READ DENIED - NO LEASE - TYPE :grant web.read".to_string();
+    }
+    match reason {
+        Some("tls-unsupported") => "READ FAILED - TLS UNSUPPORTED (HTTP ONLY)".to_string(),
+        Some(r) if !r.is_empty() => format!("READ FAILED - {r}"),
+        _ => match exit {
+            Some(code) => format!("READ FAILED - exit-{code}"),
+            None => "READ FAILED - aos-net-missing".to_string(),
+        },
+    }
+}
+
+/// `aos-caps grant/release` 输出 → 桌面 note 摘要（取 stdout 首条非空行；否则 stderr 首行；否则退出码）
+pub fn caps_note(stdout: &str, stderr: &str, exit: Option<i32>) -> String {
+    let first_line = |s: &str| -> Option<String> {
+        s.lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty())
+            .map(|l| l.chars().take(160).collect::<String>())
+    };
+    if let Some(l) = first_line(stdout) {
+        return l;
+    }
+    if let Some(l) = first_line(stderr) {
+        return l;
+    }
+    match exit {
+        Some(code) => format!("CAPS FAILED - EXIT {code}"),
+        None => "CAPS FAILED - AOS-CAPS UNAVAILABLE".to_string(),
+    }
 }
 
 /// 本地时间 HH:MM:SS（用 libc::localtime_r；失败回退 UTC 纯算法）
@@ -745,6 +783,12 @@ pub struct UiState {
     pub notify_cursor: usize,
     /// 已展示过的通知去重键
     pub notify_seen: std::collections::BTreeSet<String>,
+    /// READER 文档（`aos-net read` 成功输出 → 标题/正文/分页；包 H1）
+    pub reader: crate::reader::ReaderDoc,
+    /// 最近一帧 `canvas.cjk_glyphs`（本帧栅格化的 CJK 字形数；状态行 `reader_cjk` 取自它）
+    pub reader_cjk: u32,
+    /// 最近一次 `:read <url>` 的 URL（供调试/重试）
+    pub reader_url: String,
 }
 
 impl UiState {
@@ -778,6 +822,9 @@ impl UiState {
             anim_t: 0.0,
             notify_cursor,
             notify_seen,
+            reader: crate::reader::ReaderDoc::empty(),
+            reader_cjk: 0,
+            reader_url: String::new(),
         }
     }
 
@@ -794,8 +841,10 @@ impl UiState {
             .as_ref()
             .map(|m| m.short())
             .unwrap_or_else(|| "none".to_string());
+        // 包 H1：既有 20 个 key=value 键序不变，末尾追加 READER 四字段
+        let reader_cjk = if self.view == View::Reader { self.reader_cjk } else { 0 };
         format!(
-            "DESKTOP_STATUS view={} msgs={} input_len={} model={} state={} w={} h={} nonblack_pct={} amber_px={} snap={} know_exp={} know_skills={} know_skills_ok={} caps_total={} caps_avail={} caps_leases={} goals={} ledger={} rot_deg={} t={}",
+            "DESKTOP_STATUS view={} msgs={} input_len={} model={} state={} w={} h={} nonblack_pct={} amber_px={} snap={} know_exp={} know_skills={} know_skills_ok={} caps_total={} caps_avail={} caps_leases={} goals={} ledger={} rot_deg={} t={} reader_page={} reader_pages={} reader_chars={} reader_cjk={}",
             self.view.name(),
             self.msgs,
             self.input.chars().count(),
@@ -815,7 +864,11 @@ impl UiState {
             self.data.rules.len(),
             self.data.ledger_rows,
             self.rot_deg(),
-            self.now
+            self.now,
+            self.reader.page,
+            self.reader.pages,
+            self.reader.chars,
+            reader_cjk
         )
     }
 
@@ -829,13 +882,41 @@ impl UiState {
 
     /// 系统提示：不进结果流，只在输入行上方 note 短暂显示（同时保留在 chat 里供调试，渲染层过滤 System）
     fn push_system(&mut self, text: &str) {
-        let folded = ascii_reply(text);
+        let folded = display_text(text);
         self.chat.push(ChatMsg {
             role: ChatRole::System,
             text: folded.clone(),
             time: fmt_hms(self.now),
         });
         self.note = Some(folded);
+    }
+
+    /// main.rs 用：设置一条系统 note（同样不进结果流）
+    pub fn system_note(&mut self, text: &str) {
+        self.push_system(text);
+    }
+
+    /// `:read <url>` 已发出：记下 URL，note 提示进行中（成功前保留上一份 READER 文档）
+    pub fn reader_begin(&mut self, url: &str) {
+        self.reader_url = url.to_string();
+        let mut shown: String = url.chars().take(96).collect();
+        if url.chars().count() > 96 {
+            shown.push_str("...");
+        }
+        self.push_system(&format!("READING {shown}"));
+    }
+
+    /// `aos-net read` 成功：从输出（`<title>\n\n<body>` 或仅正文）构造 READER 文档并切到 Reader 视图
+    pub fn reader_loaded(&mut self, raw: &str, host: &str, font: &crate::font::FontSet) {
+        self.reader = crate::reader::ReaderDoc::from_raw(raw, host, self.w, self.h, font);
+        self.view = View::Reader;
+        self.help_open = false;
+        self.note = None;
+    }
+
+    /// `aos-net read` 失败：保持当前视图，note 显示失败原因（如 `READ DENIED - NO LEASE - TYPE :grant web.read`）
+    pub fn reader_failed(&mut self, note: &str) {
+        self.push_system(note);
     }
 
     pub fn on_reply(&mut self, text: &str, now: i64) {
@@ -951,7 +1032,9 @@ impl UiState {
             }
         }
         if let Some(cmd) = text.strip_prefix(':') {
-            let name = cmd.split_whitespace().next().unwrap_or("").to_lowercase();
+            let mut it = cmd.splitn(2, char::is_whitespace);
+            let name = it.next().unwrap_or("").to_lowercase();
+            let rest = it.next().unwrap_or("").trim();
             match name.as_str() {
                 "help" | "h" | "?" => {
                     self.help_open = true;
@@ -959,6 +1042,44 @@ impl UiState {
                 "result" | "chat" | "home" => self.set_view(View::Result),
                 "knowledge" | "caps" | "mind" => self.set_view(View::Knowledge),
                 "quit" | "q" => return Action::Quit,
+                "read" => {
+                    // `:read <http://url>`：异步交给 main.rs 跑 `aos-net read`
+                    if rest.is_empty() || rest.split_whitespace().count() != 1 {
+                        self.push_system("USAGE: :read <http://url>");
+                    } else {
+                        self.reader_begin(rest);
+                        return Action::Read(rest.to_string());
+                    }
+                }
+                "grant" => {
+                    // `:grant web.read` ≡ `:grant web web.read`；` :grant <rule> <cap>` 通用
+                    let toks: Vec<&str> = rest.split_whitespace().collect();
+                    match toks.as_slice() {
+                        [one] => match one.split_once('.') {
+                            Some((rule, _)) if !rule.is_empty() => {
+                                return Action::Grant {
+                                    rule: rule.to_string(),
+                                    cap: (*one).to_string(),
+                                };
+                            }
+                            _ => self.push_system("USAGE: :grant web.read  OR  :grant <rule> <cap>"),
+                        },
+                        [rule, cap] => {
+                            return Action::Grant {
+                                rule: (*rule).to_string(),
+                                cap: (*cap).to_string(),
+                            };
+                        }
+                        _ => self.push_system("USAGE: :grant web.read  OR  :grant <rule> <cap>"),
+                    }
+                }
+                "release" => {
+                    let toks: Vec<&str> = rest.split_whitespace().collect();
+                    match toks.as_slice() {
+                        [rule] => return Action::Release((*rule).to_string()),
+                        _ => self.push_system("USAGE: :release <rule>"),
+                    }
+                }
                 _ => {
                     let msg = format!("UNKNOWN COMMAND :{name} - TRY :help");
                     self.push_system(&msg);
@@ -1004,6 +1125,10 @@ impl UiState {
                 if self.help_open {
                     // 优先关 help 浮层（不动输入行、不动面板）
                     self.help_open = false;
+                } else if self.view == View::Reader {
+                    // READER：Esc 回 Result（不改变抽屉开合状态）
+                    self.view = View::Result;
+                    self.note = None;
                 } else if self.panel_open {
                     // 其次收起居中面板（保留 view / chat / 滚动位置与输入行内容）
                     self.panel_open = false;
@@ -1024,7 +1149,10 @@ impl UiState {
             Key::CtrlC => Action::Quit,
             Key::PgUp => {
                 let v = self.view.index();
-                if self.view == View::Result {
+                if self.view == View::Reader {
+                    // READER：PgUp 上一页
+                    self.reader.prev_page();
+                } else if self.view == View::Result {
                     // 结果流：PgUp 往更早的内容滚（scroll = 距底部行数，增大）
                     self.scroll[v] = self.scroll[v].saturating_add(page);
                 } else {
@@ -1035,7 +1163,10 @@ impl UiState {
             }
             Key::PgDn => {
                 let v = self.view.index();
-                if self.view == View::Result {
+                if self.view == View::Reader {
+                    // READER：PgDn 下一页
+                    self.reader.next_page();
+                } else if self.view == View::Result {
                     self.scroll[v] = self.scroll[v].saturating_sub(page);
                 } else {
                     self.scroll[v] = self.scroll[v].saturating_add(page);
@@ -1073,7 +1204,19 @@ impl UiState {
                 self.panel_open = !self.panel_open;
                 Action::None
             }
-            Key::Left | Key::Right | Key::Home | Key::End => Action::None,
+            Key::Home => {
+                if self.view == View::Reader {
+                    self.reader.first_page();
+                }
+                Action::None
+            }
+            Key::End => {
+                if self.view == View::Reader {
+                    self.reader.last_page();
+                }
+                Action::None
+            }
+            Key::Left | Key::Right => Action::None,
         }
     }
 }
@@ -1252,14 +1395,61 @@ mod tests {
     }
 
     #[test]
-    fn ascii_reply_folds_cjk_and_keeps_ascii_lines() {
-        let out = ascii_reply("能力与授权状态：\nCAP_STATUS caps_dir=/var/lib/aos/goal/caps leases=0");
-        assert!(out.contains("CAP_STATUS caps_dir=/var/lib/aos/goal/caps leases=0"));
-        assert!(!out.chars().any(|c| !c.is_ascii()), "不应残留非 ASCII: {out}");
-        let folded = ascii_reply("已授权长期目标「f-rule」使用能力 disk_free_mb。");
-        assert!(folded.contains("f-rule"));
-        assert!(folded.contains("disk_free_mb"));
-        assert!(folded.starts_with('.'));
+    fn display_text_keeps_cjk_and_sanitizes_controls() {
+        // 包 H1：放开 UTF-8，中文回执原样保留（不再折叠为 `.`）
+        let out = display_text("能力与授权状态：\nCAP_STATUS caps_dir=/var/lib/aos/goal/caps leases=0");
+        assert!(out.contains("能力与授权状态："), "应保留中文: {out}");
+        assert!(out.contains("CAP_STATUS caps_dir=/var/lib/aos/goal/caps leases=0"), "{out}");
+        assert!(out.chars().any(|c| !c.is_ascii()), "不应折叠非 ASCII: {out}");
+        assert!(!out.contains('\n'), "换行应折成空格: {out:?}");
+        let sanitized = display_text("已授权\u{0}\u{1b}[31m目标「f-rule」使用能力 disk_free_mb。");
+        assert!(sanitized.contains("已授权"), "{sanitized:?}");
+        assert!(sanitized.contains("「f-rule」"), "{sanitized:?}");
+        assert!(sanitized.contains("disk_free_mb"), "{sanitized:?}");
+        assert!(!sanitized.chars().any(|c| c.is_control()), "控制字符应剔除: {sanitized:?}");
+        assert_eq!(display_text("a\tb\rc\nd"), "a b c d");
+        // 兼容别名同语义
+        assert_eq!(ascii_reply("你好\n世界"), "你好 世界");
+    }
+
+    #[test]
+    fn read_failure_note_maps_deny_tls_and_slugs() {
+        assert_eq!(
+            read_failure_note(Some(3), "NET_DENY reason=no-lease cap=web.read rule=web actor=desktop"),
+            "READ DENIED - NO LEASE - TYPE :grant web.read"
+        );
+        assert_eq!(
+            read_failure_note(Some(4), "NET_ERR reason=tls-unsupported host=- status=0 bytes=0 ms=1"),
+            "READ FAILED - TLS UNSUPPORTED (HTTP ONLY)"
+        );
+        assert_eq!(
+            read_failure_note(Some(4), "NET_ERR reason=unsupported-charset charset=gbk host=127.0.0.1 status=200 bytes=10 ms=2"),
+            "READ FAILED - unsupported-charset"
+        );
+        assert_eq!(
+            read_failure_note(Some(4), "NET_ERR reason=connect-failed host=127.0.0.1 status=0 bytes=0 ms=1"),
+            "READ FAILED - connect-failed"
+        );
+        assert_eq!(read_failure_note(Some(1), "segfault"), "READ FAILED - exit-1");
+        assert_eq!(read_failure_note(None, ""), "READ FAILED - aos-net-missing");
+        // 无 NET_ 前缀但退出码 3 也按 deny 处理
+        assert_eq!(read_failure_note(Some(3), ""), "READ DENIED - NO LEASE - TYPE :grant web.read");
+    }
+
+    #[test]
+    fn caps_note_uses_first_stdout_line_then_stderr_then_exit() {
+        assert_eq!(
+            caps_note("CAP_GRANT cap=web.read rule=web actor=desktop refcount=1 idempotent=0\n", "", Some(0)),
+            "CAP_GRANT cap=web.read rule=web actor=desktop refcount=1 idempotent=0"
+        );
+        assert_eq!(
+            caps_note("CAP_DENY reason=actor-not-allowed actor=desktop cap=web.read\n", "", Some(2)),
+            "CAP_DENY reason=actor-not-allowed actor=desktop cap=web.read"
+        );
+        assert_eq!(caps_note("\n  \nCAP_RELEASE rule=web removed=1 released=1", "", Some(0)), "CAP_RELEASE rule=web removed=1 released=1");
+        assert_eq!(caps_note("", "CAPS_FAIL: state dir not writable\n", Some(1)), "CAPS_FAIL: state dir not writable");
+        assert_eq!(caps_note("", "", Some(7)), "CAPS FAILED - EXIT 7");
+        assert_eq!(caps_note("", "", None), "CAPS FAILED - AOS-CAPS UNAVAILABLE");
     }
 
     #[test]
@@ -1294,12 +1484,12 @@ mod tests {
         let line = ui.status_line();
         assert_eq!(
             line,
-            "DESKTOP_STATUS view=result msgs=3 input_len=5 model=aos-local/Bonsai state=ready w=1024 h=768 nonblack_pct=42 amber_px=1234 snap=1 know_exp=14 know_skills=3 know_skills_ok=1 caps_total=9 caps_avail=7 caps_leases=2 goals=2 ledger=42 rot_deg=90 t=1700000000"
+            "DESKTOP_STATUS view=result msgs=3 input_len=5 model=aos-local/Bonsai state=ready w=1024 h=768 nonblack_pct=42 amber_px=1234 snap=1 know_exp=14 know_skills=3 know_skills_ok=1 caps_total=9 caps_avail=7 caps_leases=2 goals=2 ledger=42 rot_deg=90 t=1700000000 reader_page=0 reader_pages=1 reader_chars=0 reader_cjk=0"
         );
         for field in [
             "view=", "msgs=", "input_len=", "model=", "state=", "w=", "h=", "nonblack_pct=", "amber_px=", "snap=",
             "know_exp=", "know_skills=", "know_skills_ok=", "caps_total=", "caps_avail=", "caps_leases=", "goals=",
-            "ledger=", "rot_deg=", "t=",
+            "ledger=", "rot_deg=", "t=", "reader_page=", "reader_pages=", "reader_chars=", "reader_cjk=",
         ] {
             assert!(line.contains(field), "状态行缺字段 {field}: {line}");
         }
@@ -1334,14 +1524,17 @@ mod tests {
     #[test]
     fn view_names_labels_and_aliases() {
         assert_eq!(View::ALL.len(), VIEW_COUNT);
-        assert_eq!(VIEW_COUNT, 2);
+        assert_eq!(VIEW_COUNT, 3);
         assert_eq!(View::Result.name(), "result");
         assert_eq!(View::Knowledge.name(), "knowledge");
+        assert_eq!(View::Reader.name(), "reader");
         assert_eq!(View::Result.label(), "RESULT");
         assert_eq!(View::Knowledge.label(), "KNOWLEDGE");
+        assert_eq!(View::Reader.label(), "READER");
         assert_eq!(View::from_fkey(1), Some(View::Result));
         assert_eq!(View::from_fkey(2), Some(View::Knowledge));
-        assert_eq!(View::from_fkey(3), None);
+        assert_eq!(View::from_fkey(3), Some(View::Reader));
+        assert_eq!(View::from_fkey(4), None);
         assert_eq!(View::from_fkey(6), None);
         for alias in ["result", "chat", "home"] {
             assert_eq!(View::from_name(alias), Some(View::Result), "{alias}");
@@ -1349,9 +1542,11 @@ mod tests {
         for alias in ["knowledge", "caps", "mind"] {
             assert_eq!(View::from_name(alias), Some(View::Knowledge), "{alias}");
         }
+        assert_eq!(View::from_name("reader"), Some(View::Reader));
         assert_eq!(View::from_name("system"), None);
         assert_eq!(View::Result.index(), 0);
         assert_eq!(View::Knowledge.index(), 1);
+        assert_eq!(View::Reader.index(), 2);
     }
 
     #[test]
@@ -1361,7 +1556,9 @@ mod tests {
         assert_eq!(ui.handle_key(Key::F(2)), Action::None);
         assert_eq!(ui.view, View::Knowledge);
         assert_eq!(ui.handle_key(Key::F(3)), Action::None);
-        assert_eq!(ui.view, View::Knowledge, "F3..F6 不再映射视图");
+        assert_eq!(ui.view, View::Reader, "F3 → READER（包 H1 第三视图）");
+        assert_eq!(ui.handle_key(Key::F(4)), Action::None);
+        assert_eq!(ui.view, View::Reader, "F4..F6 不映射视图");
         assert_eq!(ui.handle_key(Key::F(1)), Action::None);
         assert_eq!(ui.view, View::Result);
         assert_eq!(ui.handle_key(Key::F(10)), Action::Quit);
@@ -1575,11 +1772,11 @@ mod tests {
         assert!(!ui.panel_open, "G4：UiState::new 默认应收起居中面板");
         assert!(!ui.help_open);
         assert_eq!(ui.view, View::Result);
-        // 状态行仍为 G3 的 16 字段格式（不含 panel_open；不加新字段）
+        // 既有 20 个字段键序不变 + 包 H1 末尾追加 4 个 READER 字段
         let line = ui.status_line();
         assert!(line.starts_with("DESKTOP_STATUS view=result msgs=0 input_len=0 model=none state=offline w=1024 h=768 nonblack_pct=0 amber_px=0 snap=0 "), "{line}");
-        assert!(line.ends_with(" rot_deg=0 t=1700000000"), "{line}");
-        assert_eq!(line.split(' ').count(), 21, "DESKTOP_STATUS + 20 个 key=value 字段：{line}");
+        assert!(line.ends_with(" rot_deg=0 t=1700000000 reader_page=0 reader_pages=1 reader_chars=0 reader_cjk=0"), "{line}");
+        assert_eq!(line.split(' ').count(), 25, "DESKTOP_STATUS + 24 个 key=value 字段：{line}");
         assert!(!line.contains("panel"), "状态行不得新增 panel 字段: {line}");
         // 开/关面板不改变状态行
         let mut ui2 = UiState::new(1024, 768, Data::default(), 1700000000);
@@ -1698,12 +1895,88 @@ mod tests {
         assert!(!ui.panel_open);
         assert_eq!(ui.view, View::Knowledge, "收起面板保留视图");
         assert_eq!(ui.chat.len(), chat_len, "收起面板保留对话");
-        assert_eq!(ui.scroll, [8, 16], "收起面板保留滚动位置");
+        assert_eq!(ui.scroll, [8, 16, 0], "收起面板保留滚动位置");
         // 再按 Tab 恢复显示
         assert_eq!(ui.handle_key(Key::Tab), Action::None);
         assert!(ui.panel_open);
         assert_eq!(ui.view, View::Knowledge);
-        assert_eq!(ui.scroll, [8, 16]);
+        assert_eq!(ui.scroll, [8, 16, 0]);
+    }
+
+    #[test]
+    fn colon_commands_dispatch_read_grant_and_release() {
+        let mut ui = UiState::new(1024, 768, Data::default(), 1700000000);
+        // :read <url>
+        assert_eq!(type_and_enter(&mut ui, ":read http://127.0.0.1:8080/a.html"), Action::Read("http://127.0.0.1:8080/a.html".into()));
+        assert!(ui.note.as_deref().unwrap_or("").starts_with("READING http://127.0.0.1:8080/a.html"), "note={:?}", ui.note);
+        assert_eq!(ui.reader_url, "http://127.0.0.1:8080/a.html");
+        assert_eq!(ui.view, View::Result, "请求发出前不切视图");
+        // 无参数 / 多参数 → usage note，不产生动作
+        for cmd in [":read", ":read   ", ":read a b"] {
+            ui.note = None;
+            assert_eq!(type_and_enter(&mut ui, cmd), Action::None, "{cmd}");
+            assert_eq!(ui.note.as_deref(), Some("USAGE: :read <http://url>"), "{cmd}");
+        }
+        // :grant web.read ≡ :grant web web.read
+        assert_eq!(type_and_enter(&mut ui, ":grant web.read"), Action::Grant { rule: "web".into(), cap: "web.read".into() });
+        assert_eq!(type_and_enter(&mut ui, ":grant web web.read"), Action::Grant { rule: "web".into(), cap: "web.read".into() });
+        assert_eq!(type_and_enter(&mut ui, ":grant f-rule net.fetch"), Action::Grant { rule: "f-rule".into(), cap: "net.fetch".into() });
+        for cmd in [":grant", ":grant a b c", ":grant nodot"] {
+            ui.note = None;
+            assert_eq!(type_and_enter(&mut ui, cmd), Action::None, "{cmd}");
+            assert_eq!(ui.note.as_deref(), Some("USAGE: :grant web.read  OR  :grant <rule> <cap>"), "{cmd}");
+        }
+        // :release <rule>
+        assert_eq!(type_and_enter(&mut ui, ":release web"), Action::Release("web".into()));
+        for cmd in [":release", ":release a b"] {
+            ui.note = None;
+            assert_eq!(type_and_enter(&mut ui, cmd), Action::None, "{cmd}");
+            assert_eq!(ui.note.as_deref(), Some("USAGE: :release <rule>"), "{cmd}");
+        }
+        // 大写命令名同等识别
+        assert_eq!(type_and_enter(&mut ui, ":READ http://h/x"), Action::Read("http://h/x".into()));
+    }
+
+    #[test]
+    fn reader_view_pages_with_pgup_pgdn_home_end_and_esc_returns_to_result() {
+        let font = crate::font::FontSet::embedded();
+        let mut ui = UiState::new(1024, 768, Data::default(), 1700000000);
+        let raw = "中文标题\n\n".to_string() + &("这是第一段中文正文 mixed with ascii text. ".repeat(40) + "\n\n").repeat(12);
+        ui.reader_loaded(&raw, "example.test", font);
+        assert_eq!(ui.view, View::Reader);
+        assert!(ui.reader.pages > 2, "pages={}", ui.reader.pages);
+        assert_eq!(ui.reader.page, 1);
+        assert!(ui.note.is_none());
+        // 状态行：view=reader + 当前页/总页/字数
+        let line = ui.status_line();
+        assert!(line.contains("view=reader "), "{line}");
+        assert!(line.contains(&format!(" reader_page=1 reader_pages={} reader_chars={} reader_cjk=0", ui.reader.pages, ui.reader.chars)), "{line}");
+        // PgDn → 下一页；PgUp → 上一页且首页不越界
+        assert_eq!(ui.handle_key(Key::PgDn), Action::None);
+        assert_eq!(ui.reader.page, 2);
+        assert!(ui.status_line().contains(" reader_page=2 "));
+        assert_eq!(ui.handle_key(Key::End), Action::None);
+        assert_eq!(ui.reader.page, ui.reader.pages);
+        assert_eq!(ui.handle_key(Key::PgDn), Action::None);
+        assert_eq!(ui.reader.page, ui.reader.pages, "末页 PgDn 不越界");
+        assert_eq!(ui.handle_key(Key::Home), Action::None);
+        assert_eq!(ui.reader.page, 1);
+        assert_eq!(ui.handle_key(Key::PgUp), Action::None);
+        assert_eq!(ui.reader.page, 1, "首页 PgUp 不越界");
+        // 非 READER 视图 reader_cjk 归零（即使上一帧统计过）
+        ui.reader_cjk = 7;
+        assert!(ui.status_line().ends_with(" reader_cjk=7"));
+        ui.set_view(View::Result);
+        ui.reader_cjk = 7;
+        assert!(ui.status_line().ends_with(" reader_cjk=0"), "{}", ui.status_line());
+        // Esc 从 Reader 回 Result
+        ui.set_view(View::Reader);
+        assert_eq!(ui.handle_key(Key::Esc), Action::None);
+        assert_eq!(ui.view, View::Result, "Esc 回 Result");
+        // 失败保持当前视图、note 写入
+        ui.reader_failed("READ DENIED - NO LEASE - TYPE :grant web.read");
+        assert_eq!(ui.view, View::Result);
+        assert!(ui.note.as_deref().unwrap_or("").contains("READ DENIED - NO LEASE"));
     }
 
     #[test]

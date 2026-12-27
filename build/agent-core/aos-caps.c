@@ -60,6 +60,7 @@
 #define CAP_DEFAULT_CAPS_DIR  "/var/lib/aos/goal/caps"
 #define CAP_DEFAULT_CORE_SOCK "/run/aos/aos-core.sock"
 #define CAP_NOTIFY_BIN      "/usr/bin/aos-notify-d"
+#define CAP_NET_BIN         "/usr/bin/aos-net"
 
 struct cap_entry {
     char name[CAP_NAME_MAX];
@@ -361,7 +362,10 @@ static void policy_load(const char *goal_dir, struct policy *p)
     FILE *f;
     memset(p, 0, sizeof(*p));
     p->max_leases = 32;
-    split_list("root,agent", p->cap_actors, CAP_MAX_ACTORS, &p->n_cap_actors);
+    /* 默认无 policy.conf 时开箱即用：除 root/agent 外，内建界面进程 desktop（图形桌面）与 tui（ASCII TUI）
+     * 也属于受信 actor（桌面 `:grant web.read` 以 --actor desktop 调本工具）；policy.conf 显式写 cap_actors
+     * 时按显式列表覆盖（root 仍隐式保留）。 */
+    split_list("root,agent,desktop,tui", p->cap_actors, CAP_MAX_ACTORS, &p->n_cap_actors);
     snprintf(path, sizeof(path), "%s/policy.conf", goal_dir);
     f = fopen(path, "r");
     if (f == NULL) return;
@@ -463,6 +467,13 @@ static const char *notify_bin_path(void)
 {
     const char *b = getenv("AOS_NOTIFY_D_BIN");
     return (b != NULL && b[0] != '\0') ? b : CAP_NOTIFY_BIN;
+}
+
+/* 包 H1：aos-net 路径（联网取数/阅读能力的宿主实现；AOS_NET_BIN 可覆盖便于测试） */
+static const char *net_bin_path(void)
+{
+    const char *b = getenv("AOS_NET_BIN");
+    return (b != NULL && b[0] != '\0') ? b : CAP_NET_BIN;
 }
 
 static void endpoint_load(const char *goal_dir, const char *caps_dir,
@@ -797,7 +808,7 @@ static int cmd_discover(const char *goal_dir, const char *caps_dir)
     };
     struct cap_entry arr[CAP_MAX_CAPS];
     char path[CAP_PATH_MAX], rules[CAP_PATH_MAX], line[CAP_LINE_MAX];
-    char name[CAP_NAME_MAX], detail[CAP_DETAIL_MAX], buf[CAP_LINE_MAX * 2];
+    char name[CAP_NAME_MAX], detail[CAP_DETAIL_MAX], buf[CAP_LINE_MAX * 4];
     struct endpoint ep;
     int n = 0, i, available = 0, total = 0;
     FILE *f;
@@ -852,6 +863,14 @@ static int cmd_discover(const char *goal_dir, const char *caps_dir)
     entry_add(arr, &n, CAP_MAX_CAPS, "svc:aos-notify-d", "service",
               "aos-notify-d.service", access(notify_bin_path(), X_OK) == 0,
               notify_bin_path());
+    /* 包 H1：联网取数与网页阅读（aos-net 就位且可执行才 available=1） */
+    {
+        int net_ok = access(net_bin_path(), X_OK) == 0;
+        entry_add(arr, &n, CAP_MAX_CAPS, "net.fetch", "network", "aos-net", net_ok,
+                  net_ok ? "http get only (no tls)" : "aos-net absent");
+        entry_add(arr, &n, CAP_MAX_CAPS, "web.read", "content", "aos-net", net_ok,
+                  net_ok ? "http html to text" : "aos-net absent");
+    }
 
     buf[0] = '\0';
     for (i = 0; i < n; i++) {

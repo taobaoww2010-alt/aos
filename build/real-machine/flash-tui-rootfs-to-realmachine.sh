@@ -114,6 +114,38 @@
 #     新增门卫（Wi-Fi 段，su_run 读 wpa，因 staging 内为 root:root 600）：psk 行必须是单个合法 `psk="..."`（引号对），
 #     且不得出现 `psk="...""` 尾部多引号；原 CHANGE-ME / DNS 占位门卫保持不变。
 #     注意：真机 .113 当前在线（仍为 G3）；G4/G5/G5b/G5c 包均仅备着，由 lead 决定何时同步（本脚本不自动刷写）。
+#   包 H1 门卫说明（2026-12-26；pkgH1 = pkgG5c + 联网阅读最小闭环「查一下并讲清楚」，基于 pkgG5c tar 增量重打）：
+#     - 新增 usr/bin/aos-net（43,680 B，sha256 abf8d624…48d7；严格链 cross2 GCC 15.2.0，NEEDED 仅 libc.so.6）：
+#       fetch|read 子命令；read 走 goald 能力租约（web.read → web.read.<host>，--actor desktop|tui，--rule web），
+#       仅 http（TLS 返回 tls-unsupported）；AOS_TUI_NETWORK_PATHS / AOS_TUI_NETWORK_MANIFEST 由 40 项增至 41 项
+#       （新增行 usr/bin/aos-net，位于 usr/bin/aos-caps 之后）；AOS_STRICT_INFERENCE_MANIFEST 仍 4 项。
+#     - usr/bin/aos-core（35,216 B，sha256 a01ecb57…474d）：aos_goal_path_ok 白名单增 net.fetch.* / web.read.*
+#       （cap.grant.* / cap.release.* / notify.delivery.* 保留）。
+#     - usr/bin/aos-caps（44,264 B，sha256 9bfe3ff1…e2b3）：discover 增 net.fetch（kind=network，可用性=/usr/bin/aos-net
+#       可执行，AOS_NET_BIN 覆盖）与 web.read（kind=content）两条 manifest → CAP_DISCOVER total=16；
+#       policy_load 默认 cap_actors 由 `root,agent` 扩为 `root,agent,desktop,tui`（无 policy.conf 时开箱允许桌面
+#       `:grant` 的 --actor desktop 与 TUI 的 --actor tui；未知 actor 仍 actor-not-allowed；policy.conf 显式写
+#       cap_actors 时按显式列表覆盖，root 隐式保留）。
+#     - usr/bin/aos-desktop（5,540,992 B，sha256 7ce07fe1…4536；static-pie、NEEDED=0）：CJK 字模图集 v2（内嵌
+#       assets/atlas.bin，ASCII 95×{14,18,26,40} 8bpp + GB2312 符号区/一级汉字 4,437×{18,26} 4bpp，缺字画 tofu），
+#       第三视图 READER（F3）：纸面板 + 标题 26px + `HOST <host>  <page>/<pages>` + 18px 正文按列折行分页 + 进度条；
+#       输入 `:read <http://url>` 异步调 aos-net，`:grant web.read`（或 `:grant <rule> <cap>`）/`:release <rule>` 异步调
+#       aos-caps，PgUp/PgDn/Home/End 翻页、Esc 回 Result；status_line 末尾追加 reader_page/reader_pages/reader_chars/
+#       reader_cjk 四字段（原 20 键与顺序不变）；--dump 行尾同样追加这 4 字段（reader_page=0 reader_pages=1 reader_chars=0 reader_cjk=0）。
+#       evdev 键盘改独立后台线程（poll(2) 10ms + 排空各 fd → mpsc channel，主循环每帧 try_recv 非阻塞 drain；
+#       EVIOCGRAB/ungrab Drop 语义保留），TCG 慢帧不再让 evdev 缓冲溢出丢键；`:read` spawn 前把 URL 原文（trim、无换行）
+#       写入 `/run/aos/net/last.url` 供门禁核对（写失败忽略）。
+#     - usr/bin/aos-tui（2,526,424 B，sha256 0ba68a9a…df6d）：新增 `:read <http://url>`（同步调 aos-net read --actor tui --rule web）。
+#     - 与 pkgG5c 逐成员比对：成员 1289→1290（仅 + ./usr/bin/aos-net）；内容差异 = usr/bin/aos-net（新）+ aos-core +
+#       aos-caps + aos-desktop + aos-tui + AOS_TUI_NETWORK_PATHS.txt（+1 行 usr/bin/aos-net）+ AOS_TUI_NETWORK_MANIFEST.txt
+#       （aos-tui/aos-desktop/aos-caps 三行 sha 更新 + 新增 usr/bin/aos-net 行）；Wi-Fi 两文件保持 clean 版
+#       （wpa_supplicant.conf 133 B sha 4afed923…0cb7 root:root 600；25-wlan.network 78 B sha f156196b…956fe root:root 644），
+#       root/、root/.ssh/、root/.ssh/authorized_keys、etc/dropbear/ 等 6 项 root:root 属主不变，其余 1284 项 ubuntu/ubuntu。
+#     - pkgH1 tar：93,163,520 B（POSIX/GNU tar 未压缩），sha256 c522ae257e4606ca66bd81eb16589dfb97eb5df66d4aee4ed6b58ac89b41cf73
+#       （最终版：desktop 输入线程版 7ce07fe1…4536 + 默认 cap_actors 扩展后的 aos-caps 9bfe3ff1…e2b3；此前 117babf2… / b0be03f3… / 65de48d5… 已作废）。
+#     - 新增/变更门卫：[2/6] staging 内 `usr/bin/aos-net` 必须为可执行文件（包 E 段之后、清单自校之前）；
+#       `AOS_TUI_NETWORK_PATHS.txt` 行数由 40 项改为 41 项；其余门卫（aos-caps/aos-notify-d/core 白名单/Wi-Fi/严格链 4 项）不变。
+#     - 注意：真机 .113 当前在线（G3 + Wi-Fi 修复后）；G4/G5/G5b/G5c/pkgH1 包均仅备着，由 lead 决定何时同步（本脚本不自动刷写）。
 # 在真机上以 aos 用户执行（内部 sudo），全程不自动重启。
 set -euo pipefail
 [ "${AOS_REALMACHINE_FLASH_CONFIRM:-}" = YES ] || { echo "REFUSE: need AOS_REALMACHINE_FLASH_CONFIRM=YES" >&2; exit 1; }
@@ -138,7 +170,10 @@ IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
 # 包 G2b 粒子环二进制 2,732,376 B sha256 3efb249d…b5287，tar 90,306,560 B；包 G2c tar 90,327,040 B；
 # 包 G2 线条款二进制 2,733,768 B sha256 01ad20d8…4061；旧包 G tar 90,511,360 B；
 # 更旧版含构建残留 128,778,240 B）。
-TAR_SHA=e9d5b6ab6a2a7b7954fc6eff44ac91917c209521fa6d59c8d44add74f9d210db
+# 包 H1 tar 93,163,520 B：在 pkgG5c tar 基础上新增 usr/bin/aos-net（43,680 B abf8d624…48d7）并替换
+# aos-core（a01ecb57…474d）/ aos-caps（9bfe3ff1…e2b3，默认 cap_actors=root,agent,desktop,tui）/ aos-desktop（5,540,992 B 7ce07fe1…4536，输入线程版）/
+# aos-tui（2,526,424 B 0ba68a9a…df6d），双清单 41 项 + 4 项（新增 usr/bin/aos-net；Wi-Fi 两文件保持 clean 版）。
+TAR_SHA=c522ae257e4606ca66bd81eb16589dfb97eb5df66d4aee4ed6b58ac89b41cf73
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new
@@ -303,11 +338,15 @@ grep -q '^Restart=always' "$STAGE/usr/lib/systemd/system/aos-notify-d.service" |
 grep -aq 'cap.grant.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 cap.grant.* 白名单"
 grep -aq 'cap.release.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 cap.release.* 白名单"
 grep -aq 'notify.delivery.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 notify.delivery.* 白名单"
-[ "$(wc -l < "$STAGE/AOS_TUI_NETWORK_PATHS.txt")" = 40 ] || die "AOS_TUI_NETWORK_PATHS 非 40 项"
-# 清单 SHA 自校（网络/TUI 清单 40 项 + 严格链推理清单 4 项）
+# 包 H1 门卫：联网阅读最小闭环（aos-net + core 白名单 net.fetch.* / web.read.*；AOS_TUI_NETWORK_PATHS 40→41 项）
+[ -x "$STAGE/usr/bin/aos-net" ] || die "新 rootfs 缺 aos-net"
+grep -aq 'net.fetch.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 net.fetch.* 白名单"
+grep -aq 'web.read.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 web.read.* 白名单"
+[ "$(wc -l < "$STAGE/AOS_TUI_NETWORK_PATHS.txt")" = 41 ] || die "AOS_TUI_NETWORK_PATHS 非 41 项"
+# 清单 SHA 自校（网络/TUI 清单 41 项 + 严格链推理清单 4 项）
 ( cd "$STAGE" && su_run sha256sum -c AOS_TUI_NETWORK_MANIFEST.txt ) || die "新 rootfs 清单 SHA 校验失败（AOS_TUI_NETWORK_MANIFEST）"
 ( cd "$STAGE" && su_run sha256sum -c AOS_STRICT_INFERENCE_MANIFEST.txt ) || die "新 rootfs 清单 SHA 校验失败（AOS_STRICT_INFERENCE_MANIFEST）"
-ok "新 rootfs 解包 + 双清单自校通过（含 aos-tui/aos-desktop + 固件 + 本机严格链推理）"
+ok "新 rootfs 解包 + 双清单自校通过（含 aos-tui/aos-desktop/aos-net + 固件 + 本机严格链推理）"
 
 echo "[3/6] 原子切换 rootfs + 模型单份落 /aos/models"
 # 先把旧的挪走（保留 BACKUP），再把 staging 移到 ROOT
@@ -345,7 +384,7 @@ su_run efibootmgr | grep -E '^BootNext|^BootCurrent|^BootOrder|^Boot0002|^Boot00
 echo "--- rootfs ---"
 su_run ls -ld "$ROOT" "$BACKUP"
 echo "--- TUI + 桌面 + 推理件 ---"
-su_run ls -la "$ROOT/usr/bin/aos-tui" "$ROOT/usr/bin/aos-desktop" "$ROOT/usr/bin/aos-strict-inference" \
+su_run ls -la "$ROOT/usr/bin/aos-tui" "$ROOT/usr/bin/aos-desktop" "$ROOT/usr/bin/aos-net" "$ROOT/usr/bin/aos-strict-inference" \
   "$ROOT/usr/lib/systemd/system/aos-tui@.service" \
   "$ROOT/usr/lib/systemd/system/aos-desktop@.service" \
   "$ROOT/etc/systemd/system/multi-user.target.wants/aos-desktop@tty1.service" \

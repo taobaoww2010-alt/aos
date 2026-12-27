@@ -3,6 +3,8 @@
 //! * 扫描具备 `EV_KEY` 且含 `KEY_A` / `KEY_ENTER` 的设备（过滤电源键等）；
 //! * `EVIOCGRAB` 独占（避免按键同时进 fbcon/其它进程），退出/panic 时释放；
 //! * 只处理按键按下（value==1）；Shift/Ctrl 按下/释放用于修饰；忽略自动重复（value==2）。
+//! * Linux 下由独立后台线程 `poll(2)` + 排空各 evdev fd 并以 channel 推键给主循环，
+//!   与渲染解耦（慢帧不会让内核 evdev 缓冲溢出丢键）；主循环每帧只做非阻塞 drain。
 //! * 非 Linux 平台编译时退化为空实现（本机单测只用 `map_key` / `KeyDecoder`）。
 
 use std::path::PathBuf;
@@ -209,10 +211,16 @@ mod platform {
     use super::*;
     use std::fs::File;
     use std::os::unix::io::{AsRawFd, RawFd};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+    use std::sync::Arc;
+    use std::thread::JoinHandle;
+    use std::time::Duration;
 
     pub struct InputDevice {
         pub path: String,
-        file: File,
+        // 主线程（grab/ungrab）与后台读线程共享同一打开的 evdev fd；fd 生命周期跟随 InputReader。
+        file: Arc<File>,
     }
 
     /// ioctl 号：`_IOC(dir, type, nr, size)`（Linux asm-generic）
@@ -273,8 +281,92 @@ mod platform {
             .ok()?;
         Some(InputDevice {
             path: path.display().to_string(),
-            file,
+            file: Arc::new(file),
         })
+    }
+
+    /// 把一段 evdev 原始字节（整数个 input_event）解码成按键（纯函数，便于单测）
+    fn decode_events(bytes: &[u8], decoder: &mut KeyDecoder, out: &mut Vec<Key>) {
+        let event_size = std::mem::size_of::<InputEvent>();
+        for chunk in bytes.chunks_exact(event_size) {
+            let ev: InputEvent =
+                unsafe { std::ptr::read_unaligned(chunk.as_ptr() as *const InputEvent) };
+            if ev.type_ == EV_KEY {
+                if let Some(key) = decoder.feed(ev.code, ev.value) {
+                    out.push(key);
+                }
+            } else if ev.type_ == EV_SYN {
+                // 同步事件：无需处理
+            }
+        }
+    }
+
+    /// 非阻塞读尽一个 evdev fd 当前所有事件并追加到 `keys`（读到 EAGAIN / EOF 为止）
+    fn drain_fd(fd: RawFd, decoder: &mut KeyDecoder, keys: &mut Vec<Key>) {
+        let mut buf = [0u8; std::mem::size_of::<InputEvent>() * 64];
+        loop {
+            let n = unsafe {
+                libc::read(
+                    fd as libc::c_int,
+                    buf.as_mut_ptr() as *mut libc::c_void,
+                    buf.len(),
+                )
+            };
+            if n < 0 {
+                // EINTR 重试；EAGAIN 表示已排空；其余错误放弃该 fd 本轮读取
+                if std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
+                    continue;
+                }
+                break;
+            }
+            if n == 0 {
+                break;
+            }
+            decode_events(&buf[..n as usize], decoder, keys);
+            if (n as usize) < buf.len() {
+                break;
+            }
+        }
+    }
+
+    /// 后台输入线程：`poll(2)` 等待任一 evdev 可读（10ms 超时以便检查退出标志），
+    /// 立刻排空所有事件并经 channel 推给主循环。渲染再慢（TCG 下单帧数百 ms~数秒）
+    /// 也不会让内核 evdev 客户端缓冲溢出丢键。
+    fn reader_thread(files: Vec<Arc<File>>, tx: Sender<Key>, stop: Arc<AtomicBool>) {
+        let mut pfds: Vec<libc::pollfd> = files
+            .iter()
+            .map(|f| libc::pollfd {
+                fd: f.as_raw_fd() as libc::c_int,
+                events: libc::POLLIN,
+                revents: 0,
+            })
+            .collect();
+        let mut decoder = KeyDecoder::new();
+        while !stop.load(Ordering::Relaxed) {
+            let r = unsafe { libc::poll(pfds.as_mut_ptr(), pfds.len() as libc::nfds_t, 10) };
+            if r < 0 {
+                if std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
+                    continue;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+                continue;
+            }
+            if r == 0 {
+                continue;
+            }
+            let mut keys: Vec<Key> = Vec::new();
+            for (i, p) in pfds.iter_mut().enumerate() {
+                if p.revents != 0 {
+                    drain_fd(files[i].as_raw_fd(), &mut decoder, &mut keys);
+                    p.revents = 0;
+                }
+            }
+            for key in keys {
+                if tx.send(key).is_err() {
+                    return; // 接收端已销毁
+                }
+            }
+        }
     }
 
     /// 扫描 /dev/input/event*：具备 EV_KEY 且含 KEY_A/KEY_ENTER/KEY_SPACE 的键盘设备
@@ -309,6 +401,10 @@ mod platform {
         devices: Vec<InputDevice>,
         #[allow(dead_code)]
         pub decoder: KeyDecoder,
+        // 后台输入线程 → 主循环的按键通道（主循环每帧只做大致的非阻塞 drain）
+        rx: Receiver<Key>,
+        thread: Option<JoinHandle<()>>,
+        stop: Arc<AtomicBool>,
     }
 
     impl InputReader {
@@ -319,9 +415,29 @@ mod platform {
                     devices.push(dev);
                 }
             }
+            let (tx, rx) = mpsc::channel::<Key>();
+            let stop = Arc::new(AtomicBool::new(false));
+            let mut thread = None;
+            if !devices.is_empty() {
+                let files: Vec<Arc<File>> = devices.iter().map(|d| d.file.clone()).collect();
+                let st = stop.clone();
+                match std::thread::Builder::new()
+                    .name("aos-input".to_string())
+                    .spawn(move || reader_thread(files, tx, st))
+                {
+                    Ok(h) => thread = Some(h),
+                    Err(e) => {
+                        // 线程起不来时退回主循环直接非阻塞轮询（poll_keys 中处理）
+                        eprintln!("aos-desktop: warn: input reader thread spawn failed: {e}");
+                    }
+                }
+            }
             InputReader {
                 devices,
                 decoder: KeyDecoder::new(),
+                rx,
+                thread,
+                stop,
             }
         }
 
@@ -353,40 +469,19 @@ mod platform {
             crate::fb::clear_grabbed_fds();
         }
 
-        /// 非阻塞读取所有设备上的事件，翻译成按键（无事件返回空）
+        /// 非阻塞取出后台输入线程已排空的按键（无事件返回空）。
+        /// 后台线程未启动（spawn 失败）时退回主循环直接非阻塞轮询 evdev fd。
         pub fn poll_keys(&mut self) -> Vec<Key> {
             let mut keys = Vec::new();
-            let event_size = std::mem::size_of::<InputEvent>();
-            for dev in &mut self.devices {
-                let fd = dev.file.as_raw_fd();
-                loop {
-                    let mut buf = [0u8; std::mem::size_of::<InputEvent>() * 32];
-                    let n = unsafe {
-                        libc::read(
-                            fd as libc::c_int,
-                            buf.as_mut_ptr() as *mut libc::c_void,
-                            buf.len(),
-                        )
-                    };
-                    if n <= 0 {
-                        break;
-                    }
-                    let n = n as usize;
-                    for chunk in buf[..n].chunks_exact(event_size) {
-                        let ev: InputEvent = unsafe {
-                            std::ptr::read_unaligned(chunk.as_ptr() as *const InputEvent)
-                        };
-                        if ev.type_ == EV_KEY {
-                            if let Some(key) = self.decoder.feed(ev.code, ev.value) {
-                                keys.push(key);
-                            }
-                        } else if ev.type_ == EV_SYN {
-                            // 同步事件：无需处理
-                        }
-                    }
-                    if n < buf.len() {
-                        break;
-                    }
+            loop {
+                match self.rx.try_recv() {
+                    Ok(k) => keys.push(k),
+                    Err(TryRecvError::Empty) | Err(TryRecvError::Disconnected) => break,
+                }
+            }
+            if self.thread.is_none() {
+                for dev in &self.devices {
+                    drain_fd(dev.file.as_raw_fd(), &mut self.decoder, &mut keys);
                 }
             }
             keys
@@ -395,7 +490,64 @@ mod platform {
 
     impl Drop for InputReader {
         fn drop(&mut self) {
+            // 先释放 grab（fd 仍由 self.devices 持有），再通知后台线程退出并 join
             self.ungrab_all();
+            self.stop.store(true, Ordering::Relaxed);
+            if let Some(h) = self.thread.take() {
+                let _ = h.join();
+            }
+            crate::fb::clear_grabbed_fds();
+        }
+    }
+
+    #[cfg(test)]
+    mod linux_tests {
+        use super::*;
+
+        fn ev_bytes(events: &[(u16, u16, i32)]) -> Vec<u8> {
+            let mut v = Vec::new();
+            for &(type_, code, value) in events {
+                let ev = InputEvent {
+                    tv_sec: 0,
+                    tv_usec: 0,
+                    type_,
+                    code,
+                    value,
+                };
+                let p = unsafe {
+                    std::slice::from_raw_parts(
+                        &ev as *const InputEvent as *const u8,
+                        std::mem::size_of::<InputEvent>(),
+                    )
+                };
+                v.extend_from_slice(p);
+            }
+            v
+        }
+
+        #[test]
+        fn decode_events_handles_chunks_modifiers_and_partial_tail() {
+            // Shift 按下、Shift+; → ':'、SYN、松开、; → ';'、Enter
+            let bytes = ev_bytes(&[
+                (EV_KEY, KEY_LEFTSHIFT, 1),
+                (EV_KEY, KEY_SEMICOLON, 1),
+                (EV_SYN, 0, 0),
+                (EV_KEY, KEY_SEMICOLON, 0),
+                (EV_KEY, KEY_LEFTSHIFT, 0),
+                (EV_KEY, KEY_SEMICOLON, 1),
+                (EV_KEY, KEY_ENTER, 1),
+            ]);
+            let mut d = KeyDecoder::new();
+            let mut out = Vec::new();
+            decode_events(&bytes, &mut d, &mut out);
+            assert_eq!(out, vec![Key::Char(':'), Key::Char(';'), Key::Enter]);
+            // 非整数倍尾部字节被忽略（半截事件不产生按键），空输入无副作用
+            let mut more = Vec::new();
+            decode_events(&bytes[..bytes.len() - 3], &mut d, &mut more);
+            assert_eq!(more, vec![Key::Char(':'), Key::Char(';')]);
+            let mut none = Vec::new();
+            decode_events(&[], &mut d, &mut none);
+            assert!(none.is_empty());
         }
     }
 }

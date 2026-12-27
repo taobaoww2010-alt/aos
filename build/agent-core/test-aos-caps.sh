@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # aos-caps 功能/严格链 will 账本测试（在 Linux 构建机运行）。
 # 覆盖：discover（静态/身体/通道）、resolve、grant 幂等、max_leases/cap_actors、
-#       refcount release、grant-auto、loopback/notify_lan_allow 限制、status。
+#       refcount release、默认 policy 的 desktop/tui actor、grant-auto、loopback/notify_lan_allow 限制、status。
 set -euo pipefail
 BIN=${BIN:-/tmp/aos-caps-out/aos-caps}
 SRC=${SRC:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}
@@ -46,6 +46,8 @@ CAPS="$BIN --state-dir $D --core-sock $SOCK"
 export AOS_BODY_DIR="$W/body"
 export AOS_NOTIFY_D_BIN="$W/fake-notify-d"
 printf '#!/bin/sh\nexit 0\n' > "$W/fake-notify-d"; chmod +x "$W/fake-notify-d"
+# 包 H1：net.fetch / web.read 的可用性取决于 aos-net（AOS_NET_BIN 覆盖便于测试）
+export AOS_NET_BIN="$W/fake-aos-net"
 
 # 1) discover：静态传感器 + 身体遥测新鲜度 + notify-lan 通道
 printf '99\n55\n' > "$W/body/temp_c"; printf '40\n' > "$W/body/hum_pct"
@@ -56,11 +58,15 @@ python3 - "$D" <<'PY' || fail "manifest 初始状态不符"
 import json, sys, os
 rows=[json.loads(l) for l in open(os.path.join(sys.argv[1],"caps/manifest.jsonl")) if l.strip()]
 by={r["name"]:r for r in rows}
-for n in ("disk_free_mb","disk_used_pct","mem_avail_mb","load1_c","temp_c","procs","uptime_s","body_temp_c","body_hum_pct","notify.local","notify.phone-lan"):
+for n in ("disk_free_mb","disk_used_pct","mem_avail_mb","load1_c","temp_c","procs","uptime_s","body_temp_c","body_hum_pct","notify.local","notify.phone-lan","net.fetch","web.read"):
     assert n in by, (n, by.keys())
+assert len(rows)==16, len(rows)
 for n in ("body_temp_c","body_hum_pct"):
     assert by[n]["available"]==0 and by[n]["source"]=="aos-body-bridge", by[n]
 assert by["notify.phone-lan"]["available"]==0, by["notify.phone-lan"]
+# 包 H1：aos-net 不在位时 net.fetch / web.read 不可用
+for n,k in (("net.fetch","network"),("web.read","content")):
+    assert by[n]["available"]==0 and by[n]["source"]=="aos-net" and by[n]["kind"]==k, by[n]
 PY
 touch "$W/body/temp_c" "$W/body/hum_pct"
 printf '{"host":"127.0.0.1","port":18888,"path":"/notify","token":"tok"}\n' > "$D/caps/notify-lan.json"
@@ -74,7 +80,19 @@ assert by["body_hum_pct"]["available"]==1, by["body_hum_pct"]
 assert by["notify.phone-lan"]["available"]==1 and by["notify.phone-lan"]["kind"]=="channel", by["notify.phone-lan"]
 assert by["svc:aos-notify-d"]["kind"]=="service", by["svc:aos-notify-d"]
 PY
-ok "discover（静态传感器 / body mtime / notify.phone-lan 通道）"
+# 包 H1：aos-net 就位后可发现 net.fetch / web.read（available=1）
+printf '#!/bin/sh\nexit 0\n' > "$W/fake-aos-net"; chmod +x "$W/fake-aos-net"
+OUT=$($CAPS discover)
+echo "$OUT" | grep -q '^CAP_DISCOVER total=16 ' || fail "aos-net 就位后 discover 应为 total=16: $OUT"
+python3 - "$D" <<'PYX' || fail "aos-net 就位后 net.fetch/web.read availability 不符"
+import json, sys, os
+by={r["name"]:r for l in open(os.path.join(sys.argv[1],"caps/manifest.jsonl")) if l.strip() for r in [json.loads(l)]}
+for n,k in (("net.fetch","network"),("web.read","content")):
+    assert by[n]["available"]==1 and by[n]["source"]=="aos-net" and by[n]["kind"]==k, by[n]
+assert "no tls" in by["net.fetch"]["detail"], by["net.fetch"]
+PYX
+rm -f "$W/fake-aos-net"
+ok "discover（静态传感器 / body mtime / notify.phone-lan 通道 / 包 H1 net.fetch+web.read）"
 
 # 2) resolve
 OUT=$($CAPS resolve --need disk_free_mb); RC=$?
@@ -125,6 +143,17 @@ PY
 sleep 0.2
 grep -q '"path":"cap.release.disk_free_mb"' "$W/core-state/will.jsonl" || fail "will 账本缺 cap.release.disk_free_mb"
 ok "refcount release（归零才写释放行 + cap.release will 审计）"
+
+# 4b) 默认 policy（此刻无 policy.conf）：开箱允许内建界面 actor desktop/tui，未知 actor 仍拒绝
+[ ! -e "$D/policy.conf" ] || fail "4b 预期此时无 policy.conf（默认值测试）"
+OUT=$($CAPS grant --for-rule r-def-d --cap disk_free_mb --actor desktop --reason "desktop default")
+echo "$OUT" | grep -q 'CAP_GRANT cap=disk_free_mb rule=r-def-d actor=desktop refcount=1 idempotent=0' || fail "默认 policy 下 desktop grant 失败: $OUT"
+$CAPS grant --for-rule r-def-t --cap disk_free_mb --actor tui --reason "tui default" | grep -q 'CAP_GRANT cap=disk_free_mb rule=r-def-t actor=tui refcount=2 idempotent=0' || fail "默认 policy 下 tui grant 失败"
+if OUT=$($CAPS grant --for-rule r-def-x --cap disk_free_mb --actor nobody --reason "unknown actor"); then RC=0; else RC=$?; fi
+[ "$RC" != 0 ] && echo "$OUT" | grep -q 'CAP_DENY reason=actor-not-allowed actor=nobody' || fail "默认 policy 下未知 actor 应拒绝: $OUT"
+$CAPS release --for-rule r-def-d | grep -q 'removed=1 released=0' || fail "r-def-d release 不符"
+$CAPS release --for-rule r-def-t | grep -q 'removed=1 released=1' || fail "r-def-t release 不符"
+ok "默认 policy（无 policy.conf）：desktop/tui 可用，未知 actor 拒绝"
 
 # 5) policy：cap_actors / max_leases / 公网端点拒绝
 printf 'cap_actors=agent\nmax_leases=1\n' > "$D/policy.conf"

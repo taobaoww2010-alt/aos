@@ -42,6 +42,7 @@ Commands:
   :caps    show capabilities and active leases (aos-caps)
   :grant <rule> <cap>  grant a capability lease to a goal rule
   :release <rule>  release all capability leases of a goal rule
+  :read <http://url>  fetch an http page and print its text (aos-net read)
   :quit    exit (systemd will restart me)
 Any other text is sent to the Agent as a prompt.";
 
@@ -338,6 +339,44 @@ fn socket_path() -> PathBuf {
     default_socket_path()
 }
 
+/// 包 H1 `:read <url>`：同步调用 `aos-net read --url <url> --actor tui --rule web`。
+/// 成功返回 `(stdout 原文, None)`；失败返回 `(空, Some(stderr 首行))`。
+/// 二进制/状态目录可用 AOS_NET_BIN / AOS_GOALD_STATE_DIR 覆盖（与 :caps 同口径）。
+fn read_cmd(url: &str) -> (String, Option<String>) {
+    let bin = std::env::var("AOS_NET_BIN").unwrap_or_else(|_| "/usr/bin/aos-net".to_string());
+    let state = std::env::var("AOS_GOALD_STATE_DIR")
+        .unwrap_or_else(|_| "/var/lib/aos/goal".to_string());
+    let out = Command::new(&bin)
+        .arg("--state-dir")
+        .arg(&state)
+        .arg("read")
+        .arg("--url")
+        .arg(url)
+        .arg("--actor")
+        .arg("tui")
+        .arg("--rule")
+        .arg("web")
+        .output();
+    match out {
+        Ok(o) => {
+            let stdout = String::from_utf8_lossy(&o.stdout).into_owned();
+            if o.status.success() {
+                (stdout, None)
+            } else {
+                let err = String::from_utf8_lossy(&o.stderr);
+                let first = err
+                    .lines()
+                    .map(str::trim)
+                    .find(|l| !l.is_empty())
+                    .unwrap_or("aos-net read failed")
+                    .to_string();
+                (String::new(), Some(first))
+            }
+        }
+        Err(e) => (String::new(), Some(format!("aos-net unavailable: {e}"))),
+    }
+}
+
 fn main() {
     // 清屏 + 光标归位：把开机阶段的 systemd/内核日志从 framebuffer 冲掉，
     // 让交互界面独占屏幕（ANSI ESC 序列，fbcon 支持）。
@@ -477,6 +516,26 @@ fn main() {
                     );
                 }
             }
+            ":read" => {
+                println!("Usage: :read <http://url>");
+            }
+            _ if text.starts_with(":read ") => {
+                let url = text.trim_start_matches(":read ").trim();
+                if url.is_empty() {
+                    println!("Usage: :read <http://url>");
+                } else {
+                    let (out, err) = read_cmd(url);
+                    if let Some(e) = err {
+                        println!("{e}");
+                    } else {
+                        print!("{out}");
+                        if !out.is_empty() && !out.ends_with('\n') {
+                            println!();
+                        }
+                    }
+                    let _ = io::stdout().flush();
+                }
+            }
             _ => match ask(&mut client, text, 30) {
                 Ok(reply) => {
                     println!("{reply}");
@@ -486,5 +545,66 @@ fn main() {
                 }
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fake_net(dir: &std::path::Path, body: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let p = dir.join("fake-aos-net");
+        std::fs::write(&p, body).unwrap();
+        let mut perm = std::fs::metadata(&p).unwrap().permissions();
+        perm.set_mode(0o755);
+        std::fs::set_permissions(&p, perm).unwrap();
+        p
+    }
+
+    #[test]
+    fn read_cmd_prints_stdout_and_reports_first_stderr_line() {
+        let dir = std::env::temp_dir().join(format!("aos-tui-read-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // 成功：stdout 原样返回；参数含 read --url <url> --actor tui --rule web
+        let ok_bin = fake_net(
+            &dir,
+            "#!/bin/sh\nprintf 'ARGV: %s\\n' \"$*\"\nprintf 'TITLE\\n\\nbody 中文\\n'\n",
+        );
+        std::env::set_var("AOS_NET_BIN", &ok_bin);
+        let (out, err) = read_cmd("http://127.0.0.1:9/x.html");
+        assert!(err.is_none(), "err={err:?}");
+        assert!(out.contains("read --url http://127.0.0.1:9/x.html"), "{out}");
+        assert!(out.contains("--actor tui --rule web"), "argv 应传 --actor tui --rule web: {out}");
+        assert!(out.contains("TITLE\n\nbody 中文"), "{out}");
+
+        // 失败：返回 stderr 首行，不返回 stdout
+        let bad_bin = fake_net(
+            &dir,
+            "#!/bin/sh\necho 'NET_DENY reason=no-lease cap=web.read rule=web actor=tui' >&2\necho second >&2\nexit 3\n",
+        );
+        std::env::set_var("AOS_NET_BIN", &bad_bin);
+        let (out, err) = read_cmd("http://127.0.0.1:9/x.html");
+        assert!(out.is_empty());
+        assert_eq!(
+            err.as_deref(),
+            Some("NET_DENY reason=no-lease cap=web.read rule=web actor=tui")
+        );
+
+        // 二进制不存在：给出 unavailable
+        std::env::set_var("AOS_NET_BIN", dir.join("no-such-bin"));
+        let (out, err) = read_cmd("http://127.0.0.1:9/x.html");
+        assert!(out.is_empty());
+        assert!(err.as_deref().unwrap_or("").contains("aos-net unavailable"));
+
+        let _ = std::env::remove_var("AOS_NET_BIN");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn help_mentions_read_command() {
+        assert!(HELP.contains(":read <http://url>"));
     }
 }

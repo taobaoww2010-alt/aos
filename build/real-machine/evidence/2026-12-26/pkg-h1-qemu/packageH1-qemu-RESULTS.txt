@@ -1,0 +1,258 @@
+# 包 H1 门禁归档：AOS 感官与获取——net.fetch / web.read 能力（aos-net 租约 fail-closed + 账本审计）+ 中文 CJK 字模图集 + 桌面 READER 第三视图
+# rootfs tar=/tmp/aos-rootfs-tui-infer-pkgH1.tar size=93163520 sha256=c522ae257e4606ca66bd81eb16589dfb97eb5df66d4aee4ed6b58ac89b41cf73
+# 包内 ELF：usr/bin/aos-net 43680 B sha256=abf8d624e8badc7892aaaa6a8349935983f43a3770df0e8a4c96b4e0f1e248d7（ELF64，NEEDED 仅 libc.so.6，GCC 15.2.0）
+#           usr/bin/aos-caps 44264 B sha256=9bfe3ff198257e39a8499f107d6231b74b5fd88a4d40f433c1b23c871f4ee2b3（默认 cap_actors=root,agent,desktop,tui）
+#           usr/bin/aos-core 35216 B sha256=a01ecb57424cdd969dc0a8344fa5013669886841beed742bfb7bbd302cee474d（白名单 net.fetch.*/web.read.*）
+#           usr/bin/aos-desktop 5540992 B sha256=7ce07fe15866a09b528c7be42a83b2e5ddeb78e91e99553bf4aca8f1cbff4536（static-pie；evdev 独立输入线程 + /run/aos/net/last.url）
+#           usr/bin/aos-tui 2526424 B sha256=0ba68a9ab913e3f223d72442274d04de8b765ba09651c98defe7603d97b8df6d（:read）
+# 清单：AOS_TUI_NETWORK_PATHS.txt 41 行 / AOS_TUI_NETWORK_MANIFEST.txt 41 行（41/41 OK，新增 usr/bin/aos-net 第 25 行）/ AOS_STRICT_INFERENCE_MANIFEST.txt 4 行（4/4 OK）
+# 中文图集：assets/atlas.bin 6f39559c33d074755bacc089687042397283607602c94a03e700acb2183a1cab（v2：ASCII 95×4 档 8bpp + CJK 4437 字 GB2312 一级+符号 ×18/26px 4bpp）；atlas-LICENSE.txt 79aad8047a654277eee8f95edaf6282411a6f63810adfb714fba448b80a4feb7
+# 门禁脚本：build/real-machine/verify-strict-inference-qemu.sh sha256=727a088292be3f0db875170d54163bbe31491c18c94ab090d735dc7dbc54aac9（工作树与 builder 一致；bash -n / guest sh -n / 内嵌 python compile OK）
+# 断言口径：保留全部既有 E/F/G 断言；新增 QEMU_H_* 段（H-C aos-net 工具链 + H-D 桌面 READER + last.url 长度 18/内容 http://127.0.0.1/c 精确断言 + desktop-h-reader.ppm PPM 校验）。
+#   唯一基线更新：新增 net.fetch/web.read 两条可用能力 → 能力基线 14/12 → 16/14（新增精确断言 QEMU_G_CAPS=16、QEMU_G_CAPS_AVAIL=14、QEMU_H_CAPS_DISCOVER=total=16 available=14；未放宽任何旧断言）。
+# 未改真机（未登录/未触碰 192.168.31.102/113）；本证据为 QEMU 7.2 TCG 冷启门禁（UEFI sd-boot + NVMe nvme0n1p7 子目录 /aos-strict-rootfs，-nic none）。
+# T04 QEMU 门禁结果 2026-12-27T23:26:19Z
+rootfs=/tmp/aos-realmachine-l3-rootfs-pkgH1
+model=SmolLM2-360M-Instruct-Q3_K_M.gguf sha256=39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63
+serial=/tmp/aos-strict-inference-qemu-pkgH1/serial.log
+QEMU_SCRIPT_RC=0
+## 关键串口行
+aos> QEMU_INF_STATE=active
+QEMU_LISTEN_COUNT=1
+QEMU_LISTEN_WILDCARD=0
+MODEL_SHA_OK 39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63
+BINARY_SHA_OK 996f81241fddad7e29e027c883bb7e71880fdc76a872ac0bbb2ebbc107b3b346
+MODEL_SHA_OK
+MODEL=aos-strict/SmolLM2-360M-Instruct-Q3_K_M
+LLAMA_COMMIT=b580dc116e822c85138c7dfcfc396ec60645cb23
+READY=1
+LISTEN=127.0.0.1:4096
+QEMU_CONFIG={"model":"aos-strict/SmolLM2-360M-Instruct-Q3_K_M"}
+QEMU_HEALTH={"healthy":true,"model":"aos-strict/SmolLM2-360M-Instruct-Q3_K_M","ready":true,"version":"aos-strict-inference"}
+QEMU_GOALD_STATE=active
+QEMU_GOALD_RUN=GOAL_WILL path=goal.event.qemu-demo gen=2 GOAL_FIRED id=qemu-demo sensor=uptime_s value=88 op=> threshold=0 action=notify exit=0 RUN_ONCE evaluated=1 fired=1 skipped_sensor=0 skipped_cooldown=0 skipped_rate=0 
+QEMU_GOALD_STATUS=GOALD_STATUS dir=/run/goald-qemu rules=1 events=1 notify=1 daemon_pid=0 daemon_alive=no will_socket=/run/aos/aos-core.sock dead=0
+QEMU_NL_GOAL_REPLY=goal-mem-avail-lt-100
+QEMU_NL_GOAL_LIST=1
+QEMU_SVC_HTTP=GOAL_WILL path=goal.event.qemu-svc gen=6 GOAL_FIRED id=qemu-svc sensor=svc:aos-inference value=1 op=== threshold=1 action=log exit=0 GOAL_WILL path=goal.event.qemu-http gen=7 GOAL_FIRED id=qemu-http sensor=http:4096/global/health value=200 op=== threshold=200 action=log exit=0 RUN_ONCE evaluated=2 fired=2 skipped_sensor=0 skipped_cooldown=0 skipped_rate=0 
+QEMU_TRIG_RULE=goal-uptime-gt-0
+QEMU_NOTIFY_LINE=[NOTIFY] id=goal-uptime-gt-0 uptime_s=92>0 action=notify t=1798413876 msg=. 0 .
+QEMU_WILL_VERIFY=LEDGER_VERIFY_PASS entries=9
+QEMU_WILL_RULE_ROWS=2
+QEMU_WILL_EVENT_ROWS=1
+QEMU_WILL_ACTOR="actor":"agent"
+QEMU_DISTILL_DRAFT=SKILL name=aos-fix-goal-exec-qemu-fix subject=goal.exec.qemu-fix status=draft risk=low success=0 failure=1 streak=0 gate=hold:feedback approved=0 invalidated=0 will_invalidate=none
+QEMU_DISTILL_EXP=1
+QEMU_DISTILL_SKILL_STATUS=draft
+QEMU_DISTILL_VERIFIED=SKILL name=aos-fix-goal-exec-qemu-fix subject=goal.exec.qemu-fix status=draft risk=low success=3 failure=1 streak=3 gate=hold:attribution approved=0 invalidated=0 will_invalidate=none
+QEMU_MIND_SKILL=SKILL name=aos-fix-goal-exec-qemu-fix subject=goal.exec.qemu-fix status=draft risk=low success=3 failure=1 streak=3 gate=hold:attribution approved=0 invalidated=0 will_invalidate=none
+QEMU_APPROVE=DISTILL_APPROVE name=aos-fix-goal-exec-qemu-fix status=active approved=1 reopened=0
+QEMU_SKILL_APPROVED=1
+QEMU_DISTILL_REGRESS=SKILL name=aos-fix-goal-exec-qemu-fix subject=goal.exec.qemu-fix status=retired risk=low success=3 failure=2 streak=0 gate=hold:feedback approved=1 invalidated=1 will_invalidate=too_many_failures
+QEMU_DISTILL_INVALIDATED=reason: too_many_failures
+QEMU_DISTILL_RETIRED_STATUS=retired
+QEMU_DISTILL_AUDIT=1
+QEMU_WILL_VERIFY2=LEDGER_VERIFY_PASS entries=19
+QEMU_BODY_STATE=active
+QEMU_BODY_ID=esp32c3-01
+QEMU_BODY_TEMP_PRE=31
+QEMU_BODY_HUM_PRE=58
+QEMU_BODY_RULE=goal-body-temp-gt-35
+QEMU_BODY_LIST=1
+QEMU_BODY_PRE_FIRED=0
+QEMU_BODY_TEMP_POST=36
+QEMU_BODY_SAMPLE_POST=95
+QEMU_BODY_FIRED=1
+QEMU_BODY_NOTIFY=[NOTIFY] id=goal-body-temp-gt-35 body_temp_c=36>35 action=notify t=1798413891 msg=. 35.
+QEMU_BODY_WILL=1
+QEMU_D_POLICY=exec_actors=root exec_prefixes=* max_exec_rules=8 max_rules_per_actor=32 max_exec_per_min=12 exec_retries=1 log_max_bytes=262144
+QEMU_D_AGENT_EXEC_RC=2
+QEMU_D_RETRY=1
+QEMU_D_DEAD=1
+QEMU_D_DEAD_CLEAR=1
+QEMU_D_ROTATE=1
+QEMU_RB_GEN0=30
+QEMU_RB_PATCH=1
+QEMU_RB_STATE1=QemuRollbackTheme
+QEMU_RB_PATCH2=1
+QEMU_RB_STATE_PRE=QemuSecondTheme
+QEMU_RB_ROLLBACK=1
+QEMU_RB_STATE2=QemuRollbackTheme
+QEMU_RB_LEDGER=1
+QEMU_RB_BAD_RC=1
+QEMU_RB_GET=theme.package|QemuRollbackTheme
+QEMU_RB_VERIFY=LEDGER_VERIFY_PASS entries=33
+QEMU_RECIPE_INIT=body.period_ms=1000 prev=no
+QEMU_RECIPE_APPLY=RECIPE_APPLIED key=body.period_ms old=1000 new=500 apply_exit=0 verify_exit=0
+QEMU_RECIPE_PROC1=1
+QEMU_RECIPE_MANUAL=RECIPE_MANUAL_ROLLBACK key=body.period_ms old=500 restored=1000 apply_exit=0
+QEMU_RECIPE_PROC2=1
+QEMU_RECIPE_ROLLBACK=RECIPE_ROLLBACK key=body.period_ms old=1000 new=99999 apply_exit=0 verify_exit=1 restored=1000 restore_apply_exit=0 restored_verify=ok
+QEMU_RECIPE_AFTER=body.period_ms=1000
+QEMU_RECIPE_HIST=1
+QEMU_RECIPE_STATE=active
+QEMU_RECIPE_PROC3=1
+QEMU_E_CAPS_DISCOVER_RC=0
+QEMU_E_CAPS_DISCOVER=CAP_DISCOVER total=16 available=14
+QEMU_E_CAPS_MANIFEST=1
+QEMU_E_CAPS_RESOLVE_RC=0
+QEMU_E_CAPS_RESOLVE=CAP_RESOLVE name=disk_free_mb available=1
+QEMU_E_CAPS_RESOLVE_BAD_RC=1
+QEMU_E_CAPS_RESOLVE_BAD=CAP_RESOLVE name=nonexistent_cap available=0
+QEMU_E_CAPS_GRANT_RC=0
+QEMU_E_CAPS_LEASES=leases=1
+QEMU_E_CAPS_LEASE=CAP_LEASE cap=disk_free_mb rule=qemu-e-rule actor=root
+QEMU_E_CAPS_GRANT_WILL=1
+QEMU_E_GRANT_LEDGER=LEDGER_VERIFY_PASS entries=34
+QEMU_E_NOTIFY_RECEIVER=1
+QEMU_E_NOTIFY_ONCE_RC=0
+QEMU_E_NOTIFY_DELIVERED=1
+QEMU_E_NOTIFY_RECV=1
+QEMU_E_NOTIFY_WILL=1
+QEMU_E_NOTIFY_ONCE2_RC=0
+QEMU_E_NOTIFY_DELIVERED2=1
+QEMU_E_NOTIFY_RECV2=1
+QEMU_E_CAPS_RELEASE_RC=0
+QEMU_E_CAPS_LEASES_AFTER=leases=0
+QEMU_E_CAPS_LEASE_GONE=0
+QEMU_E_CAPS_RELEASE_WILL=1
+QEMU_E_RELEASE_LEDGER=LEDGER_VERIFY_PASS entries=36
+QEMU_E_FINAL_LEDGER=LEDGER_VERIFY_PASS entries=36
+QEMU_F_DISCOVER_RC=0
+QEMU_F_TUI_CAPS=CAP_STATUS caps_dir=/var/lib/aos/goal/caps goal_dir=/var/lib/aos/goal manifest_total=16 manifest_available=14 leases=0 grants=2 notify_lan=off core=/run/aos/aos-core.sock
+QEMU_F_NL_CAPS=CAP_STATUS caps_dir=/var/lib/aos/goal/caps goal_dir=/var/lib/aos/goal manifest_total=16 manifest_available=14 leases=0 grants=2 notify_lan=off core=/run/aos/aos-core.sock
+QEMU_F_NL_GRANT=CAP_GRANT cap=disk_free_mb rule=f-rule
+QEMU_F_TUI_RELEASE=CAP_RELEASE rule=f-rule removed=1 released=1
+QEMU_F_LEASES_AFTER_RELEASE=leases=0
+QEMU_F_TUI_GRANT=CAP_GRANT cap=disk_free_mb rule=f-rule2
+QEMU_F_LEASES_AFTER_GRANT=leases=1
+QEMU_F_TUI_RELEASE2=CAP_RELEASE rule=f-rule2 removed=1 released=1
+QEMU_F_LEASES_FINAL=leases=0
+QEMU_F_LEDGER=LEDGER_VERIFY_PASS entries=40
+QEMU_G_SERVICE=active
+QEMU_G_STATUS=DESKTOP_STATUS view=result msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=ready w=1280 h=800 nonblack_pct=46 amber_px=2623 snap=0 know_exp=6 know_skills=2 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=1 goals=3 ledger=39 rot_deg=260 t=1798413923 reader_page=0 reader_pages=1 reader_chars=0 reader_cjk=0
+QEMU_G_VIEW=result
+QEMU_G_NONBLACK=46
+QEMU_G_AMBER=2623
+QEMU_G_GEOM=1280x800
+QEMU_G_KNOW=6
+QEMU_G_KNOW_SKILLS=2
+QEMU_G_KNOW_SKILLS_OK=0
+QEMU_G_CAPS=16
+QEMU_G_CAPS_AVAIL=14
+QEMU_G_CAPS_LEASES=1
+QEMU_G_GOALS=3
+QEMU_G_LEDGER=39
+QEMU_G_ROT=260
+QEMU_G_SNAP=1
+QEMU_G_SNAP_BYTES=3072016
+QEMU_G_READY
+QEMU_G_VIEW_KNOWLEDGE=1
+QEMU_G_STATUS2=DESKTOP_STATUS view=knowledge msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=ready w=1280 h=800 nonblack_pct=46 amber_px=4330 snap=1 know_exp=6 know_skills=2 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=0 goals=3 ledger=40 rot_deg=324 t=1798413927 reader_page=0 reader_pages=1 reader_chars=0 reader_cjk=0
+QEMU_G_KNOW2=6
+QEMU_G_ROT2=324
+QEMU_G_SNAP2=1
+QEMU_G_MSGS=5
+QEMU_G_STATE=ready
+QEMU_G_CHECK_DONE
+QEMU_H_HTTPD=1
+QEMU_H_NET_ELF=1
+QEMU_H_DISCOVER_RC=0
+QEMU_H_CAPS_DISCOVER=CAP_DISCOVER total=16 available=14
+QEMU_H_MANIFEST_NET={"name":"net.fetch","kind":"network","source":"aos-net","available":1,"detail":"http get only (no tls)"}
+QEMU_H_MANIFEST_WEB={"name":"web.read","kind":"content","source":"aos-net","available":1,"detail":"http html to text"}
+QEMU_H_MANIFEST=1
+QEMU_H_DENY_RC=3
+QEMU_H_DENY_ERR=NET_DENY reason=no-lease cap=web.read rule=web actor=agent
+QEMU_H_DENY=1
+QEMU_H_GRANT_READ_RC=0
+QEMU_H_GRANT_READ=CAP_GRANT cap=web.read rule=web actor=agent refcount=1 idempotent=0
+QEMU_H_READ_RC=0
+QEMU_H_READ_LINE=NET_READ ok=1 status=200 bytes=17583 chars=8246 truncated=0 title_bytes=18 ms=94 host=127.0.0.1
+QEMU_H_READ_BYTES=17076
+QEMU_H_READ_CN=1
+QEMU_H_HTTPS_RC=4
+QEMU_H_HTTPS_ERR=NET_ERR reason=tls-unsupported host=- status=0 bytes=0 ms=1
+QEMU_H_HTTPS=1
+QEMU_H_GBK_RC=4
+QEMU_H_GBK_ERR=NET_ERR reason=unsupported-charset charset=gbk host=127.0.0.1 status=200 bytes=153 ms=41
+QEMU_H_GBK=1
+QEMU_H_FETCH_DENY_RC=3
+QEMU_H_FETCH_DENY_ERR=NET_DENY reason=no-lease cap=net.fetch rule=web actor=agent
+QEMU_H_FETCH_DENY=1
+QEMU_H_GRANT_FETCH_RC=0
+QEMU_H_GRANT_FETCH=CAP_GRANT cap=net.fetch rule=web actor=agent refcount=1 idempotent=0
+QEMU_H_FETCH_RC=0
+QEMU_H_FETCH_LINE=NET_FETCH ok=1 status=200 bytes=17583 truncated=0 ms=45
+QEMU_H_FETCH_BYTES=17583
+QEMU_H_FETCH_OK=1
+QEMU_H_LEDGER=LEDGER_VERIFY_PASS entries=48
+QEMU_H_READ_WILL=1
+QEMU_H_FETCH_WILL=1
+QEMU_H_DENY_WILL=1
+QEMU_H_RELEASE_RC=0
+QEMU_H_RELEASE_LINE=CAP_RELEASE rule=web removed=2 released=2
+QEMU_H_RELEASE_LEASES_LEFT=0
+QEMU_H_RELEASE_READ_RC=3
+QEMU_H_RELEASE=1
+QEMU_H_RELEASE_LEDGER=LEDGER_VERIFY_PASS entries=51
+QEMU_H_DGOAL_POLICY_ABSENT=1
+QEMU_H_PRE_STATUS=DESKTOP_STATUS view=knowledge msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=thinking w=1280 h=800 nonblack_pct=46 amber_px=3840 snap=1 know_exp=11 know_skills=4 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=0 goals=3 ledger=44 rot_deg=23 t=1798413931 reader_page=0 reader_pages=1 reader_chars=0 reader_cjk=0
+QEMU_H_PRE_VIEW=knowledge
+QEMU_H_PRE_LEASES=0
+QEMU_H_PRE_ROT=23
+QEMU_H_READY
+QEMU_H_TYPED1=1
+QEMU_H_DENY_STATUS=DESKTOP_STATUS view=knowledge msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=thinking w=1280 h=800 nonblack_pct=46 amber_px=3905 snap=1 know_exp=11 know_skills=4 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=0 goals=3 ledger=51 rot_deg=191 t=1798413943 reader_page=0 reader_pages=1 reader_chars=0 reader_cjk=0
+QEMU_H_DENY_VIEW=knowledge
+QEMU_H_DENY_VIEW_OK=1
+QEMU_H_TYPED2=1
+QEMU_H_GRANT_LEASES=1
+QEMU_H_GRANT_LEASES_LINE=DESKTOP_STATUS view=knowledge msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=thinking w=1280 h=800 nonblack_pct=46 amber_px=3760 snap=1 know_exp=18 know_skills=5 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=1 goals=3 ledger=53 rot_deg=333 t=1798413953 reader_page=0 reader_pages=1 reader_chars=0 reader_cjk=0
+QEMU_H_TYPED3=1
+QEMU_H_VIEW_READER=1
+QEMU_H_LAST_URL_LEN=18
+QEMU_H_LAST_URL=http://127.0.0.1/c
+QEMU_H_LAST_ERR=NET_READ ok=1 status=200 bytes=17583 chars=8246 truncated=0 title_bytes=18 ms=88 host=127.0.0.1
+QEMU_H_READER_STATUS=DESKTOP_STATUS view=reader msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=thinking w=1280 h=800 nonblack_pct=57 amber_px=3286 snap=1 know_exp=18 know_skills=5 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=1 goals=3 ledger=54 rot_deg=126 t=1798413964 reader_page=1 reader_pages=13 reader_chars=8238 reader_cjk=327
+QEMU_H_READER_CJK=327
+QEMU_H_READER_PAGES=13
+QEMU_H_READER_PAGE=1
+QEMU_H_PAGE2=1
+QEMU_H_PAGE2_STATUS=DESKTOP_STATUS view=reader msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=thinking w=1280 h=800 nonblack_pct=57 amber_px=3393 snap=1 know_exp=18 know_skills=5 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=1 goals=3 ledger=54 rot_deg=186 t=1798413968 reader_page=2 reader_pages=13 reader_chars=8238 reader_cjk=371
+QEMU_H_BACK=1
+QEMU_H_BACK_STATUS=DESKTOP_STATUS view=result msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=thinking w=1280 h=800 nonblack_pct=46 amber_px=2162 snap=1 know_exp=18 know_skills=5 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=1 goals=3 ledger=54 rot_deg=240 t=1798413972 reader_page=2 reader_pages=13 reader_chars=8238 reader_cjk=0
+QEMU_H_ROT_PRE=23
+QEMU_H_ROT_NOW=240
+QEMU_H_ROT=1
+QEMU_H_CHECK_DONE
+QEMU_CHECK_DONE
+## 桌面 PPM 校验（host）
+QEMU_G_PPM_EXPECT=1280x800
+QEMU_G_PPM0=1
+QEMU_G_PPM0_GEOM=1280x800
+QEMU_G_PPM0_BYTES=3072000
+QEMU_G_PPM0_NONBLACK_PCT=100.00
+QEMU_G_PPM0_AMBER=2437
+QEMU_G_PPM0_NONBLACK_OK=1
+QEMU_G_PPM0_AMBER_OK=1
+QEMU_G_PPM1=1
+QEMU_G_PPM1_GEOM=1280x800
+QEMU_G_PPM1_BYTES=3072000
+QEMU_G_PPM1_NONBLACK_PCT=100.00
+QEMU_G_PPM1_AMBER=3973
+QEMU_G_PPM1_NONBLACK_OK=1
+QEMU_G_PPM1_AMBER_OK=1
+QEMU_G_PPM_DIFF=452983
+QEMU_G_PPM_DIFF_OK=1
+QEMU_H_PPM=1
+QEMU_H_PPM_GEOM=1280x800
+QEMU_H_PPM_BYTES=3072000
+QEMU_H_PPM_NONBLACK_PCT=100.00
+QEMU_H_PPM_AMBER=3286
+QEMU_H_PPM_NONBLACK_OK=1
+QEMU_H_PPM_AMBER_OK=1
+QEMU_H_PPM_DIFF0=1719920
+QEMU_H_PPM_DIFF1=1697398
+QEMU_H_PPM_DIFF_OK=1
+QEMU_H_PPM_OK=1

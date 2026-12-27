@@ -27,6 +27,7 @@ mod fb;
 mod font;
 mod input;
 mod mobius;
+mod reader;
 mod state;
 mod streams;
 mod theme;
@@ -86,6 +87,19 @@ fn status_path() -> PathBuf {
 
 fn snapshot_path() -> PathBuf {
     PathBuf::from(env_str("AOS_DESKTOP_SNAPSHOT", "/run/aos/desktop-snap.ppm"))
+}
+
+/// 包 H1：`:read` / `:grant` / `:release` 的外部工具与临时目录（默认值，可用 env 覆盖便于测试）
+fn net_bin_path() -> String {
+    env_str("AOS_NET_BIN", "/usr/bin/aos-net")
+}
+
+fn caps_bin_path() -> String {
+    env_str("AOS_CAPS_BIN", "/usr/bin/aos-caps")
+}
+
+fn net_dir() -> PathBuf {
+    PathBuf::from(env_str("AOS_NET_DIR", "/run/aos/net"))
 }
 
 fn parse_size(s: &str) -> Result<(usize, usize), String> {
@@ -211,11 +225,146 @@ fn connect_ipc() -> Option<IpcClient> {
 fn dump_status_failclosed(path: &Path, reason: &str) -> i32 {
     eprintln!("aos-desktop: {reason}");
     let line = format!(
-        "DESKTOP_STATUS view=result msgs=0 input_len=0 model=none state=offline w=0 h=0 nonblack_pct=0 amber_px=0 snap=0 know_exp=0 know_skills=0 know_skills_ok=0 caps_total=0 caps_avail=0 caps_leases=0 goals=0 ledger=0 rot_deg=0 t={}",
+        "DESKTOP_STATUS view=result msgs=0 input_len=0 model=none state=offline w=0 h=0 nonblack_pct=0 amber_px=0 snap=0 know_exp=0 know_skills=0 know_skills_ok=0 caps_total=0 caps_avail=0 caps_leases=0 goals=0 ledger=0 rot_deg=0 t={} reader_page=0 reader_pages=1 reader_chars=0 reader_cjk=0",
         now_epoch()
     );
     let _ = write_atomic(path, line.as_bytes());
     1
+}
+
+// ===== 包 H1：`:read` / `:grant` / `:release` 异步子进程 =====
+
+/// 子进程类型（决定完成后如何把输出写回 UI）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum JobKind {
+    Read,
+    Grant,
+    Release,
+}
+
+/// 一个在跑的子进程：stdout/stderr 重定向到文件（不阻塞主循环），`try_wait` 非阻塞轮询回收
+struct DeskJob {
+    kind: JobKind,
+    child: std::process::Child,
+}
+
+/// 从 `NET_*` / `CAP_*` 键值行取字段（优先 `NET_READ`/`NET_FETCH` 行；匹配 ` key=` 或行首 `key=`）
+fn net_field(text: &str, key: &str) -> Option<String> {
+    let mut lines: Vec<&str> = text.lines().collect();
+    lines.sort_by_key(|l| if l.starts_with("NET_READ") || l.starts_with("NET_FETCH") { 0 } else { 1 });
+    for line in lines {
+        let line = line.trim_end().trim_start();
+        for pat in [format!(" {key}="), format!("{key}=")] {
+            let mut idx = 0usize;
+            let mut found: Option<String> = None;
+            while idx < line.len() {
+                let Some(p) = line[idx..].find(&pat) else { break };
+                let s = idx + p + pat.len();
+                let e = line[s..].find(char::is_whitespace).map(|x| s + x).unwrap_or(line.len());
+                if e > s {
+                    found = Some(line[s..e].to_string());
+                }
+                idx = s;
+            }
+            if found.is_some() {
+                return found;
+            }
+        }
+    }
+    None
+}
+
+fn read_limited(path: &Path, max: usize) -> String {
+    use std::io::Read;
+    let Ok(f) = std::fs::File::open(path) else {
+        return String::new();
+    };
+    let mut buf = Vec::new();
+    let _ = f.take(max as u64).read_to_end(&mut buf);
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+/// 启动 `aos-net read --url <url> --actor desktop --rule web --out <net>/last.out`（stderr → last.err）
+fn spawn_read(url: &str, gdir: &Path, ndir: &Path) -> Result<DeskJob, String> {
+    std::fs::create_dir_all(ndir).map_err(|e| format!("mkdir {}: {e}", ndir.display()))?;
+    let out_p = ndir.join("last.out");
+    let err_p = ndir.join("last.err");
+    let out_f = std::fs::File::create(&out_p).map_err(|e| format!("create {}: {e}", out_p.display()))?;
+    let err_f = std::fs::File::create(&err_p).map_err(|e| format!("create {}: {e}", err_p.display()))?;
+    // 诊断：把本次实际请求的 URL 原文（trim 后、无换行）落盘到 `<net>/last.url`，供门禁/排障核对
+    // 键入的字符串是否完整（写失败忽略，不影响取数）。
+    let _ = std::fs::write(ndir.join("last.url"), url.trim());
+    let child = std::process::Command::new(net_bin_path())
+        .arg("--state-dir")
+        .arg(gdir)
+        .arg("read")
+        .arg("--url")
+        .arg(url)
+        .arg("--actor")
+        .arg("desktop")
+        .arg("--rule")
+        .arg("web")
+        .arg("--out")
+        .arg(&out_p)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::from(out_f))
+        .stderr(std::process::Stdio::from(err_f))
+        .spawn()
+        .map_err(|e| format!("spawn {}: {e}", net_bin_path()))?;
+    Ok(DeskJob {
+        kind: JobKind::Read,
+        child,
+    })
+}
+
+/// 启动 `aos-caps --state-dir <goal> <args...>`（stdout → caps.out，stderr → caps.err）
+fn spawn_caps(kind: JobKind, args: &[&str], gdir: &Path, ndir: &Path) -> Result<DeskJob, String> {
+    std::fs::create_dir_all(ndir).map_err(|e| format!("mkdir {}: {e}", ndir.display()))?;
+    let out_p = ndir.join("caps.out");
+    let err_p = ndir.join("caps.err");
+    let out_f = std::fs::File::create(&out_p).map_err(|e| format!("create {}: {e}", out_p.display()))?;
+    let err_f = std::fs::File::create(&err_p).map_err(|e| format!("create {}: {e}", err_p.display()))?;
+    let child = std::process::Command::new(caps_bin_path())
+        .arg("--state-dir")
+        .arg(gdir)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::from(out_f))
+        .stderr(std::process::Stdio::from(err_f))
+        .spawn()
+        .map_err(|e| format!("spawn {}: {e}", caps_bin_path()))?;
+    Ok(DeskJob { kind, child })
+}
+
+/// 子进程结束：读取捕获的输出并更新 UI（READER 文档或 note 摘要）
+fn finish_job(ui: &mut UiState, job: &DeskJob, status: std::process::ExitStatus, font: &FontSet, ndir: &Path) {
+    let code = status.code();
+    match job.kind {
+        JobKind::Read => {
+            let err_text = read_limited(&ndir.join("last.err"), 8192);
+            if status.success() {
+                // 输出上限 1 MiB（与 aos-net 正文上限一致），UTF-8 容错防截断在多字节中间
+                let raw = read_limited(&ndir.join("last.out"), 1_048_576);
+                let host = net_field(&err_text, "host").unwrap_or_else(|| "-".to_string());
+                ui.reader_loaded(&raw, &host, font);
+            } else {
+                let line = err_text
+                    .lines()
+                    .map(str::trim)
+                    .find(|l| l.starts_with("NET_ERR") || l.starts_with("NET_DENY"))
+                    .or_else(|| err_text.lines().map(str::trim).find(|l| !l.is_empty()))
+                    .unwrap_or("");
+                let note = state::read_failure_note(code, line);
+                ui.reader_failed(&note);
+            }
+        }
+        JobKind::Grant | JobKind::Release => {
+            let out = read_limited(&ndir.join("caps.out"), 4096);
+            let err = read_limited(&ndir.join("caps.err"), 2048);
+            let note = state::caps_note(&out, &err, code);
+            ui.system_note(&note);
+        }
+    }
 }
 
 /// 正常运行模式（fbdev + tty1 + evdev + IPC）
@@ -305,6 +454,9 @@ fn run_desktop(font: &FontSet) -> i32 {
     let mut last_data_sec: i64 = 0;
     let mut next_ipc_try = Instant::now() + Duration::from_secs(2);
     let mut quit = false;
+    // 包 H1：`/run/aos/net` 产物目录与当前在跑的网络/授权子进程
+    let ndir = net_dir();
+    let mut job: Option<DeskJob> = None;
     // 莫比斯环自转 + 知识粒子流动画：按真实时间连续推进 yaw（OMEGA rad/s）与 anim_t（秒）；
     // yaw 不再量化到整度，每帧（≤30fps）只要角度或动画时间有微小变化就重绘，
     // 避免 1° 一跳到约 14fps 的阶梯感，并让粒子流/到达微光/地图呼吸连续运动。
@@ -317,6 +469,30 @@ fn run_desktop(font: &FontSet) -> i32 {
         }
         let now = now_epoch();
         ui.now = now;
+
+        // 包 H1：回收已结束的 `:read` / `:grant` / `:release` 子进程（非阻塞），把结果写回 UI
+        if let Some(j) = job.as_mut() {
+            match j.child.try_wait() {
+                Ok(Some(status)) => {
+                    let done = job.take().unwrap();
+                    finish_job(&mut ui, &done, status, font, &ndir);
+                    dirty = true;
+                    status_dirty = true;
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    eprintln!("aos-desktop: wait subprocess failed: {e}");
+                    let done = job.take().unwrap();
+                    if done.kind == JobKind::Read {
+                        ui.reader_failed("READ FAILED - wait-failed");
+                    } else {
+                        ui.system_note("CAPS FAILED - WAIT-FAILED");
+                    }
+                    dirty = true;
+                    status_dirty = true;
+                }
+            }
+        }
 
         // 动画：yaw = OMEGA * elapsed（f64 秒，避免长时间累积误差），归一化到 [0, 2π)
         {
@@ -378,6 +554,67 @@ fn run_desktop(font: &FontSet) -> i32 {
                         }
                     } else {
                         ui.on_prompt_failed("agent runtime not connected");
+                    }
+                }
+                Action::Read(url) => {
+                    dirty = true;
+                    status_dirty = true;
+                    if job.is_some() {
+                        ui.system_note("BUSY - PREVIOUS COMMAND STILL RUNNING");
+                    } else {
+                        match spawn_read(&url, &gdir, &ndir) {
+                            Ok(j) => {
+                                eprintln!("aos-desktop: :read started pid={}", j.child.id());
+                                job = Some(j);
+                            }
+                            Err(e) => {
+                                eprintln!("aos-desktop: spawn aos-net failed: {e}");
+                                let note = state::read_failure_note(None, "");
+                                ui.reader_failed(&note);
+                            }
+                        }
+                    }
+                }
+                Action::Grant { rule, cap } => {
+                    dirty = true;
+                    status_dirty = true;
+                    if job.is_some() {
+                        ui.system_note("BUSY - PREVIOUS COMMAND STILL RUNNING");
+                    } else {
+                        let args = [
+                            "grant",
+                            "--for-rule",
+                            rule.as_str(),
+                            "--cap",
+                            cap.as_str(),
+                            "--actor",
+                            "desktop",
+                            "--reason",
+                            "desktop-grant",
+                        ];
+                        match spawn_caps(JobKind::Grant, &args, &gdir, &ndir) {
+                            Ok(j) => job = Some(j),
+                            Err(e) => {
+                                eprintln!("aos-desktop: spawn aos-caps failed: {e}");
+                                ui.system_note("CAPS FAILED - AOS-CAPS UNAVAILABLE");
+                            }
+                        }
+                    }
+                }
+                Action::Release(rule) => {
+                    dirty = true;
+                    status_dirty = true;
+                    if job.is_some() {
+                        ui.system_note("BUSY - PREVIOUS COMMAND STILL RUNNING");
+                    } else {
+                        let args = ["release", "--for-rule", rule.as_str()];
+                        match spawn_caps(JobKind::Release, &args, &gdir, &ndir) {
+                            Ok(j) => job = Some(j),
+                            Err(e) => {
+                                eprintln!("aos-desktop: spawn aos-caps failed: {e}");
+                                ui.system_note("CAPS FAILED - AOS-CAPS UNAVAILABLE");
+                            }
+                        }
                     }
                 }
             }
@@ -472,7 +709,11 @@ fn run_desktop(font: &FontSet) -> i32 {
         std::thread::sleep(Duration::from_millis(16));
     }
 
-    // 收尾：释放 grab + 恢复 KD_TEXT（Drop 也会兜底）+ 写最终状态
+    // 收尾：中止仍在跑的网络/授权子进程（如有）+ 释放 grab + 恢复 KD_TEXT（Drop 也会兜底）+ 写最终状态
+    if let Some(mut j) = job.take() {
+        let _ = j.child.kill();
+        let _ = j.child.wait();
+    }
     input_reader.ungrab_all();
     if let Some(t) = tty.as_mut() {
         t.set_text();
@@ -705,6 +946,53 @@ mod tests {
         assert!(!state_dir().as_os_str().is_empty());
         assert!(!status_path().as_os_str().is_empty());
         assert!(!snapshot_path().as_os_str().is_empty());
+    }
+
+    #[test]
+    fn net_field_prefers_net_read_line_and_parses_values() {
+        let err = "NET_WARN ledger=off path=/run/aos/aos-core.sock\nNET_READ ok=1 status=200 bytes=10 chars=10 truncated=0 title_bytes=4 ms=3 host=example.test\n";
+        assert_eq!(net_field(err, "host").as_deref(), Some("example.test"));
+        assert_eq!(net_field(err, "status").as_deref(), Some("200"));
+        assert_eq!(
+            net_field("NET_DENY reason=no-lease cap=web.read rule=web actor=desktop", "reason").as_deref(),
+            Some("no-lease")
+        );
+        assert_eq!(
+            net_field("NET_READ ok=1 status=200 bytes=1 chars=1 truncated=0 title_bytes=0 ms=1 host=127.0.0.1", "host").as_deref(),
+            Some("127.0.0.1")
+        );
+        assert_eq!(net_field("", "host"), None);
+        assert_eq!(net_field("no fields here", "host"), None);
+    }
+
+    #[test]
+    fn read_limited_reads_at_most_max_bytes_and_tolerates_missing() {
+        let dir = std::env::temp_dir().join(format!("aos-desktop-test-rl-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("x.out");
+        std::fs::write(&p, "abcdefghij").unwrap();
+        assert_eq!(read_limited(&p, 4), "abcd");
+        assert_eq!(read_limited(&p, 100), "abcdefghij");
+        assert_eq!(read_limited(&dir.join("missing"), 10), "");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn spawn_read_records_last_url_without_newline_even_if_spawn_fails() {
+        let dir = std::env::temp_dir().join(format!("aos-desktop-test-lasturl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let old = std::env::var_os("AOS_NET_BIN");
+        std::env::set_var("AOS_NET_BIN", dir.join("missing-aos-net"));
+        let r = spawn_read("http://127.0.0.1/c", &dir.join("goal"), &dir.join("net"));
+        match old {
+            Some(v) => std::env::set_var("AOS_NET_BIN", v),
+            None => std::env::remove_var("AOS_NET_BIN"),
+        }
+        assert!(r.is_err(), "缺 aos-net 时 spawn 应失败");
+        let body = std::fs::read(dir.join("net").join("last.url")).unwrap();
+        assert_eq!(body.as_slice(), b"http://127.0.0.1/c");
+        assert_eq!(body.len(), 18, "last.url 为 trim 后原文、不带换行");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

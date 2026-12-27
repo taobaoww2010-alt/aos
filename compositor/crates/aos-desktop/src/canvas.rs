@@ -20,6 +20,8 @@ pub struct Canvas {
     pub h: usize,
     /// 行优先 RGB24（每像素 3 字节）
     pub px: Vec<u8>,
+    /// 本帧实际栅格化的 CJK 字形数（cp ≥ WIDE_CP_MIN，状态字段 reader_cjk 取自它）
+    pub cjk_glyphs: u64,
 }
 
 impl Canvas {
@@ -31,7 +33,7 @@ impl Canvas {
         for chunk in px.chunks_exact_mut(3) {
             chunk.copy_from_slice(&bg);
         }
-        Canvas { w, h, px }
+        Canvas { w, h, px, cjk_glyphs: 0 }
     }
 
     #[inline]
@@ -136,7 +138,7 @@ impl Canvas {
         self.fill_rect(x + w - 2, y + h - s, 2, s, c);
     }
 
-    /// 画一个字形（按 alpha 混合）；`y_top` 是行顶部，字形按 bearing 落位
+    /// 画一个字形（按 alpha 混合；支持 8bpp 与 4bpp 位图）；`y_top` 是行顶部，字形按 bearing 落位
     pub fn draw_glyph(
         &mut self,
         font: &FontSet,
@@ -146,12 +148,12 @@ impl Canvas {
         glyph: &crate::font::Glyph,
         c: Rgb,
     ) {
-        let bits = font.bitmap(glyph);
-        if glyph.w <= 0 || glyph.h <= 0 || bits.len() < (glyph.w * glyph.h) as usize {
+        if glyph.w <= 0 || glyph.h <= 0 {
             return;
         }
         let gx = x + glyph.bearing_x;
         let gy = y_top + glyph.bearing_y;
+        let mut ink = false;
         for row in 0..glyph.h {
             let py = gy + row;
             if py < 0 || py as usize >= self.h {
@@ -162,12 +164,24 @@ impl Canvas {
                 if px < 0 || px as usize >= self.w {
                     continue;
                 }
-                let alpha = bits[(row * glyph.w + col) as usize];
+                let alpha = font.bitmap_alpha(glyph, (row * glyph.w + col) as usize);
                 if alpha != 0 {
                     self.blend(px, py, c, alpha);
+                    ink = true;
                 }
             }
         }
+        if ink && glyph.cp >= crate::font::WIDE_CP_MIN {
+            self.cjk_glyphs = self.cjk_glyphs.saturating_add(1);
+        }
+    }
+
+    /// 缺字 tofu：1px 空心方框（只画边框，不填充）
+    pub fn draw_tofu(&mut self, x: i32, y: i32, w: i32, h: i32, c: Rgb) {
+        if w < 2 || h < 2 {
+            return;
+        }
+        self.rect(x, y, w, h, c);
     }
 
     /// 从 (x, y_top) 起画一行文本，返回结束 x
@@ -181,15 +195,19 @@ impl Canvas {
         c: Rgb,
     ) -> i32 {
         let mut cursor = x;
+        let lh = font.line_height(face) as i32;
         for ch in s.chars() {
             if let Some(glyph) = font.glyph(face, ch) {
                 self.draw_glyph(font, face, cursor, y_top, glyph, c);
                 cursor += glyph.advance.max(0);
-            } else if let Some(fallback) = font.glyph(face, '?') {
-                self.draw_glyph(font, face, cursor, y_top, fallback, c);
-                cursor += fallback.advance.max(0);
             } else {
-                cursor += 8;
+                // 缺字（含 14/40 档的 CJK）：画空心方框 tofu，不再画 `?`
+                let adv = font.missing_advance(face, ch) as i32;
+                let size = (adv - 3).clamp(4, lh.max(4) - 2);
+                let bx = cursor + ((adv - size) / 2).max(0);
+                let by = y_top + ((lh - size) / 2).max(0);
+                self.draw_tofu(bx, by, size, size, c);
+                cursor += adv;
             }
         }
         cursor
@@ -381,6 +399,30 @@ mod tests {
         assert_eq!(&c.px[(2 * 4 + 2) * 3..(2 * 4 + 2) * 3 + 3], &[255, 255, 255]);
         c.blend(2, 2, [0, 0, 0], 0);
         assert_eq!(&c.px[(2 * 4 + 2) * 3..(2 * 4 + 2) * 3 + 3], &[255, 255, 255]);
+    }
+
+    #[test]
+    fn cjk_text_draws_glyphs_and_missing_draws_tofu() {
+        let font = FontSet::embedded();
+        // 26px 档：中 文 有真实字形（4bpp）→ cjk_glyphs 计数
+        let f26 = font.face_index_of_px(26);
+        let mut c = Canvas::new(400, 120);
+        let end = c.text(font, f26, 10, 10, "中文", theme::FG);
+        assert_eq!(c.cjk_glyphs, 2, "两个 CJK 字形应被栅格化");
+        assert_eq!(end, 10 + 52, "全宽 advance 26*2");
+        assert!(c.stats().nonblack_px > 100, "中文应产生像素");
+        // 40px 档无 CJK 字形 → tofu 空心方框（不是 ? 字形）
+        let f40 = font.face_index_of_px(40);
+        let mut d = Canvas::new(200, 120);
+        let end = d.text(font, f40, 10, 10, "中", theme::FG);
+        assert!(end > 10);
+        assert_eq!(d.cjk_glyphs, 0, "tofu 不算 CJK 字形");
+        assert!(d.stats().nonblack_px > 20, "tofu 方框应有像素");
+        // tofu 为空心：中点不填充（中心附近像素是背景）
+        let mid_x = 10 + (end - 10) / 2;
+        let mid_y = 10 + 24;
+        let i = (mid_y as usize * 200 + mid_x as usize) * 3;
+        assert_eq!(&d.px[i..i + 3], &theme::BG, "tofu 应为空心方框");
     }
 
     #[test]

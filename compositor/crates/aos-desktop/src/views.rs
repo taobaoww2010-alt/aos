@@ -7,7 +7,8 @@
 //! （2560×1600 → 832px，1024×768 → 333px）；字号按屏幕高度选两档（见 [`pick_faces`]）：
 //!   h >= 1400（真机 2560×1600 14 寸 OLED ≈2x 缩放）→ label 18 / body 26 / hero 40
 //!   h <  1400（1024×768 等）                       → label 14 / body 18 / hero 26
-//! 纯 ASCII 英文大写标签（无 CJK 字形，中文回执按 `state::ascii_reply` 折叠为 `.`）。
+//! 标签为纯 ASCII 英文大写；包 H1 起内嵌 Noto Sans CJK（4bpp）字模，中文回执/READER 正文按原 UTF-8 绘制
+//! （缺字画空心 tofu 方框）。
 
 use crate::canvas::Canvas;
 use crate::font::{truncate_to_width, wrap_text, FontSet};
@@ -1189,6 +1190,7 @@ fn draw_help(c: &mut Canvas, font: &FontSet, l: &Layout) {
         ("KEYS", "", true),
         ("F1", "HISTORY", false),
         ("F2", "CAPABILITIES", false),
+        ("F3", "READER", false),
         ("TAB", "SHOW/HIDE DRAWER", false),
         ("PGUP / PGDN", "SCROLL", false),
         ("UP / DOWN", "INPUT HISTORY", false),
@@ -1199,6 +1201,9 @@ fn draw_help(c: &mut Canvas, font: &FontSet, l: &Layout) {
         ("COMMANDS", "", true),
         (":knowledge  :caps  :mind", "OPEN KNOWLEDGE & CAPABILITY", false),
         (":result  :chat  :home", "BACK TO RESULTS", false),
+        (":read <http://url>", "FETCH PAGE AND OPEN READER", false),
+        (":grant web.read", "GRANT WEB READ LEASE TO RULE web", false),
+        (":release <rule>", "RELEASE LEASES OF A RULE", false),
         (":help  :h  :?", "THIS HELP", false),
         (":quit  :q", "QUIT", false),
         ("", "", false),
@@ -1264,6 +1269,88 @@ fn draw_help(c: &mut Canvas, font: &FontSet, l: &Layout) {
     }
 }
 
+// ===== READER 视图（包 H1）：aos-net read 输出的网页正文阅读 =====
+
+/// 居中的「纸面板」：宽 round(0.68w)、高 round(0.72h)（几何与分页同源：`reader::geom`）。
+///   * PANEL 实底 + 1px BORDER + 琥珀 corner brackets + 顶部 amber hairline
+///   * 标题 26px ACCENT（超宽截断）
+///   * 次行 `HOST <host>  <page>/<pages>` 14px MUTED
+///   * 正文 18px FG：当前页可见行（中文 2 列宽，按 `reader::ReaderDoc` 分页）
+///   * 底部进度条（FAINT 底轨 + amber 已读比例）与右对齐提示 `PGUP PGDN PAGE  ESC BACK`（14px GHOST）
+///   * 空文档正文区显示 `(EMPTY)`
+fn draw_reader_view(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &UiState) {
+    let g = crate::reader::geom(ui.w, ui.h, font);
+    let doc = &ui.reader;
+    c.fill_rect(g.x, g.y, g.w, g.h, theme::PANEL);
+    c.rect(g.x, g.y, g.w, g.h, theme::BORDER);
+    let cs = ((18.0 * l.k).round() as i32).max(8);
+    c.corner_brackets(g.x, g.y, g.w, g.h, cs, theme::ACCENT);
+    let hair_w = g.w - 2 * (g.pad + cs);
+    if hair_w > 0 {
+        c.fill_rect(g.x + g.pad + cs, g.y, hair_w, 2, theme::ACCENT);
+    }
+
+    // 标题 26px
+    if !doc.title.is_empty() {
+        c.text_clipped(
+            font,
+            g.title_face,
+            g.inner_x,
+            g.title_y,
+            g.inner_w,
+            &doc.title,
+            theme::ACCENT,
+        );
+    }
+    // 次行：HOST <host>  <page>/<pages>
+    let host = if doc.host.is_empty() { "-" } else { doc.host.as_str() };
+    let host_line = format!("HOST {host}  {}/{}", doc.page, doc.pages);
+    c.text_clipped(
+        font,
+        g.small_face,
+        g.inner_x,
+        g.host_y,
+        g.inner_w,
+        &host_line,
+        theme::MUTED,
+    );
+
+    // 正文 18px FG（裁剪宽 = min(内容宽, max_cols × col_px)，保证不越过版面右缘）
+    if doc.is_empty() {
+        c.text(font, g.body_face, g.content_x, g.content_y, "(EMPTY)", theme::MUTED);
+    } else {
+        let lh = g.lh_body;
+        let body_w = g.content_w.min((g.max_cols as i32).saturating_mul(g.col_px));
+        let body_bottom = (g.content_y + g.content_h).min(g.bar_y);
+        for (i, line) in doc.page_lines().iter().enumerate() {
+            let y = g.content_y + i as i32 * lh;
+            if y + lh > body_bottom {
+                break;
+            }
+            if !line.is_empty() {
+                c.text_clipped(font, g.body_face, g.content_x, y, body_w, line, theme::FG);
+            }
+        }
+    }
+
+    // 进度条
+    c.fill_rect(g.inner_x, g.bar_y, g.inner_w, g.bar_h, theme::FAINT);
+    let fill = ((g.inner_w as f32) * doc.progress()).round() as i32;
+    if fill > 0 {
+        c.fill_rect(g.inner_x, g.bar_y, fill.clamp(1, g.inner_w), g.bar_h, theme::ACCENT);
+    }
+
+    // 底部操作提示
+    c.text_right(
+        font,
+        g.small_face,
+        g.inner_x + g.inner_w,
+        g.hint_y,
+        "PGUP PGDN PAGE  ESC BACK",
+        theme::GHOST,
+    );
+}
+
 // ===== 入口 =====
 
 pub fn render(ui: &mut UiState, font: &FontSet) -> Canvas {
@@ -1307,12 +1394,13 @@ pub fn render(ui: &mut UiState, font: &FontSet) -> Canvas {
     mobius::draw_ring(&mut c, l.ring_cx, l.ring_cy, l.ring_r, yaw, &nodes);
     streams::draw_arrivals(&mut c, &field);
 
-    // 2) 左侧抽屉（G5：仅 panel_open 时绘制；收起时 Result/Knowledge 面板内容全部不画）
-    if ui.panel_open {
-        match ui.view {
-            View::Result => draw_result_view(&mut c, font, &l, ui),
-            View::Knowledge => draw_knowledge_view(&mut c, font, &l, ui),
-        }
+    // 2) 抽屉（G5：仅 panel_open 时绘制；收起时 Result/Knowledge 面板内容全部不画）
+    //    READER（包 H1）不受 panel_open 限制：始终以居中纸面板叠在夜航背景上
+    match ui.view {
+        View::Reader => draw_reader_view(&mut c, font, &l, ui),
+        View::Result if ui.panel_open => draw_result_view(&mut c, font, &l, ui),
+        View::Knowledge if ui.panel_open => draw_knowledge_view(&mut c, font, &l, ui),
+        _ => {}
     }
 
     // 3) chrome
@@ -1333,6 +1421,8 @@ pub fn render(ui: &mut UiState, font: &FontSet) -> Canvas {
 pub fn render_and_measure(ui: &mut UiState, font: &FontSet) -> Canvas {
     let c = render(ui, font);
     ui.frame = c.stats();
+    // 本帧实际栅格化的 CJK 字形数（状态行 reader_cjk 取自它；非 READER 视图状态行恒为 0）
+    ui.reader_cjk = c.cjk_glyphs.min(u32::MAX as u64) as u32;
     c
 }
 
@@ -2809,10 +2899,24 @@ mod tests {
         assert_eq!(none_rows, 1, "SKILLS 空应显示 :: none");
     }
 
+    /// 某矩形内精确等于 `col` 的像素数（READER 配色断言用）
+    fn count_color(c: &Canvas, w: usize, r: Rect, col: Rgb) -> usize {
+        let mut n = 0usize;
+        for y in r.y.max(0)..r.bottom().min(c.h as i32) {
+            for x in r.x.max(0)..r.right().min(c.w as i32) {
+                let i = ((y as usize) * w + x as usize) * 3;
+                if [c.px[i], c.px[i + 1], c.px[i + 2]] == col {
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+
     #[test]
-    fn view_switching_changes_pixels_and_views_are_two() {
-        assert_eq!(VIEW_COUNT, 2);
-        assert_eq!(View::ALL.len(), 2);
+    fn view_switching_changes_pixels_and_views_are_three() {
+        assert_eq!(VIEW_COUNT, 3);
+        assert_eq!(View::ALL.len(), 3);
         let font = font();
         let mut ui = demo_ui(1024, 768);
         push_chat(&mut ui);
@@ -2827,7 +2931,7 @@ mod tests {
         assert_eq!(ui.view, View::Result);
         let r1 = render(&mut ui, font);
         assert_eq!(r0.px, r1.px, "切回 Result 应还原同一画面");
-        // :knowledge / :caps / :result
+        // :knowledge / :caps / :reader via F3 / :result
         ui.input = ":knowledge".to_string();
         assert_eq!(ui.submit_input(), Action::None);
         assert_eq!(ui.view, View::Knowledge);
@@ -2838,5 +2942,89 @@ mod tests {
         ui.submit_input();
         assert_eq!(ui.view, View::Result);
         assert!(!ui.help_open);
+        // F3 → Reader（空文档也画出纸面板与 (EMPTY)）
+        ui.handle_key(Key::F(3));
+        assert_eq!(ui.view, View::Reader);
+        let rd = render(&mut ui, font);
+        assert_ne!(r0.px, rd.px, "Reader 画面应与 Result 不同");
+        ui.handle_key(Key::F(1));
+        assert_eq!(ui.view, View::Result);
+        ui.handle_key(Key::Esc); // 面板收起 → 仍可回 Result 原画面
+        assert_eq!(ui.view, View::Result);
+    }
+
+    #[test]
+    fn reader_view_draws_panel_title_host_pages_progress_and_cjk_glyphs() {
+        let font = font();
+        for (w, h) in [(1024usize, 768usize), (2560, 1600)] {
+            let mut ui = UiState::new(w, h, Data::default(), NOW);
+            ui.anim_t = 1.0;
+            let raw = "中文标题 & 测试\n\n".to_string()
+                + &("你好，世界。这是 READER 视图的中文正文 mixed with ASCII words. ".repeat(3) + "\n\n").repeat(40);
+            ui.reader_loaded(&raw, "127.0.0.1", font);
+            assert_eq!(ui.view, View::Reader);
+            let g = crate::reader::geom(w, h, font);
+            // 不管 panel_open 是否为 false，READER 面板都要画
+            ui.panel_open = false;
+            let c = render_and_measure(&mut ui, font);
+            assert!(c.cjk_glyphs > 10, "{w}x{h} 应栅格化 CJK 字形（{}）", c.cjk_glyphs);
+            assert_eq!(ui.reader_cjk as u64, c.cjk_glyphs, "render_and_measure 应回写 reader_cjk");
+            assert!(ui.status_line().contains(&format!(" reader_page=1 reader_pages={} reader_chars={} reader_cjk={}", ui.reader.pages, ui.reader.chars, ui.reader_cjk)), "{}", ui.status_line());
+            // 面板区域：PANEL 实底 + BORDER 边框 + FG 正文 + ACCENT 标题/进度/角标 + MUTED HOST 行
+            let panel = Rect { x: g.x, y: g.y, w: g.w, h: g.h };
+            let (border, panel_bg, fg, _) = rect_counts(&c, w, panel);
+            assert!(border > 200, "{w}x{h} READER 应有 BORDER 边框（{border}）");
+            assert!(panel_bg > 10_000, "{w}x{h} READER 应有 PANEL 实底（{panel_bg}）");
+            assert!(fg > 100, "{w}x{h} READER 应有 FG 正文（{fg}）");
+            let (_, _, _, _) = rect_counts(&c, w, panel);
+            // 标题区（ACCENT）与 HOST 行（MUTED）有像素
+            let title_rect = Rect { x: g.inner_x, y: g.title_y, w: g.inner_w, h: g.lh_title };
+            let host_rect = Rect { x: g.inner_x, y: g.host_y, w: g.inner_w, h: g.lh_small };
+            let acc_title = count_color(&c, w, title_rect, theme::ACCENT);
+            let mut_host = count_color(&c, w, host_rect, theme::MUTED);
+            assert!(acc_title > 50, "{w}x{h} 标题应为 ACCENT 色（{acc_title}）");
+            assert!(mut_host > 20, "{w}x{h} HOST 行应为 MUTED 色（{mut_host}）");
+            // 进度条：第一页有 amber 填充
+            let bar_rect = Rect { x: g.inner_x, y: g.bar_y, w: g.inner_w, h: g.bar_h.max(2) };
+            let acc_bar = count_color(&c, w, bar_rect, theme::ACCENT);
+            assert!(acc_bar > 0, "{w}x{h} 进度条应有 amber 填充（{acc_bar}）");
+            // 翻页后画面应不同（正文内容变化）
+            let first_px = c.px.clone();
+            ui.handle_key(Key::PgDn);
+            assert_eq!(ui.reader.page, 2);
+            let c2 = render_and_measure(&mut ui, font);
+            assert_ne!(first_px, c2.px, "{w}x{h} PgDn 翻页后画面应变化");
+            assert!(ui.status_line().contains(" reader_page=2 "), "{}", ui.status_line());
+            // Esc 回 Result：reader_cjk 归零
+            ui.handle_key(Key::Esc);
+            assert_eq!(ui.view, View::Result);
+            let _ = render_and_measure(&mut ui, font);
+            assert_eq!(ui.reader_cjk, 0, "非 READER 视图 reader_cjk 应为 0");
+        }
+    }
+
+    #[test]
+    fn reader_view_empty_doc_draws_placeholder_and_note_only_band() {
+        let font = font();
+        let (w, h) = (1024usize, 768usize);
+        let mut ui = UiState::new(w, h, Data::default(), NOW);
+        ui.set_view(View::Reader);
+        // READER 视图不画 Result 字幕带（idle hero / 对话），只留 NOTE
+        let l = compute_layout(w, h, font);
+        assert!(band_rows(font, &l, &ui).is_empty(), "Reader 无 note 时不应有字幕带");
+        ui.note = Some("READ FAILED - connect-failed".into());
+        let rows = band_rows(font, &l, &ui);
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].text.starts_with("NOTE  READ FAILED - connect-failed"));
+        let c = render_and_measure(&mut ui, font);
+        assert_eq!(ui.reader_cjk, 0);
+        let g = crate::reader::geom(w, h, font);
+        let panel = Rect { x: g.x, y: g.y, w: g.w, h: g.h };
+        let (_, panel_bg, _, _) = rect_counts(&c, w, panel);
+        assert!(panel_bg > 10_000, "空 READER 仍应画纸面板（{panel_bg}）");
+        assert!(ui.reader.is_empty());
+        // (EMPTY) 占位以 MUTED 画在正文首行
+        let g_body = Rect { x: g.content_x, y: g.content_y, w: g.content_w, h: g.lh_body };
+        assert!(count_color(&c, w, g_body, theme::MUTED) > 10, "空 READER 应显示 (EMPTY)");
     }
 }

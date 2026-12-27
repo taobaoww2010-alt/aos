@@ -15,6 +15,16 @@
 #      know_exp/know_skills/know_skills_ok/caps_total/caps_avail/caps_leases/goals/ledger/rot_deg；
 #      desktop-0=result 视图、desktop-1=knowledge 视图（:caps 后）。
 #      guest 检查脚本 /usr/bin/aos-qemu-inf-check.sh 由本文件 [2/7] 的 CHK heredoc 生成。
+#   ⑨ 包 H1 联网取数与阅读 + 桌面中文 READER 第三视图（QEMU_H_*）：
+#      aos-net read/fetch 租约 fail-closed（无租约 rc=3 + NET_DENY reason=no-lease）、
+#      grant web.read 后 UTF-8 中文保留/<script> 剔除/实体解码（A&amp;B→A&B）、
+#      https→NET_ERR reason=tls-unsupported、GBK 页→unsupported-charset、
+#      net.fetch 同样 fail-closed（grant 后 fetch 原始字节含 <script> 哨兵）、
+#      will.jsonl 审计 web.read.ok / net.fetch.ok / web.read.deny + ledger-verify PASS、
+#      release 后重新 deny；桌面 :read（无租约保持非 reader 视图）→ :grant web.read →
+#      :read 进 view=reader（reader_cjk>0、reader_pages≥2）→ PgDn（reader_page=2）→ Esc（view=result）；
+#      能力基线随 net.fetch/web.read 两条新增能力 14/12 → 16/14（精确断言）。
+#      桌面 READER 截图 desktop-h-reader.ppm 由 host PPM 校验（P6/几何/非黑≥1%/amber/与 desktop-0/1 差异）。
 #
 # 说明：严格链 rootfs 无 python3/curl，test-opencode-bridge.py 与 TUI 真实问答无法在 QEMU 内
 # 直接运行；QEMU 负责冷启/服务/自校/监听门禁，协议契约与真实问答由真机（T05）实证。
@@ -466,6 +476,211 @@ CGI
   echo "QEMU_G_STATE=$(g_field state "$G_LINE3")"
   if [ "$G_MSGS" -lt 1 ]; then echo "QEMU_G_MSGS_DEGRADED=1"; fi
   echo "QEMU_G_CHECK_DONE"
+  # ===== 包 H1：AOS 上网取数与阅读（aos-net：租约 fail-closed + 账本审计）+ 桌面中文 READER 第三视图 =====
+  # H-C 走独立状态目录 /run/aos-h-goal（不污染默认 /var/lib/aos/goal）；H-D 桌面走默认状态目录。
+  H_GOAL=/run/aos-h-goal
+  H_WWW=/run/aos-h-www
+  H_NET=/usr/bin/aos-net
+  H_CAPS=/usr/bin/aos-caps
+  H_CORE=/run/aos/aos-core.sock
+  mkdir -p "$H_GOAL" "$H_WWW"
+  /usr/bin/busybox ifconfig lo 127.0.0.1 up >/dev/null 2>&1 || /usr/bin/busybox ifconfig lo up >/dev/null 2>&1 || true
+  # UTF-8 中文 HTML fixture：哨兵「夜航星图测试」+ <script>SECRET_MARKER</script> + 实体 A&amp;B / &#20013; + 60 段长文（1280x800 下必多页）
+  {
+    printf '<!doctype html>\n<html><head><meta charset="utf-8"><title>夜航星图测试</title></head><body>\n'
+    printf '<h1>夜航星图测试</h1>\n'
+    printf '<p>中文哨兵：夜航星图测试。实体：A&amp;B 与 &#20013;。脚本哨兵：<script>SECRET_MARKER</script></p>\n'
+    hi=1
+    while [ $hi -le 60 ]; do
+      printf '<p>第%d段：夜航星图测试的星图航线穿过夜航星图测试的夜空，中文阅读器应把这些中文句子分页显示，保持 UTF-8 中文完整可读；夜航星图测试用于分页与中文图集显示校验。The quick brown fox jumps over the lazy dog again %d.</p>\n' "$hi" "$hi"
+      hi=$((hi+1))
+    done
+    printf '</body></html>\n'
+  } > "$H_WWW/c"
+  # GBK 页（<meta charset="gbk"> → 阅读器必须拒绝 unsupported-charset）
+  {
+    printf '<!doctype html>\n<html><head><meta charset="gbk"><title>GBK</title></head><body>\n'
+    printf '<p>GBK fixture page: reader must reject this charset.</p>\n</body></html>\n'
+  } > "$H_WWW/gbk"
+  # 回环 fixture httpd：18890（C 工具链）与 80（桌面短 URL http://127.0.0.1/c）
+  /usr/bin/busybox httpd -p 127.0.0.1:18890 -h "$H_WWW" -f >/dev/null 2>&1 &
+  H_HTTPD_C=$!
+  /usr/bin/busybox httpd -p 127.0.0.1:80 -h "$H_WWW" -f >/dev/null 2>&1 &
+  H_HTTPD_D=$!
+  hi=1; H_HTTP_UP=0
+  while [ $hi -le 25 ]; do
+    if /usr/bin/busybox nc -w 1 -z 127.0.0.1 18890 >/dev/null 2>&1 && /usr/bin/busybox nc -w 1 -z 127.0.0.1 80 >/dev/null 2>&1; then H_HTTP_UP=1; break; fi
+    sleep 0.2; hi=$((hi+1))
+  done
+  echo "QEMU_H_HTTPD=$H_HTTP_UP"
+  echo "QEMU_H_NET_ELF=$([ -x "$H_NET" ] && echo 1 || echo 0)"
+  # ① discover：manifest 含 net.fetch/web.read 且 available=1
+  $H_CAPS --state-dir "$H_GOAL" --core-sock "$H_CORE" discover >/run/aos-h-discover.log 2>&1
+  echo "QEMU_H_DISCOVER_RC=$?"
+  echo "QEMU_H_CAPS_DISCOVER=$(grep -o 'CAP_DISCOVER total=[0-9]* available=[0-9]*' /run/aos-h-discover.log | head -1)"
+  H_MAN="$H_GOAL/caps/manifest.jsonl"
+  echo "QEMU_H_MANIFEST_NET=$(grep -m1 '"name":"net.fetch"' "$H_MAN" 2>/dev/null | cut -c1-160)"
+  echo "QEMU_H_MANIFEST_WEB=$(grep -m1 '"name":"web.read"' "$H_MAN" 2>/dev/null | cut -c1-160)"
+  H_MNF=0
+  if [ -f "$H_MAN" ] && grep -q '"name":"net.fetch".*"available":1' "$H_MAN" && grep -q '"name":"web.read".*"available":1' "$H_MAN"; then H_MNF=1; fi
+  echo "QEMU_H_MANIFEST=$H_MNF"
+  # ② 无租约 fail-closed：read 被拒（rc=3 + NET_DENY reason=no-lease）
+  H_DENY_OUT=$($H_NET --state-dir "$H_GOAL" --core-sock "$H_CORE" read --url http://127.0.0.1:18890/c --actor agent 2>&1); H_DENY_RC=$?
+  echo "QEMU_H_DENY_RC=$H_DENY_RC"
+  echo "QEMU_H_DENY_ERR=$(printf '%s' "$H_DENY_OUT" | grep -m1 'NET_DENY' | cut -c1-160)"
+  H_DENY=0
+  if [ "$H_DENY_RC" = 3 ] && printf '%s' "$H_DENY_OUT" | grep -q 'NET_DENY reason=no-lease cap=web.read rule=web actor=agent'; then H_DENY=1; fi
+  echo "QEMU_H_DENY=$H_DENY"
+  # ③ 授权 web.read 租约 → read 成功：中文哨兵保留、<script> 剔除、实体解码
+  $H_CAPS --state-dir "$H_GOAL" --core-sock "$H_CORE" grant --for-rule web --cap web.read --actor agent --reason qemu-h >/run/aos-h-grant-read.log 2>&1
+  echo "QEMU_H_GRANT_READ_RC=$?"
+  echo "QEMU_H_GRANT_READ=$(grep -m1 'CAP_GRANT cap=web.read' /run/aos-h-grant-read.log | cut -c1-160)"
+  rm -f /run/aos-h-read.txt
+  H_READ_OUT=$($H_NET --state-dir "$H_GOAL" --core-sock "$H_CORE" read --url http://127.0.0.1:18890/c --actor agent --out /run/aos-h-read.txt 2>&1); H_READ_RC=$?
+  echo "QEMU_H_READ_RC=$H_READ_RC"
+  echo "QEMU_H_READ_LINE=$(printf '%s' "$H_READ_OUT" | grep -m1 'NET_READ ok=1' | cut -c1-160)"
+  echo "QEMU_H_READ_BYTES=$([ -f /run/aos-h-read.txt ] && wc -c < /run/aos-h-read.txt || echo 0)"
+  H_READ_CN=0
+  if [ "$H_READ_RC" = 0 ] && [ -s /run/aos-h-read.txt ] && grep -q '夜航星图测试' /run/aos-h-read.txt && ! grep -q 'SECRET_MARKER' /run/aos-h-read.txt && ! grep -q '<script' /run/aos-h-read.txt && grep -q 'A&B' /run/aos-h-read.txt && ! grep -q '&amp;' /run/aos-h-read.txt && ! grep -q '&#20013;' /run/aos-h-read.txt; then H_READ_CN=1; fi
+  echo "QEMU_H_READ_CN=$H_READ_CN"
+  # ④ https → tls-unsupported（rc=4）
+  H_HTTPS_OUT=$($H_NET --state-dir "$H_GOAL" --core-sock "$H_CORE" read --url https://127.0.0.1:18890/c --actor agent 2>&1); H_HTTPS_RC=$?
+  echo "QEMU_H_HTTPS_RC=$H_HTTPS_RC"
+  echo "QEMU_H_HTTPS_ERR=$(printf '%s' "$H_HTTPS_OUT" | grep -m1 'NET_ERR' | cut -c1-160)"
+  H_HTTPS=0
+  if [ "$H_HTTPS_RC" = 4 ] && printf '%s' "$H_HTTPS_OUT" | grep -q 'NET_ERR reason=tls-unsupported'; then H_HTTPS=1; fi
+  echo "QEMU_H_HTTPS=$H_HTTPS"
+  # ⑤ GBK 页 → unsupported-charset（rc=4）
+  H_GBK_OUT=$($H_NET --state-dir "$H_GOAL" --core-sock "$H_CORE" read --url http://127.0.0.1:18890/gbk --actor agent 2>&1); H_GBK_RC=$?
+  echo "QEMU_H_GBK_RC=$H_GBK_RC"
+  echo "QEMU_H_GBK_ERR=$(printf '%s' "$H_GBK_OUT" | grep -m1 'NET_ERR' | cut -c1-160)"
+  H_GBK=0
+  if [ "$H_GBK_RC" = 4 ] && printf '%s' "$H_GBK_OUT" | grep -q 'NET_ERR reason=unsupported-charset'; then H_GBK=1; fi
+  echo "QEMU_H_GBK=$H_GBK"
+  # ⑥ net.fetch：无租约 deny → grant → fetch 成功（原始字节含 <script> 哨兵 + &amp; 未解码）
+  H_FDENY_OUT=$($H_NET --state-dir "$H_GOAL" --core-sock "$H_CORE" fetch --url http://127.0.0.1:18890/c --actor agent --out /run/aos-h-fetch-deny.raw 2>&1); H_FDENY_RC=$?
+  echo "QEMU_H_FETCH_DENY_RC=$H_FDENY_RC"
+  echo "QEMU_H_FETCH_DENY_ERR=$(printf '%s' "$H_FDENY_OUT" | grep -m1 'NET_DENY' | cut -c1-160)"
+  H_FDENY=0
+  if [ "$H_FDENY_RC" = 3 ] && printf '%s' "$H_FDENY_OUT" | grep -q 'NET_DENY reason=no-lease cap=net.fetch rule=web actor=agent'; then H_FDENY=1; fi
+  echo "QEMU_H_FETCH_DENY=$H_FDENY"
+  $H_CAPS --state-dir "$H_GOAL" --core-sock "$H_CORE" grant --for-rule web --cap net.fetch --actor agent --reason qemu-h >/run/aos-h-grant-fetch.log 2>&1
+  echo "QEMU_H_GRANT_FETCH_RC=$?"
+  echo "QEMU_H_GRANT_FETCH=$(grep -m1 'CAP_GRANT cap=net.fetch' /run/aos-h-grant-fetch.log | cut -c1-160)"
+  rm -f /run/aos-h-fetch.raw
+  H_FETCH_OUT=$($H_NET --state-dir "$H_GOAL" --core-sock "$H_CORE" fetch --url http://127.0.0.1:18890/c --actor agent --out /run/aos-h-fetch.raw 2>&1); H_FETCH_RC=$?
+  echo "QEMU_H_FETCH_RC=$H_FETCH_RC"
+  echo "QEMU_H_FETCH_LINE=$(printf '%s' "$H_FETCH_OUT" | grep -m1 'NET_FETCH ok=1' | cut -c1-160)"
+  echo "QEMU_H_FETCH_BYTES=$([ -f /run/aos-h-fetch.raw ] && wc -c < /run/aos-h-fetch.raw || echo 0)"
+  H_FETCH=0
+  if [ "$H_FETCH_RC" = 0 ] && [ -s /run/aos-h-fetch.raw ] && grep -q 'SECRET_MARKER' /run/aos-h-fetch.raw && grep -q '夜航星图测试' /run/aos-h-fetch.raw && grep -q '&amp;' /run/aos-h-fetch.raw; then H_FETCH=1; fi
+  echo "QEMU_H_FETCH_OK=$H_FETCH"
+  # ⑦ 账本审计：哈希链 PASS + will.jsonl 落 web.read.ok / net.fetch.ok / deny 行
+  echo "QEMU_H_LEDGER=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)"
+  echo "QEMU_H_READ_WILL=$(grep -c '"path":"web.read.ok"' /var/lib/aos/will.jsonl 2>/dev/null || true)"
+  echo "QEMU_H_FETCH_WILL=$(grep -c '"path":"net.fetch.ok"' /var/lib/aos/will.jsonl 2>/dev/null || true)"
+  echo "QEMU_H_DENY_WILL=$(grep -c '"path":"web.read.deny"' /var/lib/aos/will.jsonl 2>/dev/null || true)"
+  # ⑧ release → 租约清零 → 再次 read 重新 deny（fail-closed 不残留）
+  $H_CAPS --state-dir "$H_GOAL" --core-sock "$H_CORE" release --for-rule web >/run/aos-h-release.log 2>&1
+  echo "QEMU_H_RELEASE_RC=$?"
+  echo "QEMU_H_RELEASE_LINE=$(grep -m1 'CAP_RELEASE rule=web ' /run/aos-h-release.log | cut -c1-160)"
+  echo "QEMU_H_RELEASE_LEASES_LEFT=$([ -f "$H_GOAL/caps/leases.jsonl" ] && wc -l < "$H_GOAL/caps/leases.jsonl" || echo 0)"
+  H_REL_OUT=$($H_NET --state-dir "$H_GOAL" --core-sock "$H_CORE" read --url http://127.0.0.1:18890/c --actor agent 2>&1); H_REL_RC=$?
+  echo "QEMU_H_RELEASE_READ_RC=$H_REL_RC"
+  H_REL=0
+  if [ "$H_REL_RC" = 3 ] && printf '%s' "$H_REL_OUT" | grep -q 'NET_DENY reason=no-lease'; then H_REL=1; fi
+  echo "QEMU_H_RELEASE=$H_REL"
+  echo "QEMU_H_RELEASE_LEDGER=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)"
+  # H-D 桌面 READER 第三视图（默认状态目录 /var/lib/aos/goal；短 URL http://127.0.0.1/c）
+  # 不写 policy.conf：验证默认 cap_actors（root,agent,desktop,tui）下桌面 :grant web.read 开箱可用
+  H_DGOAL=/var/lib/aos/goal
+  mkdir -p "$H_DGOAL"
+  echo "QEMU_H_DGOAL_POLICY_ABSENT=$([ -f "$H_DGOAL/policy.conf" ] && echo 0 || echo 1)"
+  H_ST=/run/aos/desktop-status.txt
+  H_LINE0=$(cat "$H_ST" 2>/dev/null | head -1)
+  echo "QEMU_H_PRE_STATUS=$H_LINE0"
+  echo "QEMU_H_PRE_VIEW=$(g_field view "$H_LINE0")"
+  echo "QEMU_H_PRE_LEASES=$(g_field caps_leases "$H_LINE0")"
+  echo "QEMU_H_PRE_ROT=$(g_field rot_deg "$H_LINE0")"
+  h_wait_enter() {  # 等输入行经历 input_len>0 → 0（Enter 提交）；$1=超时秒
+    he_i=0; he_seen=0
+    while [ $he_i -lt $(( $1 * 5 )) ]; do
+      he_line=$(cat "$H_ST" 2>/dev/null | head -1)
+      he_len=$(g_int "$(g_field input_len "$he_line")")
+      if [ "$he_seen" = 0 ] && [ "$he_len" -gt 0 ]; then he_seen=1; fi
+      if [ "$he_seen" = 1 ] && [ "$he_len" -eq 0 ]; then return 0; fi
+      sleep 0.2; he_i=$((he_i+1))
+    done
+    return 1
+  }
+  echo "QEMU_H_READY"
+  # ⑨ 无租约 :read → 应保持非 reader 视图（host 发 ":read http://127.0.0.1/c"+Enter）
+  if h_wait_enter 90; then echo "QEMU_H_TYPED1=1"; else echo "QEMU_H_TYPED1=0"; fi
+  sleep 1
+  H_LINE1=$(cat "$H_ST" 2>/dev/null | head -1)
+  echo "QEMU_H_DENY_STATUS=$H_LINE1"
+  echo "QEMU_H_DENY_VIEW=$(g_field view "$H_LINE1")"
+  H_DENYVIEW=0
+  H_V1=$(g_field view "$H_LINE1")
+  if [ -n "$H_V1" ] && [ "$H_V1" != reader ]; then H_DENYVIEW=1; fi
+  echo "QEMU_H_DENY_VIEW_OK=$H_DENYVIEW"
+  # ⑩ host 发 ":grant web.read"+Enter → caps_leases 增长
+  if h_wait_enter 90; then echo "QEMU_H_TYPED2=1"; else echo "QEMU_H_TYPED2=0"; fi
+  hi=0; H_GLEASES=0
+  while [ $hi -lt 150 ]; do
+    H_LINE2=$(cat "$H_ST" 2>/dev/null | head -1)
+    H_GLEASES=$(g_int "$(g_field caps_leases "$H_LINE2")")
+    [ "$H_GLEASES" -ge 1 ] && break
+    sleep 0.2; hi=$((hi+1))
+  done
+  echo "QEMU_H_GRANT_LEASES=$H_GLEASES"
+  echo "QEMU_H_GRANT_LEASES_LINE=$(cat "$H_ST" 2>/dev/null | head -1)"
+  # ⑪ host 再发 ":read http://127.0.0.1/c"+Enter → view=reader（中文渲染 + ≥2 页）
+  if h_wait_enter 90; then echo "QEMU_H_TYPED3=1"; else echo "QEMU_H_TYPED3=0"; fi
+  hi=0; H_READER=0
+  while [ $hi -lt 300 ]; do
+    H_LINE3=$(cat "$H_ST" 2>/dev/null | head -1)
+    # view=reader 且本帧已栅格化 CJK 字形（reader_cjk>0；避免切视图瞬间旧状态行 reader_cjk=0 的竞态）
+    if [ "$(g_field view "$H_LINE3")" = reader ] && [ "$(g_int "$(g_field reader_cjk "$H_LINE3")")" -gt 0 ]; then H_READER=1; break; fi
+    sleep 0.2; hi=$((hi+1))
+  done
+  echo "QEMU_H_VIEW_READER=$H_READER"
+  # 桌面 :read 诊断（实现写 /run/aos/net/last.url；用于留痕捕获丢键导致的 URL 畸形）
+  echo "QEMU_H_LAST_URL_LEN=$(tr -d '\n' < /run/aos/net/last.url 2>/dev/null | wc -c | tr -d ' ')"
+  echo "QEMU_H_LAST_URL=$(cat /run/aos/net/last.url 2>/dev/null | tr -d '\n' | cut -c1-160)"
+  echo "QEMU_H_LAST_ERR=$(head -1 /run/aos/net/last.err 2>/dev/null | cut -c1-160)"
+  echo "QEMU_H_READER_STATUS=$(cat "$H_ST" 2>/dev/null | head -1)"
+  echo "QEMU_H_READER_CJK=$(g_field reader_cjk "$H_LINE3")"
+  echo "QEMU_H_READER_PAGES=$(g_field reader_pages "$H_LINE3")"
+  echo "QEMU_H_READER_PAGE=$(g_field reader_page "$H_LINE3")"
+  # ⑫ host 发 PgDn → reader_page 应翻到 2（fixture 必然多页）
+  hi=0; H_PAGE2=0
+  while [ $hi -lt 200 ]; do
+    H_LINE4=$(cat "$H_ST" 2>/dev/null | head -1)
+    [ "$(g_int "$(g_field reader_page "$H_LINE4")")" -ge 2 ] && { H_PAGE2=1; break; }
+    sleep 0.2; hi=$((hi+1))
+  done
+  echo "QEMU_H_PAGE2=$H_PAGE2"
+  echo "QEMU_H_PAGE2_STATUS=$(cat "$H_ST" 2>/dev/null | head -1)"
+  # ⑬ host 发 Esc → 回到 result 视图
+  hi=0; H_BACK=0
+  while [ $hi -lt 200 ]; do
+    H_LINE5=$(cat "$H_ST" 2>/dev/null | head -1)
+    H_V5=$(g_field view "$H_LINE5")
+    if [ "$H_V5" != reader ]; then [ "$H_V5" = result ] && H_BACK=1; break; fi
+    sleep 0.2; hi=$((hi+1))
+  done
+  echo "QEMU_H_BACK=$H_BACK"
+  echo "QEMU_H_BACK_STATUS=$(cat "$H_ST" 2>/dev/null | head -1)"
+  # ⑭ rot_deg 与 H 起始不同（持续自转）
+  H_ROT_NOW=$(g_field rot_deg "$(cat "$H_ST" 2>/dev/null | head -1)")
+  echo "QEMU_H_ROT_PRE=$(g_field rot_deg "$H_LINE0")"
+  echo "QEMU_H_ROT_NOW=$H_ROT_NOW"
+  H_ROT=0
+  [ -n "$H_ROT_NOW" ] && [ "$H_ROT_NOW" != "$(g_field rot_deg "$H_LINE0")" ] && H_ROT=1
+  echo "QEMU_H_ROT=$H_ROT"
+  kill "$H_HTTPD_C" "$H_HTTPD_D" 2>/dev/null || true
+  echo "QEMU_H_CHECK_DONE"
   echo "QEMU_CHECK_DONE"
 } >/dev/console 2>&1
 CHK
@@ -614,6 +829,13 @@ def sendkeys(h, names, delay=0.15):
 
 CAPS_KEYS = ["shift-semicolon", "c", "a", "p", "s", "ret"]  # ":caps"+Enter → 桌面 v2 knowledge 视图
 HELLO_KEYS = ["h", "e", "l", "l", "o", "ret"]
+# 包 H1：桌面 READER 交互键（QEMU 7.2 HMP sendkey 名称：spc=空格 dot=. slash=/ ret=Enter，
+# ':' 仍是 shift-semicolon；spc/dot/slash/pgdn/esc 已用 qemu-7.2-tcg -machine none 探针实测接受）
+H_READ_KEYS = ["shift-semicolon", "r", "e", "a", "d", "spc",
+               "h", "t", "t", "p", "shift-semicolon", "slash", "slash",
+               "1", "2", "7", "dot", "0", "dot", "0", "dot", "1", "slash", "c", "ret"]  # ":read http://127.0.0.1/c"
+H_GRANT_KEYS = ["shift-semicolon", "g", "r", "a", "n", "t", "spc",
+                "w", "e", "b", "dot", "r", "e", "a", "d", "ret"]  # ":grant web.read"
 
 proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 # 超时放宽到 AOS_TIMEOUT+120（包 G 段含最多 60+60+30+60+30+90s 的 guest 轮询）
@@ -621,6 +843,10 @@ deadline = time.time() + TIMEOUT + 120
 seen_kernel = seen_banner = seen_prompt = seen_done = False
 seen_g_ready = seen_g_snap2 = seen_g_check = False
 g_done_ready = g_done_snap2 = False
+# 包 H1：桌面 READER 阶段（串口标记 → HMP 发键/截图）
+seen_h_ready = seen_h_deny_view = seen_h_grant = seen_h_reader = False
+seen_h_page2 = seen_h_back = seen_h_check = False
+h_done_ready = h_done_deny = h_done_grant = h_done_reader = h_done_pgdn = False
 h = None
 hmp_err = ""
 try:
@@ -644,6 +870,20 @@ try:
             seen_g_check = True
         if b"QEMU_CHECK_DONE" in data:
             seen_done = True
+        if b"QEMU_H_READY" in data:
+            seen_h_ready = True
+        if b"QEMU_H_DENY_VIEW_OK=1" in data:
+            seen_h_deny_view = True
+        if b"QEMU_H_GRANT_LEASES=1" in data:
+            seen_h_grant = True
+        if b"QEMU_H_VIEW_READER=1" in data:
+            seen_h_reader = True
+        if b"QEMU_H_PAGE2=" in data:
+            seen_h_page2 = True
+        if b"QEMU_H_BACK=1" in data:
+            seen_h_back = True
+        if b"QEMU_H_CHECK_DONE" in data:
+            seen_h_check = True
         # ① 串口现 QEMU_G_READY：快照已就绪 → 拍 desktop-0（result 视图）+ 发 ":caps"+Enter（→ knowledge 视图）
         if seen_g_ready and not g_done_ready:
             try:
@@ -667,7 +907,60 @@ try:
             except Exception as e:
                 hmp_err = f"g_snap2 step failed: {e}"
                 break
-        if seen_done and seen_g_check:
+        # ③ H1：串口现 QEMU_H_READY（无租约）→ 发 ":read http://127.0.0.1/c"+Enter（应被拒、视图不变）
+        if seen_h_ready and not h_done_ready:
+            try:
+                if h is None:
+                    h = wait_monitor(MON, timeout=10)
+                sendkeys(h, H_READ_KEYS, delay=0.2)
+                h_done_ready = True
+            except Exception as e:
+                hmp_err = f"h_read(deny) step failed: {e}"
+                break
+        # ④ 串口现 QEMU_H_DENY_VIEW_OK=1 → 发 ":grant web.read"+Enter
+        if seen_h_deny_view and not h_done_deny:
+            try:
+                if h is None:
+                    h = wait_monitor(MON, timeout=10)
+                sendkeys(h, H_GRANT_KEYS, delay=0.2)
+                h_done_deny = True
+            except Exception as e:
+                hmp_err = f"h_grant step failed: {e}"
+                break
+        # ⑤ 串口现 QEMU_H_GRANT_LEASES=1 → 稍等 0.5s 再发 ":read http://127.0.0.1/c"+Enter（→ view=reader）
+        if seen_h_grant and not h_done_grant:
+            try:
+                if h is None:
+                    h = wait_monitor(MON, timeout=10)
+                time.sleep(0.5)
+                sendkeys(h, H_READ_KEYS, delay=0.2)
+                h_done_grant = True
+            except Exception as e:
+                hmp_err = f"h_read(granted) step failed: {e}"
+                break
+        # ⑥ 串口现 QEMU_H_VIEW_READER=1 → 拍 desktop-h-reader.ppm + 发 PgDn（翻页）
+        if seen_h_reader and not h_done_reader:
+            try:
+                if h is None:
+                    h = wait_monitor(MON, timeout=10)
+                h.cmd(f"screendump {RUN}/desktop-h-reader.ppm")
+                time.sleep(0.2)
+                sendkeys(h, ["pgdn"])
+                h_done_reader = True
+            except Exception as e:
+                hmp_err = f"h_reader screendump/pgdn step failed: {e}"
+                break
+        # ⑦ 串口现 QEMU_H_PAGE2= → 发 Esc（回 result 视图）
+        if seen_h_page2 and not h_done_pgdn:
+            try:
+                if h is None:
+                    h = wait_monitor(MON, timeout=10)
+                sendkeys(h, ["esc"])
+                h_done_pgdn = True
+            except Exception as e:
+                hmp_err = f"h_esc step failed: {e}"
+                break
+        if seen_done and seen_g_check and seen_h_check:
             break
         if proc.poll() is not None:
             break
@@ -682,6 +975,8 @@ except Exception:
     except Exception: pass
 print(f"PYDRIVER: kernel={seen_kernel} banner={seen_banner} prompt={seen_prompt} "
       f"g_ready={seen_g_ready} g_snap2={seen_g_snap2} g_check_done={seen_g_check} "
+      f"h_ready={seen_h_ready} h_deny_view_ok={seen_h_deny_view} h_grant_leases={seen_h_grant} "
+      f"h_reader={seen_h_reader} h_page2={seen_h_page2} h_back={seen_h_back} h_check_done={seen_h_check} "
       f"check_done={seen_done}")
 if hmp_err:
     print(f"PYDRIVER_FAIL: {hmp_err}"); sys.exit(1)
@@ -691,9 +986,11 @@ if not (seen_banner and seen_prompt):
     print("PYDRIVER_FAIL: TUI banner/prompt not seen"); sys.exit(1)
 if not seen_g_check:
     print("PYDRIVER_FAIL: QEMU_G_CHECK_DONE not seen"); sys.exit(1)
+if not seen_h_check:
+    print("PYDRIVER_FAIL: QEMU_H_CHECK_DONE not seen"); sys.exit(1)
 if not seen_done:
     print("PYDRIVER_FAIL: QEMU_CHECK_DONE not seen"); sys.exit(1)
-print("PYDRIVER_OK: kernel + TUI banner/prompt + inference check + desktop G check done")
+print("PYDRIVER_OK: kernel + TUI banner/prompt + inference check + desktop G check + H1 reader check done")
 PYEOF
 ok "QEMU 冷启完成（串口日志 $SERIAL）"
 
@@ -854,9 +1151,9 @@ fi
 grep -q 'QEMU_G_STATE=' "$SERIAL" || die "QEMU 内缺 QEMU_G_STATE"
 grep -q 'QEMU_G_CHECK_DONE' "$SERIAL" || die "QEMU 内缺 QEMU_G_CHECK_DONE"
 # host 侧 PPM 校验（desktop-0=result 视图 / desktop-1=knowledge 视图：P6、宽高==QEMU_G_GEOM、非黑≥1%、含 amber 像素、两图字节差>0）
-python3 - "$SERIAL" "$RUN/desktop-0.ppm" "$RUN/desktop-1.ppm" > "$RUN/ppm-check.txt" <<'PYEOF'
+python3 - "$SERIAL" "$RUN/desktop-0.ppm" "$RUN/desktop-1.ppm" "$RUN/desktop-h-reader.ppm" > "$RUN/ppm-check.txt" <<'PYEOF'
 import re, sys
-serial, p0, p1 = sys.argv[1:4]
+serial, p0, p1, ph = sys.argv[1:5]
 with open(serial, "rb") as f:
     sdata = f.read()
 m = re.search(rb"^QEMU_G_GEOM=(\d+)x(\d+)", sdata, re.M)
@@ -946,6 +1243,45 @@ if s0 is not None and s1 is not None:
         diff = abs(len(s0["px"]) - len(s1["px"]))
 print("QEMU_G_PPM_DIFF=%d" % diff)
 print("QEMU_G_PPM_DIFF_OK=%d" % (1 if diff > 0 else 0))
+# 包 H1：桌面 READER 视图截图 desktop-h-reader.ppm（P6、宽高==QEMU_G_GEOM、非黑≥1%、含 amber、与 G 段两图字节均不同）
+imgh, errh = load_ppm(ph)
+sh = stats(imgh)
+if sh is None:
+    print("QEMU_H_PPM=0")
+    print("QEMU_H_PPM_ERR=%s" % errh)
+    print("QEMU_H_PPM_BYTES=0")
+    print("QEMU_H_PPM_NONBLACK_PCT=0")
+    print("QEMU_H_PPM_AMBER=0")
+    print("QEMU_H_PPM_NONBLACK_OK=0")
+    print("QEMU_H_PPM_AMBER_OK=0")
+    print("QEMU_H_PPM_DIFF0=-1")
+    print("QEMU_H_PPM_DIFF1=-1")
+    print("QEMU_H_PPM_DIFF_OK=0")
+    print("QEMU_H_PPM_OK=0")
+else:
+    geom_h_ok = exp is not None and (sh["w"], sh["h"]) == exp
+    print("QEMU_H_PPM=%d" % (1 if geom_h_ok else 0))
+    print("QEMU_H_PPM_GEOM=%dx%d" % (sh["w"], sh["h"]))
+    print("QEMU_H_PPM_BYTES=%d" % sh["bytes"])
+    print("QEMU_H_PPM_NONBLACK_PCT=%.2f" % sh["pct"])
+    print("QEMU_H_PPM_AMBER=%d" % sh["amber"])
+    print("QEMU_H_PPM_NONBLACK_OK=%d" % (1 if sh["pct"] >= 1.0 else 0))
+    print("QEMU_H_PPM_AMBER_OK=%d" % (1 if sh["amber"] >= 1 else 0))
+    dh0 = dh1 = -1
+    if s0 is not None and len(s0["px"]) == len(sh["px"]):
+        dh0 = sum(1 for a, b in zip(s0["px"], sh["px"]) if a != b)
+    elif s0 is not None:
+        dh0 = abs(len(s0["px"]) - len(sh["px"]))
+    if s1 is not None and len(s1["px"]) == len(sh["px"]):
+        dh1 = sum(1 for a, b in zip(s1["px"], sh["px"]) if a != b)
+    elif s1 is not None:
+        dh1 = abs(len(s1["px"]) - len(sh["px"]))
+    print("QEMU_H_PPM_DIFF0=%d" % dh0)
+    print("QEMU_H_PPM_DIFF1=%d" % dh1)
+    diff_ok = dh0 > 0 and dh1 > 0
+    print("QEMU_H_PPM_DIFF_OK=%d" % (1 if diff_ok else 0))
+    all_ok = geom_h_ok and sh["pct"] >= 1.0 and sh["amber"] >= 1 and diff_ok
+    print("QEMU_H_PPM_OK=%d" % (1 if all_ok else 0))
 PYEOF
 cat "$RUN/ppm-check.txt"
 grep -q 'QEMU_G_PPM0=1' "$RUN/ppm-check.txt" || die "desktop-0.ppm 非合法 P6 或宽高与 QEMU_G_GEOM 不符"
@@ -955,6 +1291,68 @@ grep -q 'QEMU_G_PPM0_AMBER_OK=1' "$RUN/ppm-check.txt" || die "desktop-0.ppm 不�
 grep -q 'QEMU_G_PPM1_NONBLACK_OK=1' "$RUN/ppm-check.txt" || die "desktop-1.ppm 非黑像素 <1%"
 grep -q 'QEMU_G_PPM1_AMBER_OK=1' "$RUN/ppm-check.txt" || die "desktop-1.ppm 不含 amber 像素"
 grep -q 'QEMU_G_PPM_DIFF_OK=1' "$RUN/ppm-check.txt" || die "desktop-0/1 像素无差异（:caps 切 knowledge 视图未真实重绘）"
+# 包 H1：AOS 上网取数与阅读（aos-net：租约 fail-closed + 账本审计）+ 中文图集 + 桌面 READER 第三视图（QEMU_H_*）
+# 新增 net.fetch/web.read 两条可发现能力后：能力基线 14/12 → 16/14（精确基线，不放松）
+grep -q 'QEMU_G_CAPS=16' "$SERIAL" || die "QEMU 内桌面 caps_total 非 16（新增 net.fetch/web.read 后基线）"
+grep -q 'QEMU_G_CAPS_AVAIL=14' "$SERIAL" || die "QEMU 内桌面 caps_avail 非 14（新增 net.fetch/web.read 后基线）"
+# H-C 工具链（独立状态目录 /run/aos-h-goal）：discover/manifest + 无租约 deny + 授权后 read 成功（中文/剔 script/实体解码）
+grep -q 'QEMU_H_HTTPD=1' "$SERIAL" || die "QEMU 内 H fixture 回环 httpd（18890/80）未就绪"
+grep -q 'QEMU_H_NET_ELF=1' "$SERIAL" || die "QEMU 内 /usr/bin/aos-net 不存在或不可执行"
+grep -q 'QEMU_H_DISCOVER_RC=0' "$SERIAL" || die "QEMU 内 H aos-caps discover 失败"
+grep -q 'QEMU_H_CAPS_DISCOVER=CAP_DISCOVER total=16 available=14' "$SERIAL" || die "QEMU 内 H discover 基线非 16/14"
+grep -q 'QEMU_H_MANIFEST=1' "$SERIAL" || die "QEMU 内 H manifest 缺 net.fetch/web.read available=1"
+grep -q 'QEMU_H_DENY_RC=3' "$SERIAL" || die "QEMU 内无租约 aos-net read 退出码非 3"
+grep -q 'QEMU_H_DENY=1' "$SERIAL" || die "QEMU 内无租约 aos-net read 未 NET_DENY reason=no-lease"
+grep -q 'QEMU_H_GRANT_READ_RC=0' "$SERIAL" || die "QEMU 内 H grant web.read 失败"
+grep -q 'QEMU_H_GRANT_READ=CAP_GRANT cap=web.read rule=web actor=agent' "$SERIAL" || die "QEMU 内 H grant web.read 输出不符"
+grep -q 'QEMU_H_READ_RC=0' "$SERIAL" || die "QEMU 内授权后 aos-net read 失败"
+grep -q 'QEMU_H_READ_LINE=NET_READ ok=1 status=200' "$SERIAL" || die "QEMU 内 aos-net read 无 NET_READ ok=1 status=200"
+grep -q 'QEMU_H_READ_CN=1' "$SERIAL" || die "QEMU 内 read 输出非中文哨兵/未剔除 script/实体未解码"
+grep -q 'QEMU_H_HTTPS_RC=4' "$SERIAL" || die "QEMU 内 https URL 退出码非 4"
+grep -q 'QEMU_H_HTTPS=1' "$SERIAL" || die "QEMU 内 https URL 未 NET_ERR reason=tls-unsupported"
+grep -q 'QEMU_H_GBK_RC=4' "$SERIAL" || die "QEMU 内 GBK 页退出码非 4"
+grep -q 'QEMU_H_GBK=1' "$SERIAL" || die "QEMU 内 GBK 页未 NET_ERR reason=unsupported-charset"
+grep -q 'QEMU_H_FETCH_DENY_RC=3' "$SERIAL" || die "QEMU 内无 net.fetch 租约时 fetch 退出码非 3"
+grep -q 'QEMU_H_FETCH_DENY=1' "$SERIAL" || die "QEMU 内无 net.fetch 租约时 fetch 未 NET_DENY reason=no-lease"
+grep -q 'QEMU_H_GRANT_FETCH_RC=0' "$SERIAL" || die "QEMU 内 H grant net.fetch 失败"
+grep -q 'QEMU_H_FETCH_RC=0' "$SERIAL" || die "QEMU 内授权后 aos-net fetch 失败"
+grep -q 'QEMU_H_FETCH_LINE=NET_FETCH ok=1 status=200' "$SERIAL" || die "QEMU 内 aos-net fetch 无 NET_FETCH ok=1 status=200"
+grep -q 'QEMU_H_FETCH_OK=1' "$SERIAL" || die "QEMU 内 aos-net fetch 原始字节不符（应含 <script> 哨兵与未解码 &amp;）"
+grep -q 'QEMU_H_LEDGER=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内 H-C 后 will 账本哈希链校验失败"
+grep -qE 'QEMU_H_READ_WILL=[1-9]' "$SERIAL" || die "QEMU 内 will 账本缺 web.read.ok 审计行"
+grep -qE 'QEMU_H_FETCH_WILL=[1-9]' "$SERIAL" || die "QEMU 内 will 账本缺 net.fetch.ok 审计行"
+grep -qE 'QEMU_H_DENY_WILL=[1-9]' "$SERIAL" || die "QEMU 内 will 账本缺 web.read.deny 审计行"
+grep -q 'QEMU_H_RELEASE_RC=0' "$SERIAL" || die "QEMU 内 H release web 失败"
+grep -q 'QEMU_H_RELEASE_LEASES_LEFT=0' "$SERIAL" || die "QEMU 内 H release 后 leases.jsonl 未清零"
+grep -q 'QEMU_H_RELEASE_READ_RC=3' "$SERIAL" || die "QEMU 内 release 后 read 退出码非 3（未重新 deny）"
+grep -q 'QEMU_H_RELEASE=1' "$SERIAL" || die "QEMU 内 release 后 read 未重新 NET_DENY reason=no-lease"
+grep -q 'QEMU_H_RELEASE_LEDGER=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内 H release 后 will 账本哈希链校验失败"
+# H-D 桌面中文 READER 第三视图（默认状态目录；无租约 :read 被拒 → :grant web.read → :read 进 view=reader → PgDn → Esc）
+grep -q 'QEMU_H_DGOAL_POLICY_ABSENT=1' "$SERIAL" || die "QEMU 内默认 goal 目录已有 policy.conf（非开箱默认策略验证）"
+grep -q 'QEMU_H_PRE_STATUS=DESKTOP_STATUS ' "$SERIAL" || die "QEMU 内缺 H 起始桌面状态行"
+grep -q 'QEMU_H_READY' "$SERIAL" || die "QEMU 内缺 QEMU_H_READY（host 发键时机）"
+grep -q 'QEMU_H_TYPED1=1' "$SERIAL" || die "QEMU 内桌面未收到第一次 :read 输入"
+grep -q 'QEMU_H_DENY_VIEW_OK=1' "$SERIAL" || die "QEMU 内无租约 :read 后桌面视图异常（应保持非 reader）"
+grep -q 'QEMU_H_TYPED2=1' "$SERIAL" || die "QEMU 内桌面未收到 :grant web.read 输入"
+grep -q 'QEMU_H_GRANT_LEASES=1' "$SERIAL" || die "QEMU 内桌面 :grant web.read 后 caps_leases 未增长"
+grep -q 'QEMU_H_TYPED3=1' "$SERIAL" || die "QEMU 内桌面未收到第二次 :read 输入"
+grep -q 'QEMU_H_VIEW_READER=1' "$SERIAL" || die "QEMU 内授权后 :read 未进入 view=reader"
+awk '/QEMU_H_LAST_URL_LEN=/{v=$0; sub(/.*QEMU_H_LAST_URL_LEN=/,"",v); sub(/\r.*/,"",v); gsub(/[ \t]/,"",v); if (v=="18") ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内桌面最后一次 :read 的 last.url 长度非 18 字节（http://127.0.0.1/c 精确长度；丢键/URL 畸形）"
+awk '/QEMU_H_LAST_URL=/{v=$0; sub(/.*QEMU_H_LAST_URL=/,"",v); sub(/\r.*/,"",v); if (v=="http://127.0.0.1/c") ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内桌面最后一次 :read 的 last.url 内容非 http://127.0.0.1/c（实际键入 URL 畸形）"
+grep -q 'QEMU_H_LAST_ERR=NET_READ ok=1 status=200' "$SERIAL" || die "QEMU 内桌面最后一次 read 非 NET_READ ok=1 status=200"
+grep -q 'QEMU_H_READER_STATUS=DESKTOP_STATUS view=reader ' "$SERIAL" || die "QEMU 内 READER 状态行 view 非 reader"
+awk -F= '/QEMU_H_READER_CJK=/{if ($2+0 > 0) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内 READER reader_cjk 非 >0（中文图集未渲染）"
+awk -F= '/QEMU_H_READER_PAGES=/{if ($2+0 >= 2) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内 READER reader_pages < 2（fixture 未分页）"
+grep -q 'QEMU_H_PAGE2=1' "$SERIAL" || die "QEMU 内 PgDn 未翻到 reader_page=2"
+grep -q 'QEMU_H_BACK=1' "$SERIAL" || die "QEMU 内 Esc 未从 READER 回到 result 视图"
+grep -q 'QEMU_H_ROT=1' "$SERIAL" || die "QEMU 内 rot_deg 未持续变化"
+grep -q 'QEMU_H_CHECK_DONE' "$SERIAL" || die "QEMU 内缺 QEMU_H_CHECK_DONE"
+# H-D 截图断言：desktop-h-reader.ppm（P6、宽高==QEMU_G_GEOM、非黑≥1%、含 amber、与 G 段 desktop-0/1 字节均不同）
+grep -q 'QEMU_H_PPM=1' "$RUN/ppm-check.txt" || die "desktop-h-reader.ppm 非合法 P6 或宽高与 QEMU_G_GEOM 不符"
+grep -q 'QEMU_H_PPM_NONBLACK_OK=1' "$RUN/ppm-check.txt" || die "desktop-h-reader.ppm 非黑像素 <1%"
+grep -q 'QEMU_H_PPM_AMBER_OK=1' "$RUN/ppm-check.txt" || die "desktop-h-reader.ppm 不含 amber 像素"
+grep -q 'QEMU_H_PPM_DIFF_OK=1' "$RUN/ppm-check.txt" || die "desktop-h-reader.ppm 与 desktop-0/1 无差异（READER 视图未真实重绘）"
+grep -q 'QEMU_H_PPM_OK=1' "$RUN/ppm-check.txt" || die "desktop-h-reader.ppm 综合校验未通过"
 # QEMU 内不得出现宿主残留地址
 if grep -q '192\.0\.2\.160' "$SERIAL"; then die "串口日志出现宿主地址 192.0.2.160"; fi
 # 配置/单元/目录静态断言
@@ -972,8 +1370,9 @@ echo "[7/7] 归档摘要"
   echo "rootfs=$ROOTFS"
   echo "model=$MODEL_FILE sha256=$MODEL_SHA"
   echo "serial=$SERIAL"
+  echo "QEMU_SCRIPT_RC=0"
   echo "## 关键串口行"
-  grep -E 'QEMU_G_|QEMU_F_|QEMU_D_|QEMU_RB_|QEMU_RECIPE_|QEMU_E_|QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_SVC_HTTP=|QEMU_TRIG_RULE=|QEMU_NOTIFY_LINE=|QEMU_WILL_|QEMU_DISTILL_|QEMU_MIND_SKILL=|QEMU_APPROVE=|QEMU_SKILL_APPROVED=|QEMU_BODY_|QEMU_CHECK_DONE' "$SERIAL" | head -200
+  grep -E 'QEMU_H_|QEMU_G_|QEMU_F_|QEMU_D_|QEMU_RB_|QEMU_RECIPE_|QEMU_E_|QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_SVC_HTTP=|QEMU_TRIG_RULE=|QEMU_NOTIFY_LINE=|QEMU_WILL_|QEMU_DISTILL_|QEMU_MIND_SKILL=|QEMU_APPROVE=|QEMU_SKILL_APPROVED=|QEMU_BODY_|QEMU_CHECK_DONE' "$SERIAL" | head -300
   if [ -f "$RUN/ppm-check.txt" ]; then
     echo "## 桌面 PPM 校验（host）"
     cat "$RUN/ppm-check.txt"

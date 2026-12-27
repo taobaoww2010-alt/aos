@@ -574,12 +574,14 @@ static uint32_t aos_split_tabs(char *line, char **fields, uint32_t cap)
 }
 
 /* Goal/capability namespace allowlist for the proactive goal loop (aos-goald,
- * aos-caps, aos-notify-d):
+ * aos-caps, aos-notify-d, aos-net):
  *   goal.rule.<id>        rule added / removed (new = compact rule summary or "removed")
  *   goal.event.<id>       rule fired           (new = fired sensor/value/action/exit)
  *   cap.grant.<cap>       capability lease granted
  *   cap.release.<cap>     capability lease released (refcount -> 0)
  *   notify.delivery.<id>  outbox delivery delivered / dead
+ *   net.fetch.<ok|deny|err>   ao-net fetch outcome (audit-only summary)
+ *   web.read.<ok|deny|err>    aos-net read outcome  (audit-only summary)
  * The suffix is restricted to ASCII [A-Za-z0-9._-], 1..48 chars, so a ledger
  * row can never smuggle control bytes or escape its namespace.  These paths are
  * audit-only: they never touch state.toml (the single intent document keeps
@@ -598,6 +600,10 @@ static int aos_goal_path_ok(const char *path)
         rest = path + 12u;
     } else if (strncmp(path, "notify.delivery.", 16u) == 0) {
         rest = path + 16u;
+    } else if (strncmp(path, "net.fetch.", 10u) == 0) {
+        rest = path + 10u;
+    } else if (strncmp(path, "web.read.", 9u) == 0) {
+        rest = path + 9u;
     } else {
         return 0;
     }
