@@ -627,6 +627,10 @@ pub enum Action {
     Grant { rule: String, cap: String },
     /// `:release <rule>` → main.rs 异步执行 `aos-caps release`
     Release(String),
+    /// `:ask <query>`（包 H15）→ main.rs 异步执行 `aos-net read --query`（NL → 搜索 URL → 取数）
+    Ask(String),
+    /// `:follow <n>`（包 H15）→ main.rs 用最近一次 read 的 links 表第 n 条（1-based）调 `aos-net read --url`
+    Follow(usize),
 }
 
 /// 显示层文本清洗（包 H1 起放开 UTF-8）：保留全部可打印字符（含中文），
@@ -658,26 +662,32 @@ fn field_value<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     Some(&rest[..end])
 }
 
-/// `aos-net read` 失败 → 桌面 note 文案（失败 stderr 首行 + 退出码）
+/// `aos-net` 取数失败 → 桌面 note 文案（失败 stderr 首行 + 退出码）；`prefix` 为命令前缀
+/// （`:read` → `READ`、`:ask` → `ASK`、`:follow` → `FOLLOW`）
 ///
-///   * rc=3 / `NET_DENY reason=no-lease` → `READ DENIED - NO LEASE - TYPE :grant web.read`
-///   * `NET_ERR reason=tls-unsupported`  → `READ FAILED - TLS UNSUPPORTED (HTTP ONLY)`
-///   * 其它 `NET_ERR reason=<slug>`      → `READ FAILED - <slug>`
-///   * 无 reason（崩溃/找不到二进制）     → `READ FAILED - exit-<n>` / `READ FAILED - aos-net-missing`
-pub fn read_failure_note(exit: Option<i32>, stderr_first_line: &str) -> String {
+///   * rc=3 / `NET_DENY reason=no-lease` → `<P> DENIED - NO LEASE - TYPE :grant web.read`
+///   * `NET_ERR reason=tls-unsupported`  → `<P> FAILED - TLS UNSUPPORTED (HTTP ONLY)`
+///   * 其它 `NET_ERR reason=<slug>`      → `<P> FAILED - <slug>`
+///   * 无 reason（崩溃/找不到二进制）     → `<P> FAILED - exit-<n>` / `<P> FAILED - aos-net-missing`
+pub fn failure_note_for(prefix: &str, exit: Option<i32>, stderr_first_line: &str) -> String {
     let line = stderr_first_line.trim();
     let reason = field_value(line, "reason");
     if exit == Some(3) || reason == Some("no-lease") || line.starts_with("NET_DENY") {
-        return "READ DENIED - NO LEASE - TYPE :grant web.read".to_string();
+        return format!("{prefix} DENIED - NO LEASE - TYPE :grant web.read");
     }
     match reason {
-        Some("tls-unsupported") => "READ FAILED - TLS UNSUPPORTED (HTTP ONLY)".to_string(),
-        Some(r) if !r.is_empty() => format!("READ FAILED - {r}"),
+        Some("tls-unsupported") => format!("{prefix} FAILED - TLS UNSUPPORTED (HTTP ONLY)"),
+        Some(r) if !r.is_empty() => format!("{prefix} FAILED - {r}"),
         _ => match exit {
-            Some(code) => format!("READ FAILED - exit-{code}"),
-            None => "READ FAILED - aos-net-missing".to_string(),
+            Some(code) => format!("{prefix} FAILED - exit-{code}"),
+            None => format!("{prefix} FAILED - aos-net-missing"),
         },
     }
+}
+
+/// 兼容旧名（`:read` 前缀）
+pub fn read_failure_note(exit: Option<i32>, stderr_first_line: &str) -> String {
+    failure_note_for("READ", exit, stderr_first_line)
 }
 
 /// `aos-caps grant/release` 输出 → 桌面 note 摘要（取 stdout 首条非空行；否则 stderr 首行；否则退出码）
@@ -787,8 +797,10 @@ pub struct UiState {
     pub reader: crate::reader::ReaderDoc,
     /// 最近一帧 `canvas.cjk_glyphs`（本帧栅格化的 CJK 字形数；状态行 `reader_cjk` 取自它）
     pub reader_cjk: u32,
-    /// 最近一次 `:read <url>` 的 URL（供调试/重试）
+    /// 最近一次 `:read <url>` / `:ask <query>` 的 URL 或查询（供调试/重试）
     pub reader_url: String,
+    /// 最近一次成功 read 的链接数（包 H15；`reader_loaded` 由 main 传入，默认 0）
+    pub reader_links: usize,
 }
 
 impl UiState {
@@ -825,6 +837,7 @@ impl UiState {
             reader: crate::reader::ReaderDoc::empty(),
             reader_cjk: 0,
             reader_url: String::new(),
+            reader_links: 0,
         }
     }
 
@@ -841,10 +854,13 @@ impl UiState {
             .as_ref()
             .map(|m| m.short())
             .unwrap_or_else(|| "none".to_string());
-        // 包 H1：既有 20 个 key=value 键序不变，末尾追加 READER 四字段
+        // 包 H1：既有 20 个 key=value 键序不变，末尾追加 READER 四字段；
+        // 包 H15：再在末尾追加 reader_links / reader_missing（旧 25 键顺序不动，共 27 键）
         let reader_cjk = if self.view == View::Reader { self.reader_cjk } else { 0 };
+        let reader_links = if self.view == View::Reader { self.reader_links } else { 0 };
+        let reader_missing = if self.view == View::Reader { self.reader.missing } else { 0 };
         format!(
-            "DESKTOP_STATUS view={} msgs={} input_len={} model={} state={} w={} h={} nonblack_pct={} amber_px={} snap={} know_exp={} know_skills={} know_skills_ok={} caps_total={} caps_avail={} caps_leases={} goals={} ledger={} rot_deg={} t={} reader_page={} reader_pages={} reader_chars={} reader_cjk={}",
+            "DESKTOP_STATUS view={} msgs={} input_len={} model={} state={} w={} h={} nonblack_pct={} amber_px={} snap={} know_exp={} know_skills={} know_skills_ok={} caps_total={} caps_avail={} caps_leases={} goals={} ledger={} rot_deg={} t={} reader_page={} reader_pages={} reader_chars={} reader_cjk={} reader_links={} reader_missing={}",
             self.view.name(),
             self.msgs,
             self.input.chars().count(),
@@ -868,7 +884,9 @@ impl UiState {
             self.reader.page,
             self.reader.pages,
             self.reader.chars,
-            reader_cjk
+            reader_cjk,
+            reader_links,
+            reader_missing
         )
     }
 
@@ -898,17 +916,24 @@ impl UiState {
 
     /// `:read <url>` 已发出：记下 URL，note 提示进行中（成功前保留上一份 READER 文档）
     pub fn reader_begin(&mut self, url: &str) {
-        self.reader_url = url.to_string();
-        let mut shown: String = url.chars().take(96).collect();
-        if url.chars().count() > 96 {
-            shown.push_str("...");
-        }
-        self.push_system(&format!("READING {shown}"));
+        self.reader_begin_with("READING", url);
     }
 
-    /// `aos-net read` 成功：从输出（`<title>\n\n<body>` 或仅正文）构造 READER 文档并切到 Reader 视图
-    pub fn reader_loaded(&mut self, raw: &str, host: &str, font: &crate::font::FontSet) {
+    /// 取数类命令（`:read` / `:ask` / `:follow`）已发出：`prefix` 为 note 前缀（READING / ASKING / OPENING）
+    pub fn reader_begin_with(&mut self, prefix: &str, what: &str) {
+        self.reader_url = what.to_string();
+        let mut shown: String = what.chars().take(96).collect();
+        if what.chars().count() > 96 {
+            shown.push_str("...");
+        }
+        self.push_system(&format!("{prefix} {shown}"));
+    }
+
+    /// `aos-net read` 成功：从输出（`<title>\n\n<body>` 或仅正文）构造 READER 文档并切到 Reader 视图；
+    /// `links` 为该页链接数（包 H15，缺省由调用方传 0）
+    pub fn reader_loaded(&mut self, raw: &str, host: &str, links: usize, font: &crate::font::FontSet) {
         self.reader = crate::reader::ReaderDoc::from_raw(raw, host, self.w, self.h, font);
+        self.reader_links = links;
         self.view = View::Reader;
         self.help_open = false;
         self.note = None;
@@ -1049,6 +1074,51 @@ impl UiState {
                     } else {
                         self.reader_begin(rest);
                         return Action::Read(rest.to_string());
+                    }
+                }
+                "ask" => {
+                    // `:ask <query>`（包 H15）：异步交给 main.rs 跑 `aos-net read --query`（NL → 搜索 URL → 取数）
+                    let q = rest.trim();
+                    if q.is_empty() {
+                        self.push_system("USAGE: :ask <query>");
+                    } else {
+                        self.reader_begin_with("ASKING", q);
+                        return Action::Ask(q.to_string());
+                    }
+                }
+                "follow" => {
+                    // `:follow <n>`（包 H15）：打开最近一次 read 的 links 表第 n 条（1-based，纯数字且 >0）
+                    let toks: Vec<&str> = rest.split_whitespace().collect();
+                    match toks.as_slice() {
+                        [one] => {
+                            let digits = !one.is_empty() && one.bytes().all(|b| b.is_ascii_digit());
+                            if !digits {
+                                self.push_system("FOLLOW FAILED - BAD INDEX");
+                            } else {
+                                match one.parse::<usize>() {
+                                    Ok(n) if n > 0 => return Action::Follow(n),
+                                    _ => self.push_system("FOLLOW FAILED - BAD INDEX"),
+                                }
+                            }
+                        }
+                        _ => self.push_system("USAGE: :follow <n>"),
+                    }
+                }
+                "find" => {
+                    // `:find <text>`（包 H15）：纯本地原地处理（不产生 Action），从当前页向后以 ASCII
+                    // 大小写不敏感子串查找；命中则跳到首个命中页并 note，否则 `FIND NOT FOUND`
+                    let needle = rest.trim().to_string();
+                    if !needle.is_empty() && self.view == View::Reader && self.reader.page != 0 {
+                        let from = self.reader.page;
+                        let hit = self.reader.find_page(&needle, from);
+                        let pages = self.reader.pages;
+                        match hit {
+                            Some(p) => {
+                                self.reader.page = p;
+                                self.push_system(&format!("FIND FOUND - PAGE {p}/{pages}"));
+                            }
+                            None => self.push_system("FIND NOT FOUND"),
+                        }
                     }
                 }
                 "grant" => {
@@ -1484,12 +1554,13 @@ mod tests {
         let line = ui.status_line();
         assert_eq!(
             line,
-            "DESKTOP_STATUS view=result msgs=3 input_len=5 model=aos-local/Bonsai state=ready w=1024 h=768 nonblack_pct=42 amber_px=1234 snap=1 know_exp=14 know_skills=3 know_skills_ok=1 caps_total=9 caps_avail=7 caps_leases=2 goals=2 ledger=42 rot_deg=90 t=1700000000 reader_page=0 reader_pages=1 reader_chars=0 reader_cjk=0"
+            "DESKTOP_STATUS view=result msgs=3 input_len=5 model=aos-local/Bonsai state=ready w=1024 h=768 nonblack_pct=42 amber_px=1234 snap=1 know_exp=14 know_skills=3 know_skills_ok=1 caps_total=9 caps_avail=7 caps_leases=2 goals=2 ledger=42 rot_deg=90 t=1700000000 reader_page=0 reader_pages=1 reader_chars=0 reader_cjk=0 reader_links=0 reader_missing=0"
         );
         for field in [
             "view=", "msgs=", "input_len=", "model=", "state=", "w=", "h=", "nonblack_pct=", "amber_px=", "snap=",
             "know_exp=", "know_skills=", "know_skills_ok=", "caps_total=", "caps_avail=", "caps_leases=", "goals=",
             "ledger=", "rot_deg=", "t=", "reader_page=", "reader_pages=", "reader_chars=", "reader_cjk=",
+            "reader_links=", "reader_missing=",
         ] {
             assert!(line.contains(field), "状态行缺字段 {field}: {line}");
         }
@@ -1772,11 +1843,11 @@ mod tests {
         assert!(!ui.panel_open, "G4：UiState::new 默认应收起居中面板");
         assert!(!ui.help_open);
         assert_eq!(ui.view, View::Result);
-        // 既有 20 个字段键序不变 + 包 H1 末尾追加 4 个 READER 字段
+        // 既有 20 个字段键序不变 + 包 H1 末尾追加 4 个 READER 字段 + 包 H15 末尾追加 2 个链接/缺字字段
         let line = ui.status_line();
         assert!(line.starts_with("DESKTOP_STATUS view=result msgs=0 input_len=0 model=none state=offline w=1024 h=768 nonblack_pct=0 amber_px=0 snap=0 "), "{line}");
-        assert!(line.ends_with(" rot_deg=0 t=1700000000 reader_page=0 reader_pages=1 reader_chars=0 reader_cjk=0"), "{line}");
-        assert_eq!(line.split(' ').count(), 25, "DESKTOP_STATUS + 24 个 key=value 字段：{line}");
+        assert!(line.ends_with(" rot_deg=0 t=1700000000 reader_page=0 reader_pages=1 reader_chars=0 reader_cjk=0 reader_links=0 reader_missing=0"), "{line}");
+        assert_eq!(line.split(' ').count(), 27, "DESKTOP_STATUS + 26 个 key=value 字段：{line}");
         assert!(!line.contains("panel"), "状态行不得新增 panel 字段: {line}");
         // 开/关面板不改变状态行
         let mut ui2 = UiState::new(1024, 768, Data::default(), 1700000000);
@@ -1942,7 +2013,7 @@ mod tests {
         let font = crate::font::FontSet::embedded();
         let mut ui = UiState::new(1024, 768, Data::default(), 1700000000);
         let raw = "中文标题\n\n".to_string() + &("这是第一段中文正文 mixed with ascii text. ".repeat(40) + "\n\n").repeat(12);
-        ui.reader_loaded(&raw, "example.test", font);
+        ui.reader_loaded(&raw, "example.test", 0, font);
         assert_eq!(ui.view, View::Reader);
         assert!(ui.reader.pages > 2, "pages={}", ui.reader.pages);
         assert_eq!(ui.reader.page, 1);
@@ -1950,7 +2021,7 @@ mod tests {
         // 状态行：view=reader + 当前页/总页/字数
         let line = ui.status_line();
         assert!(line.contains("view=reader "), "{line}");
-        assert!(line.contains(&format!(" reader_page=1 reader_pages={} reader_chars={} reader_cjk=0", ui.reader.pages, ui.reader.chars)), "{line}");
+        assert!(line.contains(&format!(" reader_page=1 reader_pages={} reader_chars={} reader_cjk=0 reader_links=0 reader_missing=0", ui.reader.pages, ui.reader.chars)), "{line}");
         // PgDn → 下一页；PgUp → 上一页且首页不越界
         assert_eq!(ui.handle_key(Key::PgDn), Action::None);
         assert_eq!(ui.reader.page, 2);
@@ -1965,10 +2036,10 @@ mod tests {
         assert_eq!(ui.reader.page, 1, "首页 PgUp 不越界");
         // 非 READER 视图 reader_cjk 归零（即使上一帧统计过）
         ui.reader_cjk = 7;
-        assert!(ui.status_line().ends_with(" reader_cjk=7"));
+        assert!(ui.status_line().ends_with(" reader_cjk=7 reader_links=0 reader_missing=0"));
         ui.set_view(View::Result);
         ui.reader_cjk = 7;
-        assert!(ui.status_line().ends_with(" reader_cjk=0"), "{}", ui.status_line());
+        assert!(ui.status_line().ends_with(" reader_cjk=0 reader_links=0 reader_missing=0"), "{}", ui.status_line());
         // Esc 从 Reader 回 Result
         ui.set_view(View::Reader);
         assert_eq!(ui.handle_key(Key::Esc), Action::None);
@@ -1998,5 +2069,127 @@ mod tests {
         assert_eq!(d.ledger_rows, 0);
         assert_eq!(d.knowledge_total(), 0);
         assert_eq!(data_fingerprint(&d), data_fingerprint(&Data::default()));
+    }
+
+    #[test]
+    fn failure_note_prefixes_for_read_ask_follow() {
+        // 无租约（rc=3 / NET_DENY / reason=no-lease）三种都映射到 <P> DENIED - NO LEASE
+        for p in ["READ", "ASK", "FOLLOW"] {
+            assert_eq!(
+                failure_note_for(p, Some(3), "NET_DENY reason=no-lease cap=web.read rule=web actor=desktop"),
+                format!("{p} DENIED - NO LEASE - TYPE :grant web.read")
+            );
+            assert_eq!(
+                failure_note_for(p, Some(3), ""),
+                format!("{p} DENIED - NO LEASE - TYPE :grant web.read")
+            );
+            assert_eq!(
+                failure_note_for(p, Some(4), "NET_ERR reason=no-lease host=-"),
+                format!("{p} DENIED - NO LEASE - TYPE :grant web.read")
+            );
+            assert_eq!(
+                failure_note_for(p, Some(4), "NET_ERR reason=tls-unsupported host=- status=0 bytes=0 ms=1"),
+                format!("{p} FAILED - TLS UNSUPPORTED (HTTP ONLY)")
+            );
+            assert_eq!(
+                failure_note_for(p, Some(4), "NET_ERR reason=no-search-endpoint host=- status=0 bytes=0 ms=1"),
+                format!("{p} FAILED - no-search-endpoint")
+            );
+            assert_eq!(
+                failure_note_for(p, Some(4), "NET_ERR reason=bad-search-endpoint host=- status=0 bytes=0 ms=1"),
+                format!("{p} FAILED - bad-search-endpoint")
+            );
+            assert_eq!(failure_note_for(p, Some(1), "segfault"), format!("{p} FAILED - exit-1"));
+            assert_eq!(failure_note_for(p, None, ""), format!("{p} FAILED - aos-net-missing"));
+        }
+        // 旧名 read_failure_note 保持 READ 前缀
+        assert_eq!(
+            read_failure_note(Some(4), "NET_ERR reason=connect-failed host=127.0.0.1 status=0 bytes=0 ms=1"),
+            "READ FAILED - connect-failed"
+        );
+        assert_eq!(read_failure_note(None, ""), "READ FAILED - aos-net-missing");
+    }
+
+    #[test]
+    fn ask_follow_find_command_parsing_and_notes() {
+        let font = crate::font::FontSet::embedded();
+        let mut ui = UiState::new(1024, 768, Data::default(), 1700000000);
+        // :ask 空 → usage；非空 → ASKING note + Action::Ask(trim 后原文)
+        assert_eq!(type_and_enter(&mut ui, ":ask"), Action::None);
+        assert_eq!(ui.note.as_deref(), Some("USAGE: :ask <query>"));
+        assert_eq!(type_and_enter(&mut ui, ":ask   "), Action::None);
+        assert_eq!(ui.note.as_deref(), Some("USAGE: :ask <query>"));
+        assert_eq!(type_and_enter(&mut ui, ":ask  查一下 夜航星图  "), Action::Ask("查一下 夜航星图".into()));
+        assert_eq!(ui.note.as_deref(), Some("ASKING 查一下 夜航星图"));
+        assert_eq!(ui.reader_url, "查一下 夜航星图");
+        assert_eq!(type_and_enter(&mut ui, ":ASK hello world"), Action::Ask("hello world".into()));
+        assert_eq!(ui.note.as_deref(), Some("ASKING hello world"));
+        // :follow 解析：rest 非单 token → usage；非纯数字/0 → BAD INDEX；否则 Action::Follow(n)（不先改视图）
+        assert_eq!(type_and_enter(&mut ui, ":follow"), Action::None);
+        assert_eq!(ui.note.as_deref(), Some("USAGE: :follow <n>"));
+        assert_eq!(type_and_enter(&mut ui, ":follow 1 2"), Action::None);
+        assert_eq!(ui.note.as_deref(), Some("USAGE: :follow <n>"));
+        assert_eq!(type_and_enter(&mut ui, ":follow abc"), Action::None);
+        assert_eq!(ui.note.as_deref(), Some("FOLLOW FAILED - BAD INDEX"));
+        assert_eq!(type_and_enter(&mut ui, ":follow 0"), Action::None);
+        assert_eq!(ui.note.as_deref(), Some("FOLLOW FAILED - BAD INDEX"));
+        assert_eq!(type_and_enter(&mut ui, ":follow -3"), Action::None);
+        assert_eq!(ui.note.as_deref(), Some("FOLLOW FAILED - BAD INDEX"));
+        assert_eq!(type_and_enter(&mut ui, ":follow 12"), Action::Follow(12));
+        assert_eq!(ui.view, View::Result, ":follow 不先改视图");
+        // :find：非 READER / 空 needle / page==0 → Action::None 且不写 note
+        ui.note = None;
+        assert_eq!(type_and_enter(&mut ui, ":find X"), Action::None);
+        assert!(ui.note.is_none(), "非 READER 视图 :find 不处理");
+        assert_eq!(type_and_enter(&mut ui, ":find"), Action::None);
+        // 进入 READER：3 页文档，第二页含 NEEDLE（大小写不敏感）
+        let lpp = crate::reader::geom(1024, 768, font).lines_per_page;
+        let mut parts: Vec<String> = Vec::new();
+        for i in 1..=(lpp * 3) {
+            if i == lpp + 2 {
+                parts.push(format!("row{i:03} needle-Marker here"));
+            } else {
+                parts.push(format!("row{i:03} plain text"));
+            }
+        }
+        let raw = parts.join("\n");
+        ui.reader_loaded(&raw, "example.test", 5, font);
+        assert_eq!(ui.view, View::Reader);
+        assert_eq!(ui.reader_links, 5);
+        assert!(ui.status_line().contains(" reader_links=5 reader_missing=0"), "{}", ui.status_line());
+        ui.note = None;
+        // 空 needle → 无动作无 note
+        assert_eq!(type_and_enter(&mut ui, ":find"), Action::None);
+        assert!(ui.note.is_none());
+        // 未命中
+        assert_eq!(type_and_enter(&mut ui, ":find zzz-nope"), Action::None);
+        assert_eq!(ui.note.as_deref(), Some("FIND NOT FOUND"));
+        assert_eq!(ui.reader.page, 1);
+        // 命中第 2 页（ASCII 大小写不敏感）；原地处理返回 None
+        assert_eq!(type_and_enter(&mut ui, ":find needle-marker"), Action::None);
+        assert_eq!(ui.reader.page, 2);
+        let want_note = format!("FIND FOUND - PAGE 2/{}", ui.reader.pages);
+        assert_eq!(ui.note.as_deref(), Some(want_note.as_str()));
+        // 从当前页（2）再找第 1 页内容 → 不回绕 → NOT FOUND
+        assert_eq!(type_and_enter(&mut ui, ":find row001"), Action::None);
+        assert_eq!(ui.note.as_deref(), Some("FIND NOT FOUND"));
+        assert_eq!(ui.reader.page, 2);
+        // 非 READER 视图 status 的 links/missing 归零
+        ui.set_view(View::Result);
+        assert!(ui.status_line().ends_with(" reader_links=0 reader_missing=0"), "{}", ui.status_line());
+    }
+
+    #[test]
+    fn reader_loaded_passes_links_and_missing_through() {
+        let font = crate::font::FontSet::embedded();
+        let mut ui = UiState::new(1024, 768, Data::default(), 1700000000);
+        ui.reader_loaded("标题\n\n渲染 正文", "example.test", 7, font);
+        assert_eq!(ui.reader_links, 7);
+        assert_eq!(ui.reader.missing, 0);
+        assert!(ui.status_line().contains(" reader_links=7 reader_missing=0"));
+        ui.reader_loaded("标题\n\n體 字", "example.test", 0, font);
+        assert_eq!(ui.reader_links, 0);
+        assert_eq!(ui.reader.missing, 1);
+        assert!(ui.status_line().contains(" reader_links=0 reader_missing=1"), "{}", ui.status_line());
     }
 }

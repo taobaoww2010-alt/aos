@@ -171,7 +171,8 @@ fn run_dump(out_path: &str, w: usize, h: usize, rot_deg: f32, t: f64, panel: boo
     0
 }
 
-/// `DESKTOP_DUMP` 单行（`panel=0|1` 紧跟 `t=`；其余字段顺序与 G3 一致）
+/// `DESKTOP_DUMP` 单行（`panel=0|1` 紧跟 `t=`；其余字段顺序与 G3 一致；
+/// 包 H15 末尾追加 ` reader_links=0 reader_missing=0`，与 DESKTOP_STATUS 同口径）
 #[allow(clippy::too_many_arguments)]
 fn dump_line(
     path: &str,
@@ -185,7 +186,7 @@ fn dump_line(
     bytes: usize,
 ) -> String {
     format!(
-        "DESKTOP_DUMP path={} w={} h={} rot_deg={} t={} panel={} nonblack_pct={} amber_px={} bytes={}",
+        "DESKTOP_DUMP path={} w={} h={} rot_deg={} t={} panel={} nonblack_pct={} amber_px={} bytes={} reader_links=0 reader_missing=0",
         path,
         w,
         h,
@@ -225,7 +226,7 @@ fn connect_ipc() -> Option<IpcClient> {
 fn dump_status_failclosed(path: &Path, reason: &str) -> i32 {
     eprintln!("aos-desktop: {reason}");
     let line = format!(
-        "DESKTOP_STATUS view=result msgs=0 input_len=0 model=none state=offline w=0 h=0 nonblack_pct=0 amber_px=0 snap=0 know_exp=0 know_skills=0 know_skills_ok=0 caps_total=0 caps_avail=0 caps_leases=0 goals=0 ledger=0 rot_deg=0 t={} reader_page=0 reader_pages=1 reader_chars=0 reader_cjk=0",
+        "DESKTOP_STATUS view=result msgs=0 input_len=0 model=none state=offline w=0 h=0 nonblack_pct=0 amber_px=0 snap=0 know_exp=0 know_skills=0 know_skills_ok=0 caps_total=0 caps_avail=0 caps_leases=0 goals=0 ledger=0 rot_deg=0 t={} reader_page=0 reader_pages=1 reader_chars=0 reader_cjk=0 reader_links=0 reader_missing=0",
         now_epoch()
     );
     let _ = write_atomic(path, line.as_bytes());
@@ -238,8 +239,63 @@ fn dump_status_failclosed(path: &Path, reason: &str) -> i32 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum JobKind {
     Read,
+    /// 包 H15：`aos-net read --query <text>`（NL → 搜索 URL → 取数）
+    Ask,
+    /// 包 H15：`:follow <n>` → 用 `last.links` 第 n 条调 `aos-net read --url`
+    Follow,
     Grant,
     Release,
+}
+
+impl JobKind {
+    /// 取数失败 note 的命令前缀（`:read` → READ、`:ask` → ASK、`:follow` → FOLLOW）
+    fn prefix(self) -> &'static str {
+        match self {
+            JobKind::Ask => "ASK",
+            JobKind::Follow => "FOLLOW",
+            JobKind::Read | JobKind::Grant | JobKind::Release => "READ",
+        }
+    }
+
+    fn is_net(self) -> bool {
+        matches!(self, JobKind::Read | JobKind::Ask | JobKind::Follow)
+    }
+}
+
+/// `:follow` 链接表取条失败原因（0 行 → NO LINKS；n 超出行数 → BAD INDEX）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FollowErr {
+    NoLinks,
+    BadIndex,
+}
+
+/// 从 `<net>/last.links` 文本（每行 `"<1-based idx>\t<url>"`）取第 `n` 条（1-based）。
+/// 空/全空白 → `NoLinks`；`n == 0` 或 `n > 行数` → `BadIndex`。
+fn follow_pick(links_text: &str, n: usize) -> Result<String, FollowErr> {
+    let urls: Vec<&str> = links_text
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .filter_map(|l| {
+            let l = l.trim_end_matches('\r');
+            let u = match l.split_once('\t') {
+                Some((_, u)) => u,
+                None => l,
+            };
+            let u = u.trim();
+            if u.is_empty() {
+                None
+            } else {
+                Some(u)
+            }
+        })
+        .collect();
+    if urls.is_empty() {
+        return Err(FollowErr::NoLinks);
+    }
+    match n.checked_sub(1).and_then(|i| urls.get(i)) {
+        Some(u) => Ok((*u).to_string()),
+        None => Err(FollowErr::BadIndex),
+    }
 }
 
 /// 一个在跑的子进程：stdout/stderr 重定向到文件（不阻塞主循环），`try_wait` 非阻塞轮询回收
@@ -284,17 +340,25 @@ fn read_limited(path: &Path, max: usize) -> String {
     String::from_utf8_lossy(&buf).into_owned()
 }
 
-/// 启动 `aos-net read --url <url> --actor desktop --rule web --out <net>/last.out`（stderr → last.err）
+/// 启动 `aos-net read --url <url> --actor desktop --rule web --out <net>/last.out --links-out <net>/last.links`
+/// （stderr → last.err）
 fn spawn_read(url: &str, gdir: &Path, ndir: &Path) -> Result<DeskJob, String> {
+    spawn_net_read(&net_bin_path(), url, gdir, ndir, JobKind::Read)
+}
+
+/// 包 H15 取数公用：`:read`（kind=Read）与 `:follow <n>`（kind=Follow）都走 `aos-net read --url <url>`，
+/// 同时 `--links-out <net>/last.links` 落盘本页链接表；spawn 前先删旧 `last.links`（防残留）。
+/// 诊断：把本次实际请求的 URL 原文（trim 后、无换行）落盘到 `<net>/last.url`（写失败忽略，不影响取数）。
+fn spawn_net_read(bin: &str, url: &str, gdir: &Path, ndir: &Path, kind: JobKind) -> Result<DeskJob, String> {
     std::fs::create_dir_all(ndir).map_err(|e| format!("mkdir {}: {e}", ndir.display()))?;
     let out_p = ndir.join("last.out");
     let err_p = ndir.join("last.err");
     let out_f = std::fs::File::create(&out_p).map_err(|e| format!("create {}: {e}", out_p.display()))?;
     let err_f = std::fs::File::create(&err_p).map_err(|e| format!("create {}: {e}", err_p.display()))?;
-    // 诊断：把本次实际请求的 URL 原文（trim 后、无换行）落盘到 `<net>/last.url`，供门禁/排障核对
-    // 键入的字符串是否完整（写失败忽略，不影响取数）。
+    let links_p = ndir.join("last.links");
+    let _ = std::fs::remove_file(&links_p);
     let _ = std::fs::write(ndir.join("last.url"), url.trim());
-    let child = std::process::Command::new(net_bin_path())
+    let child = std::process::Command::new(bin)
         .arg("--state-dir")
         .arg(gdir)
         .arg("read")
@@ -306,13 +370,55 @@ fn spawn_read(url: &str, gdir: &Path, ndir: &Path) -> Result<DeskJob, String> {
         .arg("web")
         .arg("--out")
         .arg(&out_p)
+        .arg("--links-out")
+        .arg(&links_p)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::from(out_f))
         .stderr(std::process::Stdio::from(err_f))
         .spawn()
-        .map_err(|e| format!("spawn {}: {e}", net_bin_path()))?;
+        .map_err(|e| format!("spawn {bin}: {e}"))?;
+    Ok(DeskJob { kind, child })
+}
+
+/// 包 H15 `:ask <text>`：启动 `aos-net read --query <text> --actor desktop --rule web --out <net>/last.out
+/// --url-out <net>/last.url --links-out <net>/last.links`（stderr → last.err）。
+/// `last.url` 由 aos-net 在 resolve 之后原子写入，本函数**不预写**（resolve 失败时不留假 URL）。
+fn spawn_ask(text: &str, gdir: &Path, ndir: &Path) -> Result<DeskJob, String> {
+    spawn_ask_with(&net_bin_path(), text, gdir, ndir)
+}
+
+fn spawn_ask_with(bin: &str, text: &str, gdir: &Path, ndir: &Path) -> Result<DeskJob, String> {
+    std::fs::create_dir_all(ndir).map_err(|e| format!("mkdir {}: {e}", ndir.display()))?;
+    let out_p = ndir.join("last.out");
+    let err_p = ndir.join("last.err");
+    let out_f = std::fs::File::create(&out_p).map_err(|e| format!("create {}: {e}", out_p.display()))?;
+    let err_f = std::fs::File::create(&err_p).map_err(|e| format!("create {}: {e}", err_p.display()))?;
+    let links_p = ndir.join("last.links");
+    let _ = std::fs::remove_file(&links_p);
+    let url_p = ndir.join("last.url");
+    let child = std::process::Command::new(bin)
+        .arg("--state-dir")
+        .arg(gdir)
+        .arg("read")
+        .arg("--query")
+        .arg(text)
+        .arg("--actor")
+        .arg("desktop")
+        .arg("--rule")
+        .arg("web")
+        .arg("--out")
+        .arg(&out_p)
+        .arg("--url-out")
+        .arg(&url_p)
+        .arg("--links-out")
+        .arg(&links_p)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::from(out_f))
+        .stderr(std::process::Stdio::from(err_f))
+        .spawn()
+        .map_err(|e| format!("spawn {bin}: {e}"))?;
     Ok(DeskJob {
-        kind: JobKind::Read,
+        kind: JobKind::Ask,
         child,
     })
 }
@@ -340,13 +446,15 @@ fn spawn_caps(kind: JobKind, args: &[&str], gdir: &Path, ndir: &Path) -> Result<
 fn finish_job(ui: &mut UiState, job: &DeskJob, status: std::process::ExitStatus, font: &FontSet, ndir: &Path) {
     let code = status.code();
     match job.kind {
-        JobKind::Read => {
+        JobKind::Read | JobKind::Ask | JobKind::Follow => {
             let err_text = read_limited(&ndir.join("last.err"), 8192);
             if status.success() {
                 // 输出上限 1 MiB（与 aos-net 正文上限一致），UTF-8 容错防截断在多字节中间
                 let raw = read_limited(&ndir.join("last.out"), 1_048_576);
                 let host = net_field(&err_text, "host").unwrap_or_else(|| "-".to_string());
-                ui.reader_loaded(&raw, &host, font);
+                // 包 H15：链接数取 NET_READ 行尾 links=<n>（缺失/非数字 → 0）
+                let links: usize = net_field(&err_text, "links").and_then(|v| v.parse().ok()).unwrap_or(0);
+                ui.reader_loaded(&raw, &host, links, font);
             } else {
                 let line = err_text
                     .lines()
@@ -354,7 +462,8 @@ fn finish_job(ui: &mut UiState, job: &DeskJob, status: std::process::ExitStatus,
                     .find(|l| l.starts_with("NET_ERR") || l.starts_with("NET_DENY"))
                     .or_else(|| err_text.lines().map(str::trim).find(|l| !l.is_empty()))
                     .unwrap_or("");
-                let note = state::read_failure_note(code, line);
+                // 失败文案按命令前缀泛化：READ / ASK / FOLLOW
+                let note = state::failure_note_for(job.kind.prefix(), code, line);
                 ui.reader_failed(&note);
             }
         }
@@ -483,8 +592,8 @@ fn run_desktop(font: &FontSet) -> i32 {
                 Err(e) => {
                     eprintln!("aos-desktop: wait subprocess failed: {e}");
                     let done = job.take().unwrap();
-                    if done.kind == JobKind::Read {
-                        ui.reader_failed("READ FAILED - wait-failed");
+                    if done.kind.is_net() {
+                        ui.reader_failed(&format!("{} FAILED - wait-failed", done.kind.prefix()));
                     } else {
                         ui.system_note("CAPS FAILED - WAIT-FAILED");
                     }
@@ -572,6 +681,50 @@ fn run_desktop(font: &FontSet) -> i32 {
                                 let note = state::read_failure_note(None, "");
                                 ui.reader_failed(&note);
                             }
+                        }
+                    }
+                }
+                Action::Ask(text) => {
+                    dirty = true;
+                    status_dirty = true;
+                    if job.is_some() {
+                        ui.system_note("BUSY - PREVIOUS COMMAND STILL RUNNING");
+                    } else {
+                        match spawn_ask(&text, &gdir, &ndir) {
+                            Ok(j) => {
+                                eprintln!("aos-desktop: :ask started pid={}", j.child.id());
+                                job = Some(j);
+                            }
+                            Err(e) => {
+                                eprintln!("aos-desktop: spawn aos-net failed: {e}");
+                                let note = state::failure_note_for("ASK", None, "");
+                                ui.reader_failed(&note);
+                            }
+                        }
+                    }
+                }
+                Action::Follow(n) => {
+                    dirty = true;
+                    status_dirty = true;
+                    if job.is_some() {
+                        ui.system_note("BUSY - PREVIOUS COMMAND STILL RUNNING");
+                    } else {
+                        // 包 H15：取最近一次取数的链接表 `<net>/last.links`（每行 "<idx>\t<url>"）第 n 条
+                        let links_text = read_limited(&ndir.join("last.links"), 1_048_576);
+                        match follow_pick(&links_text, n) {
+                            Err(FollowErr::NoLinks) => ui.system_note("FOLLOW FAILED - NO LINKS"),
+                            Err(FollowErr::BadIndex) => ui.system_note("FOLLOW FAILED - BAD INDEX"),
+                            Ok(url) => match spawn_net_read(&net_bin_path(), &url, &gdir, &ndir, JobKind::Follow) {
+                                Ok(j) => {
+                                    eprintln!("aos-desktop: :follow started pid={}", j.child.id());
+                                    job = Some(j);
+                                }
+                                Err(e) => {
+                                    eprintln!("aos-desktop: spawn aos-net failed: {e}");
+                                    let note = state::failure_note_for("FOLLOW", None, "");
+                                    ui.reader_failed(&note);
+                                }
+                            },
                         }
                     }
                 }
@@ -932,10 +1085,19 @@ mod tests {
         // DESKTOP_DUMP 行：panel=0|1 紧跟 t=
         let l0 = dump_line("/tmp/x.ppm", w, h, 40.0, 2.0, false, 29, 3082, 3072016);
         assert!(l0.starts_with("DESKTOP_DUMP path=/tmp/x.ppm w=640 h=400 rot_deg=40 t=2 panel=0 nonblack_pct=29 amber_px=3082 bytes=3072016"), "{l0}");
+        // 包 H15：末尾追加 reader_links / reader_missing（--dump 固定 0）
+        assert!(l0.ends_with(" reader_links=0 reader_missing=0"), "{l0}");
         let l1 = dump_line("/tmp/x.ppm", w, h, 40.0, 2.0, true, 29, 3082, 3072016);
         assert!(l1.contains(" t=2 panel=1 "), "{l1}");
+        assert!(l1.ends_with(" reader_links=0 reader_missing=0"), "{l1}");
         assert_eq!(l0.matches('=').count(), l1.matches('=').count(), "两种状态字段数一致");
-        assert_eq!(l0.matches('=').count(), 9, "DESKTOP_DUMP 字段数固定（path/w/h/rot/t/panel/nonblack_pct/amber_px/bytes）");
+        assert_eq!(l0.matches('=').count(), 11, "DESKTOP_DUMP 字段数固定（path/w/h/rot/t/panel/nonblack_pct/amber_px/bytes/reader_links/reader_missing）");
+        let keys: Vec<&str> = l0.split_whitespace().skip(1).map(|kv| kv.split('=').next().unwrap()).collect();
+        assert_eq!(
+            keys,
+            ["path", "w", "h", "rot_deg", "t", "panel", "nonblack_pct", "amber_px", "bytes", "reader_links", "reader_missing"],
+            "{l0}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1009,5 +1171,113 @@ mod tests {
         let small = layout_for(1024, 768, font);
         assert!(small.panel.inside_canvas(1024, 768));
         assert!(small.panel.bottom() <= small.input.y);
+    }
+
+    fn fake_bin(dir: &Path, name: &str, body: &str) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let p = dir.join(name);
+        std::fs::write(&p, body).unwrap();
+        let mut perm = std::fs::metadata(&p).unwrap().permissions();
+        perm.set_mode(0o755);
+        std::fs::set_permissions(&p, perm).unwrap();
+        p.display().to_string()
+    }
+
+    #[test]
+    fn follow_pick_reads_one_based_tab_separated_links() {
+        let links = "1\thttp://a.test/one\n2\thttp://a.test/two\n3\thttp://a.test/three\n";
+        assert_eq!(follow_pick(links, 1), Ok("http://a.test/one".to_string()));
+        assert_eq!(follow_pick(links, 3), Ok("http://a.test/three".to_string()));
+        assert_eq!(follow_pick(links, 4), Err(FollowErr::BadIndex));
+        assert_eq!(follow_pick(links, 0), Err(FollowErr::BadIndex));
+        assert_eq!(follow_pick("", 1), Err(FollowErr::NoLinks));
+        assert_eq!(follow_pick("\n  \n", 1), Err(FollowErr::NoLinks));
+        // 无制表符的旧式单行也容错为整行 URL；行尾 \r 被剥掉
+        assert_eq!(follow_pick("http://a.test/only\r\n", 1), Ok("http://a.test/only".to_string()));
+        // 超过 64 条（aos-net 上限）不应出现，但若出现仍按行号取
+        let mut many = String::new();
+        for i in 1..=65 {
+            many.push_str(&format!("{i}\thttp://a.test/{i}\n"));
+        }
+        assert_eq!(follow_pick(&many, 65), Ok("http://a.test/65".to_string()));
+        assert_eq!(follow_pick(&many, 66), Err(FollowErr::BadIndex));
+    }
+
+    #[test]
+    fn spawn_ask_args_and_no_prewritten_last_url_or_stale_links() {
+        let dir = std::env::temp_dir().join(format!("aos-desktop-test-ask-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let netd = dir.join("net");
+        std::fs::create_dir_all(&netd).unwrap();
+        // 旧链接表：spawn 前应被删
+        std::fs::write(netd.join("last.links"), "1\thttp://stale.test/old\n").unwrap();
+        let argv_txt = dir.join("argv.txt");
+        let fake = fake_bin(
+            &dir,
+            "fake-aos-net",
+            &format!(
+                "#!/bin/sh\n{{ printf 'ARGV: %s\\n' \"$*\"; if [ -e \"{}\" ]; then echo PREWROTE_URL=1; else echo PREWROTE_URL=0; fi; if [ -e \"{}\" ]; then echo STALE_LINKS=1; else echo STALE_LINKS=0; fi; }} > \"{}\"\nprintf 'TITLE\\n\\nbody\\n'\necho 'NET_RESOLVE ok=1 url=http://search.test/s?q=atlas ms=1' >&2\necho 'NET_READ ok=1 status=200 bytes=10 chars=10 truncated=0 title_bytes=5 ms=2 host=search.test enc=identity charset=utf-8 bad=0 links=1' >&2\nexit 0\n",
+                netd.join("last.url").display(),
+                netd.join("last.links").display(),
+                argv_txt.display()
+            ),
+        );
+        let mut job = spawn_ask_with(&fake, "查一下 atlas", &dir.join("goal"), &netd).unwrap();
+        assert_eq!(job.kind, JobKind::Ask);
+        assert!(job.child.wait().unwrap().success());
+        let argv = std::fs::read_to_string(&argv_txt).unwrap();
+        assert!(argv.contains("--state-dir "), "{argv}");
+        assert!(argv.contains(" read --query 查一下 atlas --actor desktop --rule web --out "), "{argv}");
+        assert!(argv.contains(&format!("--url-out {}", netd.join("last.url").display())), "{argv}");
+        assert!(argv.contains(&format!("--links-out {}", netd.join("last.links").display())), "{argv}");
+        assert!(!argv.contains("--url "), "ask 不应走 --url: {argv}");
+        assert!(argv.contains("PREWROTE_URL=0"), "spawn_ask 不得预写 last.url: {argv}");
+        assert!(argv.contains("STALE_LINKS=0"), "spawn 前应删旧 last.links: {argv}");
+        assert!(!netd.join("last.url").exists(), "假 aos-net 未写 --url-out → last.url 不应存在（不预写）");
+        // 取数成功路径：links 从 NET_READ 行尾解析并传给 reader_loaded
+        let ui_src = std::fs::read_to_string(netd.join("last.err")).unwrap();
+        assert!(ui_src.contains("NET_RESOLVE ok=1 url=http://search.test/s?q=atlas ms=1"), "{ui_src}");
+        assert_eq!(net_field(&ui_src, "links").as_deref(), Some("1"));
+        assert_eq!(net_field(&ui_src, "host").as_deref(), Some("search.test"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn spawn_follow_uses_url_and_links_out_and_writes_last_url() {
+        let dir = std::env::temp_dir().join(format!("aos-desktop-test-follow-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let netd = dir.join("net");
+        let argv_txt = dir.join("argv.txt");
+        let fake = fake_bin(
+            &dir,
+            "fake-aos-net",
+            &format!("#!/bin/sh\nprintf 'ARGV: %s\\n' \"$*\" > \"{}\"\nexit 0\n", argv_txt.display()),
+        );
+        let mut job = spawn_net_read(&fake, "http://127.0.0.1:18890/next.html", &dir.join("goal"), &netd, JobKind::Follow).unwrap();
+        assert_eq!(job.kind, JobKind::Follow);
+        assert_eq!(job.kind.prefix(), "FOLLOW");
+        assert!(job.child.wait().unwrap().success());
+        let argv = std::fs::read_to_string(&argv_txt).unwrap();
+        assert!(argv.contains(" read --url http://127.0.0.1:18890/next.html --actor desktop --rule web --out "), "{argv}");
+        assert!(argv.contains(&format!("--links-out {}", netd.join("last.links").display())), "{argv}");
+        assert!(!argv.contains("--url-out"), "follow 即 :read --url，不传 --url-out: {argv}");
+        assert_eq!(std::fs::read(netd.join("last.url")).unwrap(), b"http://127.0.0.1:18890/next.html");
+        // 前缀：Read=READ、Ask=ASK、Follow=FOLLOW、Grant/Release 不参与取数
+        assert_eq!(JobKind::Read.prefix(), "READ");
+        assert_eq!(JobKind::Ask.prefix(), "ASK");
+        assert!(JobKind::Read.is_net() && JobKind::Ask.is_net() && JobKind::Follow.is_net());
+        assert!(!JobKind::Grant.is_net() && !JobKind::Release.is_net());
+        // 失败文案前缀泛化（与 state::failure_note_for 一致）
+        assert_eq!(
+            state::failure_note_for(JobKind::Ask.prefix(), Some(3), "NET_DENY reason=no-lease cap=web.read rule=web actor=desktop"),
+            "ASK DENIED - NO LEASE - TYPE :grant web.read"
+        );
+        assert_eq!(
+            state::failure_note_for(JobKind::Follow.prefix(), Some(4), "NET_ERR reason=no-search-endpoint host=- status=0 bytes=0 ms=1"),
+            "FOLLOW FAILED - no-search-endpoint"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

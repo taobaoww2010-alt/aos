@@ -1,26 +1,38 @@
 /*
- * aos-net — AOS 联网取数与网页阅读 CLI（包 H1）
+ * aos-net — AOS 联网取数与网页阅读 CLI（包 H1；包 H15 增 resolve / 解压 / GBK / 链接）
  *
  * 用法：
  *   aos-net [--state-dir DIR] [--core-sock PATH] fetch --url URL [--actor A] [--rule R]
  *           [--out FILE] [--max-bytes N] [--timeout S]
- *   aos-net [--state-dir DIR] [--core-sock PATH] read  --url URL [--actor A] [--rule R]
+ *   aos-net [--state-dir DIR] [--core-sock PATH] read  --url URL | --query TEXT
+ *           [--search TPL] [--url-out FILE] [--links-out FILE] [--actor A] [--rule R]
  *           [--out FILE] [--max-bytes N] [--timeout S]
+ *   aos-net resolve --query TEXT [--search TPL]
  *
  * 语义（fail-closed）：
  *   * 执行前读 <caps_dir>/leases.jsonl，要求存在租约 cap == 本子命令能力 且 rule == --rule；
  *     fetch 需要 net.fetch，read 需要 web.read（read 内部 GET 由同一份 web.read 租约覆盖）。
  *     无租约：stderr `NET_DENY reason=no-lease cap=<cap> rule=<rule> actor=<actor>`，退出码 3。
+ *     resolve 子命令为确定性 NL→URL 变换：不联网、不查租约、不写账本。
  *   * 仅 http://（https:// 或重定向到 https → NET_ERR reason=tls-unsupported，退出 4）。
  *   * 数据走 stdout（或 --out 文件），状态/错误走 stderr：
- *       成功：NET_FETCH ok=1 status=200 bytes=N truncated=0 ms=N
- *             NET_READ  ok=1 status=200 bytes=N chars=N truncated=0 title_bytes=N ms=N host=H
+ *       成功：NET_FETCH ok=1 status=200 bytes=N truncated=0 ms=N enc=identity|gzip|deflate
+ *             NET_READ  ok=1 status=200 bytes=N chars=N truncated=0 title_bytes=N ms=N host=H enc=.. charset=.. bad=N links=N
+ *             resolve → stdout 一行 URL；stderr NET_RESOLVE ok=1 url=<url> ms=N
  *       失败：NET_ERR reason=<slug> ...（退出码 4）
- *   * 每次结束经 will 账本写一条审计（<cap>.ok|deny|err），AOS_NET_LEDGER=0 可关。
+ *   * 每次结束经 will 账本写一条审计（<cap>.ok|deny|err），AOS_NET_LEDGER=0 可关；resolve 不审计。
+ *   * 响应 Content-Encoding：空/identity 原样；gzip/x-gzip → RFC1952 解压（自包含 inflate）；
+ *     deflate → 仅 RFC1950 zlib 封装；其它 → NET_ERR reason=unsupported-encoding。
+ *   * read 的字符集：Content-Type charset → 正文前 4096B 内 <meta charset> → 缺省 utf-8；
+ *     utf-8/utf8/us-ascii/ascii → UTF-8 清洗；gbk/gb2312/x-gbk/cp936/gb_2312-80 → GBK→UTF-8
+ *     （表 build/agent-core/aos-gbk-table.h，7445 码位）；其它 → NET_ERR reason=unsupported-charset。
+ *   * read 的链接：<a href> 按最终响应 URL 解析为绝对 http://，去重上限 64，写 --links-out
+ *     （每行 "<1-based idx>\t<url>\n"），stdout 文本不插任何链接。
  *
  * 默认值：--state-dir → env AOS_GOALD_STATE_DIR → /var/lib/aos/goal
  *         --core-sock → env AOS_CORE_SOCK → /run/aos/aos-core.sock
  *         --actor desktop   --rule web   --max-bytes 2097152   --timeout 10
+ *         搜索模板：--search TPL → env AOS_NET_SEARCH → /etc/aos/net.conf 的 search_endpoint
  *
  * 本文件只依赖 libc（严格链 cross2 GCC 15.2.0 + sysroot-p6 编译），自包含。
  */
@@ -47,8 +59,12 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "aos-gbk-table.h"
+
 #define NET_PATH_MAX       600
 #define NET_URL_MAX        4096
+#define NET_LINKS_MAX      64
+#define NET_LINKS_RAW_MAX  4096
 #define NET_HOST_MAX       256
 #define NET_REQHDR_MAX     131072
 #define NET_VALUE_MAX      255
@@ -429,16 +445,667 @@ static int resolve_location(const char *base_url, const char *loc, char *out, si
     }
 }
 
+/* ---------- 确定性 NL → URL（resolve，包 H15） ---------- */
+
+static int is_ws_byte(unsigned char c)
+{
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f';
+}
+
+/* 原地 trim（去首尾 ASCII 空白），返回 s */
+static char *trim_inplace(char *s)
+{
+    char *p = s;
+    size_t n;
+    while (*p && is_ws_byte((unsigned char)*p)) p++;
+    if (p != s) memmove(s, p, strlen(p) + 1u);
+    n = strlen(s);
+    while (n > 0 && is_ws_byte((unsigned char)s[n - 1])) s[--n] = '\0';
+    return s;
+}
+
+/* 去尾部连续 `？ ? 。 ！`（UTF-8 全角三字节或 ASCII '?'） */
+static void strip_trailing_punct(char *s)
+{
+    size_t n = strlen(s);
+    for (;;) {
+        if (n == 0) break;
+        if (s[n - 1] == '?') { s[--n] = '\0'; continue; }
+        if (n >= 3 && (unsigned char)s[n - 3] == 0xEF && (unsigned char)s[n - 2] == 0xBC &&
+            ((unsigned char)s[n - 1] == 0x9F || (unsigned char)s[n - 1] == 0x81)) {
+            /* "？" U+FF1F = EF BC 9F；"！" U+FF01 = EF BC 81 */
+            n -= 3;
+            s[n] = '\0';
+            continue;
+        }
+        if (n >= 3 && (unsigned char)s[n - 3] == 0xE3 && (unsigned char)s[n - 2] == 0x80 &&
+            (unsigned char)s[n - 1] == 0x82) {
+            /* "。" U+3002 = E3 80 82 */
+            n -= 3;
+            s[n] = '\0';
+            continue;
+        }
+        break;
+    }
+}
+
+static const char *const NET_RESOLVE_PREFIXES[] = {
+    "帮我查一下", "帮我查下", "帮我查", "查一下", "查下", "查一查", "搜索一下", "搜索",
+    "搜一下", "搜一搜", "看看", "看一下", "什么是", "介绍一下", "告诉我", NULL
+};
+
+/* 剥离一个最长匹配的指令前缀（单次），再 trim */
+static void strip_resolve_prefix(char *s)
+{
+    size_t best = 0;
+    for (int i = 0; NET_RESOLVE_PREFIXES[i] != NULL; i++) {
+        size_t l = strlen(NET_RESOLVE_PREFIXES[i]);
+        if (l > best && strncmp(s, NET_RESOLVE_PREFIXES[i], l) == 0) best = l;
+    }
+    if (best > 0) {
+        memmove(s, s + best, strlen(s + best) + 1u);
+        trim_inplace(s);
+    }
+}
+
+/* 主机名形态：^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[...])+(:[0-9]{1,5})?(/[^\s]*)?$
+ * 且（4 段全数字 = IPv4 或 最后 label 纯字母且长度 ≥2）；无空白 */
+static int host_url_match(const char *s)
+{
+    size_t slen = strlen(s), hlen, hl, pos;
+    const char *slash, *c;
+    int labels = 0, num_digits_labels = 0, last_alpha = 1, last_all_digits = 1, last_all_alpha = 1;
+    size_t last_len = 0;
+
+    if (slen == 0 || slen > NET_URL_MAX) return 0;
+    for (size_t i = 0; i < slen; i++) {
+        unsigned char ch = (unsigned char)s[i];
+        if (is_ws_byte(ch) || ch < 0x20 || ch == 0x7f) return 0;
+    }
+    if (!isalnum((unsigned char)s[0])) return 0;
+    slash = strchr(s, '/');
+    hlen = slash ? (size_t)(slash - s) : slen;
+    hl = hlen;
+    c = memchr(s, ':', hlen);
+    if (c != NULL) {
+        const char *d = c + 1;
+        long v = 0;
+        int nd = 0;
+        if (memchr(c + 1, ':', (size_t)(s + hlen - (c + 1))) != NULL) return 0;
+        while (d < s + hlen) {
+            if (!isdigit((unsigned char)*d) || nd >= 5) return 0;
+            v = v * 10 + (*d - '0');
+            d++;
+            nd++;
+        }
+        if (nd == 0 || v < 1 || v > 65535) return 0;
+        hl = (size_t)(c - s);
+    }
+    if (hl == 0 || hl > 253) return 0;
+    pos = 0;
+    while (pos < hl) {
+        size_t e = pos;
+        int all_digits = 1, all_alpha = 1;
+        while (e < hl && s[e] != '.') e++;
+        last_len = e - pos;
+        if (last_len == 0) return 0;
+        if (!isalnum((unsigned char)s[pos]) || !isalnum((unsigned char)s[e - 1])) return 0;
+        for (size_t k = pos; k < e; k++) {
+            unsigned char ch = (unsigned char)s[k];
+            if (!isalnum(ch) && ch != '-') return 0;
+            if (!isdigit(ch)) all_digits = 0;
+            if (!isalpha(ch)) all_alpha = 0;
+        }
+        labels++;
+        if (all_digits) num_digits_labels++;
+        last_alpha = all_alpha;
+        last_all_digits = all_digits;
+        last_all_alpha = all_alpha;
+        pos = e + 1;
+    }
+    (void)last_alpha;
+    (void)last_all_alpha;
+    if (labels < 2) return 0;
+    if (last_all_alpha && last_len >= 2) return 1;
+    if (labels == 4 && num_digits_labels == 4) return 1;
+    (void)last_all_digits;
+    return 0;
+}
+
+/* /etc/aos/net.conf：只认 search_endpoint；返回 1 找到并写入 out */
+static int net_conf_search(const char *path, char *out, size_t cap)
+{
+    FILE *f = fopen(path, "r");
+    char line[2048];
+    if (f == NULL) return 0;
+    while (fgets(line, sizeof(line), f) != NULL) {
+        char *p = trim_inplace(line);
+        char *eq;
+        char *k, *v;
+        if (p[0] == '\0' || p[0] == '#') continue;
+        eq = strchr(p, '=');
+        if (eq == NULL) continue;
+        *eq = '\0';
+        k = trim_inplace(p);
+        v = trim_inplace(eq + 1);
+        if (strcmp(k, "search_endpoint") == 0 && v[0] != '\0') {
+            if (strlen(v) < cap) snprintf(out, cap, "%s", v);
+            fclose(f);
+            return 1;
+        }
+    }
+    fclose(f);
+    return 0;
+}
+
+/* 取搜索模板：--search > env AOS_NET_SEARCH > /etc/aos/net.conf */
+static int resolve_search_template(const char *opt, char *out, size_t cap)
+{
+    const char *env;
+    if (opt != NULL && opt[0] != '\0') {
+        snprintf(out, cap, "%s", opt);
+        return 1;
+    }
+    env = getenv("AOS_NET_SEARCH");
+    if (env != NULL && env[0] != '\0') {
+        snprintf(out, cap, "%s", env);
+        return 1;
+    }
+    return net_conf_search("/etc/aos/net.conf", out, cap);
+}
+
+/* UTF-8 百分号编码：仅 A-Za-z0-9-._~ 原样，其余 %XX（大写） */
+static int pct_encode(const char *s, char *out, size_t cap)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    size_t o = 0;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        unsigned char c = *p;
+        int plain = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                    c == '-' || c == '.' || c == '_' || c == '~';
+        if (plain) {
+            if (o + 1 >= cap) return -1;
+            out[o++] = (char)c;
+        } else {
+            if (o + 3 >= cap) return -1;
+            out[o++] = '%';
+            out[o++] = hex[c >> 4];
+            out[o++] = hex[c & 0x0F];
+        }
+    }
+    if (o >= cap) return -1;
+    out[o] = '\0';
+    return 0;
+}
+
+/* 确定性 NL → URL。成功返回 0 并写 out；失败返回 -1 并写 reason（slug）。 */
+static int resolve_query(const char *raw, const char *search_opt, char *out, size_t outcap,
+                         char *reason, size_t rcap)
+{
+    char *q;
+    size_t qlen;
+    if (raw == NULL) raw = "";
+    q = malloc(strlen(raw) + 1u);
+    if (q == NULL) { snprintf(reason, rcap, "bad-url"); return -1; }
+    strcpy(q, raw);
+    trim_inplace(q);
+    strip_trailing_punct(q);
+    trim_inplace(q);
+    strip_resolve_prefix(q);
+    if (q[0] == '\0') { free(q); snprintf(reason, rcap, "empty-query"); return -1; }
+    qlen = strlen(q);
+    if (strncmp(q, "http://", 7) == 0 || strncmp(q, "https://", 8) == 0) {
+        if (qlen > NET_URL_MAX || qlen >= outcap) { free(q); snprintf(reason, rcap, "bad-url"); return -1; }
+        memcpy(out, q, qlen + 1u);
+        free(q);
+        return 0;
+    }
+    if (host_url_match(q)) {
+        if (qlen + 8 > NET_URL_MAX || qlen + 8 >= outcap) { free(q); snprintf(reason, rcap, "bad-url"); return -1; }
+        snprintf(out, outcap, "http://%s", q);
+        free(q);
+        return 0;
+    }
+    {
+        char tpl[NET_URL_MAX + 16];
+        char *enc = NULL;
+        size_t o = 0, elen = 0;
+        if (!resolve_search_template(search_opt, tpl, sizeof(tpl)) || tpl[0] == '\0') {
+            free(q);
+            snprintf(reason, rcap, "no-search-endpoint");
+            return -1;
+        }
+        if (strncmp(tpl, "http://", 7) != 0 || strstr(tpl, "{q}") == NULL ||
+            strlen(tpl) > NET_URL_MAX) {
+            free(q);
+            snprintf(reason, rcap, "bad-search-endpoint");
+            return -1;
+        }
+        enc = malloc(qlen * 3u + 1u);
+        if (enc == NULL) { free(q); snprintf(reason, rcap, "bad-url"); return -1; }
+        if (pct_encode(q, enc, qlen * 3u + 1u) != 0) {
+            free(enc); free(q); snprintf(reason, rcap, "bad-url"); return -1;
+        }
+        elen = strlen(enc);
+        for (size_t i = 0; tpl[i] != '\0';) {
+            if (tpl[i] == '{' && tpl[i + 1] == 'q' && tpl[i + 2] == '}') {
+                if (o + elen > NET_URL_MAX || o + elen >= outcap) {
+                    free(enc); free(q); snprintf(reason, rcap, "bad-url"); return -1;
+                }
+                memcpy(out + o, enc, elen);
+                o += elen;
+                i += 3;
+            } else {
+                if (o + 1 > NET_URL_MAX || o + 1 >= outcap) {
+                    free(enc); free(q); snprintf(reason, rcap, "bad-url"); return -1;
+                }
+                out[o++] = tpl[i++];
+            }
+        }
+        out[o] = '\0';
+        free(enc);
+        free(q);
+        return 0;
+    }
+}
+
+/* ---------- 解压：自包含 inflate（RFC1951）+ gzip（RFC1952）/ zlib（RFC1950） ---------- */
+
+struct huff {
+    short count[16];
+    short symbol[288];
+};
+
+struct inf {
+    const unsigned char *in;
+    size_t inlen, inpos;
+    unsigned int bitbuf;
+    int bitcnt;
+    unsigned char *out;
+    size_t outlen, outcap;
+    int trunc;
+};
+
+static unsigned int crc32_calc(const unsigned char *p, size_t n)
+{
+    unsigned int crc = 0xFFFFFFFFu;
+    for (size_t i = 0; i < n; i++) {
+        crc ^= p[i];
+        for (int k = 0; k < 8; k++) {
+            crc = (crc & 1u) ? ((crc >> 1) ^ 0xEDB88320u) : (crc >> 1);
+        }
+    }
+    return crc ^ 0xFFFFFFFFu;
+}
+
+static unsigned int adler32_calc(const unsigned char *p, size_t n)
+{
+    unsigned long a = 1, b = 0;
+    for (size_t i = 0; i < n; i++) {
+        a = (a + p[i]) % 65521u;
+        b = (b + a) % 65521u;
+    }
+    return (unsigned int)((b << 16) | a);
+}
+
+static int inf_bits(struct inf *s, int need, unsigned int *val)
+{
+    while (s->bitcnt < need) {
+        if (s->inpos >= s->inlen) return -1;
+        s->bitbuf |= (unsigned int)s->in[s->inpos++] << s->bitcnt;
+        s->bitcnt += 8;
+    }
+    *val = s->bitbuf & ((1u << need) - 1u);
+    s->bitbuf >>= need;
+    s->bitcnt -= need;
+    return 0;
+}
+
+static int inf_byte(struct inf *s, unsigned int *b)
+{
+    if (s->bitcnt >= 8) {
+        *b = s->bitbuf & 0xFFu;
+        s->bitbuf >>= 8;
+        s->bitcnt -= 8;
+        return 0;
+    }
+    if (s->inpos >= s->inlen) return -1;
+    *b = s->in[s->inpos++];
+    return 0;
+}
+
+/* 构造 canonical Huffman；返回 0 成功，-1 超订/非法 */
+static int inf_huff_build(struct huff *h, const short *length, int n)
+{
+    int offs[16];
+    int left = 1;
+    memset(h->count, 0, sizeof(h->count));
+    for (int i = 0; i < n; i++) {
+        if (length[i] < 0 || length[i] > 15) return -1;
+        h->count[length[i]]++;
+    }
+    for (int len = 1; len <= 15; len++) {
+        left <<= 1;
+        left -= h->count[len];
+        if (left < 0) return -1;
+    }
+    offs[1] = 0;
+    for (int len = 1; len < 15; len++) offs[len + 1] = offs[len] + h->count[len];
+    for (int i = 0; i < n; i++) {
+        if (length[i] != 0) {
+            if (offs[length[i]] >= (int)(sizeof(h->symbol) / sizeof(h->symbol[0]))) return -1;
+            h->symbol[offs[length[i]]++] = (short)i;
+        }
+    }
+    return 0;
+}
+
+static int inf_decode(struct inf *s, const struct huff *h)
+{
+    int code = 0, first = 0, index = 0;
+    for (int len = 1; len <= 15; len++) {
+        unsigned int b;
+        if (inf_bits(s, 1, &b) != 0) return -1;
+        code |= (int)b;
+        {
+            int count = h->count[len];
+            if (code - count < first) return h->symbol[index + (code - first)];
+            index += count;
+            first += count;
+            first <<= 1;
+            code <<= 1;
+        }
+    }
+    return -1;
+}
+
+static int inf_put(struct inf *s, unsigned char c)
+{
+    if (s->outlen >= s->outcap) {
+        s->trunc = 1;
+        return 1;
+    }
+    s->out[s->outlen++] = c;
+    return 0;
+}
+
+static int inf_stored(struct inf *s)
+{
+    unsigned int a, b, len, nlen, c;
+    int drop = s->bitcnt & 7;
+    if (drop > 0) {
+        unsigned int tmp;
+        if (inf_bits(s, drop, &tmp) != 0) return -1;
+    }
+    if (inf_byte(s, &a) != 0 || inf_byte(s, &b) != 0) return -1;
+    if (inf_byte(s, &c) != 0) return -1;
+    nlen = c;
+    if (inf_byte(s, &c) != 0) return -1;
+    nlen |= c << 8;
+    len = a | (b << 8);
+    if ((len ^ 0xFFFFu) != nlen) return -1;
+    for (unsigned int i = 0; i < len; i++) {
+        unsigned int v;
+        if (inf_byte(s, &v) != 0) return -1;
+        if (inf_put(s, (unsigned char)v) != 0) return 1;
+    }
+    return 0;
+}
+
+static int inf_codes(struct inf *s, const struct huff *lencode, const struct huff *distcode)
+{
+    static const unsigned short len_base[29] = {
+        3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115,
+        131, 163, 195, 227, 258
+    };
+    static const unsigned char len_extra[29] = {
+        0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0
+    };
+    static const unsigned short dist_base[30] = {
+        1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537,
+        2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577
+    };
+    static const unsigned char dist_extra[30] = {
+        0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12,
+        13, 13
+    };
+    for (;;) {
+        int sym = inf_decode(s, lencode);
+        if (sym < 0) return -1;
+        if (sym < 256) {
+            if (inf_put(s, (unsigned char)sym) != 0) return 1;
+        } else if (sym == 256) {
+            return 0;
+        } else {
+            unsigned int v, len, dist;
+            int lsym = sym - 257;
+            int dsym;
+            if (lsym >= 29) return -1;
+            if (inf_bits(s, len_extra[lsym], &v) != 0) return -1;
+            len = len_base[lsym] + v;
+            dsym = inf_decode(s, distcode);
+            if (dsym < 0 || dsym >= 30) return -1;
+            if (inf_bits(s, dist_extra[dsym], &v) != 0) return -1;
+            dist = dist_base[dsym] + v;
+            if (dist == 0 || dist > s->outlen) return -1;
+            for (unsigned int i = 0; i < len; i++) {
+                if (s->outlen >= s->outcap) { s->trunc = 1; return 1; }
+                s->out[s->outlen] = s->out[s->outlen - dist];
+                s->outlen++;
+            }
+        }
+    }
+}
+
+static int inf_fixed(struct inf *s)
+{
+    short lens[288];
+    struct huff lencode, distcode;
+    for (int i = 0; i < 144; i++) lens[i] = 8;
+    for (int i = 144; i < 256; i++) lens[i] = 9;
+    for (int i = 256; i < 280; i++) lens[i] = 7;
+    for (int i = 280; i < 288; i++) lens[i] = 8;
+    if (inf_huff_build(&lencode, lens, 288) != 0) return -1;
+    for (int i = 0; i < 30; i++) lens[i] = 5;
+    if (inf_huff_build(&distcode, lens, 30) != 0) return -1;
+    return inf_codes(s, &lencode, &distcode);
+}
+
+static int inf_dynamic(struct inf *s)
+{
+    static const unsigned char order[19] = {
+        16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15
+    };
+    unsigned int v;
+    int hlit, hdist, hclen, n, i;
+    short lengths[320];
+    short clen[19];
+    struct huff clcode, lencode, distcode;
+
+    if (inf_bits(s, 5, &v) != 0) return -1;
+    hlit = (int)v + 257;
+    if (inf_bits(s, 5, &v) != 0) return -1;
+    hdist = (int)v + 1;
+    if (inf_bits(s, 4, &v) != 0) return -1;
+    hclen = (int)v + 4;
+    if (hlit > 286 || hdist > 30) return -1;
+    memset(clen, 0, sizeof(clen));
+    for (i = 0; i < hclen; i++) {
+        if (inf_bits(s, 3, &v) != 0) return -1;
+        clen[order[i]] = (short)v;
+    }
+    if (inf_huff_build(&clcode, clen, 19) != 0) return -1;
+    n = hlit + hdist;
+    memset(lengths, 0, sizeof(lengths));
+    i = 0;
+    while (i < n) {
+        int sym = inf_decode(s, &clcode);
+        if (sym < 0) return -1;
+        if (sym < 16) {
+            lengths[i++] = (short)sym;
+        } else {
+            int rep;
+            short val = 0;
+            if (sym == 16) {
+                if (i == 0) return -1;
+                val = lengths[i - 1];
+                if (inf_bits(s, 2, &v) != 0) return -1;
+                rep = (int)v + 3;
+            } else if (sym == 17) {
+                if (inf_bits(s, 3, &v) != 0) return -1;
+                rep = (int)v + 3;
+            } else {
+                if (inf_bits(s, 7, &v) != 0) return -1;
+                rep = (int)v + 11;
+            }
+            if (i + rep > n) return -1;
+            while (rep-- > 0) lengths[i++] = val;
+        }
+    }
+    if (lengths[256] == 0) return -1;
+    if (inf_huff_build(&lencode, lengths, hlit) != 0) return -1;
+    if (inf_huff_build(&distcode, lengths + hlit, hdist) != 0) return -1;
+    return inf_codes(s, &lencode, &distcode);
+}
+
+/* inflate 到 BFINAL 块结束。返回 0 完成；1 输出触顶（截断）；-1 流损坏/输入不足 */
+static int inflate_raw(struct inf *s)
+{
+    unsigned int v;
+    int bfinal = 0;
+    do {
+        int r;
+        if (inf_bits(s, 1, &v) != 0) return -1;
+        bfinal = (int)v;
+        if (inf_bits(s, 2, &v) != 0) return -1;
+        if (v == 0) r = inf_stored(s);
+        else if (v == 1) r = inf_fixed(s);
+        else if (v == 2) r = inf_dynamic(s);
+        else return -1;
+        if (r < 0) return -1;
+        if (r == 1) return 1;
+    } while (!bfinal);
+    return 0;
+}
+
+/* gzip（RFC1952）解压：支持多成员串联、FEXTRA/FNAME/FCOMMENT/FHCRC、CRC32+ISIZE 校验。
+ * 输出触顶即停（*trunc=1，跳过校验）。返回 0 成功，-1 损坏。 */
+static int gzip_decode(const unsigned char *in, size_t n, unsigned char *out, size_t outcap,
+                       size_t *outlen, int *trunc)
+{
+    size_t pos = 0, total = 0;
+    int tr = 0;
+    if (n < 10) return -1;
+    for (;;) {
+        size_t p = pos, member_start = total;
+        unsigned int flg;
+        struct inf s;
+        unsigned int crc, isize;
+        size_t consumed;
+        int r;
+        if (p + 10 > n) return -1;
+        if (in[p] != 0x1F || in[p + 1] != 0x8B || in[p + 2] != 8) return -1;
+        flg = in[p + 3];
+        if (flg & 0xE0u) return -1;
+        p += 10;
+        if (flg & 0x04u) {
+            unsigned int xlen;
+            if (p + 2 > n) return -1;
+            xlen = (unsigned int)in[p] | ((unsigned int)in[p + 1] << 8);
+            p += 2;
+            if (p + xlen > n) return -1;
+            p += xlen;
+        }
+        if (flg & 0x08u) {
+            while (p < n && in[p] != 0) p++;
+            if (p >= n) return -1;
+            p++;
+        }
+        if (flg & 0x10u) {
+            while (p < n && in[p] != 0) p++;
+            if (p >= n) return -1;
+            p++;
+        }
+        if (flg & 0x02u) {
+            if (p + 2 > n) return -1;
+            p += 2;
+        }
+        memset(&s, 0, sizeof(s));
+        s.in = in + p;
+        s.inlen = n - p;
+        s.out = out;
+        s.outlen = total;
+        s.outcap = outcap;
+        r = inflate_raw(&s);
+        if (r < 0) return -1;
+        total = s.outlen;
+        if (r == 1) { tr = 1; break; }
+        consumed = s.inpos - (size_t)(s.bitcnt >> 3);
+        p += consumed;
+        if (p + 8 > n) return -1;
+        crc = (unsigned int)in[p] | ((unsigned int)in[p + 1] << 8) |
+              ((unsigned int)in[p + 2] << 16) | ((unsigned int)in[p + 3] << 24);
+        isize = (unsigned int)in[p + 4] | ((unsigned int)in[p + 5] << 8) |
+                ((unsigned int)in[p + 6] << 16) | ((unsigned int)in[p + 7] << 24);
+        if (crc32_calc(out + member_start, total - member_start) != crc) return -1;
+        if ((unsigned int)(total - member_start) != isize) return -1;
+        p += 8;
+        if (p == n) break;
+        if (n - p < 10) return -1;
+        pos = p;
+    }
+    *outlen = total;
+    *trunc = tr;
+    return 0;
+}
+
+/* zlib（RFC1950）解压：CMF/FLG 校验、CM=8、CINFO≤7、FDICT 视为不支持、adler32 校验。
+ * 返回 0 成功，-1 损坏/不支持。输出触顶即停（跳过 adler 校验）。 */
+static int zlib_decode(const unsigned char *in, size_t n, unsigned char *out, size_t outcap,
+                       size_t *outlen, int *trunc)
+{
+    unsigned int cmf, flg;
+    struct inf s;
+    size_t consumed, p;
+    int r;
+    unsigned int adler;
+    if (n < 6) return -1;
+    cmf = in[0];
+    flg = in[1];
+    if ((cmf & 0x0Fu) != 8u) return -1;
+    if ((cmf >> 4) > 7u) return -1;
+    if (((cmf << 8) | flg) % 31u != 0u) return -1;
+    if (flg & 0x20u) return -1; /* FDICT */
+    memset(&s, 0, sizeof(s));
+    s.in = in + 2;
+    s.inlen = n - 2;
+    s.out = out;
+    s.outcap = outcap;
+    r = inflate_raw(&s);
+    if (r < 0) return -1;
+    *outlen = s.outlen;
+    if (r == 1) { *trunc = 1; return 0; }
+    consumed = s.inpos - (size_t)(s.bitcnt >> 3);
+    p = 2 + consumed;
+    if (p + 4 != n) return -1;
+    adler = ((unsigned int)in[p] << 24) | ((unsigned int)in[p + 1] << 16) |
+            ((unsigned int)in[p + 2] << 8) | (unsigned int)in[p + 3];
+    if (adler32_calc(out, s.outlen) != adler) return -1;
+    *trunc = 0;
+    return 0;
+}
+
 /* ---------- HTTP 取数 ---------- */
 
 struct http_result {
-    char *body;          /* malloc 的响应体（最多 max_bytes 字节） */
+    char *body;          /* malloc 的响应体（解压后，最多 max_bytes 字节） */
     size_t len;
     int status;
     int truncated;
     char content_type[256];
     char final_host[NET_HOST_MAX];
     char final_url[NET_URL_MAX + 8];
+    char enc[16];        /* identity | gzip | deflate */
 };
 
 /* 返回 0 成功；-1 失败，reason/detail 填 slug 与附加字段 */
@@ -464,7 +1131,8 @@ static int http_fetch(const char *url_in, unsigned long long max_bytes, int time
         char *hdr_end = NULL;
         int status = 0;
         long long content_length = -1;
-        int chunked = 0, bad_encoding = 0;
+        int chunked = 0;
+        char cenc[64] = "";
         int redirect = 0;
         char location[NET_URL_MAX + 8];
         char ctype[256];
@@ -541,12 +1209,13 @@ static int http_fetch(const char *url_in, unsigned long long max_bytes, int time
             snprintf(reason, rcap, "timeout");
             return -1;
         }
-        /* 发送请求：GET <path> HTTP/1.0（不发 Accept-Encoding） */
+        /* 发送请求：GET <path> HTTP/1.0 */
         reqlen = snprintf(req, sizeof(req),
                           "GET %s HTTP/1.0\r\n"
                           "Host: %s\r\n"
                           "User-Agent: aos/1.0\r\n"
                           "Accept: text/html,text/plain;q=0.9,*/*;q=0.5\r\n"
+                          "Accept-Encoding: gzip\r\n"
                           "Connection: close\r\n\r\n",
                           u.path, u.authority);
         if (reqlen <= 0 || reqlen >= (int)sizeof(req)) {
@@ -674,11 +1343,15 @@ static int http_fetch(const char *url_in, unsigned long long max_bytes, int time
                                 tmp[tl] = '\0';
                                 if (strcasestr(tmp, "chunked") != NULL) chunked = 1;
                             } else if (nlen == 16 && strncasecmp(ln, "Content-Encoding", 16) == 0) {
-                                char tmp[128];
-                                size_t tl = vlen < sizeof(tmp) - 1 ? vlen : sizeof(tmp) - 1;
-                                memcpy(tmp, val, tl);
-                                tmp[tl] = '\0';
-                                if (tl > 0 && strcasecmp(tmp, "identity") != 0) bad_encoding = 1;
+                                size_t tl = vlen < sizeof(cenc) - 1 ? vlen : sizeof(cenc) - 1;
+                                size_t co = 0;
+                                for (size_t k = 0; k < tl; k++) {
+                                    unsigned char cc = (unsigned char)val[k];
+                                    if (cc == '\r' || cc == '\n') continue;
+                                    cenc[co++] = (char)tolower(cc);
+                                }
+                                cenc[co] = '\0';
+                                trim_inplace(cenc);
                             } else if (nlen == 8 && strncasecmp(ln, "Location", 8) == 0) {
                                 size_t tl = vlen < sizeof(location) - 1 ? vlen : sizeof(location) - 1;
                                 memcpy(location, val, tl);
@@ -695,7 +1368,6 @@ static int http_fetch(const char *url_in, unsigned long long max_bytes, int time
                 }
             }
             if (chunked) { snprintf(reason, rcap, "unsupported-chunked"); goto hop_fail; }
-            if (bad_encoding) { snprintf(reason, rcap, "unsupported-encoding"); goto hop_fail; }
             if ((status == 301 || status == 302 || status == 303 || status == 307 || status == 308) &&
                 location[0] != '\0') {
                 redirect = 1;
@@ -722,6 +1394,7 @@ static int http_fetch(const char *url_in, unsigned long long max_bytes, int time
             if (!redirect) {
                 /* 读响应体：hbuf[body_off..hlen) 已到部分，继续 recv 直到 EOF/Content-Length/max_bytes */
                 size_t cap = (size_t)(max_bytes < NET_HARD_MAX ? max_bytes : NET_HARD_MAX);
+                size_t omax = cap;
                 size_t blen = 0;
                 int truncated = 0;
                 char *body;
@@ -788,6 +1461,57 @@ static int http_fetch(const char *url_in, unsigned long long max_bytes, int time
                     }
                 }
                 body[blen] = '\0';
+                /* 包 H15：Content-Encoding 解压（独立输出缓冲，上限同 --max-bytes） */
+                {
+                    const char *enc = "identity";
+                    unsigned char *dout = NULL;
+                    size_t dlen = blen;
+                    int dtr = 0;
+                    if (cenc[0] == '\0' || strcmp(cenc, "identity") == 0) {
+                        enc = "identity";
+                    } else if (strcmp(cenc, "gzip") == 0 || strcmp(cenc, "x-gzip") == 0) {
+                        int dr;
+                        enc = "gzip";
+                        dout = malloc(omax + 1);
+                        if (dout == NULL) { free(body); snprintf(reason, rcap, "bad-response"); goto hop_fail; }
+                        dr = gzip_decode((const unsigned char *)body, blen, dout, omax, &dlen, &dtr);
+                        if (dr != 0) {
+                            free(dout);
+                            free(body);
+                            snprintf(reason, rcap, "bad-encoding");
+                            snprintf(detail, dcap, "encoding=gzip");
+                            goto hop_fail;
+                        }
+                    } else if (strcmp(cenc, "deflate") == 0) {
+                        int dr;
+                        enc = "deflate";
+                        dout = malloc(omax + 1);
+                        if (dout == NULL) { free(body); snprintf(reason, rcap, "bad-response"); goto hop_fail; }
+                        dr = zlib_decode((const unsigned char *)body, blen, dout, omax, &dlen, &dtr);
+                        if (dr != 0) {
+                            free(dout);
+                            free(body);
+                            snprintf(reason, rcap, "bad-encoding");
+                            snprintf(detail, dcap, "encoding=deflate");
+                            goto hop_fail;
+                        }
+                    } else {
+                        char csafe[64];
+                        clean_field(cenc, csafe, sizeof(csafe), 47u);
+                        free(body);
+                        snprintf(reason, rcap, "unsupported-encoding");
+                        snprintf(detail, dcap, "encoding=%s", csafe);
+                        goto hop_fail;
+                    }
+                    if (dout != NULL) {
+                        free(body);
+                        body = (char *)dout;
+                        blen = dlen;
+                    }
+                    if (dtr) truncated = 1;
+                    body[blen] = '\0';
+                    snprintf(out->enc, sizeof(out->enc), "%s", enc);
+                }
                 out->body = body;
                 out->len = blen;
                 out->status = status;
@@ -842,8 +1566,8 @@ static void charset_extract_header(const char *ctype, char *out, size_t cap)
 
 static void charset_extract_meta(const char *body, size_t len, char *out, size_t cap)
 {
-    size_t limit = len < 2048 ? len : 2048;
-    char tmp[2049];
+    size_t limit = len < 4096 ? len : 4096;
+    char tmp[4097];
     const char *p;
     out[0] = '\0';
     memcpy(tmp, body, limit);
@@ -866,11 +1590,22 @@ static void charset_extract_meta(const char *body, size_t len, char *out, size_t
     }
 }
 
-static int charset_supported(const char *cs)
+/* 规范化 charset（已小写）：utf-8|utf8|us-ascii|ascii → "utf-8"；gbk|gb2312|x-gbk|cp936|gb_2312-80 → "gbk"；
+ * 空 → "utf-8"（缺省）；其它返回 0（不支持） */
+static int charset_normalize(const char *cs, char *out, size_t cap)
 {
-    if (cs == NULL || cs[0] == '\0') return 1;
-    return strcmp(cs, "utf-8") == 0 || strcmp(cs, "utf8") == 0 ||
-           strcmp(cs, "us-ascii") == 0 || strcmp(cs, "ascii") == 0;
+    if (cs == NULL || cs[0] == '\0') { snprintf(out, cap, "utf-8"); return 1; }
+    if (strcmp(cs, "utf-8") == 0 || strcmp(cs, "utf8") == 0 ||
+        strcmp(cs, "us-ascii") == 0 || strcmp(cs, "ascii") == 0) {
+        snprintf(out, cap, "utf-8");
+        return 1;
+    }
+    if (strcmp(cs, "gbk") == 0 || strcmp(cs, "gb2312") == 0 || strcmp(cs, "x-gbk") == 0 ||
+        strcmp(cs, "cp936") == 0 || strcmp(cs, "gb_2312-80") == 0) {
+        snprintf(out, cap, "gbk");
+        return 1;
+    }
+    return 0;
 }
 
 /* ---------- UTF-8 校验/清洗 ---------- */
@@ -896,19 +1631,21 @@ static size_t utf8_seq_len(const unsigned char *p, size_t avail)
     return len;
 }
 
-/* 非法 UTF-8 序列替换为 U+FFFD（EF BF BD）；返回 malloc 的新缓冲（*out_n 字节数） */
-static char *utf8_sanitize(const char *in, size_t n, size_t *out_n)
+/* 非法 UTF-8 序列替换为 U+FFFD（EF BF BD）；返回 malloc 的新缓冲（*out_n 字节数，*bad 替换计数） */
+static char *utf8_sanitize(const char *in, size_t n, size_t *out_n, size_t *bad)
 {
     size_t cap = n * 3 + 16;
     char *out = malloc(cap);
     size_t o = 0;
     size_t i = 0;
+    size_t nbad = 0;
     if (out == NULL) return NULL;
     while (i < n) {
         size_t sl = utf8_seq_len((const unsigned char *)in + i, n - i);
         if (sl == 0) {
             if (o + 3 >= cap) { char *nb = realloc(out, cap * 2 + 16); if (nb == NULL) { free(out); return NULL; } out = nb; cap = cap * 2 + 16; }
             out[o++] = (char)0xEF; out[o++] = (char)0xBF; out[o++] = (char)0xBD;
+            nbad++;
             i++;
         } else {
             if (o + sl >= cap) { char *nb = realloc(out, cap * 2 + 16); if (nb == NULL) { free(out); return NULL; } out = nb; cap = cap * 2 + 16; }
@@ -919,6 +1656,66 @@ static char *utf8_sanitize(const char *in, size_t n, size_t *out_n)
     }
     out[o] = '\0';
     *out_n = o;
+    if (bad != NULL) *bad = nbad;
+    return out;
+}
+
+static size_t utf8_encode(unsigned long cp, char out[5]);
+
+/* GBK/GB2312 → UTF-8（表 aos-gbk-table.h）。返回 malloc 的 UTF-8 缓冲（*out_n 字节数，*bad 替换计数）。
+ *   ASCII(<0x80) 原样；lead 0x81..0xFE 且 trail 0x40..0xFE(≠0x7F)：
+ *     lead 0xA1..0xF7 ∧ trail 0xA1..0xFE ∧ 表项≠0 → 该码点 UTF-8；否则 U+FFFD 且 bad++（消费 2 字节）
+ *   lead 合法 trail 非法 → U+FFFD bad++（消费 1 字节）；0x80/0xFF 等 → U+FFFD bad++ */
+static char *gbk_to_utf8(const char *in, size_t n, size_t *out_n, size_t *bad)
+{
+    size_t cap = n * 3 + 16;
+    char *out = malloc(cap);
+    size_t o = 0, i = 0, nbad = 0;
+    if (out == NULL) return NULL;
+    while (i < n) {
+        unsigned char c = (unsigned char)in[i];
+        if (c < 0x80) {
+            if (o + 1 >= cap) { char *nb = realloc(out, cap * 2 + 16); if (nb == NULL) { free(out); return NULL; } out = nb; cap = cap * 2 + 16; }
+            out[o++] = (char)c;
+            i++;
+            continue;
+        }
+        if (c >= 0x81 && c <= 0xFE) {
+            unsigned int t = (i + 1 < n) ? (unsigned char)in[i + 1] : 0;
+            if (i + 1 < n && t >= 0x40 && t <= 0xFE && t != 0x7F) {
+                unsigned int u = 0;
+                if (c >= GB2312_LEAD_MIN && c <= GB2312_LEAD_MAX && t >= GB2312_TRAIL_MIN && t <= GB2312_TRAIL_MAX) {
+                    u = gb2312_ucs[(c - GB2312_LEAD_MIN) * GB2312_TRAILS + (t - GB2312_TRAIL_MIN)];
+                }
+                if (o + 4 >= cap) { char *nb = realloc(out, cap * 2 + 16); if (nb == NULL) { free(out); return NULL; } out = nb; cap = cap * 2 + 16; }
+                if (u != 0) {
+                    char enc[5];
+                    size_t el = utf8_encode(u, enc);
+                    memcpy(out + o, enc, el);
+                    o += el;
+                } else {
+                    out[o++] = (char)0xEF; out[o++] = (char)0xBF; out[o++] = (char)0xBD;
+                    nbad++;
+                }
+                i += 2;
+                continue;
+            }
+            /* lead 合法但 trail 非法/缺失：消费 1 字节 */
+            if (o + 4 >= cap) { char *nb = realloc(out, cap * 2 + 16); if (nb == NULL) { free(out); return NULL; } out = nb; cap = cap * 2 + 16; }
+            out[o++] = (char)0xEF; out[o++] = (char)0xBF; out[o++] = (char)0xBD;
+            nbad++;
+            i++;
+            continue;
+        }
+        /* 0x80 / 0xFF 等孤立字节 */
+        if (o + 4 >= cap) { char *nb = realloc(out, cap * 2 + 16); if (nb == NULL) { free(out); return NULL; } out = nb; cap = cap * 2 + 16; }
+        out[o++] = (char)0xEF; out[o++] = (char)0xBF; out[o++] = (char)0xBD;
+        nbad++;
+        i++;
+    }
+    out[o] = '\0';
+    *out_n = o;
+    if (bad != NULL) *bad = nbad;
     return out;
 }
 
@@ -1023,6 +1820,124 @@ static size_t decode_entity(const char *s, size_t avail, char out[5])
     return 0;
 }
 
+/* ---------- 链接收集（包 H15：read 的 <a href>） ---------- */
+
+struct link_list {
+    char **v;
+    size_t n;
+    size_t cap;
+};
+
+struct link_final {
+    char *v[NET_LINKS_MAX];
+    size_t n;
+};
+
+static void link_add(struct link_list *l, const char *s, size_t len)
+{
+    char *cp;
+    if (l == NULL || l->n >= NET_LINKS_RAW_MAX) return;
+    if (l->n == l->cap) {
+        size_t nc = l->cap ? l->cap * 2 : 32;
+        char **nv = realloc(l->v, nc * sizeof(char *));
+        if (nv == NULL) return;
+        l->v = nv;
+        l->cap = nc;
+    }
+    cp = malloc(len + 1u);
+    if (cp == NULL) return;
+    memcpy(cp, s, len);
+    cp[len] = '\0';
+    l->v[l->n++] = cp;
+}
+
+static void link_list_free(struct link_list *l)
+{
+    if (l == NULL) return;
+    for (size_t i = 0; i < l->n; i++) free(l->v[i]);
+    free(l->v);
+    l->v = NULL;
+    l->n = 0;
+    l->cap = 0;
+}
+
+static void link_final_free(struct link_final *l)
+{
+    for (size_t i = 0; i < l->n; i++) free(l->v[i]);
+    l->n = 0;
+}
+
+/* href 属性值实体解码（&amp; 等，复用 decode_entity） */
+static void href_decode(const char *raw, size_t len, char *out, size_t cap)
+{
+    size_t o = 0, i = 0;
+    while (i < len && o + 1 < cap) {
+        if (raw[i] == '&') {
+            char ent[5];
+            size_t el = decode_entity(raw + i, len - i, ent);
+            if (el > 0) {
+                if (o + el < cap) { memcpy(out + o, ent, el); o += el; }
+                i++;
+                while (i < len && raw[i] != ';') i++;
+                i++;
+                continue;
+            }
+        }
+        out[o++] = raw[i++];
+    }
+    out[o] = '\0';
+}
+
+/* 链接候选过滤：空/#片段/含空白控制字符/非 http(s) 的其它 scheme → 丢弃 */
+static int href_candidate_ok(const char *h)
+{
+    if (h[0] == '\0' || h[0] == '#') return 0;
+    for (const unsigned char *p = (const unsigned char *)h; *p; p++) {
+        if (*p <= 0x20 || *p == 0x7f) return 0;
+    }
+    if (strncasecmp(h, "http://", 7) == 0 || strncasecmp(h, "https://", 8) == 0) return 1;
+    {
+        const char *p = h;
+        if (!isalpha((unsigned char)*p)) return 1; /* 相对路径 / ?query / //host */
+        p++;
+        while (isalnum((unsigned char)*p) || *p == '+' || *p == '-' || *p == '.') p++;
+        if (*p == ':') return 0; /* javascript: / mailto: / tel: / data: … */
+        return 1;
+    }
+}
+
+/* 原始 href 列表 → 按最终响应 URL 解析为绝对 http://，去重（保首现），上限 NET_LINKS_MAX */
+static void links_resolve(const struct link_list *raw, const char *base, struct link_final *out)
+{
+    out->n = 0;
+    for (size_t i = 0; i < raw->n; i++) {
+        char href[NET_URL_MAX + 1];
+        char res[NET_URL_MAX + 16];
+        size_t hl;
+        int dup = 0;
+        if (strlen(raw->v[i]) > NET_URL_MAX) continue;
+        href_decode(raw->v[i], strlen(raw->v[i]), href, sizeof(href));
+        hl = strlen(href);
+        while (hl > 0 && is_ws_byte((unsigned char)href[hl - 1])) href[--hl] = '\0';
+        {
+            char *t = href;
+            while (is_ws_byte((unsigned char)*t)) t++;
+            if (t != href) memmove(href, t, strlen(t) + 1u);
+        }
+        if (!href_candidate_ok(href)) continue;
+        if (resolve_location(base, href, res, sizeof(res)) != 0) continue;
+        if (strncmp(res, "http://", 7) != 0 || strlen(res) > NET_URL_MAX) continue;
+        for (size_t k = 0; k < out->n; k++) {
+            if (strcmp(out->v[k], res) == 0) { dup = 1; break; }
+        }
+        if (dup) continue;
+        if (out->n >= NET_LINKS_MAX) break;
+        out->v[out->n] = strdup(res);
+        if (out->v[out->n] == NULL) break;
+        out->n++;
+    }
+}
+
 struct html_ctx {
     struct sbuf title;
     struct sbuf body;
@@ -1033,6 +1948,7 @@ struct html_ctx {
     size_t body_cap;
     int truncated;
     int in_title;
+    struct link_list *links;
 };
 
 static void body_text(struct html_ctx *c, const char *s, size_t n)
@@ -1125,42 +2041,77 @@ static size_t skip_until_close(const char *h, size_t n, size_t pos, const char *
     return n;
 }
 
-/* 解析一个标签（i 指向 '<' 之后）。返回 '>' 之后的位置，并在 name 写入小写标签名。 */
-static size_t parse_tag(const char *h, size_t n, size_t i, char *name, size_t ncap, int *closing)
+/* 解析一个标签（i 指向 '<' 之后）。返回 '>' 之后的位置，并在 name 写入小写标签名。
+ * 若 has_href 非 NULL：捕获首个 href 属性原始值（标签/属性名大小写不敏感；双引号/单引号/无引号；
+ * `=` 两侧空白容忍）；*has_href 置 1 时 href 为原始值（尚未实体解码）。 */
+static size_t parse_tag_ex(const char *h, size_t n, size_t i, char *name, size_t ncap, int *closing,
+                           char *href, size_t hcap, int *has_href)
 {
     size_t o = 0;
     *closing = 0;
+    if (has_href != NULL) *has_href = 0;
+    if (href != NULL && hcap > 0) href[0] = '\0';
     if (i < n && h[i] == '/') { *closing = 1; i++; }
     while (i < n && (isalnum((unsigned char)h[i]) || h[i] == '-' || h[i] == ':')) {
         if (o + 1 < ncap) name[o++] = (char)tolower((unsigned char)h[i]);
         i++;
     }
     name[o] = '\0';
-    {
-        char quote = 0;
-        while (i < n) {
-            char ch = h[i];
-            if (quote != 0) {
-                if (ch == quote) quote = 0;
-            } else if (ch == '"' || ch == '\'') {
-                quote = ch;
-            } else if (ch == '>') {
-                return i + 1;
-            }
+    /* 属性扫描（容忍引号内的 '>'） */
+    while (i < n) {
+        size_t a0, alen, vlen = 0;
+        const char *vstart = NULL;
+        while (i < n && (h[i] == ' ' || h[i] == '\t' || h[i] == '\r' || h[i] == '\n' || h[i] == '/')) i++;
+        if (i >= n) return n;
+        if (h[i] == '>') return i + 1;
+        a0 = i;
+        while (i < n && h[i] != '=' && h[i] != '>' && h[i] != '/' && !isspace((unsigned char)h[i])) i++;
+        alen = i - a0;
+        while (i < n && (h[i] == ' ' || h[i] == '\t' || h[i] == '\r' || h[i] == '\n')) i++;
+        if (i < n && h[i] == '=') {
             i++;
+            while (i < n && (h[i] == ' ' || h[i] == '\t' || h[i] == '\r' || h[i] == '\n')) i++;
+            if (i < n && (h[i] == '"' || h[i] == '\'')) {
+                char q = h[i++];
+                vstart = h + i;
+                while (i < n && h[i] != q) i++;
+                vlen = (size_t)((h + i) - vstart);
+                if (i < n) i++; /* 跳过闭引号 */
+            } else {
+                vstart = h + i;
+                while (i < n && h[i] != '>' && !isspace((unsigned char)h[i])) i++;
+                vlen = (size_t)((h + i) - vstart);
+            }
         }
+        if (alen == 4 && vstart != NULL && has_href != NULL && !*has_href &&
+            tolower((unsigned char)h[a0]) == 'h' && tolower((unsigned char)h[a0 + 1]) == 'r' &&
+            tolower((unsigned char)h[a0 + 2]) == 'e' && tolower((unsigned char)h[a0 + 3]) == 'f') {
+            size_t cp = vlen < hcap - 1 ? vlen : hcap - 1;
+            if (href != NULL && hcap > 0) {
+                memcpy(href, vstart, cp);
+                href[cp] = '\0';
+            }
+            *has_href = 1;
+        }
+        if (alen == 0 && (i < n && h[i] != '=' && h[i] != '>' && h[i] != '/')) i++; /* 保证前进 */
     }
     return n;
 }
 
-/* 返回 malloc 的 title/body（UTF-8），*out_truncated 置截断标志 */
-static void html_to_text(const char *h, size_t n, size_t body_cap,
+static size_t parse_tag(const char *h, size_t n, size_t i, char *name, size_t ncap, int *closing)
+{
+    return parse_tag_ex(h, n, i, name, ncap, closing, NULL, 0, NULL);
+}
+
+/* 返回 malloc 的 title/body（UTF-8），*out_truncated 置截断标志；links 非 NULL 时收集 <a href> 原始值 */
+static void html_to_text(const char *h, size_t n, size_t body_cap, struct link_list *links,
                          char **out_title, char **out_body, int *out_truncated)
 {
     struct html_ctx c;
     size_t i = 0;
     memset(&c, 0, sizeof(c));
     c.body_cap = body_cap;
+    c.links = links;
     while (i < n) {
         if (c.in_title) {
             if (h[i] == '<') {
@@ -1215,13 +2166,17 @@ static void html_to_text(const char *h, size_t n, size_t body_cap,
                     continue;
                 }
                 {
-                    int closing = 0;
+                    int closing = 0, has_href = 0;
                     char name[24];
-                    size_t j = parse_tag(h, n, i + 1, name, sizeof(name), &closing);
+                    char href[NET_URL_MAX + 1];
+                    size_t j = parse_tag_ex(h, n, i + 1, name, sizeof(name), &closing, href, sizeof(href), &has_href);
                     if (name[0] == '\0') { /* 不是真标签：按字面 '<' 处理 */
                         body_text(&c, "<", 1);
                         i++;
                         continue;
+                    }
+                    if (!closing && has_href && strcmp(name, "a") == 0 && c.links != NULL) {
+                        link_add(c.links, href, strlen(href));
                     }
                     if (!closing && is_skip_tag(name)) {
                         j = skip_until_close(h, n, j, name);
@@ -1291,7 +2246,9 @@ static void usage(void)
     fprintf(stderr,
             "usage:\n"
             "  aos-net [--state-dir DIR] [--core-sock PATH] fetch --url URL [--actor A] [--rule R] [--out FILE] [--max-bytes N] [--timeout S]\n"
-            "  aos-net [--state-dir DIR] [--core-sock PATH] read  --url URL [--actor A] [--rule R] [--out FILE] [--max-bytes N] [--timeout S]\n");
+            "  aos-net [--state-dir DIR] [--core-sock PATH] read  (--url URL | --query TEXT) [--search TPL] [--url-out FILE] [--links-out FILE]\n"
+            "          [--actor A] [--rule R] [--out FILE] [--max-bytes N] [--timeout S]\n"
+            "  aos-net resolve --query TEXT [--search TPL]\n");
 }
 
 int main(int argc, char **argv)
@@ -1299,11 +2256,14 @@ int main(int argc, char **argv)
     const char *cmd = NULL;
     const char *state_dir = NULL, *core_sock = NULL, *url = NULL, *actor = "desktop";
     const char *rule = "web", *out_file = NULL;
+    const char *query = NULL, *search_tpl = NULL, *url_out = NULL, *links_out = NULL;
+    char resolved[NET_URL_MAX + 8];
+    int have_resolved = 0;
     unsigned long long max_bytes = NET_DEFAULT_MAX;
     int timeout_s = 10;
     char caps_dir[NET_PATH_MAX], goal_dir[NET_PATH_MAX];
     char cap[16];
-    int is_fetch;
+    int is_fetch, is_resolve;
     long long t0 = now_ms();
     char host_s[NET_HOST_MAX];
     char san_actor[40], san_rule[56];
@@ -1314,6 +2274,10 @@ int main(int argc, char **argv)
         if (strcmp(a, "--state-dir") == 0 && i + 1 < argc) { state_dir = argv[++i]; }
         else if (strcmp(a, "--core-sock") == 0 && i + 1 < argc) { core_sock = argv[++i]; }
         else if (strcmp(a, "--url") == 0 && i + 1 < argc) { url = argv[++i]; }
+        else if (strcmp(a, "--query") == 0 && i + 1 < argc) { query = argv[++i]; }
+        else if (strcmp(a, "--search") == 0 && i + 1 < argc) { search_tpl = argv[++i]; }
+        else if (strcmp(a, "--url-out") == 0 && i + 1 < argc) { url_out = argv[++i]; }
+        else if (strcmp(a, "--links-out") == 0 && i + 1 < argc) { links_out = argv[++i]; }
         else if (strcmp(a, "--actor") == 0 && i + 1 < argc) { actor = argv[++i]; }
         else if (strcmp(a, "--rule") == 0 && i + 1 < argc) { rule = argv[++i]; }
         else if (strcmp(a, "--out") == 0 && i + 1 < argc) { out_file = argv[++i]; }
@@ -1330,11 +2294,35 @@ int main(int argc, char **argv)
             cmd = a;
         }
     }
-    if (cmd == NULL || (strcmp(cmd, "fetch") != 0 && strcmp(cmd, "read") != 0)) {
+    if (cmd == NULL || (strcmp(cmd, "fetch") != 0 && strcmp(cmd, "read") != 0 && strcmp(cmd, "resolve") != 0)) {
         usage();
         return 2;
     }
     is_fetch = strcmp(cmd, "fetch") == 0;
+    is_resolve = strcmp(cmd, "resolve") == 0;
+    /* resolve 子命令：确定性 NL→URL；不查租约、不联网、不审计 */
+    if (is_resolve) {
+        char rsn[64];
+        long long ms;
+        if (query == NULL) {
+            usage();
+            return 2;
+        }
+        if (resolve_query(query, search_tpl, resolved, sizeof(resolved), rsn, sizeof(rsn)) != 0) {
+            fprintf(stderr, "NET_ERR reason=%s host=- status=0 bytes=0 ms=%lld\n", rsn, now_ms() - t0);
+            return 4;
+        }
+        ms = now_ms() - t0;
+        printf("%s\n", resolved);
+        fflush(stdout);
+        fprintf(stderr, "NET_RESOLVE ok=1 url=%s ms=%lld\n", resolved, ms);
+        return 0;
+    }
+    if (!is_fetch && url != NULL && url[0] != '\0' && query != NULL) {
+        /* read：--url 与 --query 同给 → usage */
+        usage();
+        return 2;
+    }
     snprintf(cap, sizeof(cap), "%s", is_fetch ? "net.fetch" : "web.read");
     if (max_bytes > NET_HARD_MAX) max_bytes = NET_HARD_MAX;
 
@@ -1373,16 +2361,38 @@ int main(int argc, char **argv)
         fprintf(stderr, "NET_ERR reason=bad-args actor=%s rule=%s\n", san_actor, san_rule);
         return 4;
     }
-    /* fail-closed 租约校验 */
+    /* fail-closed 租约校验（最先；无租约时不解析/不联网/不写 url-out） */
     if (!lease_present(caps_dir, cap, rule)) {
         fprintf(stderr, "NET_DENY reason=no-lease cap=%s rule=%s actor=%s\n", cap, rule, actor);
         audit(cap, "deny", actor, rule, "-", 0, 0, 0, now_ms() - t0, "no-lease");
         return 3;
     }
+    if (!is_fetch && query != NULL) {
+        /* read --query：确定性 NL→URL（stderr 先打 NET_RESOLVE 再继续取数） */
+        char rsn[64];
+        if (resolve_query(query, search_tpl, resolved, sizeof(resolved), rsn, sizeof(rsn)) != 0) {
+            long long ms = now_ms() - t0;
+            fprintf(stderr, "NET_ERR reason=%s host=- status=0 bytes=0 ms=%lld\n", rsn, ms);
+            audit(cap, "err", actor, rule, "-", 0, 0, 0, ms, rsn);
+            return 4;
+        }
+        have_resolved = 1;
+        url = resolved;
+        fprintf(stderr, "NET_RESOLVE ok=1 url=%s ms=%lld\n", resolved, now_ms() - t0);
+    }
     if (url == NULL || url[0] == '\0') {
         fprintf(stderr, "NET_ERR reason=bad-url host=- status=0 bytes=0 ms=%lld\n", now_ms() - t0);
         audit(cap, "err", actor, rule, "-", 0, 0, 0, now_ms() - t0, "bad-url");
         return 4;
+    }
+    if (url_out != NULL && url_out[0] != '\0') {
+        /* 解析出的 URL 原文（无尾部换行），在 fetch 之前落盘 */
+        if (write_file_atomic(url_out, url, strlen(url)) != 0) {
+            long long ms = now_ms() - t0;
+            fprintf(stderr, "NET_ERR reason=write-failed host=- status=0 bytes=0 ms=%lld\n", ms);
+            audit(cap, "err", actor, rule, "-", 0, 0, 0, ms, "write-failed");
+            return 4;
+        }
     }
 
     {
@@ -1433,19 +2443,20 @@ int main(int argc, char **argv)
                 }
                 fflush(stdout);
             }
-            fprintf(stderr, "NET_FETCH ok=1 status=%d bytes=%zu truncated=%d ms=%lld\n",
-                    hr.status, hr.len, hr.truncated ? 1 : 0, ms);
+            fprintf(stderr, "NET_FETCH ok=1 status=%d bytes=%zu truncated=%d ms=%lld enc=%s\n",
+                    hr.status, hr.len, hr.truncated ? 1 : 0, ms, hr.enc[0] ? hr.enc : "identity");
             audit(cap, "ok", actor, rule, host_s, hr.status, (unsigned long long)hr.len,
                   hr.truncated, ms, NULL);
             free(hr.body);
             return 0;
         }
-        /* read：charset → UTF-8 清洗 → HTML→文本 */
+        /* read：charset → GBK/UTF-8 → HTML→文本（+ 链接提取） */
         {
             char cs[64] = "";
+            char csn[16] = "utf-8";
             long long ms;
             char *san = NULL;
-            size_t san_n = 0;
+            size_t san_n = 0, bad = 0;
             char *title = NULL, *body = NULL;
             int body_trunc = 0;
             struct sbuf outp;
@@ -1453,9 +2464,16 @@ int main(int argc, char **argv)
             size_t out_cap;
             size_t title_len = 0;
             int any_trunc;
+            struct link_list raw_links;
+            struct link_final links;
+            struct sbuf linkbuf;
+            size_t nl;
+            memset(&raw_links, 0, sizeof(raw_links));
+            memset(&links, 0, sizeof(links));
+            memset(&linkbuf, 0, sizeof(linkbuf));
             charset_extract_header(hr.content_type, cs, sizeof(cs));
             if (cs[0] == '\0') charset_extract_meta(hr.body, hr.len, cs, sizeof(cs));
-            if (!charset_supported(cs)) {
+            if (!charset_normalize(cs, csn, sizeof(csn))) {
                 char csafe[64];
                 clean_field(cs, csafe, sizeof(csafe), 31u);
                 ms = now_ms() - t0;
@@ -1466,7 +2484,11 @@ int main(int argc, char **argv)
                 free(hr.body);
                 return 4;
             }
-            san = utf8_sanitize(hr.body, hr.len, &san_n);
+            if (strcmp(csn, "gbk") == 0) {
+                san = gbk_to_utf8(hr.body, hr.len, &san_n, &bad);
+            } else {
+                san = utf8_sanitize(hr.body, hr.len, &san_n, &bad);
+            }
             if (san == NULL) {
                 ms = now_ms() - t0;
                 fprintf(stderr, "NET_ERR reason=bad-response host=%s status=%d bytes=0 ms=%lld\n",
@@ -1477,8 +2499,11 @@ int main(int argc, char **argv)
             }
             out_cap = NET_READ_TEXT_MAX;
             if (max_bytes < out_cap) out_cap = (size_t)max_bytes;
-            html_to_text(san, san_n, out_cap, &title, &body, &body_trunc);
+            html_to_text(san, san_n, out_cap, &raw_links, &title, &body, &body_trunc);
             free(san);
+            /* 链接：按最终响应 URL 解析、过滤、去重、上限 64 */
+            links_resolve(&raw_links, hr.final_url, &links);
+            link_list_free(&raw_links);
             memset(&outp, 0, sizeof(outp));
             if (title != NULL && title[0] != '\0') {
                 title_len = strlen(title);
@@ -1493,13 +2518,23 @@ int main(int argc, char **argv)
                     if (((unsigned char)outp.p[i] & 0xC0) != 0x80) chars++;
                 }
             }
+            /* --links-out 内容（每行 "<1-based idx>\t<url>\n"；0 链接 = 空文件） */
+            for (size_t i = 0; i < links.n; i++) {
+                char num[24];
+                int nn = snprintf(num, sizeof(num), "%zu\t", i + 1);
+                if (nn > 0) sb_putn(&linkbuf, num, (size_t)nn);
+                sb_putn(&linkbuf, links.v[i], strlen(links.v[i]));
+                sb_putn(&linkbuf, "\n", 1);
+            }
+            nl = linkbuf.n;
             ms = now_ms() - t0;
             if (out_file != NULL && out_file[0] != '\0') {
                 if (write_file_atomic(out_file, outp.p ? outp.p : "", outp.n) != 0) {
                     fprintf(stderr, "NET_ERR reason=write-failed host=%s status=%d bytes=0 ms=%lld\n",
                             host_s, hr.status, ms);
                     audit(cap, "err", actor, rule, host_s, hr.status, 0, 0, ms, "write-failed");
-                    free(title); free(body); free(outp.p); free(hr.body);
+                    free(title); free(body); free(outp.p); free(linkbuf.p); free(hr.body);
+                    link_final_free(&links);
                     return 4;
                 }
             } else {
@@ -1507,18 +2542,32 @@ int main(int argc, char **argv)
                     fprintf(stderr, "NET_ERR reason=write-failed host=%s status=%d bytes=0 ms=%lld\n",
                             host_s, hr.status, ms);
                     audit(cap, "err", actor, rule, host_s, hr.status, 0, 0, ms, "write-failed");
-                    free(title); free(body); free(outp.p); free(hr.body);
+                    free(title); free(body); free(outp.p); free(linkbuf.p); free(hr.body);
+                    link_final_free(&links);
                     return 4;
                 }
                 fflush(stdout);
             }
+            if (links_out != NULL && links_out[0] != '\0') {
+                if (write_file_atomic(links_out, linkbuf.p ? linkbuf.p : "", nl) != 0) {
+                    fprintf(stderr, "NET_ERR reason=write-failed host=%s status=%d bytes=0 ms=%lld\n",
+                            host_s, hr.status, ms);
+                    audit(cap, "err", actor, rule, host_s, hr.status, 0, 0, ms, "write-failed");
+                    free(title); free(body); free(outp.p); free(linkbuf.p); free(hr.body);
+                    link_final_free(&links);
+                    return 4;
+                }
+            }
             fprintf(stderr,
-                    "NET_READ ok=1 status=%d bytes=%zu chars=%llu truncated=%d title_bytes=%zu ms=%lld host=%s\n",
-                    hr.status, hr.len, chars, any_trunc ? 1 : 0, title_len, ms, host_s);
+                    "NET_READ ok=1 status=%d bytes=%zu chars=%llu truncated=%d title_bytes=%zu ms=%lld host=%s enc=%s charset=%s bad=%zu links=%zu\n",
+                    hr.status, hr.len, chars, any_trunc ? 1 : 0, title_len, ms, host_s,
+                    hr.enc[0] ? hr.enc : "identity", csn, bad, links.n);
             audit(cap, "ok", actor, rule, host_s, hr.status, (unsigned long long)hr.len,
                   any_trunc, ms, NULL);
-            free(title); free(body); free(outp.p); free(hr.body);
+            free(title); free(body); free(outp.p); free(linkbuf.p); free(hr.body);
+            link_final_free(&links);
             (void)rc;
+            (void)have_resolved;
             return 0;
         }
     }

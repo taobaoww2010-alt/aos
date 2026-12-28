@@ -1202,6 +1202,9 @@ fn draw_help(c: &mut Canvas, font: &FontSet, l: &Layout) {
         (":knowledge  :caps  :mind", "OPEN KNOWLEDGE & CAPABILITY", false),
         (":result  :chat  :home", "BACK TO RESULTS", false),
         (":read <http://url>", "FETCH PAGE AND OPEN READER", false),
+        (":ask <query>", "ASK (NL -> SEARCH URL) AND OPEN READER", false),
+        (":follow <n>", "OPEN LINK N FROM THE LAST PAGE", false),
+        (":find <text>", "FIND TEXT IN THE READER FROM THIS PAGE", false),
         (":grant web.read", "GRANT WEB READ LEASE TO RULE web", false),
         (":release <rule>", "RELEASE LEASES OF A RULE", false),
         (":help  :h  :?", "THIS HELP", false),
@@ -1302,9 +1305,9 @@ fn draw_reader_view(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &UiState) {
             theme::ACCENT,
         );
     }
-    // 次行：HOST <host>  <page>/<pages>
+    // 次行：HOST <host>  <page>/<pages>  LINKS <n>（包 H15：0 也显示）
     let host = if doc.host.is_empty() { "-" } else { doc.host.as_str() };
-    let host_line = format!("HOST {host}  {}/{}", doc.page, doc.pages);
+    let host_line = format!("HOST {host}  {}/{}  LINKS {}", doc.page, doc.pages, ui.reader_links);
     c.text_clipped(
         font,
         g.small_face,
@@ -2961,7 +2964,7 @@ mod tests {
             ui.anim_t = 1.0;
             let raw = "中文标题 & 测试\n\n".to_string()
                 + &("你好，世界。这是 READER 视图的中文正文 mixed with ASCII words. ".repeat(3) + "\n\n").repeat(40);
-            ui.reader_loaded(&raw, "127.0.0.1", font);
+            ui.reader_loaded(&raw, "127.0.0.1", 0, font);
             assert_eq!(ui.view, View::Reader);
             let g = crate::reader::geom(w, h, font);
             // 不管 panel_open 是否为 false，READER 面板都要画

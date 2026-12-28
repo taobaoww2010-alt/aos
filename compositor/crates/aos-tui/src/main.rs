@@ -43,6 +43,7 @@ Commands:
   :grant <rule> <cap>  grant a capability lease to a goal rule
   :release <rule>  release all capability leases of a goal rule
   :read <http://url>  fetch an http page and print its text (aos-net read)
+  :ask <query>  ask (NL -> search URL) and read
   :quit    exit (systemd will restart me)
 Any other text is sent to the Agent as a prompt.";
 
@@ -339,10 +340,33 @@ fn socket_path() -> PathBuf {
     default_socket_path()
 }
 
-/// 包 H1 `:read <url>`：同步调用 `aos-net read --url <url> --actor tui --rule web`。
+/// 取数方式：`:read` 走 `--url <url>`；包 H15 `:ask` 走 `--query <text>`（aos-net 内做 NL → 搜索 URL 解析）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NetMode<'a> {
+    Url(&'a str),
+    Query(&'a str),
+}
+
+impl NetMode<'_> {
+    fn flag(&self) -> &'static str {
+        match self {
+            NetMode::Url(_) => "--url",
+            NetMode::Query(_) => "--query",
+        }
+    }
+
+    fn value(&self) -> &str {
+        match self {
+            NetMode::Url(v) | NetMode::Query(v) => v,
+        }
+    }
+}
+
+/// 包 H1 `:read <url>` / 包 H15 `:ask <query>`：同步调用
+/// `aos-net read <--url|--query> <v> --actor tui --rule web`。
 /// 成功返回 `(stdout 原文, None)`；失败返回 `(空, Some(stderr 首行))`。
 /// 二进制/状态目录可用 AOS_NET_BIN / AOS_GOALD_STATE_DIR 覆盖（与 :caps 同口径）。
-fn read_cmd(url: &str) -> (String, Option<String>) {
+fn net_read_cmd(mode: NetMode<'_>) -> (String, Option<String>) {
     let bin = std::env::var("AOS_NET_BIN").unwrap_or_else(|_| "/usr/bin/aos-net".to_string());
     let state = std::env::var("AOS_GOALD_STATE_DIR")
         .unwrap_or_else(|_| "/var/lib/aos/goal".to_string());
@@ -350,8 +374,8 @@ fn read_cmd(url: &str) -> (String, Option<String>) {
         .arg("--state-dir")
         .arg(&state)
         .arg("read")
-        .arg("--url")
-        .arg(url)
+        .arg(mode.flag())
+        .arg(mode.value())
         .arg("--actor")
         .arg("tui")
         .arg("--rule")
@@ -373,8 +397,17 @@ fn read_cmd(url: &str) -> (String, Option<String>) {
                 (String::new(), Some(first))
             }
         }
-        Err(e) => (String::new(), Some(format!("aos-net unavailable: {e}"))),
+        Err(_) => (String::new(), Some(format!("aos-net unavailable: {bin} not found"))),
     }
+}
+
+fn read_cmd(url: &str) -> (String, Option<String>) {
+    net_read_cmd(NetMode::Url(url))
+}
+
+/// 包 H15 `:ask <query>`：`aos-net read --query <query> --actor tui --rule web`
+fn ask_cmd(query: &str) -> (String, Option<String>) {
+    net_read_cmd(NetMode::Query(query))
 }
 
 fn main() {
@@ -536,6 +569,26 @@ fn main() {
                     let _ = io::stdout().flush();
                 }
             }
+            ":ask" => {
+                println!("Usage: :ask <query>");
+            }
+            _ if text.starts_with(":ask ") => {
+                let query = text.trim_start_matches(":ask ").trim();
+                if query.is_empty() {
+                    println!("Usage: :ask <query>");
+                } else {
+                    let (out, err) = ask_cmd(query);
+                    if let Some(e) = err {
+                        println!("{e}");
+                    } else {
+                        print!("{out}");
+                        if !out.is_empty() && !out.ends_with('\n') {
+                            println!();
+                        }
+                    }
+                    let _ = io::stdout().flush();
+                }
+            }
             _ => match ask(&mut client, text, 30) {
                 Ok(reply) => {
                     println!("{reply}");
@@ -552,6 +605,9 @@ fn main() {
 mod tests {
     use super::*;
 
+    /// `AOS_NET_BIN` 是进程级环境变量：多个用例读写它，串行化防并行互相污染
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn fake_net(dir: &std::path::Path, body: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let p = dir.join("fake-aos-net");
@@ -564,6 +620,7 @@ mod tests {
 
     #[test]
     fn read_cmd_prints_stdout_and_reports_first_stderr_line() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("aos-tui-read-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -606,5 +663,61 @@ mod tests {
     #[test]
     fn help_mentions_read_command() {
         assert!(HELP.contains(":read <http://url>"));
+    }
+
+    #[test]
+    fn help_mentions_ask_command() {
+        assert!(HELP.contains(":ask <query>  ask (NL -> search URL) and read"), "{HELP}");
+        assert!(HELP.contains(":read <http://url>"), "旧行不应丢: {HELP}");
+    }
+
+    #[test]
+    fn ask_cmd_passes_query_with_actor_tui_and_rule_web() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("aos-tui-ask-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // 成功：stdout 原样返回；argv 为 read --query <q> --actor tui --rule web（不带 --url）
+        let ok_bin = fake_net(
+            &dir,
+            "#!/bin/sh\nprintf 'ARGV: %s\\n' \"$*\"\nprintf 'TITLE\\n\\nbody 夜航星图\\n'\n",
+        );
+        std::env::set_var("AOS_NET_BIN", &ok_bin);
+        let (out, err) = ask_cmd("查一下 夜航星图");
+        assert!(err.is_none(), "err={err:?}");
+        assert!(out.contains(" read --query 查一下 夜航星图 --actor tui --rule web"), "argv 应传 --query 且 --actor tui --rule web: {out}");
+        assert!(!out.contains("--url"), "ask 不应传 --url: {out}");
+        assert!(out.contains("TITLE\n\nbody 夜航星图"), "{out}");
+
+        // 失败：返回 stderr 首行（如无搜索模板），不返回 stdout
+        let bad_bin = fake_net(
+            &dir,
+            "#!/bin/sh\necho 'NET_ERR reason=no-search-endpoint host=- status=0 bytes=0 ms=0' >&2\necho second >&2\nexit 4\n",
+        );
+        std::env::set_var("AOS_NET_BIN", &bad_bin);
+        let (out, err) = ask_cmd("atlas");
+        assert!(out.is_empty());
+        assert_eq!(
+            err.as_deref(),
+            Some("NET_ERR reason=no-search-endpoint host=- status=0 bytes=0 ms=0")
+        );
+
+        // 二进制不存在：给出 unavailable
+        std::env::set_var("AOS_NET_BIN", dir.join("no-such-bin"));
+        let (out, err) = ask_cmd("atlas");
+        assert!(out.is_empty());
+        assert!(err.as_deref().unwrap_or("").contains("aos-net unavailable"));
+
+        let _ = std::env::remove_var("AOS_NET_BIN");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn net_mode_flag_and_value() {
+        assert_eq!(NetMode::Url("http://x/").flag(), "--url");
+        assert_eq!(NetMode::Query("q").flag(), "--query");
+        assert_eq!(NetMode::Query("查一下 x").value(), "查一下 x");
+        assert_eq!(NetMode::Url("http://x/").value(), "http://x/");
     }
 }

@@ -18,6 +18,11 @@
 #   8) 包 H1 联网阅读「查一下并讲清楚」最小闭环：aos-net（纯 libc，GCC 15.2.0 严格链 ELF，
 #      fetch/read 的能力门卫 + will 账本审计；CJK 字模已内嵌进 aos-desktop 的 atlas.bin）。
 #      AOS_TUI_NETWORK_PATHS 40→41 项（+usr/bin/aos-net），严格链清单仍 4 项不变。
+#   9) 包 H1.5「查一下 · 接着看」：aos-net 换新件（resolve 自然语言→URL / gzip+deflate 解压 / GBK 转码 /
+#      链接提取）并注入 /etc/aos/net.conf（搜索模板配置，root:root 0644，默认只含注释、无生效行 →
+#      `:ask` 报 no-search-endpoint；运维写一行 search_endpoint=http://…?q={q} 即启用，aos-net 每次启动现读）。
+#      AOS_TUI_NETWORK_PATHS 41→42 项（+etc/aos/net.conf，位于 etc/aos/inference/model-manifest.json 之后），
+#      严格链清单仍 4 项不变；不新增单位/服务/可执行路径。
 #
 # 0) 注入前裁剪构建残留（/usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a，
 #    约 43MiB；SLIM_ROOTFS=NO 可跳过，2026-12-23 起默认开启）。
@@ -96,7 +101,7 @@ for f in \
   usr/bin/aos-net \
   usr/bin/aos-notify-d \
   usr/lib/systemd/system/aos-notify-d.service \
-  etc/aos/opencode-engine.json etc/aos/inference/model-manifest.json \
+  etc/aos/opencode-engine.json etc/aos/inference/model-manifest.json etc/aos/net.conf \
   usr/bin/aos-net-probe.sh \
   usr/lib/systemd/system/aos-tui@.service \
   usr/lib/systemd/system/aos-desktop@.service \
@@ -264,6 +269,15 @@ done
 install -m 0755 "$NET_BIN" "$ROOTFS/usr/bin/aos-net"
 NET_BIN_SHA=$(sha256sum "$NET_BIN" | awk '{print $1}')
 ok "aos-net 已注入（sha256=${NET_BIN_SHA:0:16}…）"
+
+# 包 H1.5：搜索模板配置 /etc/aos/net.conf（0644；打包时 chown root:root；仓库内只含注释、无生效行）
+NET_CONF_SRC="$SCRIPT_DIR/net.conf"
+[ -f "$NET_CONF_SRC" ] || die "缺搜索模板配置 $NET_CONF_SRC"
+mkdir -p "$ROOTFS/etc/aos"
+install -m 0644 "$NET_CONF_SRC" "$ROOTFS/etc/aos/net.conf"
+chmod 0644 "$ROOTFS/etc/aos/net.conf"
+NET_CONF_SHA=$(sha256sum "$ROOTFS/etc/aos/net.conf" | awk '{print $1}')
+ok "net.conf 已注入 /etc/aos/net.conf（0644，sha256=${NET_CONF_SHA:0:16}…；默认无生效行）"
 
 # 可选：严格链 aos-core（will 账本 goal.* 审计命名空间）。未设置 CORE_BIN 时保留 rootfs 内既有件。
 if [ -n "$CORE_BIN" ] && [ -x "$CORE_BIN" ]; then
@@ -831,6 +845,7 @@ echo "=== 7/7 生成注入清单（相对路径，rootfs 内任意位置可校�
   echo "usr/lib/systemd/system/aos-notify-d.service"
   echo "etc/aos/opencode-engine.json"
   echo "etc/aos/inference/model-manifest.json"
+  echo "etc/aos/net.conf"
   echo "etc/systemd/system/getty@tty1.service.d/override.conf"
   echo "etc/systemd/system/aos-l3-guest.service.d/override.conf"
   echo "etc/wpa_supplicant/wpa_supplicant.conf"
@@ -841,9 +856,9 @@ echo "=== 7/7 生成注入清单（相对路径，rootfs 内任意位置可校�
   echo "usr/lib/firmware/regulatory.db.p7s"
   [ -n "$FW_MANIFEST" ] && printf '%s\n' "$FW_MANIFEST"
 } > "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt"
-# 清单项数门卫：原 35 项 + 包 E 2 个 ELF + 1 个 unit + 包 G aos-desktop ELF + unit + 包 H1 aos-net ELF = 41 项
-# （INJECT_FW=NO 时少 4 个固件项）
-EXPECTED_PATHS=41
+# 清单项数门卫：原 35 项 + 包 E 2 个 ELF + 1 个 unit + 包 G aos-desktop ELF + unit + 包 H1 aos-net ELF
+# + 包 H1.5 etc/aos/net.conf（配置，位于 model-manifest.json 之后）= 42 项（INJECT_FW=NO 时少 4 个固件项）
+EXPECTED_PATHS=42
 [ "$INJECT_FW" = YES ] || EXPECTED_PATHS=$((EXPECTED_PATHS - 4))
 ACTUAL_PATHS=$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt")
 [ "$ACTUAL_PATHS" -eq "$EXPECTED_PATHS" ] || die "AOS_TUI_NETWORK_PATHS 项数不符: got $ACTUAL_PATHS expected $EXPECTED_PATHS"
@@ -867,4 +882,4 @@ fi
 [ ! -e "$ROOTFS/etc/systemd/system/multi-user.target.wants/aos-tui@tty1.service" ] || die "aos-tui@tty1.service 仍被 enable（应仅保留 aos-desktop@tty1）"
 # 包 H1 注入终检：aos-net 已落盘且可执行（桌面 :read / TUI :read 的能力门卫）
 [ -x "$ROOTFS/usr/bin/aos-net" ] || die "aos-net 未注入或不可执行"
-ok "注入完成（清单为相对路径 41 项；严格链零宿主地址 192.0.2.160；tty1 启用 aos-desktop@tty1）"
+ok "注入完成（清单为相对路径 42 项；严格链零宿主地址 192.0.2.160；tty1 启用 aos-desktop@tty1）"

@@ -146,6 +146,47 @@
 #     - 新增/变更门卫：[2/6] staging 内 `usr/bin/aos-net` 必须为可执行文件（包 E 段之后、清单自校之前）；
 #       `AOS_TUI_NETWORK_PATHS.txt` 行数由 40 项改为 41 项；其余门卫（aos-caps/aos-notify-d/core 白名单/Wi-Fi/严格链 4 项）不变。
 #     - 注意：真机 .113 当前在线（G3 + Wi-Fi 修复后）；G4/G5/G5b/G5c/pkgH1 包均仅备着，由 lead 决定何时同步（本脚本不自动刷写）。
+#   包 H1.5 门卫说明（2026-12-28；pkgH15 = pkgH1 +「查一下 · 接着看」：自然语言 resolve / gzip+deflate 解压 /
+#     GBK 转码 / 链接提取 / 桌面 :ask :follow :find；基于 pkgH1 tar 增量重打；aos-core 与 aos-caps 两件不动）：
+#     - 新增 etc/aos/net.conf（1,303 B，sha256 38d97f8abddae48032dc6ad7a0a20ee2f14e5e272bf434ae1167d772ebd6832e，
+#       root:root 0644）：搜索模板配置，仓库内只含注释、无生效行（`:ask` 报 no-search-endpoint）；
+#       运维写一行 `search_endpoint=http://…?q={q}` 即启用（aos-net 每次启动现读）。
+#       AOS_TUI_NETWORK_PATHS / AOS_TUI_NETWORK_MANIFEST 由 41 项增至 42 项（新增行 etc/aos/net.conf，
+#       位于 etc/aos/inference/model-manifest.json 之后，为清单第 30 行；wpa_supplicant.conf 由第 32 行移到第 33 行、
+#       25-wlan.network 由第 34 行移到第 35 行，两行 sha 仍为 clean 值）；AOS_STRICT_INFERENCE_MANIFEST 仍 4 项且逐字节不变。
+#     - usr/bin/aos-net（73,352 B，sha256 3671f52a496f979fdfc30c0818f4a687e77ea62299ea2ee639a35462a3d93d5d；严格链
+#       cross2 GCC 15.2.0，NEEDED 仅 libc.so.6；替代 H1 的 43,680 B abf8d624…48d7）：新增
+#       `resolve --query TEXT [--search TPL]`（NL→URL 确定性解析：剥前缀/标点、URL 透传、主机名补 http://、模板
+#       --search > AOS_NET_SEARCH > /etc/aos/net.conf 的 search_endpoint、{q}=UTF-8 百分号编码）；
+#       `read --query TEXT [--search TPL]`（先 NET_RESOLVE 再取数）、`--url-out FILE`（解析后 URL 原文无换行）、
+#       `--links-out FILE`（read 成功页 `<a href>` 按最终 URL 解析、仅 http、去重保首、上限 64，每行 "<1-based idx>\t<url>\n"）；
+#       自包含 RFC1951 inflate + gzip（RFC1952 多成员/可选头/CRC32/ISIZE）+ deflate（仅 RFC1950 zlib，FDICT 拒）；
+#       GBK/GB2312 → UTF-8（内置 7445 码位表）；NET_READ 尾插 `enc= charset= bad= links=`、NET_FETCH 尾插 `enc=`；
+#       新错误 slug：bad-encoding / unsupported-encoding / unsupported-charset / empty-query /
+#       no-search-endpoint / bad-search-endpoint（均 rc=4 并入 web.read.err 账本，不带查询原文）。
+#     - usr/bin/aos-desktop（7,242,472 B，sha256 81ac26fc961dd07e17f16c8c2c911850863fe12a53961808d14280a974b6f147；
+#       static-pie、NEEDED=0；替代 H1 的 5,540,992 B 7ce07fe1…4536）：CJK 字模图集 v3（assets/atlas.bin 4,201,032 B
+#       sha256 f35879fe8c2cd75d37d26ee099399679be5a99930959f010d00c9760ddc536f9：ASCII + GB2312 682 符号 + 3755
+#       一级汉字 + 3008 二级汉字 = 7,445 字 × {18,26}px 4bpp）；READER 视图 host 行追加 `LINKS <n>`；
+#       新命令 `:ask <query>`（aos-net read --query --actor desktop --rule web --out last.out --url-out last.url
+#       --links-out last.links；不预写 last.url）、`:follow <n>`（用 last.links 第 n 条走 read --url，spawn 前删旧
+#       last.links；无表→`FOLLOW FAILED - NO LINKS`，越界→`FOLLOW FAILED - BAD INDEX`）、`:find <text>`（本地从当前页
+#       向后不回绕、ASCII 大小写不敏感，`FIND FOUND - PAGE p/N` / `FIND NOT FOUND`）；失败文案按前缀泛化
+#       （READ/ASK/FOLLOW + DENIED/FAILED）；status_line 与 --dump 行尾再追加 ` reader_links=<n> reader_missing=<m>`
+#       （旧 25 键顺序不动，DESKTOP_STATUS 共 27 键；非 Reader 视图两值为 0）。
+#     - usr/bin/aos-tui（2,527,232 B，sha256 01041c8464d6f9a8a0338b856c966607b920062c91fe6a5f3df3d52a32a02764；替代 H1 的
+#       2,526,424 B 0ba68a9a…df6d）：新增 `:ask <query>`（同步调 `aos-net read --query <query> --actor tui --rule web`）。
+#     - 与 pkgH1 逐成员比对：成员 1290→1291（仅 + ./etc/aos/net.conf；顺序不变，插在原第 52 个成员之后）；
+#       内容差异仅 4 个文件 usr/bin/aos-net + usr/bin/aos-desktop + usr/bin/aos-tui + etc/aos/net.conf（新），加两份清单
+#       AOS_TUI_NETWORK_PATHS.txt（+1 行 etc/aos/net.conf）与 AOS_TUI_NETWORK_MANIFEST.txt（aos-tui/aos-desktop/aos-net
+#       三行 sha 更新 + 新增 net.conf 行）；aos-core（35,216 B a01ecb57…474d）、aos-caps（44,264 B 9bfe3ff1…e2b3）、
+#       aos-strict-inference 及 4 项严格链清单逐字节不变；Wi-Fi 两文件保持 clean 版（wpa_supplicant.conf 133 B
+#       sha 4afed923…0cb7 root:root 600；25-wlan.network 78 B sha f156196b…956fe root:root 644）；root:root 属主项由
+#       6 项增为 7 项（+ etc/aos/net.conf）；其余成员内容/大小/属主与 pkgH1 相同（mtime 因重打刷新）。
+#     - pkgH15 tar：94,904,320 B（POSIX/GNU tar 未压缩），sha256 065823ffa2d8da903cbe0722a3b9597dca686913169aaf87b967789d7170244f
+#     - 新增/变更门卫：[2/6] `AOS_TUI_NETWORK_PATHS.txt` 行数由 41 项改为 42 项；新增 `etc/aos/net.conf` 存在、
+#       属主/权限 root:root 644、不含生效行（只允许注释/空行）且含 search_endpoint 说明；其余门卫不变。
+#     - 注意：本脚本不自动刷写；是否同步到真机由 lead 决定。
 # 在真机上以 aos 用户执行（内部 sudo），全程不自动重启。
 set -euo pipefail
 [ "${AOS_REALMACHINE_FLASH_CONFIRM:-}" = YES ] || { echo "REFUSE: need AOS_REALMACHINE_FLASH_CONFIRM=YES" >&2; exit 1; }
@@ -173,7 +214,11 @@ IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
 # 包 H1 tar 93,163,520 B：在 pkgG5c tar 基础上新增 usr/bin/aos-net（43,680 B abf8d624…48d7）并替换
 # aos-core（a01ecb57…474d）/ aos-caps（9bfe3ff1…e2b3，默认 cap_actors=root,agent,desktop,tui）/ aos-desktop（5,540,992 B 7ce07fe1…4536，输入线程版）/
 # aos-tui（2,526,424 B 0ba68a9a…df6d），双清单 41 项 + 4 项（新增 usr/bin/aos-net；Wi-Fi 两文件保持 clean 版）。
-TAR_SHA=c522ae257e4606ca66bd81eb16589dfb97eb5df66d4aee4ed6b58ac89b41cf73
+# 包 H1.5 tar 94,904,320 B（pkgH1 增量重打：aos-net 73,352 B 3671f52a…3d3d5d / aos-desktop 7,242,472 B 81ac26fc…b6f147
+# （atlas v3 7,445 字 + :ask/:follow/:find + reader_links/reader_missing）/ aos-tui 2,527,232 B 01041c84…a02764
+# （+:ask）+ 新增 etc/aos/net.conf 1,303 B 38d97f8a…bd6832e root:root 644；双清单 42 项 + 4 项，成员 1291；
+# aos-core/aos-caps 与 Wi-Fi 两文件 clean 版不动）。
+TAR_SHA=065823ffa2d8da903cbe0722a3b9597dca686913169aaf87b967789d7170244f
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new
@@ -342,8 +387,15 @@ grep -aq 'notify.delivery.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 notif
 [ -x "$STAGE/usr/bin/aos-net" ] || die "新 rootfs 缺 aos-net"
 grep -aq 'net.fetch.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 net.fetch.* 白名单"
 grep -aq 'web.read.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 web.read.* 白名单"
-[ "$(wc -l < "$STAGE/AOS_TUI_NETWORK_PATHS.txt")" = 41 ] || die "AOS_TUI_NETWORK_PATHS 非 41 项"
-# 清单 SHA 自校（网络/TUI 清单 41 项 + 严格链推理清单 4 项）
+[ "$(wc -l < "$STAGE/AOS_TUI_NETWORK_PATHS.txt")" = 42 ] || die "AOS_TUI_NETWORK_PATHS 非 42 项"
+# 包 H1.5 门卫：搜索模板配置 etc/aos/net.conf（root:root 644；默认只含注释/空行、无生效行）+ 清单含该行
+[ -f "$STAGE/etc/aos/net.conf" ] || die "新 rootfs 缺 /etc/aos/net.conf"
+[ "$(stat -c '%U:%G %a' "$STAGE/etc/aos/net.conf")" = "root:root 644" ] || die "etc/aos/net.conf 属主/权限非 root:root 644（实际 $(stat -c '%U:%G %a' "$STAGE/etc/aos/net.conf")）"
+if grep -qE '^[[:space:]]*[^#[:space:]]' "$STAGE/etc/aos/net.conf"; then die "etc/aos/net.conf 含生效行（仓库默认应只含注释/空行）"; fi
+grep -q 'search_endpoint=' "$STAGE/etc/aos/net.conf" || die "etc/aos/net.conf 缺 search_endpoint 配置说明"
+grep -qx 'etc/aos/net.conf' "$STAGE/AOS_TUI_NETWORK_PATHS.txt" || die "AOS_TUI_NETWORK_PATHS.txt 缺 etc/aos/net.conf 行"
+grep -q '  etc/aos/net.conf$' "$STAGE/AOS_TUI_NETWORK_MANIFEST.txt" || die "AOS_TUI_NETWORK_MANIFEST.txt 缺 etc/aos/net.conf 行"
+# 清单 SHA 自校（网络/TUI 清单 42 项 + 严格链推理清单 4 项）
 ( cd "$STAGE" && su_run sha256sum -c AOS_TUI_NETWORK_MANIFEST.txt ) || die "新 rootfs 清单 SHA 校验失败（AOS_TUI_NETWORK_MANIFEST）"
 ( cd "$STAGE" && su_run sha256sum -c AOS_STRICT_INFERENCE_MANIFEST.txt ) || die "新 rootfs 清单 SHA 校验失败（AOS_STRICT_INFERENCE_MANIFEST）"
 ok "新 rootfs 解包 + 双清单自校通过（含 aos-tui/aos-desktop/aos-net + 固件 + 本机严格链推理）"
@@ -391,6 +443,7 @@ su_run ls -la "$ROOT/usr/bin/aos-tui" "$ROOT/usr/bin/aos-desktop" "$ROOT/usr/bin
   "$ROOT/usr/lib/systemd/system/aos-inference.service" \
   "$ROOT/etc/aos/opencode-engine.json" \
   "$ROOT/etc/aos/inference/model-manifest.json" \
+  "$ROOT/etc/aos/net.conf" \
   "$ROOT/aos/models/$MODEL_FILE"
 echo "TUI_FLASH_DONE"
 echo "回退：重启回旧栈后，sudo rm -rf $ROOT && sudo mv $BACKUP $ROOT && sudo efibootmgr -n 0004（或直接 BootNext 回落）"

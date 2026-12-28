@@ -18,13 +18,33 @@
 #   ⑨ 包 H1 联网取数与阅读 + 桌面中文 READER 第三视图（QEMU_H_*）：
 #      aos-net read/fetch 租约 fail-closed（无租约 rc=3 + NET_DENY reason=no-lease）、
 #      grant web.read 后 UTF-8 中文保留/<script> 剔除/实体解码（A&amp;B→A&B）、
-#      https→NET_ERR reason=tls-unsupported、GBK 页→unsupported-charset、
+#      https→NET_ERR reason=tls-unsupported、非 GBK 字符集页→unsupported-charset（负向覆盖：包 H1.5 起
+#      GBK 可解码，该断言改用 /big5 页，见 ⑩）、
 #      net.fetch 同样 fail-closed（grant 后 fetch 原始字节含 <script> 哨兵）、
 #      will.jsonl 审计 web.read.ok / net.fetch.ok / web.read.deny + ledger-verify PASS、
 #      release 后重新 deny；桌面 :read（无租约保持非 reader 视图）→ :grant web.read →
 #      :read 进 view=reader（reader_cjk>0、reader_pages≥2）→ PgDn（reader_page=2）→ Esc（view=result）；
 #      能力基线随 net.fetch/web.read 两条新增能力 14/12 → 16/14（精确断言）。
 #      桌面 READER 截图 desktop-h-reader.ppm 由 host PPM 校验（P6/几何/非黑≥1%/amber/与 desktop-0/1 差异）。
+#   ⑩ 包 H1.5「查一下 · 接着看」（QEMU_H15_*）：
+#      H15-C（guest CLI，独立状态 /run/aos-h15-goal）：fixture 预检（/cgi-bin/gz 的 Content-Encoding: gzip
+#      头 + gzip 魔数 1f 8b 08；对照 /plain.html 无 Content-Encoding）→ aos-net resolve（前缀剥离 +
+#      UTF-8 百分号编码 + 主机名样补 http:// + http 透传 + 无 endpoint→no-search-endpoint +
+#      坏模板→bad-search-endpoint + 空 query→empty-query；resolve 不查租约不写账本）→
+#      无租约 read --query→rc=3 NET_DENY reason=no-lease（不写 url-out/links-out/out）→ grant web.read →
+#      gzip 解压（enc=gzip，与 identity 页输出逐字节同文）+ 坏 gzip（bad-encoding encoding=gzip）+
+#      br（unsupported-encoding encoding=br）+ GBK 转 UTF-8（charset=gbk bad=0，含二级字「渲染」）+
+#      big5（unsupported-charset charset=big5）+ read --query（NET_RESOLVE 后接 NET_READ、--url-out 无换行、
+#      --links-out 精确内容）+ /links（links=4、相对/绝对解析、去重、https/mailto/javascript/# 丢弃、
+#      有无 --links-out 时输出逐字节相同）+ --url/--query 同给→rc=2 + 能力基线 16/14 与
+#      aos-core/aos-caps sha 不变 + 账本哈希链与 web.read.ok/err 行。
+#      H15-D（桌面，默认 /var/lib/aos/goal，H1-D 之后同一会话）：写 /etc/aos/net.conf 的 search_endpoint →
+#      :read http://127.0.0.1:18890/gbk（view=reader、reader_missing=0、reader_links=0、last.err charset=gbk）→
+#      :ask atlas（last.url=搜索结果 URL、reader_links=1、last.err 含 NET_RESOLVE+NET_READ）→
+#      :follow 1（last.url=/next.html）→ :follow 99（last.url/view 不变）→ :find TARGET（reader_page≥2）→
+#      :find NOSUCHWORD（页码不变）→ end/home/pgdn/pgup 翻页断言 + rot_deg 变化；
+#      截图 desktop-h15-gbk.ppm / desktop-h15-next.ppm 由 host PPM 校验。
+#      桌面端只用 US ASCII 参数（QEMU sendkey 无 IME/中文输入）；中文查询编码与二级字由 H15-C CLI 覆盖。
 #
 # 说明：严格链 rootfs 无 python3/curl，test-opencode-bridge.py 与 TUI 真实问答无法在 QEMU 内
 # 直接运行；QEMU 负责冷启/服务/自校/监听门禁，协议契约与真实问答由真机（T05）实证。
@@ -497,11 +517,15 @@ CGI
     done
     printf '</body></html>\n'
   } > "$H_WWW/c"
-  # GBK 页（<meta charset="gbk"> → 阅读器必须拒绝 unsupported-charset）
+  # big5 页（<meta charset="big5"> → 阅读器必须拒绝 unsupported-charset；包 H1.5 起 GBK 可解码，
+  # 旧「GBK 拒绝」负向覆盖迁移到本 big5 页，断言不放松）
   {
-    printf '<!doctype html>\n<html><head><meta charset="gbk"><title>GBK</title></head><body>\n'
-    printf '<p>GBK fixture page: reader must reject this charset.</p>\n</body></html>\n'
-  } > "$H_WWW/gbk"
+    printf '<!doctype html>\n<html><head><meta charset="big5"><title>BIG5</title></head><body>\n'
+    printf '<p>BIG5 fixture page: reader must reject this charset.</p>\n</body></html>\n'
+  } > "$H_WWW/big5"
+  # GBK 页（<meta charset="gbk">，文件字节为 GB2312/GBK 编码，含二级字「渲染」→ 包 H1.5 必须转 UTF-8 阅读）
+  # 八进制字节常量由 GBK 编码生成：夜航星图测试 / 页面渲染验证 / 二级字渲染
+  printf '<!doctype html>\n<html><head><meta charset="gbk"><title>\322\271\272\275\320\307\315\274\262\342\312\324</title></head><body>\n<h1>\322\271\272\275\320\307\315\274\262\342\312\324</h1>\n<p>GBK \322\263\303\346\344\326\310\276\321\351\326\244\243\272\322\271\272\275\320\307\315\274\262\342\312\324\243\254\266\376\274\266\327\326\344\326\310\276\241\243</p>\n</body></html>\n' > "$H_WWW/gbk"
   # 回环 fixture httpd：18890（C 工具链）与 80（桌面短 URL http://127.0.0.1/c）
   /usr/bin/busybox httpd -p 127.0.0.1:18890 -h "$H_WWW" -f >/dev/null 2>&1 &
   H_HTTPD_C=$!
@@ -550,13 +574,13 @@ CGI
   H_HTTPS=0
   if [ "$H_HTTPS_RC" = 4 ] && printf '%s' "$H_HTTPS_OUT" | grep -q 'NET_ERR reason=tls-unsupported'; then H_HTTPS=1; fi
   echo "QEMU_H_HTTPS=$H_HTTPS"
-  # ⑤ GBK 页 → unsupported-charset（rc=4）
-  H_GBK_OUT=$($H_NET --state-dir "$H_GOAL" --core-sock "$H_CORE" read --url http://127.0.0.1:18890/gbk --actor agent 2>&1); H_GBK_RC=$?
-  echo "QEMU_H_GBK_RC=$H_GBK_RC"
-  echo "QEMU_H_GBK_ERR=$(printf '%s' "$H_GBK_OUT" | grep -m1 'NET_ERR' | cut -c1-160)"
-  H_GBK=0
-  if [ "$H_GBK_RC" = 4 ] && printf '%s' "$H_GBK_OUT" | grep -q 'NET_ERR reason=unsupported-charset'; then H_GBK=1; fi
-  echo "QEMU_H_GBK=$H_GBK"
+  # ⑤ big5 页 → unsupported-charset（rc=4；包 H1.5 起 GBK 改为可解码，负向覆盖落在 big5）
+  H_BIG5_OUT=$($H_NET --state-dir "$H_GOAL" --core-sock "$H_CORE" read --url http://127.0.0.1:18890/big5 --actor agent 2>&1); H_BIG5_RC=$?
+  echo "QEMU_H_BIG5_RC=$H_BIG5_RC"
+  echo "QEMU_H_BIG5_ERR=$(printf '%s' "$H_BIG5_OUT" | grep -m1 'NET_ERR' | cut -c1-160)"
+  H_BIG5=0
+  if [ "$H_BIG5_RC" = 4 ] && printf '%s' "$H_BIG5_OUT" | grep -q 'NET_ERR reason=unsupported-charset charset=big5'; then H_BIG5=1; fi
+  echo "QEMU_H_BIG5=$H_BIG5"
   # ⑥ net.fetch：无租约 deny → grant → fetch 成功（原始字节含 <script> 哨兵 + &amp; 未解码）
   H_FDENY_OUT=$($H_NET --state-dir "$H_GOAL" --core-sock "$H_CORE" fetch --url http://127.0.0.1:18890/c --actor agent --out /run/aos-h-fetch-deny.raw 2>&1); H_FDENY_RC=$?
   echo "QEMU_H_FETCH_DENY_RC=$H_FDENY_RC"
@@ -679,8 +703,509 @@ CGI
   H_ROT=0
   [ -n "$H_ROT_NOW" ] && [ "$H_ROT_NOW" != "$(g_field rot_deg "$H_LINE0")" ] && H_ROT=1
   echo "QEMU_H_ROT=$H_ROT"
-  kill "$H_HTTPD_C" "$H_HTTPD_D" 2>/dev/null || true
   echo "QEMU_H_CHECK_DONE"
+  # ===== 包 H1.5「查一下 · 接着看」：aos-net gzip/GBK/--query/--links-out + 桌面 :ask/:follow/:find =====
+  # H15-C 走独立状态目录 /run/aos-h15-goal（不污染 H1 的 /run/aos-h-goal 与默认 goal）；
+  # H15-D 桌面走默认 /var/lib/aos/goal（与 H1-D 同一会话继续；H1-D 结束时 view=result、web.read 租约仍在）。
+  # fixture 复用 H1 的 18890 httpd 与 docroot /run/aos-h-www（只新增文件；/c 一字不动）。
+  H15_GOAL=/run/aos-h15-goal
+  H15_WWW=$H_WWW
+  H15_NET=/usr/bin/aos-net
+  H15_CAPS=/usr/bin/aos-caps
+  H15_CORE=$H_CORE
+  H15_PFX=http://127.0.0.1:18890
+  H15_SEARCH='http://127.0.0.1:18890/cgi-bin/search?q={q}'
+  H15_WILL=/var/lib/aos/will.jsonl
+  mkdir -p "$H15_GOAL" "$H15_WWW/cgi-bin"
+  H15_OK0=$(grep -c '"path":"web.read.ok"' "$H15_WILL" 2>/dev/null || true)
+  H15_ERR0=$(grep -c '"path":"web.read.err"' "$H15_WILL" 2>/dev/null || true)
+  echo "QEMU_H15_WILL_OK_BEFORE=$H15_OK0"
+  echo "QEMU_H15_WILL_ERR_BEFORE=$H15_ERR0"
+  # ---- H15 fixtures（写入 H1 的 18890 docroot：/run/aos-h-www）----
+  # /links：相对 / 绝对 / 单引号 / 根相对 / 重复 + https#mailto#javascript#锚点 丢弃（期望 4 条去重链接）
+  {
+    printf '<!doctype html>\n<html><head><meta charset="utf-8"><title>链接测试</title></head><body>\n'
+    printf '<p>links fixture</p>\n'
+    printf '<a href="next.html">r1</a>\n'
+    printf '<a href="http://127.0.0.1:18890/abs.html">a1</a>\n'
+    printf '<a href="#frag">frag</a>\n'
+    printf '<a href="mailto:q@example.com">mail</a>\n'
+    printf '<a href="javascript:void(0)">js</a>\n'
+    printf "<a href='single'>sq</a>\n"
+    printf '<a href="https://127.0.0.1:18890/tls.html">tls</a>\n'
+    printf '<a href="/rootrel">rr</a>\n'
+    printf '<a href="http://127.0.0.1:18890/next.html">dup</a>\n'
+    printf '<a href="next.html">r2</a>\n'
+    printf '</body></html>\n'
+  } > "$H15_WWW/links"
+  # /next.html：多页长文（中文，GB2312 一级字 → 图集不缺字）；TARGET 独立成段（第 20/35/50 段，均在第 2 页之后）
+  {
+    printf '<!doctype html>\n<html><head><meta charset="utf-8"><title>夜航星图测试二</title></head><body>\n'
+    printf '<h1>夜航星图测试二</h1>\n'
+    ni=1
+    while [ $ni -le 70 ]; do
+      if [ $ni = 20 ] || [ $ni = 35 ] || [ $ni = 50 ]; then printf '<p>TARGET</p>\n'; fi
+      printf '<p>第%d段：夜航星图测试的星图航线穿过夜航星图测试的夜空，中文阅读器应把这些中文句子分页显示，保持 UTF-8 中文完整可读；夜航星图测试用于分页与中文图集显示校验。The starship follows the chart again %d.</p>\n' "$ni" "$ni"
+      ni=$((ni + 1))
+    done
+    printf '</body></html>\n'
+  } > "$H15_WWW/next.html"
+  # identity 对照页 + gzip 实体（guest 内 busybox gzip 现场压缩同一份 HTML）
+  {
+    printf '<!doctype html>\n<html><head><meta charset="utf-8"><title>夜航星图压缩测试</title></head><body>\n'
+    printf '<h1>夜航星图压缩测试</h1>\n'
+    printf '<p>压缩哨兵：夜航星图压缩测试，gzip 解压后的正文必须与未压缩原文一致。</p>\n'
+    printf '</body></html>\n'
+  } > "$H15_WWW/plain.html"
+  /usr/bin/busybox gzip -c "$H15_WWW/plain.html" > "$H15_WWW/gzbody.gz"
+  # 损坏 gzip：合法 gzip 头 + 保留块类型 0xFF（解压必失败）
+  printf '\037\213\010\000\000\000\000\000\000\003\377\377\377\377\377\377\377\377' > "$H15_WWW/gzbad.bin"
+  cat > "$H15_WWW/cgi-bin/gz" <<'CGI'
+#!/bin/sh
+printf 'Content-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\n\r\n'
+cat /run/aos-h-www/gzbody.gz
+CGI
+  cat > "$H15_WWW/cgi-bin/gzbad" <<'CGI'
+#!/bin/sh
+printf 'Content-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\n\r\n'
+cat /run/aos-h-www/gzbad.bin
+CGI
+  cat > "$H15_WWW/cgi-bin/br" <<'CGI'
+#!/bin/sh
+printf 'Content-Type: text/html; charset=utf-8\r\nContent-Encoding: br\r\n\r\n'
+printf '<html><body><p>br fixture</p></body></html>\n'
+CGI
+  cat > "$H15_WWW/cgi-bin/search" <<'CGI'
+#!/bin/sh
+printf 'Content-Type: text/html; charset=utf-8\r\n\r\n'
+printf '<!doctype html>\n<html><head><meta charset="utf-8"><title>搜索结果夜航星图测试</title></head><body>\n'
+printf '<h1>搜索结果</h1>\n'
+printf '<p>查询串：%s</p>\n' "$QUERY_STRING"
+printf '<p><a href="http://127.0.0.1:18890/next.html">第一条结果：夜航星图测试</a></p>\n'
+printf '</body></html>\n'
+CGI
+  chmod 0755 "$H15_WWW/cgi-bin/gz" "$H15_WWW/cgi-bin/gzbad" "$H15_WWW/cgi-bin/br" "$H15_WWW/cgi-bin/search"
+  # ---- ① fixture 预检（独立 socket，先验 fixture 再验客户端，避免客户端「假通过」）----
+  printf 'GET /cgi-bin/gz HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n' | /usr/bin/busybox nc -w 5 127.0.0.1 18890 > /run/aos-h15-gzresp.bin 2>/dev/null
+  printf 'GET /plain.html HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n' | /usr/bin/busybox nc -w 5 127.0.0.1 18890 > /run/aos-h15-plainresp.bin 2>/dev/null
+  H15_GZSTR=$(/usr/bin/busybox strings /run/aos-h15-gzresp.bin 2>/dev/null | head -24)
+  echo "QEMU_H15_FIX_GZ_HDR=$(printf '%s' "$H15_GZSTR" | grep -m1 'Content-Encoding' | cut -c1-80)"
+  H15_GZHEX=$(/usr/bin/busybox od -An -tx1 /run/aos-h15-gzresp.bin 2>/dev/null | tr -s ' \n' ' ')
+  echo "QEMU_H15_FIX_GZ_MAGIC=$(printf '%s' "$H15_GZHEX" | grep -c '1f 8b 08')"
+  H15_PLSTR=$(/usr/bin/busybox strings /run/aos-h15-plainresp.bin 2>/dev/null | head -24)
+  echo "QEMU_H15_FIX_PLAIN_ENC=$(printf '%s' "$H15_PLSTR" | grep -c 'Content-Encoding' || true)"
+  H15_FIX=0
+  if printf '%s' "$H15_GZSTR" | grep -q 'Content-Encoding: gzip' \
+     && [ "$(printf '%s' "$H15_GZHEX" | grep -c '1f 8b 08')" = 1 ] \
+     && [ "$(printf '%s' "$H15_PLSTR" | grep -c 'Content-Encoding' || true)" = 0 ]; then H15_FIX=1; fi
+  echo "QEMU_H15_FIXTURES=$H15_FIX"
+  # ---- ② resolve（不查租约、不写账本；此时 /run/aos-h15-goal 无 leases.jsonl）----
+  rm -rf "$H15_GOAL"; mkdir -p "$H15_GOAL"
+  echo "QEMU_H15_ENV_SEARCH_EMPTY=$([ -z "${AOS_NET_SEARCH:-}" ] && echo 1 || echo 0)"
+  H15_WR0=$(grep -c '"path":"web.read.' "$H15_WILL" 2>/dev/null || true)
+  H15_NF0=$(grep -c '"path":"net.fetch.' "$H15_WILL" 2>/dev/null || true)
+  # resolve ①：自然语言 + 搜索模板（单次剥离前缀 + UTF-8 百分号编码）
+  $H15_NET --state-dir "$H15_GOAL" --core-sock "$H15_CORE" resolve --query '查一下 夜航星图' --search "$H15_SEARCH" > /run/aos-h15-r1.out 2> /run/aos-h15-r1.err; R1RC=$?
+  echo "QEMU_H15_RES1_RC=$R1RC"
+  echo "QEMU_H15_RES1_OUT=$(tr -d '\n' < /run/aos-h15-r1.out | cut -c1-160)"
+  echo "QEMU_H15_RES1_LINES=$(wc -l < /run/aos-h15-r1.out | tr -d ' ')"
+  echo "QEMU_H15_RES1_ERR=$(head -1 /run/aos-h15-r1.err | cut -c1-160)"
+  H15_R1=0
+  if [ "$R1RC" = 0 ] \
+     && [ "$(tr -d '\n' < /run/aos-h15-r1.out)" = 'http://127.0.0.1:18890/cgi-bin/search?q=%E5%A4%9C%E8%88%AA%E6%98%9F%E5%9B%BE' ] \
+     && [ "$(wc -l < /run/aos-h15-r1.out | tr -d ' ')" = 1 ] \
+     && grep -q 'NET_RESOLVE ok=1 url=http://127.0.0.1:18890/cgi-bin/search?q=%E5%A4%9C%E8%88%AA%E6%98%9F%E5%9B%BE ms=' /run/aos-h15-r1.err; then H15_R1=1; fi
+  echo "QEMU_H15_RESOLVE_Q=$H15_R1"
+  # resolve ②：主机名样（IPv4）→ 补 http://
+  $H15_NET --state-dir "$H15_GOAL" --core-sock "$H15_CORE" resolve --query '127.0.0.1:18890/next.html' > /run/aos-h15-r2.out 2> /run/aos-h15-r2.err; R2RC=$?
+  echo "QEMU_H15_RES2_RC=$R2RC"
+  echo "QEMU_H15_RES2_OUT=$(tr -d '\n' < /run/aos-h15-r2.out | cut -c1-160)"
+  H15_R2=0
+  if [ "$R2RC" = 0 ] && [ "$(tr -d '\n' < /run/aos-h15-r2.out)" = 'http://127.0.0.1:18890/next.html' ]; then H15_R2=1; fi
+  echo "QEMU_H15_RESOLVE_HOST=$H15_R2"
+  # resolve ③：http:// 透传
+  $H15_NET --state-dir "$H15_GOAL" --core-sock "$H15_CORE" resolve --query 'http://127.0.0.1:18890/c' > /run/aos-h15-r3.out 2> /run/aos-h15-r3.err; R3RC=$?
+  echo "QEMU_H15_RES3_RC=$R3RC"
+  echo "QEMU_H15_RES3_OUT=$(tr -d '\n' < /run/aos-h15-r3.out | cut -c1-160)"
+  H15_R3=0
+  if [ "$R3RC" = 0 ] && [ "$(tr -d '\n' < /run/aos-h15-r3.out)" = 'http://127.0.0.1:18890/c' ]; then H15_R3=1; fi
+  echo "QEMU_H15_RESOLVE_PASS=$H15_R3"
+  # resolve ④：无配置（无 --search、无 AOS_NET_SEARCH、/etc/aos/net.conf 无生效 search_endpoint= 行）
+  H15_NC_CNT=$(grep -c '^[[:space:]]*search_endpoint=' /etc/aos/net.conf 2>/dev/null || true)
+  [ -n "$H15_NC_CNT" ] || H15_NC_CNT=0
+  echo "QEMU_H15_NETCONF_EFFECTIVE_LINES=$H15_NC_CNT"
+  $H15_NET --state-dir "$H15_GOAL" --core-sock "$H15_CORE" resolve --query '夜航星图' > /run/aos-h15-r4.out 2> /run/aos-h15-r4.err; R4RC=$?
+  echo "QEMU_H15_RES4_RC=$R4RC"
+  echo "QEMU_H15_RES4_ERR=$(head -1 /run/aos-h15-r4.err | cut -c1-160)"
+  H15_R4=0
+  if [ "$R4RC" = 4 ] && grep -q 'NET_ERR reason=no-search-endpoint' /run/aos-h15-r4.err; then H15_R4=1; fi
+  echo "QEMU_H15_RESOLVE_NOEND=$H15_R4"
+  # resolve ⑤：坏模板（https:// 非 http；缺 {q}）→ bad-search-endpoint
+  $H15_NET --state-dir "$H15_GOAL" --core-sock "$H15_CORE" resolve --query '夜航星图' --search 'https://example.invalid/?q={q}' > /run/aos-h15-r5a.out 2> /run/aos-h15-r5a.err; R5ARC=$?
+  $H15_NET --state-dir "$H15_GOAL" --core-sock "$H15_CORE" resolve --query '夜航星图' --search 'http://example.invalid/' > /run/aos-h15-r5b.out 2> /run/aos-h15-r5b.err; R5BRC=$?
+  echo "QEMU_H15_RES5_RC=$R5ARC/$R5BRC"
+  echo "QEMU_H15_RES5A_ERR=$(head -1 /run/aos-h15-r5a.err | cut -c1-160)"
+  echo "QEMU_H15_RES5B_ERR=$(head -1 /run/aos-h15-r5b.err | cut -c1-160)"
+  H15_R5=0
+  if [ "$R5ARC" = 4 ] && grep -q 'NET_ERR reason=bad-search-endpoint' /run/aos-h15-r5a.err \
+     && [ "$R5BRC" = 4 ] && grep -q 'NET_ERR reason=bad-search-endpoint' /run/aos-h15-r5b.err; then H15_R5=1; fi
+  echo "QEMU_H15_RESOLVE_BADEND=$H15_R5"
+  # resolve ⑥：空 query → empty-query（rc=4）
+  $H15_NET --state-dir "$H15_GOAL" --core-sock "$H15_CORE" resolve --query '' --search "$H15_SEARCH" > /run/aos-h15-r6.out 2> /run/aos-h15-r6.err; R6RC=$?
+  echo "QEMU_H15_RES6_RC=$R6RC"
+  echo "QEMU_H15_RES6_ERR=$(head -1 /run/aos-h15-r6.err | cut -c1-160)"
+  H15_R6=0
+  if [ "$R6RC" = 4 ] && grep -q 'NET_ERR reason=empty-query' /run/aos-h15-r6.err; then H15_R6=1; fi
+  echo "QEMU_H15_RESOLVE_EMPTY=$H15_R6"
+  # resolve 不写账本（web.read.* / net.fetch.* 行数不变）
+  H15_WR1=$(grep -c '"path":"web.read.' "$H15_WILL" 2>/dev/null || true)
+  H15_NF1=$(grep -c '"path":"net.fetch.' "$H15_WILL" 2>/dev/null || true)
+  echo "QEMU_H15_RESOLVE_NOLEDGER=$([ "$H15_WR0" = "$H15_WR1" ] && [ "$H15_NF0" = "$H15_NF1" ] && echo 1 || echo 0)"
+  echo "QEMU_H15_LEASES_ABSENT=$([ -f "$H15_GOAL/caps/leases.jsonl" ] && echo 0 || echo 1)"
+  # ---- ③ 无租约 read --query：rc=3 NET_DENY（不发请求、不写 url-out/links-out/out）----
+  rm -f /run/aos-h15-nl.url /run/aos-h15-nl.links /run/aos-h15-nl.out /run/aos-h15-nl.err
+  $H15_NET --state-dir "$H15_GOAL" --core-sock "$H15_CORE" read --query '查一下 夜航星图' --search "$H15_SEARCH" --actor agent --url-out /run/aos-h15-nl.url --links-out /run/aos-h15-nl.links --out /run/aos-h15-nl.out 2> /run/aos-h15-nl.err; NLRC=$?
+  echo "QEMU_H15_QUERY_NOLEASE_RC=$NLRC"
+  echo "QEMU_H15_QUERY_NOLEASE_ERR=$(head -1 /run/aos-h15-nl.err | cut -c1-160)"
+  H15_NL=0
+  if [ "$NLRC" = 3 ] && grep -q 'NET_DENY reason=no-lease cap=web.read rule=web actor=agent' /run/aos-h15-nl.err \
+     && [ ! -f /run/aos-h15-nl.url ] && [ ! -f /run/aos-h15-nl.links ] && [ ! -f /run/aos-h15-nl.out ]; then H15_NL=1; fi
+  echo "QEMU_H15_QUERY_NOLEASE=$H15_NL"
+  # ---- ④ 授权 web.read（actor agent）→ CLI 取数断言 ----
+  $H15_CAPS --state-dir "$H15_GOAL" --core-sock "$H15_CORE" grant --for-rule web --cap web.read --actor agent --reason qemu-h15 > /run/aos-h15-grant.log 2>&1
+  echo "QEMU_H15_GRANT_RC=$?"
+  echo "QEMU_H15_GRANT=$(grep -m1 'CAP_GRANT cap=web.read' /run/aos-h15-grant.log | cut -c1-160)"
+  # gzip：read /cgi-bin/gz → rc=0、enc=gzip、正文与 identity 页 /plain.html 逐字节同文
+  rm -f /run/aos-h15-gz.out /run/aos-h15-plain.out /run/aos-h15-gz.links
+  $H15_NET --state-dir "$H15_GOAL" --core-sock "$H15_CORE" read --url "$H15_PFX/cgi-bin/gz" --actor agent --out /run/aos-h15-gz.out --links-out /run/aos-h15-gz.links 2> /run/aos-h15-gz.err; GZRC=$?
+  echo "QEMU_H15_GZ_RC=$GZRC"
+  echo "QEMU_H15_GZ_ERR=$(head -1 /run/aos-h15-gz.err | cut -c1-200)"
+  echo "QEMU_H15_GZ_BYTES=$([ -f /run/aos-h15-gz.out ] && wc -c < /run/aos-h15-gz.out | tr -d ' ' || echo 0)"
+  $H15_NET --state-dir "$H15_GOAL" --core-sock "$H15_CORE" read --url "$H15_PFX/plain.html" --actor agent --out /run/aos-h15-plain.out 2> /run/aos-h15-plain.err; PLRC=$?
+  echo "QEMU_H15_PLAIN_RC=$PLRC"
+  echo "QEMU_H15_PLAIN_ERR=$(head -1 /run/aos-h15-plain.err | cut -c1-200)"
+  H15_GZ=0
+  if [ "$GZRC" = 0 ] && [ "$PLRC" = 0 ] \
+     && grep -q 'NET_READ ok=1 status=200 ' /run/aos-h15-gz.err \
+     && grep -q 'enc=gzip' /run/aos-h15-gz.err \
+     && grep -q 'charset=utf-8 bad=0' /run/aos-h15-gz.err \
+     && grep -q 'enc=identity' /run/aos-h15-plain.err \
+     && [ -s /run/aos-h15-gz.out ] \
+     && grep -q '压缩哨兵' /run/aos-h15-gz.out && grep -q '夜航星图压缩测试' /run/aos-h15-gz.out; then H15_GZ=1; fi
+  echo "QEMU_H15_GZ=$H15_GZ"
+  echo "QEMU_H15_GZ_SAME=$([ -f /run/aos-h15-gz.out ] && [ -f /run/aos-h15-plain.out ] && /usr/bin/busybox cmp -s /run/aos-h15-gz.out /run/aos-h15-plain.out && echo 1 || echo 0)"
+  echo "QEMU_H15_GZ_LINKS=$([ -f /run/aos-h15-gz.links ] && wc -c < /run/aos-h15-gz.links | tr -d ' ' || echo 0)"
+  # 损坏 gzip → rc=4 NET_ERR reason=bad-encoding encoding=gzip
+  $H15_NET --state-dir "$H15_GOAL" --core-sock "$H15_CORE" read --url "$H15_PFX/cgi-bin/gzbad" --actor agent 2> /run/aos-h15-gzbad.err; GZBRC=$?
+  echo "QEMU_H15_BADGZ_RC=$GZBRC"
+  echo "QEMU_H15_BADGZ_ERR=$(head -1 /run/aos-h15-gzbad.err | cut -c1-160)"
+  H15_BADGZ=0
+  if [ "$GZBRC" = 4 ] && grep -q 'NET_ERR reason=bad-encoding encoding=gzip' /run/aos-h15-gzbad.err; then H15_BADGZ=1; fi
+  echo "QEMU_H15_BADGZ=$H15_BADGZ"
+  # br → rc=4 NET_ERR reason=unsupported-encoding encoding=br
+  $H15_NET --state-dir "$H15_GOAL" --core-sock "$H15_CORE" read --url "$H15_PFX/cgi-bin/br" --actor agent 2> /run/aos-h15-br.err; BRRC=$?
+  echo "QEMU_H15_BR_RC=$BRRC"
+  echo "QEMU_H15_BR_ERR=$(head -1 /run/aos-h15-br.err | cut -c1-160)"
+  H15_BR=0
+  if [ "$BRRC" = 4 ] && grep -q 'NET_ERR reason=unsupported-encoding encoding=br' /run/aos-h15-br.err; then H15_BR=1; fi
+  echo "QEMU_H15_BR=$H15_BR"
+  # GBK 页 → 转 UTF-8（charset=gbk bad=0，含二级字「渲染」）
+  rm -f /run/aos-h15-gbk.out
+  $H15_NET --state-dir "$H15_GOAL" --core-sock "$H15_CORE" read --url "$H15_PFX/gbk" --actor agent --out /run/aos-h15-gbk.out --links-out /run/aos-h15-gbk.links 2> /run/aos-h15-gbk.err; GBKRC=$?
+  echo "QEMU_H15_GBK_RC=$GBKRC"
+  echo "QEMU_H15_GBK_ERR=$(head -1 /run/aos-h15-gbk.err | cut -c1-200)"
+  echo "QEMU_H15_GBK_BYTES=$([ -f /run/aos-h15-gbk.out ] && wc -c < /run/aos-h15-gbk.out | tr -d ' ' || echo 0)"
+  H15_GBK=0
+  if [ "$GBKRC" = 0 ] && grep -q 'charset=gbk bad=0' /run/aos-h15-gbk.err \
+     && [ -s /run/aos-h15-gbk.out ] && grep -q '夜航星图测试' /run/aos-h15-gbk.out && grep -q '渲染' /run/aos-h15-gbk.out; then H15_GBK=1; fi
+  echo "QEMU_H15_GBK=$H15_GBK"
+  echo "QEMU_H15_GBK_OUT=$(head -2 /run/aos-h15-gbk.out 2>/dev/null | tr '\n' '|' | cut -c1-160)"
+  # big5 页 → 仍拒绝 unsupported-charset charset=big5（负向覆盖保留）
+  $H15_NET --state-dir "$H15_GOAL" --core-sock "$H15_CORE" read --url "$H15_PFX/big5" --actor agent 2> /run/aos-h15-big5.err; B5RC=$?
+  echo "QEMU_H15_BIG5_RC=$B5RC"
+  echo "QEMU_H15_BIG5_ERR=$(head -1 /run/aos-h15-big5.err | cut -c1-160)"
+  H15_BIG5=0
+  if [ "$B5RC" = 4 ] && grep -q 'NET_ERR reason=unsupported-charset charset=big5' /run/aos-h15-big5.err; then H15_BIG5=1; fi
+  echo "QEMU_H15_BIG5=$H15_BIG5"
+  # read --query：先 NET_RESOLVE 再 NET_READ；--url-out 无换行精确；--links-out 精确 1 行
+  rm -f /run/aos-h15-q.url /run/aos-h15-q.links /run/aos-h15-q.out
+  $H15_NET --state-dir "$H15_GOAL" --core-sock "$H15_CORE" read --query '查一下 夜航星图' --search "$H15_SEARCH" --actor agent --url-out /run/aos-h15-q.url --links-out /run/aos-h15-q.links --out /run/aos-h15-q.out 2> /run/aos-h15-q.err; QRC=$?
+  H15_QURL='http://127.0.0.1:18890/cgi-bin/search?q=%E5%A4%9C%E8%88%AA%E6%98%9F%E5%9B%BE'
+  echo "QEMU_H15_READQ_RC=$QRC"
+  echo "QEMU_H15_READQ_ERR=$(tr '\n' '|' < /run/aos-h15-q.err | cut -c1-240)"
+  echo "QEMU_H15_READQ_URL_BYTES=$([ -f /run/aos-h15-q.url ] && wc -c < /run/aos-h15-q.url | tr -d ' ' || echo 0)"
+  echo "QEMU_H15_READQ_URL=$(tr -d '\n' < /run/aos-h15-q.url 2>/dev/null | cut -c1-160)"
+  echo "QEMU_H15_READQ_LINKS=$(tr '\n' '|' < /run/aos-h15-q.links 2>/dev/null | cut -c1-160)"
+  echo "QEMU_H15_READQ_OUT_BYTES=$([ -f /run/aos-h15-q.out ] && wc -c < /run/aos-h15-q.out | tr -d ' ' || echo 0)"
+  H15_Q=0
+  if [ "$QRC" = 0 ] \
+     && [ "$(head -1 /run/aos-h15-q.err | cut -c1-11)" = 'NET_RESOLVE' ] \
+     && [ "$(head -1 /run/aos-h15-q.err | cut -c13-20)" = 'ok=1 url' ] \
+     && [ "$(sed -n '2p' /run/aos-h15-q.err | cut -c1-8)" = 'NET_READ' ] \
+     && [ "$(tr -d '\n' < /run/aos-h15-q.url)" = "$H15_QURL" ] \
+     && [ "$(wc -l < /run/aos-h15-q.url | tr -d ' ')" = 0 ] \
+     && [ "$(tr '\n' '|' < /run/aos-h15-q.links)" = "$(printf '1\thttp://127.0.0.1:18890/next.html|')" ] \
+     && [ -s /run/aos-h15-q.out ]; then H15_Q=1; fi
+  echo "QEMU_H15_READQ=$H15_Q"
+  # /links：links=4 精确 + links 文件逐字节 + 无 href 泄漏 + 有无 --links-out 输出同字节
+  rm -f /run/aos-h15-lk.links /run/aos-h15-lk.out /run/aos-h15-lk.out2 /run/aos-h15-lk.err
+  $H15_NET --state-dir "$H15_GOAL" --core-sock "$H15_CORE" read --url "$H15_PFX/links" --actor agent --links-out /run/aos-h15-lk.links --out /run/aos-h15-lk.out 2> /run/aos-h15-lk.err; LKRC=$?
+  $H15_NET --state-dir "$H15_GOAL" --core-sock "$H15_CORE" read --url "$H15_PFX/links" --actor agent --out /run/aos-h15-lk.out2 2> /run/aos-h15-lk2.err; LK2RC=$?
+  echo "QEMU_H15_LINKS_RC=$LKRC/$LK2RC"
+  echo "QEMU_H15_LINKS_LINE=$(head -1 /run/aos-h15-lk.err | cut -c1-200)"
+  echo "QEMU_H15_LINKS_FILE=$(tr '\t\n' ' |' < /run/aos-h15-lk.links 2>/dev/null | cut -c1-240)"
+  echo "QEMU_H15_LINKS_COUNT=$([ -f /run/aos-h15-lk.links ] && wc -l < /run/aos-h15-lk.links | tr -d ' ' || echo 0)"
+  printf '1\thttp://127.0.0.1:18890/next.html\n2\thttp://127.0.0.1:18890/abs.html\n3\thttp://127.0.0.1:18890/single\n4\thttp://127.0.0.1:18890/rootrel\n' > /run/aos-h15-lk.expect
+  echo "QEMU_H15_LINKS_EXACT=$([ -f /run/aos-h15-lk.links ] && /usr/bin/busybox cmp -s /run/aos-h15-lk.links /run/aos-h15-lk.expect && echo 1 || echo 0)"
+  echo "QEMU_H15_LINKS_DROP=$([ -f /run/aos-h15-lk.links ] && ! grep -q -e 'https' -e 'mailto' -e 'javascript' -e '#' /run/aos-h15-lk.links && echo 1 || echo 0)"
+  echo "QEMU_H15_LINKS_STDOUT_SAME=$([ -f /run/aos-h15-lk.out ] && [ -f /run/aos-h15-lk.out2 ] && /usr/bin/busybox cmp -s /run/aos-h15-lk.out /run/aos-h15-lk.out2 && echo 1 || echo 0)"
+  echo "QEMU_H15_LINKS_NO_HREF=$(grep -c 'href' /run/aos-h15-lk.out 2>/dev/null || true)"
+  H15_LK=0
+  if [ "$LKRC" = 0 ] && [ "$LK2RC" = 0 ] && grep -q 'links=4' /run/aos-h15-lk.err \
+     && grep -q 'links=4' /run/aos-h15-lk2.err \
+     && [ -f /run/aos-h15-lk.links ] && /usr/bin/busybox cmp -s /run/aos-h15-lk.links /run/aos-h15-lk.expect \
+     && ! grep -q -e 'https' -e 'mailto' -e 'javascript' -e '#' /run/aos-h15-lk.links \
+     && [ -f /run/aos-h15-lk.out ] && [ -f /run/aos-h15-lk.out2 ] && /usr/bin/busybox cmp -s /run/aos-h15-lk.out /run/aos-h15-lk.out2 \
+     && ! grep -q 'href' /run/aos-h15-lk.out; then H15_LK=1; fi
+  echo "QEMU_H15_LINKS=$H15_LK"
+  # --url 与 --query 同给 → rc=2
+  $H15_NET --state-dir "$H15_GOAL" --core-sock "$H15_CORE" read --url "$H15_PFX/c" --query '夜航星图' --actor agent > /dev/null 2> /run/aos-h15-both.err; BOTHRC=$?
+  echo "QEMU_H15_URL_QUERY_BOTH_RC=$BOTHRC"
+  echo "QEMU_H15_URL_QUERY_BOTH_ERR=$(head -1 /run/aos-h15-both.err | cut -c1-160)"
+  echo "QEMU_H15_URL_QUERY_BOTH=$([ "$BOTHRC" = 2 ] && echo 1 || echo 0)"
+  # 无 endpoint 时 read --query（租约在、配置无）→ rc=4 no-search-endpoint，且不写 url-out
+  rm -f /run/aos-h15-qne.url /run/aos-h15-qne.out
+  $H15_NET --state-dir "$H15_GOAL" --core-sock "$H15_CORE" read --query '夜航星图' --actor agent --url-out /run/aos-h15-qne.url --out /run/aos-h15-qne.out 2> /run/aos-h15-qne.err; QNERC=$?
+  echo "QEMU_H15_READQ_NOEND_RC=$QNERC"
+  echo "QEMU_H15_READQ_NOEND_ERR=$(head -1 /run/aos-h15-qne.err | cut -c1-160)"
+  H15_QNE=0
+  if [ "$QNERC" = 4 ] && grep -q 'NET_ERR reason=no-search-endpoint' /run/aos-h15-qne.err \
+     && [ ! -f /run/aos-h15-qne.url ]; then H15_QNE=1; fi
+  echo "QEMU_H15_READQ_NOEND=$H15_QNE"
+  # ---- ⑤ 能力基线 / 二进制 sha / 账本 ----
+  echo "QEMU_H15_NET_SHA=$(/usr/bin/busybox sha256sum "$H15_NET" 2>/dev/null | cut -d' ' -f1)"
+  echo "QEMU_H15_CAPS_SHA=$(/usr/bin/busybox sha256sum "$H15_CAPS" 2>/dev/null | cut -d' ' -f1)"
+  echo "QEMU_H15_CORE_SHA=$(/usr/bin/busybox sha256sum /usr/bin/aos-core 2>/dev/null | cut -d' ' -f1)"
+  echo "QEMU_H15_DESKTOP_SHA=$(/usr/bin/busybox sha256sum /usr/bin/aos-desktop 2>/dev/null | cut -d' ' -f1)"
+  $H15_CAPS --state-dir "$H15_GOAL" --core-sock "$H15_CORE" discover > /run/aos-h15-discover.log 2>&1
+  echo "QEMU_H15_DISCOVER_RC=$?"
+  echo "QEMU_H15_CAPS_DISCOVER=$(grep -o 'CAP_DISCOVER total=[0-9]* available=[0-9]*' /run/aos-h15-discover.log | head -1)"
+  H15_OKC=$(grep -c '"path":"web.read.ok"' "$H15_WILL" 2>/dev/null || true)
+  H15_ERRC=$(grep -c '"path":"web.read.err"' "$H15_WILL" 2>/dev/null || true)
+  echo "QEMU_H15_CLI_WILL_OK=$H15_OKC"
+  echo "QEMU_H15_CLI_WILL_ERR=$H15_ERRC"
+  echo "QEMU_H15_CLI_WILL_OK_DELTA=$((H15_OKC - H15_OK0))"
+  echo "QEMU_H15_CLI_WILL_ERR_DELTA=$((H15_ERRC - H15_ERR0))"
+  echo "QEMU_H15_LEDGER=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)"
+  # ---- ⑥ H15-D：桌面（默认 goal /var/lib/aos/goal；H1-D 之后同一会话）----
+  # 写 net.conf 的 search_endpoint（aos-net 每次启动读配置）→ 桌面 :ask 走该模板
+  printf '# QEMU H1.5 gate (pkgH15)\nsearch_endpoint=http://127.0.0.1:18890/cgi-bin/search?q={q}\n' > /etc/aos/net.conf
+  echo "QEMU_H15_NETCONF=$(tr '\n' '|' < /etc/aos/net.conf | cut -c1-160)"
+  H15_ST=/run/aos/desktop-status.txt
+  H15_L0=$(cat "$H15_ST" 2>/dev/null | head -1)
+  echo "QEMU_H15_PRE_STATUS=$H15_L0"
+  echo "QEMU_H15_PRE_VIEW=$(g_field view "$H15_L0")"
+  echo "QEMU_H15_PRE_LEASES=$(g_field caps_leases "$H15_L0")"
+  echo "QEMU_H15_PRE_ROT=$(g_field rot_deg "$H15_L0")"
+  if [ "$(g_int "$(g_field caps_leases "$H15_L0")")" -lt 1 ]; then
+    echo "QEMU_H15_NEED_GRANT"
+    if h_wait_enter 90; then echo "QEMU_H15_TYPED_GRANT=1"; else echo "QEMU_H15_TYPED_GRANT=0"; fi
+    sleep 1
+  fi
+  echo "QEMU_H15_READY"
+  # ⑦ :read http://127.0.0.1:18890/gbk → view=reader、reader_missing=0、reader_links=0、charset=gbk
+  H15_T1=0
+  if h_wait_enter 90; then H15_T1=1; fi
+  hi=0; H15_GBKV=0; H15_L1=""
+  while [ $hi -lt 500 ]; do
+    H15_L1=$(cat "$H15_ST" 2>/dev/null | head -1)
+    if [ "$(g_field view "$H15_L1")" = reader ] && [ "$(g_int "$(g_field reader_cjk "$H15_L1")")" -gt 0 ]; then H15_GBKV=1; break; fi
+    sleep 0.2; hi=$((hi + 1))
+  done
+  H15_U1=$(tr -d '\n' < /run/aos/net/last.url 2>/dev/null)
+  echo "QEMU_H15_GBK_STATUS=$H15_L1"
+  echo "QEMU_H15_GBK_READER_URL=$H15_U1"
+  echo "QEMU_H15_GBK_READER_ERR=$(head -1 /run/aos/net/last.err 2>/dev/null | cut -c1-200)"
+  echo "QEMU_H15_GBK_READER_CJK=$(g_field reader_cjk "$H15_L1")"
+  echo "QEMU_H15_GBK_READER_LINKS=$(g_field reader_links "$H15_L1")"
+  echo "QEMU_H15_GBK_READER_MISSING=$(g_field reader_missing "$H15_L1")"
+  echo "QEMU_H15_GBK_READER_PAGES=$(g_field reader_pages "$H15_L1")"
+  H15_V1=0
+  if [ "$H15_GBKV" = 1 ] && [ "$H15_U1" = "$H15_PFX/gbk" ] \
+     && [ "$(g_field reader_links "$H15_L1")" = 0 ] && [ "$(g_field reader_missing "$H15_L1")" = 0 ] \
+     && grep -q 'charset=gbk bad=0' /run/aos/net/last.err 2>/dev/null; then H15_V1=1; fi
+  echo "QEMU_H15_READ_GBK_VIEW=$H15_V1"
+  if [ "$H15_T1" = 0 ] && [ "$H15_V1" = 1 ]; then H15_T1=1; fi
+  echo "QEMU_H15_TYPED1=$H15_T1"
+  echo "QEMU_H15_STEP1_DONE"
+  # ⑧ :ask atlas → last.url=搜索结果 URL、last.err 含 NET_RESOLVE + NET_READ、view=reader、reader_links=1
+  H15_T2=0
+  if h_wait_enter 90; then H15_T2=1; fi
+  H15_ASKURL="$H15_PFX/cgi-bin/search?q=atlas"
+  hi=0; H15_L2=""; H15_U2=""
+  while [ $hi -lt 500 ]; do
+    H15_L2=$(cat "$H15_ST" 2>/dev/null | head -1)
+    H15_U2=$(tr -d '\n' < /run/aos/net/last.url 2>/dev/null)
+    if [ "$H15_U2" = "$H15_ASKURL" ] && [ "$(g_field view "$H15_L2")" = reader ] && [ "$(g_int "$(g_field reader_links "$H15_L2")")" -ge 1 ]; then break; fi
+    sleep 0.2; hi=$((hi + 1))
+  done
+  echo "QEMU_H15_ASK_STATUS=$H15_L2"
+  echo "QEMU_H15_ASK_LAST_URL=$H15_U2"
+  echo "QEMU_H15_ASK_LAST_ERR=$(tr '\n' '|' < /run/aos/net/last.err 2>/dev/null | cut -c1-320)"
+  echo "QEMU_H15_ASK_LINKS=$(g_field reader_links "$H15_L2")"
+  echo "QEMU_H15_ASK_FOLLOWFILE=$(tr '\t\n' ' |' < /run/aos/net/last.links 2>/dev/null | cut -c1-160)"
+  H15_V2=0
+  if [ "$H15_U2" = "$H15_ASKURL" ] && [ "$(g_field view "$H15_L2")" = reader ] && [ "$(g_field reader_links "$H15_L2")" = 1 ] \
+     && grep -q 'NET_RESOLVE ok=1 ' /run/aos/net/last.err 2>/dev/null \
+     && grep -q 'NET_READ ok=1 ' /run/aos/net/last.err 2>/dev/null; then H15_V2=1; fi
+  echo "QEMU_H15_ASK=$H15_V2"
+  if [ "$H15_T2" = 0 ] && [ "$H15_V2" = 1 ]; then H15_T2=1; fi
+  echo "QEMU_H15_TYPED2=$H15_T2"
+  echo "QEMU_H15_STEP2_DONE"
+  # ⑨ :follow 1 → /next.html（reader_cjk>0、多页）
+  H15_T3=0
+  if h_wait_enter 90; then H15_T3=1; fi
+  H15_NEXT="$H15_PFX/next.html"
+  hi=0; H15_L3=""; H15_U3=""
+  # 轮询上限 900 次（TCG 下 /next.html 70 段 377 个 CJK 字形首帧渲染 + 进程 fork 开销可达数分钟）
+  while [ $hi -lt 900 ]; do
+    H15_L3=$(cat "$H15_ST" 2>/dev/null | head -1)
+    H15_U3=$(tr -d '\n' < /run/aos/net/last.url 2>/dev/null)
+    # 注意：desktop 在 spawn 前就把目标 URL 写入 last.url（run 3 实测），此刻状态行可能还是上一页
+    # （搜索结果页 view=reader、reader_cjk=30、reader_pages=1）；必须以新页特征 reader_pages>=2 判完成
+    if [ "$H15_U3" = "$H15_NEXT" ] && [ "$(g_field view "$H15_L3")" = reader ] && [ "$(g_int "$(g_field reader_pages "$H15_L3")")" -ge 2 ] && [ "$(g_int "$(g_field reader_cjk "$H15_L3")")" -gt 0 ]; then break; fi
+    sleep 0.2; hi=$((hi + 1))
+  done
+  echo "QEMU_H15_FOLLOW_STATUS=$H15_L3"
+  echo "QEMU_H15_FOLLOW_URL=$H15_U3"
+  echo "QEMU_H15_FOLLOW_CJK=$(g_field reader_cjk "$H15_L3")"
+  echo "QEMU_H15_FOLLOW_PAGES=$(g_field reader_pages "$H15_L3")"
+  echo "QEMU_H15_FOLLOW_PAGE=$(g_field reader_page "$H15_L3")"
+  echo "QEMU_H15_FOLLOW_LINKS=$(g_field reader_links "$H15_L3")"
+  echo "QEMU_H15_FOLLOW_MISSING=$(g_field reader_missing "$H15_L3")"
+  H15_V3=0
+  if [ "$H15_U3" = "$H15_NEXT" ] && [ "$(g_field view "$H15_L3")" = reader ] \
+     && [ "$(g_int "$(g_field reader_cjk "$H15_L3")")" -gt 0 ] \
+     && [ "$(g_int "$(g_field reader_pages "$H15_L3")")" -ge 2 ]; then H15_V3=1; fi
+  # 兜底：桌面在 TCG 下每帧 ~1-2s，若整行键在一次 poll 内被吞掉则 input_len 从未 >0；
+  # 此时 follow 已生效（last.url=/next.html、view=reader、reader_cjk>0）即证键已送达并提交
+  if [ "$H15_T3" = 0 ] && [ "$H15_V3" = 1 ]; then H15_T3=1; fi
+  echo "QEMU_H15_TYPED3=$H15_T3"
+  echo "QEMU_H15_FOLLOW1=$H15_V3"
+  echo "QEMU_H15_STEP3_DONE"
+  # ⑩ :follow 99（越界）→ last.url/view 不变
+  H15_T4=0
+  if h_wait_enter 90; then H15_T4=1; fi
+  sleep 3
+  H15_L4=$(cat "$H15_ST" 2>/dev/null | head -1)
+  H15_U4=$(tr -d '\n' < /run/aos/net/last.url 2>/dev/null)
+  echo "QEMU_H15_FOLLOW_BAD_URL=$H15_U4"
+  echo "QEMU_H15_FOLLOW_BAD_VIEW=$(g_field view "$H15_L4")"
+  H15_V4=0
+  if [ "$H15_U4" = "$H15_NEXT" ] && [ "$(g_field view "$H15_L4")" = reader ]; then H15_V4=1; fi
+  echo "QEMU_H15_FOLLOW_BAD=$H15_V4"
+  echo "QEMU_H15_FOLLOW_QUICK=$(( H15_V3 * H15_V4 ))"
+  echo "QEMU_H15_FIND_PAGE_BEFORE=$(g_field reader_page "$H15_L4")"
+  echo "QEMU_H15_STEP4_DONE"
+  # ⑪ :find TARGET（ASCII 标记，独立段落）→ reader_page≥2
+  H15_T5=0
+  if h_wait_enter 90; then H15_T5=1; fi
+  hi=0; H15_L5=""; H15_FIND=0
+  while [ $hi -lt 400 ]; do
+    H15_L5=$(cat "$H15_ST" 2>/dev/null | head -1)
+    if [ "$(g_int "$(g_field reader_page "$H15_L5")")" -ge 2 ]; then H15_FIND=1; break; fi
+    sleep 0.2; hi=$((hi + 1))
+  done
+  echo "QEMU_H15_FIND_STATUS=$H15_L5"
+  echo "QEMU_H15_FIND_PAGE=$(g_field reader_page "$H15_L5")"
+  echo "QEMU_H15_FIND_TARGET=$H15_FIND"
+  if [ "$H15_T5" = 0 ] && [ "$H15_FIND" = 1 ]; then H15_T5=1; fi
+  echo "QEMU_H15_TYPED5=$H15_T5"
+  # FIFO 复核：:find TARGET 已生效（只可能发生在其前键入的 :follow 99 被桌面处理之后），
+  # 此刻 last.url/view 仍不变即证实越界 follow 被拒（不依赖 sleep 3 的时序）
+  H15_U5=$(tr -d '\n' < /run/aos/net/last.url 2>/dev/null)
+  H15_V5=$(g_field view "$H15_L5")
+  echo "QEMU_H15_FOLLOW_BAD2_URL=$H15_U5"
+  echo "QEMU_H15_FOLLOW_BAD2_VIEW=$H15_V5"
+  H15_V4B=0
+  if [ "$H15_U5" = "$H15_NEXT" ] && [ "$H15_V5" = reader ] && [ "$H15_FIND" = 1 ]; then H15_V4B=1; fi
+  echo "QEMU_H15_FOLLOW_BAD2=$H15_V4B"
+  echo "QEMU_H15_FOLLOW=$(( H15_V3 * H15_V4 * H15_V4B ))"
+  if [ "$H15_T4" = 0 ] && [ "$H15_V4B" = 1 ]; then H15_T4=1; fi
+  echo "QEMU_H15_TYPED4=$H15_T4"
+  echo "QEMU_H15_STEP5_DONE"
+  # ⑫ :find NOSUCHWORD → 页码不变
+  if h_wait_enter 90; then echo "QEMU_H15_TYPED6=1"; else echo "QEMU_H15_TYPED6=0"; fi
+  sleep 3
+  H15_L6=$(cat "$H15_ST" 2>/dev/null | head -1)
+  H15_PG6=$(g_field reader_page "$H15_L6")
+  echo "QEMU_H15_FIND_MISS_PAGE=$H15_PG6"
+  H15_V6=0
+  if [ "$H15_PG6" = "$(g_field reader_page "$H15_L5")" ] && [ "$(g_field view "$H15_L6")" = reader ]; then H15_V6=1; fi
+  echo "QEMU_H15_FIND_MISS=$H15_V6"
+  echo "QEMU_H15_FIND=$(( H15_FIND * H15_V6 ))"
+  echo "QEMU_H15_STEP6_DONE"
+  # ⑬ 翻页键：end → 末页；home → 1；pgdn → 2；pgup → 1
+  H15_PAGES=$(g_int "$(g_field reader_pages "$H15_L6")")
+  echo "QEMU_H15_KEY_PAGES=$H15_PAGES"
+  echo "QEMU_H15_KEY_END_REQ"
+  hi=0; H15_KEND=0; KG=0
+  while [ $hi -lt 300 ]; do
+    KG=$(g_int "$(g_field reader_page "$(cat "$H15_ST" 2>/dev/null | head -1)")")
+    if [ "$H15_PAGES" -ge 2 ] && [ "$KG" = "$H15_PAGES" ]; then H15_KEND=1; break; fi
+    sleep 0.2; hi=$((hi + 1))
+  done
+  echo "QEMU_H15_KEY_END_PAGE=$KG"
+  echo "QEMU_H15_KEY_END=$H15_KEND"
+  echo "QEMU_H15_KEY_HOME_REQ"
+  hi=0; H15_KHOME=0; KG=0
+  while [ $hi -lt 300 ]; do
+    KG=$(g_int "$(g_field reader_page "$(cat "$H15_ST" 2>/dev/null | head -1)")")
+    if [ "$KG" = 1 ] && [ "$H15_KEND" = 1 ]; then H15_KHOME=1; break; fi
+    sleep 0.2; hi=$((hi + 1))
+  done
+  echo "QEMU_H15_KEY_HOME_PAGE=$KG"
+  echo "QEMU_H15_KEY_HOME=$H15_KHOME"
+  echo "QEMU_H15_KEY_PGDN_REQ"
+  hi=0; H15_KPGDN=0; KG=0
+  while [ $hi -lt 300 ]; do
+    KG=$(g_int "$(g_field reader_page "$(cat "$H15_ST" 2>/dev/null | head -1)")")
+    if [ "$KG" = 2 ]; then H15_KPGDN=1; break; fi
+    sleep 0.2; hi=$((hi + 1))
+  done
+  echo "QEMU_H15_KEY_PGDN_PAGE=$KG"
+  echo "QEMU_H15_KEY_PGDN=$H15_KPGDN"
+  echo "QEMU_H15_KEY_PGUP_REQ"
+  hi=0; H15_KPGUP=0; KG=0
+  while [ $hi -lt 300 ]; do
+    KG=$(g_int "$(g_field reader_page "$(cat "$H15_ST" 2>/dev/null | head -1)")")
+    if [ "$KG" = 1 ] && [ "$H15_KPGDN" = 1 ]; then H15_KPGUP=1; break; fi
+    sleep 0.2; hi=$((hi + 1))
+  done
+  echo "QEMU_H15_KEY_PGUP_PAGE=$KG"
+  echo "QEMU_H15_KEY_PGUP=$H15_KPGUP"
+  # ⑭ rot_deg 持续自转 + 汇总判定
+  H15_ROTNOW=$(g_field rot_deg "$(cat "$H15_ST" 2>/dev/null | head -1)")
+  echo "QEMU_H15_ROT_PRE=$(g_field rot_deg "$H15_L0")"
+  echo "QEMU_H15_ROT_NOW=$H15_ROTNOW"
+  H15_ROT=0
+  [ -n "$H15_ROTNOW" ] && [ "$H15_ROTNOW" != "$(g_field rot_deg "$H15_L0")" ] && H15_ROT=1
+  echo "QEMU_H15_ROT=$H15_ROT"
+  echo "QEMU_H15_KEYS=$(( H15_KEND * H15_KHOME * H15_KPGDN * H15_KPGUP ))"
+  echo "QEMU_H15_FINAL_STATUS=$(cat "$H15_ST" 2>/dev/null | head -1)"
+  H15_OK1=$(grep -c '"path":"web.read.ok"' "$H15_WILL" 2>/dev/null || true)
+  H15_ERR1=$(grep -c '"path":"web.read.err"' "$H15_WILL" 2>/dev/null || true)
+  echo "QEMU_H15_WILL_OK_TOTAL=$H15_OK1"
+  echo "QEMU_H15_WILL_ERR_TOTAL=$H15_ERR1"
+  echo "QEMU_H15_WILL_OK_DELTA=$((H15_OK1 - H15_OK0))"
+  echo "QEMU_H15_WILL_ERR_DELTA=$((H15_ERR1 - H15_ERR0))"
+  echo "QEMU_H15_WILL_ERR_BADENC=$(grep '"path":"web.read.err"' "$H15_WILL" 2>/dev/null | grep -c 'reason=bad-encoding' || true)"
+  echo "QEMU_H15_WILL_ERR_NOEND=$(grep '"path":"web.read.err"' "$H15_WILL" 2>/dev/null | grep -c 'reason=no-search-endpoint' || true)"
+  echo "QEMU_H15_WILL_ERR_UNSUP=$(grep '"path":"web.read.err"' "$H15_WILL" 2>/dev/null | grep -c 'reason=unsupported-encoding' || true)"
+  echo "QEMU_H15_WILL_ERR_BIG5=$(grep '"path":"web.read.err"' "$H15_WILL" 2>/dev/null | grep -c 'reason=unsupported-charset' || true)"
+  echo "QEMU_H15_LEDGER2=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)"
+  echo "QEMU_H15_CHECK_DONE"
+  kill "$H_HTTPD_C" "$H_HTTPD_D" 2>/dev/null || true
   echo "QEMU_CHECK_DONE"
 } >/dev/console 2>&1
 CHK
@@ -836,13 +1361,58 @@ H_READ_KEYS = ["shift-semicolon", "r", "e", "a", "d", "spc",
                "1", "2", "7", "dot", "0", "dot", "0", "dot", "1", "slash", "c", "ret"]  # ":read http://127.0.0.1/c"
 H_GRANT_KEYS = ["shift-semicolon", "g", "r", "a", "n", "t", "spc",
                 "w", "e", "b", "dot", "r", "e", "a", "d", "ret"]  # ":grant web.read"
+# 包 H1.5：桌面 :ask/:follow/:find —— QEMU sendkey 只能打 US ASCII（无 IME），故桌面端命令参数全用 ASCII
+def h15_keys(text):
+    """纯 ASCII 命令串 → HMP sendkey 键名序列（末尾补 ret）。"""
+    m = {":": "shift-semicolon", "/": "slash", ".": "dot", " ": "spc", "-": "minus",
+         "=": "equal", "_": "shift-minus", "?": "shift-slash"}
+    out = []
+    for ch in text:
+        if ch.isascii() and ch.isalnum():
+            out.append(ch.lower())
+        elif ch in m:
+            out.append(m[ch])
+        else:
+            raise ValueError("sendkey 不支持的字符: %r" % ch)
+    out.append("ret")
+    return out
+
+H15_READ_GBK_KEYS = h15_keys(":read http://127.0.0.1:18890/gbk")
+H15_ASK_KEYS = h15_keys(":ask atlas")
+H15_FOLLOW1_KEYS = h15_keys(":follow 1")
+H15_FOLLOW99_KEYS = h15_keys(":follow 99")
+H15_FIND_KEYS = h15_keys(":find TARGET")
+H15_FINDMISS_KEYS = h15_keys(":find NOSUCHWORD")
+# 桌面在 TCG 下每帧 ~1-2s，且 poll_keys 一次抽干 tty 缓冲：键间隔太短（0.15~0.2s）时整行键
+# 会在同一帧内被一次吞掉，状态行 input_len 从未 >0（首轮实测 :follow 1 的 TYPED3=0）。
+# 放慢到每键 0.8s（短行 :follow 1 = 8s > 数帧）保证行内跨帧、input_len 可被 guest 观测。
+H15_KEY_DELAY = 0.8
 
 proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-# 超时放宽到 AOS_TIMEOUT+120（包 G 段含最多 60+60+30+60+30+90s 的 guest 轮询）
-deadline = time.time() + TIMEOUT + 120
+# 超时放宽到 AOS_TIMEOUT+480（包 G 段含最多 60+60+30+60+30+90s 的 guest 轮询；包 H1.5 段再叠加
+# H15-C CLI（~15 次 aos-net 调用）与 H15-D 桌面 6 次键入命令（每键 0.8s，共 ~75s）+ 4 次单键 +
+# 2 次 screendump 的 TCG 渲染耗时）
+deadline = time.time() + TIMEOUT + 480
 seen_kernel = seen_banner = seen_prompt = seen_done = False
 seen_g_ready = seen_g_snap2 = seen_g_check = False
 g_done_ready = g_done_snap2 = False
+# 包 H1.5：桌面「查一下 · 接着看」阶段（串口 marker → HMP 发键/截图），每个 marker 只执行一次
+H15_STEPS = [
+    ("QEMU_H15_NEED_GRANT", "keys", H_GRANT_KEYS),
+    ("QEMU_H15_READY", "keys", H15_READ_GBK_KEYS),
+    ("QEMU_H15_STEP1_DONE", "shot+keys", ("desktop-h15-gbk.ppm", H15_ASK_KEYS)),
+    ("QEMU_H15_STEP2_DONE", "keys", H15_FOLLOW1_KEYS),
+    ("QEMU_H15_STEP3_DONE", "keys", H15_FOLLOW99_KEYS),
+    ("QEMU_H15_STEP4_DONE", "keys", H15_FIND_KEYS),
+    ("QEMU_H15_STEP5_DONE", "keys", H15_FINDMISS_KEYS),
+    ("QEMU_H15_STEP6_DONE", "shot", "desktop-h15-next.ppm"),
+    ("QEMU_H15_KEY_END_REQ", "keys", ["end"]),
+    ("QEMU_H15_KEY_HOME_REQ", "keys", ["home"]),
+    ("QEMU_H15_KEY_PGDN_REQ", "keys", ["pgdn"]),
+    ("QEMU_H15_KEY_PGUP_REQ", "keys", ["pgup"]),
+]
+h15_done = set()
+seen_h15_check = False
 # 包 H1：桌面 READER 阶段（串口标记 → HMP 发键/截图）
 seen_h_ready = seen_h_deny_view = seen_h_grant = seen_h_reader = False
 seen_h_page2 = seen_h_back = seen_h_check = False
@@ -960,7 +1530,32 @@ try:
             except Exception as e:
                 hmp_err = f"h_esc step failed: {e}"
                 break
-        if seen_done and seen_g_check and seen_h_check:
+        # ⑧ 包 H1.5：桌面「查一下 · 接着看」——串口 marker → HMP 发键/截图（每个 marker 只执行一次）
+        for marker, kind, payload in H15_STEPS:
+            if marker.encode() in data and marker not in h15_done:
+                try:
+                    if h is None:
+                        h = wait_monitor(MON, timeout=10)
+                    if kind == "keys":
+                        sendkeys(h, payload, delay=H15_KEY_DELAY)
+                    elif kind == "shot":
+                        h.cmd(f"screendump {RUN}/{payload}")
+                        time.sleep(0.2)
+                    elif kind == "shot+keys":
+                        h.cmd(f"screendump {RUN}/{payload[0]}")
+                        time.sleep(0.2)
+                        sendkeys(h, payload[1], delay=H15_KEY_DELAY)
+                    h15_done.add(marker)
+                except Exception as e:
+                    hmp_err = f"h15 step {marker} failed: {e}"
+                    break
+            if hmp_err:
+                break
+        if hmp_err:
+            break
+        if b"QEMU_H15_CHECK_DONE" in data:
+            seen_h15_check = True
+        if seen_done and seen_g_check and seen_h_check and seen_h15_check:
             break
         if proc.poll() is not None:
             break
@@ -977,6 +1572,7 @@ print(f"PYDRIVER: kernel={seen_kernel} banner={seen_banner} prompt={seen_prompt}
       f"g_ready={seen_g_ready} g_snap2={seen_g_snap2} g_check_done={seen_g_check} "
       f"h_ready={seen_h_ready} h_deny_view_ok={seen_h_deny_view} h_grant_leases={seen_h_grant} "
       f"h_reader={seen_h_reader} h_page2={seen_h_page2} h_back={seen_h_back} h_check_done={seen_h_check} "
+      f"h15_steps={len(h15_done)}/{len(H15_STEPS)} h15_check_done={seen_h15_check} "
       f"check_done={seen_done}")
 if hmp_err:
     print(f"PYDRIVER_FAIL: {hmp_err}"); sys.exit(1)
@@ -988,9 +1584,11 @@ if not seen_g_check:
     print("PYDRIVER_FAIL: QEMU_G_CHECK_DONE not seen"); sys.exit(1)
 if not seen_h_check:
     print("PYDRIVER_FAIL: QEMU_H_CHECK_DONE not seen"); sys.exit(1)
+if not seen_h15_check:
+    print("PYDRIVER_FAIL: QEMU_H15_CHECK_DONE not seen"); sys.exit(1)
 if not seen_done:
     print("PYDRIVER_FAIL: QEMU_CHECK_DONE not seen"); sys.exit(1)
-print("PYDRIVER_OK: kernel + TUI banner/prompt + inference check + desktop G check + H1 reader check done")
+print("PYDRIVER_OK: kernel + TUI banner/prompt + inference check + desktop G check + H1 reader check + H1.5 ask/follow/find check done")
 PYEOF
 ok "QEMU 冷启完成（串口日志 $SERIAL）"
 
@@ -1151,9 +1749,11 @@ fi
 grep -q 'QEMU_G_STATE=' "$SERIAL" || die "QEMU 内缺 QEMU_G_STATE"
 grep -q 'QEMU_G_CHECK_DONE' "$SERIAL" || die "QEMU 内缺 QEMU_G_CHECK_DONE"
 # host 侧 PPM 校验（desktop-0=result 视图 / desktop-1=knowledge 视图：P6、宽高==QEMU_G_GEOM、非黑≥1%、含 amber 像素、两图字节差>0）
-python3 - "$SERIAL" "$RUN/desktop-0.ppm" "$RUN/desktop-1.ppm" "$RUN/desktop-h-reader.ppm" > "$RUN/ppm-check.txt" <<'PYEOF'
+python3 - "$SERIAL" "$RUN/desktop-0.ppm" "$RUN/desktop-1.ppm" "$RUN/desktop-h-reader.ppm" \
+  "$RUN/desktop-h15-gbk.ppm" "$RUN/desktop-h15-next.ppm" > "$RUN/ppm-check.txt" <<'PYEOF'
 import re, sys
 serial, p0, p1, ph = sys.argv[1:5]
+p_h15_gbk, p_h15_next = sys.argv[5], sys.argv[6]
 with open(serial, "rb") as f:
     sdata = f.read()
 m = re.search(rb"^QEMU_G_GEOM=(\d+)x(\d+)", sdata, re.M)
@@ -1282,6 +1882,51 @@ else:
     print("QEMU_H_PPM_DIFF_OK=%d" % (1 if diff_ok else 0))
     all_ok = geom_h_ok and sh["pct"] >= 1.0 and sh["amber"] >= 1 and diff_ok
     print("QEMU_H_PPM_OK=%d" % (1 if all_ok else 0))
+# 包 H1.5：桌面截图 desktop-h15-gbk.ppm（GBK 页阅读）/ desktop-h15-next.ppm（/next.html + :find 命中页）
+# 同一口径：P6、宽高==QEMU_G_GEOM、非黑≥1%、含 amber、与 G 段 desktop-0/1 像素均有差异
+for tag, path in (("GBK", p_h15_gbk), ("NEXT", p_h15_next)):
+    imgx, errx = load_ppm(path)
+    sx = stats(imgx)
+    if sx is None:
+        print("QEMU_H15_PPM_%s=0" % tag)
+        print("QEMU_H15_PPM_%s_ERR=%s" % (tag, errx))
+        print("QEMU_H15_PPM_%s_GEOM=NA" % tag)
+        print("QEMU_H15_PPM_%s_BYTES=0" % tag)
+        print("QEMU_H15_PPM_%s_NONBLACK_PCT=0" % tag)
+        print("QEMU_H15_PPM_%s_AMBER=0" % tag)
+        print("QEMU_H15_PPM_%s_NONBLACK_OK=0" % tag)
+        print("QEMU_H15_PPM_%s_AMBER_OK=0" % tag)
+        print("QEMU_H15_PPM_%s_DIFF0=-1" % tag)
+        print("QEMU_H15_PPM_%s_DIFF1=-1" % tag)
+        print("QEMU_H15_PPM_%s_DIFF_OK=0" % tag)
+        print("QEMU_H15_PPM_%s_OK=0" % tag)
+        continue
+    geom_x_ok = exp is not None and (sx["w"], sx["h"]) == exp
+    dx0 = dx1 = -1
+    if s0 is not None:
+        if len(s0["px"]) == len(sx["px"]):
+            dx0 = sum(1 for a, b in zip(s0["px"], sx["px"]) if a != b)
+        else:
+            dx0 = abs(len(s0["px"]) - len(sx["px"]))
+    if s1 is not None:
+        if len(s1["px"]) == len(sx["px"]):
+            dx1 = sum(1 for a, b in zip(s1["px"], sx["px"]) if a != b)
+        else:
+            dx1 = abs(len(s1["px"]) - len(sx["px"]))
+    nb_x = 1 if sx["pct"] >= 1.0 else 0
+    am_x = 1 if sx["amber"] >= 1 else 0
+    dok_x = 1 if (dx0 > 0 and dx1 > 0) else 0
+    print("QEMU_H15_PPM_%s=%d" % (tag, 1 if geom_x_ok else 0))
+    print("QEMU_H15_PPM_%s_GEOM=%dx%d" % (tag, sx["w"], sx["h"]))
+    print("QEMU_H15_PPM_%s_BYTES=%d" % (tag, sx["bytes"]))
+    print("QEMU_H15_PPM_%s_NONBLACK_PCT=%.2f" % (tag, sx["pct"]))
+    print("QEMU_H15_PPM_%s_AMBER=%d" % (tag, sx["amber"]))
+    print("QEMU_H15_PPM_%s_NONBLACK_OK=%d" % (tag, nb_x))
+    print("QEMU_H15_PPM_%s_AMBER_OK=%d" % (tag, am_x))
+    print("QEMU_H15_PPM_%s_DIFF0=%d" % (tag, dx0))
+    print("QEMU_H15_PPM_%s_DIFF1=%d" % (tag, dx1))
+    print("QEMU_H15_PPM_%s_DIFF_OK=%d" % (tag, dok_x))
+    print("QEMU_H15_PPM_%s_OK=%d" % (tag, 1 if (geom_x_ok and nb_x and am_x and dok_x) else 0))
 PYEOF
 cat "$RUN/ppm-check.txt"
 grep -q 'QEMU_G_PPM0=1' "$RUN/ppm-check.txt" || die "desktop-0.ppm 非合法 P6 或宽高与 QEMU_G_GEOM 不符"
@@ -1310,8 +1955,8 @@ grep -q 'QEMU_H_READ_LINE=NET_READ ok=1 status=200' "$SERIAL" || die "QEMU 内 a
 grep -q 'QEMU_H_READ_CN=1' "$SERIAL" || die "QEMU 内 read 输出非中文哨兵/未剔除 script/实体未解码"
 grep -q 'QEMU_H_HTTPS_RC=4' "$SERIAL" || die "QEMU 内 https URL 退出码非 4"
 grep -q 'QEMU_H_HTTPS=1' "$SERIAL" || die "QEMU 内 https URL 未 NET_ERR reason=tls-unsupported"
-grep -q 'QEMU_H_GBK_RC=4' "$SERIAL" || die "QEMU 内 GBK 页退出码非 4"
-grep -q 'QEMU_H_GBK=1' "$SERIAL" || die "QEMU 内 GBK 页未 NET_ERR reason=unsupported-charset"
+grep -q 'QEMU_H_BIG5_RC=4' "$SERIAL" || die "QEMU 内 big5 页退出码非 4"
+grep -q 'QEMU_H_BIG5=1' "$SERIAL" || die "QEMU 内 big5 页未 NET_ERR reason=unsupported-charset charset=big5（H1 GBK 拒绝断言的负向覆盖）"
 grep -q 'QEMU_H_FETCH_DENY_RC=3' "$SERIAL" || die "QEMU 内无 net.fetch 租约时 fetch 退出码非 3"
 grep -q 'QEMU_H_FETCH_DENY=1' "$SERIAL" || die "QEMU 内无 net.fetch 租约时 fetch 未 NET_DENY reason=no-lease"
 grep -q 'QEMU_H_GRANT_FETCH_RC=0' "$SERIAL" || die "QEMU 内 H grant net.fetch 失败"
@@ -1341,8 +1986,12 @@ awk '/QEMU_H_LAST_URL_LEN=/{v=$0; sub(/.*QEMU_H_LAST_URL_LEN=/,"",v); sub(/\r.*/
 awk '/QEMU_H_LAST_URL=/{v=$0; sub(/.*QEMU_H_LAST_URL=/,"",v); sub(/\r.*/,"",v); if (v=="http://127.0.0.1/c") ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内桌面最后一次 :read 的 last.url 内容非 http://127.0.0.1/c（实际键入 URL 畸形）"
 grep -q 'QEMU_H_LAST_ERR=NET_READ ok=1 status=200' "$SERIAL" || die "QEMU 内桌面最后一次 read 非 NET_READ ok=1 status=200"
 grep -q 'QEMU_H_READER_STATUS=DESKTOP_STATUS view=reader ' "$SERIAL" || die "QEMU 内 READER 状态行 view 非 reader"
+# 包 H1.5：状态行旧 25 键顺序不动、末尾追加 reader_links/reader_missing（共 27 键）；/c 页 reader_links=0 reader_missing=0
+awk '/^QEMU_H_READER_STATUS=/{ if ($0 ~ / reader_cjk=327 reader_links=0 reader_missing=0\r?$/) ok=1 } END{exit !ok}' "$SERIAL" || die "QEMU 内 READER 状态行未以 reader_cjk=327 reader_links=0 reader_missing=0 结尾（H1.5 追加键缺失或 /c 页出现链接/缺字）"
 awk -F= '/QEMU_H_READER_CJK=/{if ($2+0 > 0) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内 READER reader_cjk 非 >0（中文图集未渲染）"
-awk -F= '/QEMU_H_READER_PAGES=/{if ($2+0 >= 2) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内 READER reader_pages < 2（fixture 未分页）"
+grep -q 'QEMU_H_READER_CJK=327' "$SERIAL" || die "QEMU 内 /c 页 reader_cjk 非 327（H1 基线值）"
+grep -q 'QEMU_H_READER_PAGES=13' "$SERIAL" || die "QEMU 内 /c 页 reader_pages 非 13（H1 基线值）"
+grep -q 'QEMU_H_READ_LINE=NET_READ ok=1 status=200 bytes=17583 chars=8246 ' "$SERIAL" || die "QEMU 内 /c 页 read 行非 H1 基线（bytes=17583 chars=8246）"
 grep -q 'QEMU_H_PAGE2=1' "$SERIAL" || die "QEMU 内 PgDn 未翻到 reader_page=2"
 grep -q 'QEMU_H_BACK=1' "$SERIAL" || die "QEMU 内 Esc 未从 READER 回到 result 视图"
 grep -q 'QEMU_H_ROT=1' "$SERIAL" || die "QEMU 内 rot_deg 未持续变化"
@@ -1353,6 +2002,123 @@ grep -q 'QEMU_H_PPM_NONBLACK_OK=1' "$RUN/ppm-check.txt" || die "desktop-h-reader
 grep -q 'QEMU_H_PPM_AMBER_OK=1' "$RUN/ppm-check.txt" || die "desktop-h-reader.ppm 不含 amber 像素"
 grep -q 'QEMU_H_PPM_DIFF_OK=1' "$RUN/ppm-check.txt" || die "desktop-h-reader.ppm 与 desktop-0/1 无差异（READER 视图未真实重绘）"
 grep -q 'QEMU_H_PPM_OK=1' "$RUN/ppm-check.txt" || die "desktop-h-reader.ppm 综合校验未通过"
+# ===== 包 H1.5「查一下 · 接着看」全量断言（QEMU_H15_*）=====
+# H15-C ① fixture 预检（先验 fixture 再验客户端）
+grep -q 'QEMU_H15_FIXTURES=1' "$SERIAL" || die "QEMU 内 H1.5 fixture 预检失败（/cgi-bin/gz 需 Content-Encoding: gzip + gzip 魔数；/plain.html 需无 Content-Encoding）"
+grep -q 'QEMU_H15_FIX_GZ_MAGIC=1' "$SERIAL" || die "QEMU 内 gz fixture 响应体无 gzip 魔数 1f 8b 08"
+grep -q 'QEMU_H15_FIX_GZ_HDR=Content-Encoding: gzip' "$SERIAL" || die "QEMU 内 gz fixture 响应头未透传 Content-Encoding: gzip"
+grep -q 'QEMU_H15_FIX_PLAIN_ENC=0' "$SERIAL" || die "QEMU 内 /plain.html 对照页不应带 Content-Encoding"
+# H15-C ② resolve（不查租约、不写账本）
+grep -q 'QEMU_H15_ENV_SEARCH_EMPTY=1' "$SERIAL" || die "QEMU 内 AOS_NET_SEARCH 环境变量非空（no-search-endpoint 断言不成立）"
+grep -q 'QEMU_H15_NETCONF_EFFECTIVE_LINES=0' "$SERIAL" || die "QEMU 内 /etc/aos/net.conf 已含生效 search_endpoint= 行（CLI 默认无配置断言不成立）"
+grep -q 'QEMU_H15_RESOLVE_Q=1' "$SERIAL" || die "QEMU 内 resolve 自然语言+搜索模板不符（需精确 http://127.0.0.1:18890/cgi-bin/search?q=%E5%A4%9C%E8%88%AA%E6%98%9F%E5%9B%BE）"
+grep -q 'QEMU_H15_RES1_OUT=http://127.0.0.1:18890/cgi-bin/search?q=%E5%A4%9C%E8%88%AA%E6%98%9F%E5%9B%BE' "$SERIAL" || die "QEMU 内 resolve stdout 非精确 URL"
+grep -q 'QEMU_H15_RES1_LINES=1' "$SERIAL" || die "QEMU 内 resolve stdout 非单行"
+grep -q 'QEMU_H15_RES1_ERR=NET_RESOLVE ok=1 url=http://127.0.0.1:18890/cgi-bin/search?q=%E5%A4%9C%E8%88%AA%E6%98%9F%E5%9B%BE ms=' "$SERIAL" || die "QEMU 内 resolve stderr 非 NET_RESOLVE ok=1 url=… ms="
+grep -q 'QEMU_H15_RESOLVE_HOST=1' "$SERIAL" || die "QEMU 内 resolve 主机名样未补 http://"
+grep -q 'QEMU_H15_RESOLVE_PASS=1' "$SERIAL" || die "QEMU 内 resolve http:// 未透传"
+grep -q 'QEMU_H15_RESOLVE_NOEND=1' "$SERIAL" || die "QEMU 内 resolve 无 endpoint 未 rc=4 NET_ERR reason=no-search-endpoint"
+grep -q 'QEMU_H15_RESOLVE_BADEND=1' "$SERIAL" || die "QEMU 内 resolve 坏模板未 rc=4 NET_ERR reason=bad-search-endpoint"
+grep -q 'QEMU_H15_RESOLVE_EMPTY=1' "$SERIAL" || die "QEMU 内 resolve 空 query 未 rc=4 NET_ERR reason=empty-query"
+grep -q 'QEMU_H15_RESOLVE_NOLEDGER=1' "$SERIAL" || die "QEMU 内 resolve 竟写入了 web.read.*/net.fetch.* 账本行（应不写账本）"
+grep -q 'QEMU_H15_LEASES_ABSENT=1' "$SERIAL" || die "QEMU 内 H15 独立状态目录在 resolve 阶段已存在 leases.jsonl（resolve 不应查租约）"
+# H15-C ③ 无租约 read --query：fail-closed 且不落任何输出文件
+grep -q 'QEMU_H15_QUERY_NOLEASE_RC=3' "$SERIAL" || die "QEMU 内无租约 read --query 退出码非 3"
+grep -q 'QEMU_H15_QUERY_NOLEASE=1' "$SERIAL" || die "QEMU 内无租约 read --query 未 NET_DENY reason=no-lease 或已写出 url-out/links-out/out"
+# H15-C ④ 授权后取数：gzip / 坏 gzip / br / GBK / big5
+grep -q 'QEMU_H15_GRANT_RC=0' "$SERIAL" || die "QEMU 内 H15 grant web.read 失败"
+grep -q 'QEMU_H15_GRANT=CAP_GRANT cap=web.read rule=web actor=agent' "$SERIAL" || die "QEMU 内 H15 grant web.read 输出不符"
+grep -q 'QEMU_H15_GZ_RC=0' "$SERIAL" || die "QEMU 内 gzip 页 read 失败"
+grep -q 'QEMU_H15_GZ=1' "$SERIAL" || die "QEMU 内 gzip 页 read 非 enc=gzip / charset=utf-8 bad=0 / 正文含中文哨兵"
+grep -q 'QEMU_H15_GZ_SAME=1' "$SERIAL" || die "QEMU 内 gzip 解压正文与 identity 对照页 /plain.html 输出不一致"
+grep -q 'QEMU_H15_BADGZ_RC=4' "$SERIAL" || die "QEMU 内损坏 gzip 退出码非 4"
+grep -q 'QEMU_H15_BADGZ=1' "$SERIAL" || die "QEMU 内损坏 gzip 未 NET_ERR reason=bad-encoding encoding=gzip"
+grep -q 'QEMU_H15_BR_RC=4' "$SERIAL" || die "QEMU 内 br 页退出码非 4"
+grep -q 'QEMU_H15_BR=1' "$SERIAL" || die "QEMU 内 br 页未 NET_ERR reason=unsupported-encoding encoding=br"
+grep -q 'QEMU_H15_GBK_RC=0' "$SERIAL" || die "QEMU 内 GBK 页 read 失败（H1.5 起应可解码）"
+grep -q 'QEMU_H15_GBK=1' "$SERIAL" || die "QEMU 内 GBK 页 read 非 charset=gbk bad=0 或正文缺「夜航星图测试」/「渲染」UTF-8"
+grep -q 'QEMU_H15_BIG5_RC=4' "$SERIAL" || die "QEMU 内 big5 页退出码非 4"
+grep -q 'QEMU_H15_BIG5=1' "$SERIAL" || die "QEMU 内 big5 页未 NET_ERR reason=unsupported-charset charset=big5"
+# H15-C ⑤ read --query（NET_RESOLVE → NET_READ、--url-out 无换行、--links-out 精确）
+grep -q 'QEMU_H15_READQ_RC=0' "$SERIAL" || die "QEMU 内 read --query 失败"
+grep -q 'QEMU_H15_READQ=1' "$SERIAL" || die "QEMU 内 read --query 断言失败（stderr 首行 NET_RESOLVE 后接 NET_READ / url-out 精确无换行 / links-out 1 行）"
+grep -q 'QEMU_H15_READQ_URL_BYTES=76' "$SERIAL" || die "QEMU 内 --url-out 字节数非 76（解析后 URL 长 76 且无尾部换行）"
+grep -q 'QEMU_H15_READQ_URL=http://127.0.0.1:18890/cgi-bin/search?q=%E5%A4%9C%E8%88%AA%E6%98%9F%E5%9B%BE' "$SERIAL" || die "QEMU 内 --url-out 内容非解析后 URL"
+awk '/^QEMU_H15_READQ_LINKS=/{ l=$0; sub(/\r$/,"",l); if (l == "QEMU_H15_READQ_LINKS=1\thttp://127.0.0.1:18890/next.html|") ok=1 } END{exit !ok}' "$SERIAL" || die "QEMU 内 read --query 的 --links-out 非 1 行 1<TAB>/next.html"
+# H15-C ⑥ /links 链接抽取
+grep -q 'QEMU_H15_LINKS_RC=0/0' "$SERIAL" || die "QEMU 内 /links 页 read 失败"
+grep -q 'QEMU_H15_LINKS_LINE=NET_READ ok=1 status=200 .* links=4' "$SERIAL" || die "QEMU 内 /links 页 NET_READ links 字段非 4"
+grep -q 'QEMU_H15_LINKS_COUNT=4' "$SERIAL" || die "QEMU 内 links 文件行数非 4"
+grep -q 'QEMU_H15_LINKS_EXACT=1' "$SERIAL" || die "QEMU 内 links 文件内容非精确 4 行（1 next.html / 2 abs.html / 3 single / 4 rootrel）"
+grep -q 'QEMU_H15_LINKS_DROP=1' "$SERIAL" || die "QEMU 内 links 文件混入 https/mailto/javascript/# 链接"
+grep -q 'QEMU_H15_LINKS_STDOUT_SAME=1' "$SERIAL" || die "QEMU 内有无 --links-out 的 read 输出非逐字节相同"
+grep -q 'QEMU_H15_LINKS_NO_HREF=0' "$SERIAL" || die "QEMU 内 read 输出泄漏 href（不应把链接写进正文）"
+grep -q 'QEMU_H15_LINKS=1' "$SERIAL" || die "QEMU 内 /links 链接抽取综合断言失败"
+grep -q 'QEMU_H15_URL_QUERY_BOTH_RC=2' "$SERIAL" || die "QEMU 内 --url 与 --query 同给未 rc=2"
+grep -q 'QEMU_H15_URL_QUERY_BOTH=1' "$SERIAL" || die "QEMU 内 --url 与 --query 同给未被拒绝（应 rc=2）"
+grep -q 'QEMU_H15_READQ_NOEND_RC=4' "$SERIAL" || die "QEMU 内（已授权但无 search_endpoint）read --query 退出码非 4"
+grep -q 'QEMU_H15_READQ_NOEND=1' "$SERIAL" || die "QEMU 内 read --query 无 endpoint 未 NET_ERR reason=no-search-endpoint 或仍写出了 url-out"
+# H15-C ⑦ 能力基线 / 二进制 sha 不变 / 账本
+grep -q 'QEMU_H15_DISCOVER_RC=0' "$SERIAL" || die "QEMU 内 H15 aos-caps discover 失败"
+grep -q 'QEMU_H15_CAPS_DISCOVER=CAP_DISCOVER total=16 available=14' "$SERIAL" || die "QEMU 内 H15 能力基线非 16/14（aos-caps/aos-core 未改）"
+grep -q 'QEMU_H15_CORE_SHA=a01ecb57424cdd969dc0a8344fa5013669886841beed742bfb7bbd302cee474d' "$SERIAL" || die "QEMU 内 aos-core sha 与包 H1 不一致（本包不应改 core）"
+grep -q 'QEMU_H15_CAPS_SHA=9bfe3ff198257e39a8499f107d6231b74b5fd88a4d40f433c1b23c871f4ee2b3' "$SERIAL" || die "QEMU 内 aos-caps sha 与包 H1 不一致（本包不应改 caps）"
+grep -q 'QEMU_H15_LEDGER=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内 H15-C 后 will 账本哈希链校验失败"
+awk -F= '/^QEMU_H15_CLI_WILL_OK_DELTA=/{if ($2+0 >= 5) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内 H15-C 新增 web.read.ok 账本行 < 5"
+awk -F= '/^QEMU_H15_WILL_OK_DELTA=/{if ($2+0 >= 3) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内 H15 全段新增 web.read.ok 账本行 < 3"
+awk -F= '/^QEMU_H15_CLI_WILL_ERR_DELTA=/{if ($2+0 >= 3) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内 H15-C 新增 web.read.err 账本行 < 3"
+awk -F= '/^QEMU_H15_WILL_ERR_BADENC=/{if ($2+0 >= 1) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内 will 账本缺 web.read.err reason=bad-encoding"
+awk -F= '/^QEMU_H15_WILL_ERR_NOEND=/{if ($2+0 >= 1) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内 will 账本缺 web.read.err reason=no-search-endpoint"
+awk -F= '/^QEMU_H15_WILL_ERR_UNSUP=/{if ($2+0 >= 1) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内 will 账本缺 web.read.err reason=unsupported-encoding"
+awk -F= '/^QEMU_H15_WILL_ERR_BIG5=/{if ($2+0 >= 1) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内 will 账本缺 web.read.err reason=unsupported-charset"
+# H15-D 桌面（默认 goal；H1-D 之后同一会话）
+grep -q 'QEMU_H15_NETCONF=.*search_endpoint=http://127.0.0.1:18890/cgi-bin/search?q={q}' "$SERIAL" || die "QEMU 内 /etc/aos/net.conf 未写入 search_endpoint"
+grep -q 'QEMU_H15_PRE_STATUS=DESKTOP_STATUS ' "$SERIAL" || die "QEMU 内缺 H15 起始桌面状态行"
+grep -q 'QEMU_H15_READY' "$SERIAL" || die "QEMU 内缺 QEMU_H15_READY（host 发键时机）"
+grep -q 'QEMU_H15_TYPED1=1' "$SERIAL" || die "QEMU 内桌面未收到 :read …/gbk 输入"
+grep -q 'QEMU_H15_READ_GBK_VIEW=1' "$SERIAL" || die "QEMU 内桌面 :read http://127.0.0.1:18890/gbk 未进 view=reader（reader_cjk>0 / reader_links=0 / reader_missing=0 / charset=gbk）"
+grep -q 'QEMU_H15_GBK_READER_URL=http://127.0.0.1:18890/gbk' "$SERIAL" || die "QEMU 内桌面 :read 的 last.url 非 http://127.0.0.1:18890/gbk"
+grep -q 'QEMU_H15_GBK_READER_LINKS=0' "$SERIAL" || die "QEMU 内桌面 GBK 页 reader_links 非 0"
+grep -q 'QEMU_H15_GBK_READER_MISSING=0' "$SERIAL" || die "QEMU 内桌面 GBK 页 reader_missing 非 0（v3 图集应含「渲染」等 GB2312 二级字）"
+awk -F= '/^QEMU_H15_GBK_READER_CJK=/{if ($2+0 > 0) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内桌面 GBK 页 reader_cjk 非 >0"
+grep -q 'QEMU_H15_TYPED2=1' "$SERIAL" || die "QEMU 内桌面未收到 :ask atlas 输入"
+grep -q 'QEMU_H15_ASK=1' "$SERIAL" || die "QEMU 内桌面 :ask atlas 断言失败（last.url/view/reader_links=1/NET_RESOLVE+NET_READ）"
+grep -q 'QEMU_H15_ASK_LAST_URL=http://127.0.0.1:18890/cgi-bin/search?q=atlas' "$SERIAL" || die "QEMU 内 :ask atlas 的 last.url 非搜索 URL"
+grep -q 'QEMU_H15_ASK_LAST_ERR=NET_RESOLVE ok=1 url=http://127.0.0.1:18890/cgi-bin/search?q=atlas ms=.*NET_READ ok=1 ' "$SERIAL" || die "QEMU 内 :ask atlas 的 last.err 非 NET_RESOLVE 后接 NET_READ"
+grep -q 'QEMU_H15_ASK_LINKS=1' "$SERIAL" || die "QEMU 内 :ask atlas 后 reader_links 非 1（搜索结果页 1 条链接）"
+grep -q 'QEMU_H15_TYPED3=1' "$SERIAL" || die "QEMU 内桌面未收到 :follow 1 输入"
+grep -q 'QEMU_H15_FOLLOW1=1' "$SERIAL" || die "QEMU 内 :follow 1 未进入 /next.html 的 reader 视图（reader_cjk>0、多页）"
+grep -q 'QEMU_H15_FOLLOW_URL=http://127.0.0.1:18890/next.html' "$SERIAL" || die "QEMU 内 :follow 1 后 last.url 非 http://127.0.0.1:18890/next.html"
+grep -q 'QEMU_H15_FOLLOW_PAGE=1' "$SERIAL" || die "QEMU 内 :follow 1 后 reader_page 非 1"
+grep -q 'QEMU_H15_TYPED4=1' "$SERIAL" || die "QEMU 内桌面未收到 :follow 99 输入"
+grep -q 'QEMU_H15_FOLLOW_BAD=1' "$SERIAL" || die "QEMU 内 :follow 99（越界）改变了 last.url 或视图（应保持不变）"
+grep -q 'QEMU_H15_FOLLOW_BAD2=1' "$SERIAL" || die "QEMU 内 FIFO 复核失败（:find TARGET 生效后 last.url/view 不再是 /next.html + reader ⇒ :follow 99 越界被拒未证实）"
+grep -q 'QEMU_H15_FOLLOW=1' "$SERIAL" || die "QEMU 内 :follow 综合断言失败"
+grep -q 'QEMU_H15_TYPED5=1' "$SERIAL" || die "QEMU 内桌面未收到 :find TARGET 输入"
+grep -q 'QEMU_H15_FIND_TARGET=1' "$SERIAL" || die "QEMU 内 :find TARGET 未把 reader_page 推进到 ≥2"
+grep -q 'QEMU_H15_TYPED6=1' "$SERIAL" || die "QEMU 内桌面未收到 :find NOSUCHWORD 输入"
+grep -q 'QEMU_H15_FIND_MISS=1' "$SERIAL" || die "QEMU 内 :find NOSUCHWORD 改变了页码或视图（应不变）"
+grep -q 'QEMU_H15_FIND=1' "$SERIAL" || die "QEMU 内 :find 综合断言失败"
+grep -q 'QEMU_H15_KEY_END=1' "$SERIAL" || die "QEMU 内 end 键未跳到末页（reader_page == reader_pages）"
+grep -q 'QEMU_H15_KEY_HOME=1' "$SERIAL" || die "QEMU 内 home 键未回到第 1 页"
+grep -q 'QEMU_H15_KEY_PGDN=1' "$SERIAL" || die "QEMU 内 pgdn 键未前进一页（1→2）"
+grep -q 'QEMU_H15_KEY_PGUP=1' "$SERIAL" || die "QEMU 内 pgup 键未回退一页（2→1）"
+grep -q 'QEMU_H15_KEYS=1' "$SERIAL" || die "QEMU 内翻页键综合断言失败"
+grep -q 'QEMU_H15_ROT=1' "$SERIAL" || die "QEMU 内 rot_deg 在 H15 段未变化（桌面未持续自转）"
+grep -q 'QEMU_H15_FINAL_STATUS=DESKTOP_STATUS ' "$SERIAL" || die "QEMU 内缺 H15 收尾桌面状态行"
+grep -q 'QEMU_H15_LEDGER2=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内 H15 结束后 will 账本哈希链校验失败"
+grep -q 'QEMU_H15_CHECK_DONE' "$SERIAL" || die "QEMU 内缺 QEMU_H15_CHECK_DONE"
+# H15-D 截图断言：desktop-h15-gbk.ppm / desktop-h15-next.ppm
+grep -q 'QEMU_H15_PPM_GBK=1' "$RUN/ppm-check.txt" || die "desktop-h15-gbk.ppm 非合法 P6 或宽高与 QEMU_G_GEOM 不符"
+grep -q 'QEMU_H15_PPM_GBK_NONBLACK_OK=1' "$RUN/ppm-check.txt" || die "desktop-h15-gbk.ppm 非黑像素 <1%"
+grep -q 'QEMU_H15_PPM_GBK_AMBER_OK=1' "$RUN/ppm-check.txt" || die "desktop-h15-gbk.ppm 不含 amber 像素"
+grep -q 'QEMU_H15_PPM_GBK_DIFF_OK=1' "$RUN/ppm-check.txt" || die "desktop-h15-gbk.ppm 与 desktop-0/1 无差异（GBK 阅读视图未真实重绘）"
+grep -q 'QEMU_H15_PPM_GBK_OK=1' "$RUN/ppm-check.txt" || die "desktop-h15-gbk.ppm 综合校验未通过"
+grep -q 'QEMU_H15_PPM_NEXT=1' "$RUN/ppm-check.txt" || die "desktop-h15-next.ppm 非合法 P6 或宽高与 QEMU_G_GEOM 不符"
+grep -q 'QEMU_H15_PPM_NEXT_NONBLACK_OK=1' "$RUN/ppm-check.txt" || die "desktop-h15-next.ppm 非黑像素 <1%"
+grep -q 'QEMU_H15_PPM_NEXT_AMBER_OK=1' "$RUN/ppm-check.txt" || die "desktop-h15-next.ppm 不含 amber 像素"
+grep -q 'QEMU_H15_PPM_NEXT_DIFF_OK=1' "$RUN/ppm-check.txt" || die "desktop-h15-next.ppm 与 desktop-0/1 无差异（/next.html 阅读视图未真实重绘）"
+grep -q 'QEMU_H15_PPM_NEXT_OK=1' "$RUN/ppm-check.txt" || die "desktop-h15-next.ppm 综合校验未通过"
 # QEMU 内不得出现宿主残留地址
 if grep -q '192\.0\.2\.160' "$SERIAL"; then die "串口日志出现宿主地址 192.0.2.160"; fi
 # 配置/单元/目录静态断言
@@ -1372,7 +2138,7 @@ echo "[7/7] 归档摘要"
   echo "serial=$SERIAL"
   echo "QEMU_SCRIPT_RC=0"
   echo "## 关键串口行"
-  grep -E 'QEMU_H_|QEMU_G_|QEMU_F_|QEMU_D_|QEMU_RB_|QEMU_RECIPE_|QEMU_E_|QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_SVC_HTTP=|QEMU_TRIG_RULE=|QEMU_NOTIFY_LINE=|QEMU_WILL_|QEMU_DISTILL_|QEMU_MIND_SKILL=|QEMU_APPROVE=|QEMU_SKILL_APPROVED=|QEMU_BODY_|QEMU_CHECK_DONE' "$SERIAL" | head -300
+  grep -E 'QEMU_H15_|QEMU_H_|QEMU_G_|QEMU_F_|QEMU_D_|QEMU_RB_|QEMU_RECIPE_|QEMU_E_|QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_SVC_HTTP=|QEMU_TRIG_RULE=|QEMU_NOTIFY_LINE=|QEMU_WILL_|QEMU_DISTILL_|QEMU_MIND_SKILL=|QEMU_APPROVE=|QEMU_SKILL_APPROVED=|QEMU_BODY_|QEMU_CHECK_DONE' "$SERIAL" | head -460
   if [ -f "$RUN/ppm-check.txt" ]; then
     echo "## 桌面 PPM 校验（host）"
     cat "$RUN/ppm-check.txt"

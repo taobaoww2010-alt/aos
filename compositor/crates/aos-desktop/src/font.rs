@@ -1,4 +1,4 @@
-//! 内嵌点阵字形图集解析 + 文本度量/折行（图集格式 v2，包 H1 起含 CJK）。
+//! 内嵌点阵字形图集解析 + 文本度量/折行（图集格式 v2，包 H1 起含 CJK；包 H15 起 CJK 覆盖 GB2312 全部 7,445 字）。
 //!
 //! 图集格式见 `build/real-machine/gen-desktop-font-atlas.py` 头部注释：
 //!   magic "AOSFNT02" | u32 n_faces | face* | u32 blob_len | blob
@@ -407,7 +407,7 @@ mod tests {
                 assert_eq!(face.glyphs[0].cp, 32);
                 assert_eq!(face.glyphs[94].cp, 126);
             } else {
-                assert_eq!(face.glyphs.len(), 4437, "GB2312 符号区 682 + 一级汉字 3755");
+                assert_eq!(face.glyphs.len(), 7445, "GB2312 符号区 682 + 一级汉字 3755 + 二级汉字 3008（包 H15 v3）");
                 // 升序
                 for w in face.glyphs.windows(2) {
                     assert!(w[0].cp < w[1].cp);
@@ -427,7 +427,7 @@ mod tests {
     fn atlas_size_within_budget() {
         let n = crate::atlas::ATLAS_BIN.len();
         assert!(n > 1_000_000, "图集应含 CJK 位图: {n}");
-        assert!(n <= 2_800_000, "图集应 ≤2.8MB: {n}");
+        assert!(n <= 4_600_000, "图集应 ≤4.6MB（v3 7445 CJK）: {n}");
     }
 
     #[test]
@@ -454,8 +454,8 @@ mod tests {
         for px in [18u32, 26u32] {
             let face = font.face_index_of_px(px);
             assert_eq!(font.faces[face].bpp, 8);
-            // 图集覆盖 GB2312 符号区 + 一级汉字（B0A1..D7F9）：含首末边界 啊(B0A1) / 座(D7F9)；二级汉字（如 亍 D8A1）不在内 → tofu
-            for ch in ['中', '文', '。', '，', '国', '啊', '座'] {
+            // 图集覆盖 GB2312 符号区 + 一级 + 二级汉字（B0A1..F7FE）：含首末边界 啊(B0A1) / 座(D7F9) 与二级字 渲、染（包 H15 v3）
+            for ch in ['中', '文', '。', '，', '国', '啊', '座', '渲', '染'] {
                 let g = font.glyph(face, ch).unwrap_or_else(|| panic!("{px}px 缺 {ch}"));
                 assert_eq!(g.bpp, 4, "CJK 字形应为 4bpp: {ch}");
                 assert!(g.w > 0 && g.h > 0, "{ch} 应有位图");
@@ -464,6 +464,8 @@ mod tests {
             }
             assert_eq!(font.advance(face, '中'), px as usize);
             assert_eq!(font.measure(face, "中文"), (px * 2) as usize);
+            // 非 GB2312 的繁体「體」仍缺字（tofu），18/26 两档一致
+            assert!(font.glyph(face, '體').is_none(), "{px}px 「體」不应在 GB2312 图集内（应缺字）");
         }
         // 14/40 档没有 CJK 字形
         for px in [14u32, 40u32] {

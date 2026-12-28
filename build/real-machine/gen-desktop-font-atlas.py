@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""生成 aos-desktop 的内嵌字形图集（assets/atlas.bin，包 H1 起为 v2 格式）。
+"""生成 aos-desktop 的内嵌字形图集（assets/atlas.bin，包 H1 起为 v2 格式；包 H15 起为 v3 字形集）。
 
 字体来源与许可
 --------------
 * ASCII 95 字形：构建机 `/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf`
   （Debian/Ubuntu 的 fonts-dejavu-core 包）。DejaVu Fonts License（Bitstream Vera 许可 + Arev 许可）。
-* CJK 4437 字形：构建机 `/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc` 的
+* CJK 7445 字形：构建机 `/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc` 的
   **Noto Sans CJK SC** 面（`index=2`；Debian/Ubuntu 包 `fonts-noto-cjk`，
   `sudo apt-get install -y fonts-noto-cjk`）。SIL Open Font License 1.1（OFL-1.1）。
   许可全文与说明见 `compositor/crates/aos-desktop/assets/atlas-LICENSE.txt`。
@@ -16,12 +16,13 @@
 字形集
 ------
 * ASCII 32..=126（95 个），4 档字号：14 / 18 / 26 / 40 px，**8bpp** alpha（保持 v1 质量）。
-* CJK 4437 个：GB2312 符号区（0xA1A1..0xA9FE 有效码位，682 个）+ GB2312 一级汉字
-  （0xB0A1..0xD7F9 有效码位，3755 个），去重并按 Unicode 码点升序；2 档字号 18 / 26 px，
+* CJK 7445 个：GB2312 符号区（0xA1A1..0xA9FE 有效码位，682 个）+ 一级汉字
+  （0xB0A1..0xD7F9 有效码位，3755 个）+ 二级汉字（0xD8A1..0xF7FE 有效码位，3008 个），
+  去重并按 Unicode 码点升序 = 7,445（包 H15 起覆盖二级汉字，如「渲」「染」）；2 档字号 18 / 26 px，
   **4bpp** alpha（每像素 4 bit，值 v∈0..15 映射到 v*17）。
   两档 CJK 各自作为独立的 face（bpp=4，px=18/26），与同 px 的 ASCII face 共用档位：
   Rust 侧 `face_index_of_px(px)` 仍返回同 px 的 ASCII face，`glyph(face, ch)` 在该 face
-  未命中时回退到同 px 的其它 face（CJK）。这样 ≤2.8 MB（预计 ~2.5 MB）且 ASCII 保持 8bpp。
+  未命中时回退到同 px 的其它 face（CJK）。这样 ≤4.6 MB（预计 ~4.1 MB）且 ASCII 保持 8bpp。
 
 界面按屏幕高度选档（views.rs::pick_faces）：
     h >= 1400（2560×1600 真机 14 寸 OLED ≈2x 缩放）→ label 18 / body 26 / hero 40
@@ -68,9 +69,10 @@ DEFAULT_OUT = os.path.join(
 
 
 def gb2312_codepoints():
-    """GB2312 符号区（0xA1A1..0xA9FE）+ 一级汉字（0xB0A1..0xD7F9）有效码位去重、升序。"""
+    """GB2312 符号区（0xA1A1..0xA9FE）+ 一级汉字（0xB0A1..0xD7F9）+ 二级汉字（0xD8A1..0xF7FE）
+    有效码位去重、升序（682 + 3755 + 3008 = 7445）。"""
     cps = set()
-    for lead in list(range(0xA1, 0xAA)) + list(range(0xB0, 0xD8)):
+    for lead in list(range(0xA1, 0xAA)) + list(range(0xB0, 0xF8)):
         for trail in range(0xA1, 0xFF):
             try:
                 ch = bytes([lead, trail]).decode("gb2312")
@@ -210,7 +212,7 @@ def build(font_path: str, cjk_font_path: str, cjk_index: int, out_path: str) -> 
 
 def main() -> None:
     ap = argparse.ArgumentParser(
-        description="生成 aos-desktop 字形图集 v2（DejaVuSansMono ASCII + Noto Sans CJK SC → atlas.bin）"
+        description="生成 aos-desktop 字形图集 v3（DejaVuSansMono ASCII + Noto Sans CJK SC → atlas.bin）"
     )
     ap.add_argument("--font", default=DEFAULT_FONT, help=f"ASCII TTF 路径（默认 {DEFAULT_FONT}）")
     ap.add_argument("--cjk-font", default=DEFAULT_CJK_FONT,

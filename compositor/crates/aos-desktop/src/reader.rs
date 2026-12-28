@@ -157,6 +157,9 @@ pub struct ReaderDoc {
     pub pages: usize,
     pub page: usize,
     pub chars: usize,
+    /// 文档级缺字数（包 H15）：title 按 title_face、host 按 small_face、body 按 body_face 统计
+    /// 非空白字符中 `font.glyph(face, ch).is_none()` 的个数；`empty()` 为 0
+    pub missing: usize,
 }
 
 impl ReaderDoc {
@@ -182,6 +185,15 @@ impl ReaderDoc {
             (lines.len() + lpp - 1) / lpp
         };
         let page = if lines.is_empty() { 0 } else { 1 };
+        // 文档级缺字数：仅统计非空白字符（排版/折行不变）
+        let count_missing = |face: usize, text: &str| -> usize {
+            text.chars()
+                .filter(|c| !c.is_whitespace() && font.glyph(face, *c).is_none())
+                .count()
+        };
+        let missing = count_missing(g.title_face, &title)
+            + count_missing(g.small_face, host)
+            + count_missing(g.body_face, &body);
         ReaderDoc {
             title,
             body,
@@ -191,7 +203,33 @@ impl ReaderDoc {
             pages: pages.max(1),
             page,
             chars,
+            missing,
         }
+    }
+
+    /// 从 `from_page`（含，1-based）向后逐页查找 `needle`（ASCII 大小写不敏感子串；
+    /// 每页文本 = 该页可见行以 `\n` 连接）。返回首个命中页号；找不到/空 needle → None。
+    /// 不回绕：只查 `from_page..=pages`。
+    pub fn find_page(&self, needle: &str, from_page: usize) -> Option<usize> {
+        if needle.is_empty() || self.pages == 0 {
+            return None;
+        }
+        let needle = needle.to_ascii_lowercase();
+        for p in from_page..=self.pages {
+            if p == 0 {
+                continue;
+            }
+            let start = (p - 1).saturating_mul(self.lines_per_page);
+            if start >= self.lines.len() {
+                continue;
+            }
+            let end = (start + self.lines_per_page).min(self.lines.len());
+            let text = self.lines[start..end].join("\n").to_ascii_lowercase();
+            if text.contains(&needle) {
+                return Some(p);
+            }
+        }
+        None
     }
 
     pub fn is_empty(&self) -> bool {
@@ -367,5 +405,57 @@ mod tests {
         assert!(!doc.body.contains('\u{0}'));
         assert!(doc.body.contains("正文"));
         assert!(doc.body.contains("内容"));
+    }
+
+    #[test]
+    fn missing_counts_glyphless_non_whitespace_chars_per_face() {
+        // clean GBK 文档（含二级字「渲染」）：三处均无缺字 → missing == 0
+        let clean = ReaderDoc::from_raw("渲染测试标题\n\n渲染 中文 正文内容。", "127.0.0.1", 1024, 768, font());
+        assert_eq!(clean.title, "渲染测试标题");
+        assert!(clean.body.contains("渲染"));
+        assert_eq!(clean.missing, 0, "GB2312 二级字「渲染」在 v3 图集中有字形");
+        // 含「體」（非 GB2312）→ 缺字 ≥1；空白不计
+        let with_missing = ReaderDoc::from_raw("标题\n\n體 字", "127.0.0.1", 1024, 768, font());
+        assert!(with_missing.missing >= 1, "「體」缺字应计入 missing: {}", with_missing.missing);
+        assert_eq!(with_missing.missing, 1, "仅 1 个非空白缺字（空格不计）");
+        // title/host/body 三处分别统计（host 的 14px 档无 CJK 字形 → 计入）
+        let host_missing = ReaderDoc::from_raw("abc\n\n正文", "主机", 1024, 768, font());
+        assert_eq!(host_missing.missing, 2, "host 的 2 个汉字在 small_face 缺字");
+        let title_missing = ReaderDoc::from_raw("體龘\n\nok", "127.0.0.1", 1024, 768, font());
+        assert_eq!(title_missing.missing, 2, "title 的 2 个非 GB2312 字（體/龘）缺字");
+        assert_eq!(ReaderDoc::empty().missing, 0, "empty() 的 missing 为 0");
+    }
+
+    #[test]
+    fn find_page_scans_forward_ascii_case_insensitive_without_wrap() {
+        let font = font();
+        let lpp = geom(1024, 768, font).lines_per_page;
+        assert_eq!(lpp, 19, "1024x768 每页 19 行");
+        // 3 页文档：每行 `rowNNN TAG-NNN marker`
+        let mut parts: Vec<String> = Vec::new();
+        for i in 1..=(lpp * 3) {
+            parts.push(format!("row{i:03} TAG-{i:03} marker"));
+        }
+        let raw = parts.join("\n");
+        let mut doc = ReaderDoc::from_raw(&raw, "127.0.0.1", 1024, 768, font);
+        assert_eq!(doc.lines.len(), lpp * 3);
+        assert_eq!(doc.pages, 3, "应 3 页");
+        // 第 1 页命中（大小写不敏感）
+        assert_eq!(doc.find_page("tag-001", 1), Some(1));
+        assert_eq!(doc.find_page("TAG-001", 1), Some(1));
+        // 第 2 页命中：TAG-020 在行 20（第 2 页首行）
+        assert_eq!(doc.find_page("tag-020", 1), Some(2));
+        // from_page 之后；不回绕（从第 3 页找 TAG-001 → None）
+        assert_eq!(doc.find_page("tag-001", 3), None, "不回绕到前面的页");
+        assert_eq!(doc.find_page("tag-039", 3), Some(3), "末页自身可命中");
+        // 跨行：同页内相邻行以 \n 连接可作为子串匹配
+        assert_eq!(doc.find_page("marker\nrow002", 1), Some(1), "页内行以 \n 连接");
+        // 未命中 / 空 needle / from_page 越界
+        assert_eq!(doc.find_page("no-such-text", 1), None);
+        assert_eq!(doc.find_page("", 1), None);
+        assert_eq!(doc.find_page("tag-001", doc.pages + 1), None);
+        // 从当前页继续向后找
+        doc.page = 2;
+        assert_eq!(doc.find_page("tag-025", doc.page), Some(2));
     }
 }
