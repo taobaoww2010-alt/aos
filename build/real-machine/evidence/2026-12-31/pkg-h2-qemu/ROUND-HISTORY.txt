@@ -1,0 +1,56 @@
+第 1 轮 FAIL 仅 RSA 叶证（18446），根因为 QEMU TCG ADX 模拟缺陷，门禁改 -cpu max,-adx 后通过（详见 qemu-tcg-adx-rsa-rootcause.txt）；第 2 轮暴露门禁脚本 H2-D 轮询竞态（脚本缺陷，修）；第 3 轮 PASS 但截图拍到上一段旧页（再收紧 poll/截图时机）；第 4 轮 PASS 为最终证据（desktop-h2-https.ppm = 新 https 页「夜航星图 HTTPS 测试」，ASK_CJK=90 / ASK_PAGES=1）。
+#
+# 包 H2 QEMU 门禁（7.2 TCG，-nic none）四轮记录 — 2026-12-31，builder /tmp 运行目录
+# 全部证据文件见同目录 EVIDENCE.SHA256SUMS 自校。四轮旧日志均保留（不删失败轮）。
+#
+# ── 第 1 轮（FAIL；仅 RSA 叶证一条）─────────────────────────────────────────────
+# 脚本 sha256=b7fdf8619749b1fd1cc753446a7aaffdf45f7da6e38d313e54df4a82f0c0b581（AOS_QEMU_CPU=max）
+# 运行目录 /tmp/aos-strict-inference-qemu-pkgH2；gate log gate-run1-fail.log sha256=e717be1761f09cb14c5da7d3a0119b4d8e07de9f5e5a22fa19f168eba4fefa47
+# serial serial-run1-fail.log sha256=47426e0a61a42e257ebe2f245d03b72ca70d17ed86767d187df23668f4c60aae（73079 B）
+# 失败行 gate-log：STRICT_INF_QEMU_FAIL: QEMU 内 RSA 叶证（18446）https read 失败
+# 失败行 serial ：QEMU_H2_RSA_RC=4 / QEMU_H2_RSA_LINE=NET_ERR reason=tls-handshake-failed host=127.0.0.1 port=18446 ms=1869 scheme=https / QEMU_H2_CERT_RSA_OK=0
+# 其余：H2-C（https 读/默认系统 CA/verify 20,62,64,10/HS fail-closed/缺 CA fail-closed/fetch/resolve/账本 scheme）/ H2-D 桌面 / H1 与 H1.5 旧段全部通过。
+# 根因（非实现缺陷）：QEMU 7.2 TCG 在 -cpu max 同时暴露 ADX+BMI2 时 OpenSSL 3.5.10 的 bn_mul_mont(mulx/adcx/adox) 算出错误 RSA 结果。
+#
+# ── 第 2 轮（FAIL；RSA 已通过，新暴露门禁脚本自身轮询竞态）──────────────────────────
+# 脚本 sha256=f6365885643bebba07dc6fb213d653bb1b5e8fbd514f4b10e4ab0b0a5cc8eefc（AOS_QEMU_CPU 默认改 max,-adx + docstring/注释）
+# 运行目录 /tmp/aos-strict-inference-qemu-pkgH2-run2；gate log gate-run2-fail.log sha256=c80b0b8873afe540fa9f23c1dc4bd59a58904cf3ea9b1dfcd6ee5eaec7fb3951
+# serial serial-run2-fail.log sha256=9f1f1bc3baea67c8d301f6022f4acab93f0e1965733ec73ccc23a2e93999c606（72987 B）
+# 通过：QEMU_H2_RSA_RC=0 / QEMU_H2_CERT_RSA_OK=1（确认 -cpu max,-adx 修复 TCG ADX RSA）；verify 20/62/64/10、HS fail-closed、fetch、账本、PPM 全过
+# 失败行 gate-log：STRICT_INF_QEMU_FAIL: QEMU 内 :ask atlas 的 last.err 非 NET_RESOLVE … NET_READ … scheme=https
+# 失败行 serial ：QEMU_H2_ASK_LAST_ERR=NET_RESOLVE ok=1 url=https://127.0.0.1:18443/search?q=atlas ms=14|   （只有 NET_RESOLVE 一行；sleep 4 后复查 QEMU_H2_ASK_HTTPS=1）
+# 原因（脚本缺陷）：H2-D poll 只看 last.url==ASKURL && view=reader && reader_cjk>0；last.url 在 spawn 前写入、
+#       view=reader/reader_cjk=377 是上一段 H1.5 :ask 遗留 → poll 提前退出抓到中间态 last.err。
+# 修法①：poll break 判据补 grep 'NET_RESOLVE ok=1 ' / 'NET_READ ok=1 ' / 'scheme=https' /run/aos/net/last.err。
+#
+# ── 第 3 轮（PASS，但截图时机有问题 → 不作为最终证据）──────────────────────────────
+# 脚本 sha256=d44889fd01b7b785eaee5a1c591ec531b954b2ba0c4c16debde00b271bc6d749（修①）
+# 运行目录 /tmp/aos-strict-inference-qemu-pkgH2-run3；gate log gate-run3-pass.log sha256=0c4296624dd2cb364f8fdcf4045077af3471d7d118f697bd5395c18d2aa600b0
+# serial serial-run3-pass.log sha256=2b32f92dcdb3ce3a55d543411d2782d214648a70e31133ed9e3e8d503a55c805（73552 B）
+# 结果：STRICT_INF_QEMU_RESULT: OK / QEMU_SCRIPT_RC=0 / PYDRIVER_OK（RSA RC=0 / CERT_RSA_OK=1）
+# 问题（证据质量，非断言失败）：截图 desktop-h2-https.ppm（保留为 round3-desktop-h2-https-stale.ppm，
+#       sha256=00bf73e55b5efd79eddde5e5256164b0954edea526fea01058a3a0a1873b49ef）拍到的是上一段 H1.5 旧页
+#       「夜航星图测试二」1/15（DESKTOP_STATUS reader_chars=8693 reader_cjk=377）；而 FINAL_STATUS 已是新页 301/90。
+#       原因：poll break 时 last.err 已完成但状态行仍是旧页（view/cjk 是遗留值），SHOT_REQ 随即发出并 sleep 4，
+#       新页在 break 后 ~8s 才出现在 DESKTOP_STATUS（t=1798688440 → 1798688448）。ASK_CJK=377 也是旧页遗留值。
+# 修法②：poll break 增「状态行 reader_chars != H2_PRE_STATUS 的 reader_chars（新页已换入渲染）」；
+#        `QEMU_H2_SHOT_REQ` 挪到 sleep 4 之后（新页已渲染再留 4s）；ASK_CJK 取新页 cjk。断言不放松。
+#
+# ── 第 4 轮（PASS；最终证据）─────────────────────────────────────────────────────
+# 脚本 sha256=5b6552a9f757fa85599ccea1ef961f424911bb44aad0373d3983f3d0946afd58（最终版 = 修①+修②）
+# 运行目录 /tmp/aos-strict-inference-qemu-pkgH2-run4；gate log packageH2-qemu-console.txt sha256=ed076676f015c6de082c6fbba01509eab9c716061231654b49e4058520a478c1
+# serial serial.log sha256=946432a1d5cc668daaed35200d3a6aded091a90cea7de633d2c78346ac4bd4df（73379 B，1130 行）
+# 结果：STRICT_INF_QEMU_RESULT: OK / QEMU_SCRIPT_RC=0 / PYDRIVER_OK（h2_check_done=True check_done=True）
+# H2-D：ASK_LAST_URL=https://127.0.0.1:18443/search?q=atlas / ASK_VIEW=reader / ASK_CJK=90 / ASK_PAGES=1 /
+#       ASK_LAST_ERR=NET_RESOLVE ok=1 … |NET_READ ok=1 … scheme=https| / ASK_HTTPS=1 / ROT=1
+# 截图：desktop-h2-https.ppm（= desktop-h2-https.png）为 https 新页：标题「夜航星图 HTTPS 测试」、HOST 127.0.0.1 1/1、
+#       正文含「HTTPS 哨兵：夜航星图 HTTPS 测试」与「Token: NIGHTCHART-HTTPS-OK」；PPM 组校验全过。
+# 归档：packageH2-qemu-RESULTS.txt 为 run4 目录 RESULTS.txt 的逐字节拷贝
+#       （sha256=70fd157fa1bbb4b7efa45943c6c78f28561276634e45743dc86f13c31c9fdaa1，未做任何改写/追加；
+#        轮次历史与根因在本文件 / qemu-tcg-adx-rsa-rootcause.txt，避免篡改门禁原始输出）。
+#
+# ── 四轮脚本演进（build/real-machine/verify-strict-inference-qemu.sh，最终 sha256=5b6552a9…afd58）──────
+# b7fdf861…0b581  首版：H2 全量门禁（tar pin 1294 / CA pin / fixture / h2-certs / 桌面 https :ask）
+# f6365885…8eefc  + AOS_QEMU_CPU 默认 "max,-adx"（TCG ADX 模拟限制）与 docstring 记录
+# d44889fd…bc6d749 + 修① H2-D poll 竞态：last.err 完整性纳入 break 判据
+# 5b6552a9…afd58  + 修② H2-D poll 增 reader_chars 变化判据（新页换入）+ SHOT_REQ 挪到 sleep 4 之后

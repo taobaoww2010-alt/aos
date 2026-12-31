@@ -1,0 +1,79 @@
+=== RUN A: -cpu max, default env  (qemu rc=0)
+--- cmd: qemu-system-x86_64 -machine q35 -accel tcg -cpu max -m 1024 -smp 2 -nic none -display none -vga none -no-reboot -kernel bzImage -initrd diag-plain.cpio.gz -append console=ttyS0,rdinit=/init
+DIAG_RSA
+SSL_do_handshake r=-1 ssl_err=1 verify=0
+handshake errq:
+  error:02000086:rsa routines::last octet invalid
+  error:1C880004:Provider routines::RSA lib
+  error:0A00007B:SSL routines::bad signature
+[    5.939459] dbg_tls (85) used greatest stack depth: 13224 bytes left
+DIAG_RSA_RC=1
+DIAG_EC
+SSL_do_handshake r=1 ssl_err=0 verify=0
+OK proto=TLSv1.3 cipher=TLS_AES_256_GCM_SHA384
+DIAG_EC_RC=0
+DIAG_FIXLOG
+TLS_FIXTURE_READY port=19446
+TLS_FIXTURE_HANDSHAKE_FAILED
+DIAG_DONE
+
+=== RUN B: -cpu max, BOTH sides OPENSSL_ia32cap=0  (qemu rc=0)
+--- cmd: qemu-system-x86_64 -machine q35 -accel tcg -cpu max -m 1024 -smp 2 -nic none -display none -vga none -no-reboot -kernel bzImage -initrd diag-nocap.cpio.gz -append console=ttyS0,rdinit=/init
+DIAG_RSA
+SSL_do_handshake r=1 ssl_err=0 verify=0
+OK proto=TLSv1.3 cipher=TLS_AES_256_GCM_SHA384
+[    5.875206] dbg_tls (86) used greatest stack depth: 13336 bytes left
+DIAG_RSA_RC=0
+DIAG_EC
+SSL_do_handshake r=1 ssl_err=0 verify=0
+OK proto=TLSv1.3 cipher=TLS_AES_256_GCM_SHA384
+DIAG_EC_RC=0
+DIAG_FIXLOG
+TLS_FIXTURE_READY port=19446
+DIAG_DONE
+
+=== RUN C: -cpu max,-adx  (qemu rc=0)
+--- cmd: qemu-system-x86_64 -machine q35 -accel tcg -cpu max,-adx -m 1024 -smp 2 -nic none -display none -vga none -no-reboot -kernel bzImage -initrd diag-plain.cpio.gz -append console=ttyS0,rdinit=/init
+DIAG_RSA
+SSL_do_handshake r=1 ssl_err=0 verify=0
+OK proto=TLSv1.3 cipher=TLS_AES_256_GCM_SHA384
+[    5.933782] dbg_tls (86) used greatest stack depth: 13336 bytes left
+DIAG_RSA_RC=0
+DIAG_EC
+SSL_do_handshake r=1 ssl_err=0 verify=0
+OK proto=TLSv1.3 cipher=TLS_AES_256_GCM_SHA384
+DIAG_EC_RC=0
+DIAG_FIXLOG
+TLS_FIXTURE_READY port=19446
+DIAG_DONE
+
+=== RUN D: -cpu max,-bmi2  (qemu rc=0)
+--- cmd: qemu-system-x86_64 -machine q35 -accel tcg -cpu max,-bmi2 -m 1024 -smp 2 -nic none -display none -vga none -no-reboot -kernel bzImage -initrd diag-plain.cpio.gz -append console=ttyS0,rdinit=/init
+DIAG_RSA
+SSL_do_handshake r=1 ssl_err=0 verify=0
+OK proto=TLSv1.3 cipher=TLS_AES_256_GCM_SHA384
+[    6.242245] dbg_tls (88) used greatest stack depth: 13336 bytes left
+DIAG_RSA_RC=0
+DIAG_EC
+SSL_do_handshake r=1 ssl_err=0 verify=0
+OK proto=TLSv1.3 cipher=TLS_AES_256_GCM_SHA384
+DIAG_EC_RC=0
+DIAG_FIXLOG
+TLS_FIXTURE_READY port=19446
+DIAG_DONE
+
+=== RUN E: -cpu qemu64  (qemu rc=0)
+--- cmd: qemu-system-x86_64 -machine q35 -accel tcg -cpu qemu64 -m 1024 -smp 2 -nic none -display none -vga none -no-reboot -kernel bzImage -initrd diag-plain.cpio.gz -append console=ttyS0,rdinit=/init
+DIAG_RSA
+SSL_do_handshake r=1 ssl_err=0 verify=0
+OK proto=TLSv1.3 cipher=TLS_AES_256_GCM_SHA384
+[    5.951546] dbg_tls (86) used greatest stack depth: 13336 bytes left
+DIAG_RSA_RC=0
+DIAG_EC
+SSL_do_handshake r=1 ssl_err=0 verify=0
+OK proto=TLSv1.3 cipher=TLS_AES_256_GCM_SHA384
+DIAG_EC_RC=0
+DIAG_FIXLOG
+TLS_FIXTURE_READY port=19446
+DIAG_DONE
+

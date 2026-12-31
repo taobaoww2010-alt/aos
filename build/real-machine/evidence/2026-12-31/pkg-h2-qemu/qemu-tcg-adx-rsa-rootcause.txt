@@ -1,0 +1,70 @@
+# 包 H2 QEMU 门禁（TCG）第 1 轮唯一失败项（RSA 叶证）根因定位证据 — 2026-12-31
+# 结论：**QEMU 7.2 TCG 的 ADX/BMI2 模拟问题**，不是 aos-net / aos-tls-fixture / 证书 / 门禁逻辑缺陷；
+#       与产品代码无关，仅出现在 `-cpu max`（同时暴露 ADX+BMI2）的 TCG 客户机内。
+#       门禁修法：AOS_QEMU_CPU 默认 "max,-adx"（保留 AVX2/BMI2，仍 TCG、-nic none 不变；env 可覆盖）→ 第 3 轮通过。
+#
+# ── 1. 现象（第 1 轮，run1，脚本 sha256=b7fdf8619749b1fd1cc753446a7aaffdf45f7da6e38d313e54df4a82f0c0b581）──
+# 门禁日志 gate-run1-fail.log 末行：
+#   STRICT_INF_QEMU_FAIL: QEMU 内 RSA 叶证（18446）https read 失败
+# serial（serial-run1-fail.log，sha256=47426e0a61a42e257ebe2f245d03b72ca70d17ed86767d187df23668f4c60aae）：
+#   QEMU_H2_READ_RC=0  QEMU_H2_SCHEME=https  QEMU_H2_READ_HTTPS=1  QEMU_H2_SYS_CA=1      ← ECDSA 叶证 18443 全部 OK
+#   QEMU_H2_RSA_RC=4
+#   QEMU_H2_RSA_LINE=NET_ERR reason=tls-handshake-failed host=127.0.0.1 port=18446 ms=1869 scheme=https
+#   QEMU_H2_CERT_RSA_OK=0
+# 同轮其余 H2 断言（verify 20/62/64/10、HS_FAIL、FETCH_HTTPS、NOCA、RESOLVE_HTTPS、LEDGER_SCHEME、桌面 ASK_HTTPS）全部通过。
+#
+# ── 2. 排除 aos-net / fixture / 证书：宿主原生 CPU 上同一套二进制 + 同一批证书成功 ──
+# 方法：在 builder 上把 QEMU 门禁 rootfs 副本 chroot 起来跑 fixture（chroot 网络命名空间与宿主相同），
+#       用 dbg_tls（与 aos-net 相同的 OpenSSL 3.5.10 静态库、相同的 socket/SSL_VERIFY_PEER/
+#       X509_VERIFY_PARAM_set1_ip_asc 校验路径，额外打印 SSL 错误队列）连接。原始输出见 host-native-serial.txt：
+#   TLS_FIXTURE_READY port=19446（RSA） / port=19443（ECDSA）
+#   RSA: SSL_do_handshake r=1 ssl_err=0 verify=0 → OK proto=TLSv1.3 cipher=TLS_AES_256_GCM_SHA384（DIAG_RSA_RC=0）
+#   EC : SSL_do_handshake r=1 ssl_err=0 verify=0 → OK proto=TLSv1.3 cipher=TLS_AES_256_GCM_SHA384（DIAG_EC_RC=0）
+# （另：同源 /glibc-lab/p8-formal/prefix/bin/openssl s_client 3.5.10 与宿主 openssl 3.0.2 s_client 打 RSA fixture 也均成功。）
+# 且 dev 的 test-aos-net.sh 单测在宿主 CPU 上覆盖了同一 RSA 叶证（leaf-ok-rsa）用例并通过。
+#
+# ── 3. 在 QEMU 7.2 TCG 内最小化复现（不依赖 UEFI/systemd 整机冷启，约 6~10 秒一轮）──
+# 做法：用门禁同一内核（/home/ubuntu/aos-kernel-bundle-fbcon/bzImage，-append "console=ttyS0 rdinit=/init"）+
+#       自建最小 initramfs（busybox 静态 + QEMU rootfs 的 libc/ld + 门禁同一 aos-tls-fixture 与 h2-certs，
+#       再放一个 dbg_tls：宿主 gcc 链接 /glibc-lab/p8-formal/prefix/lib64/{libssl.a,libcrypto.a}，
+#       源码见 diag-dbg-tls.c，init 脚本见 diag-init-plain.sh）/ -nic none / -cpu 见下表。
+# 复现命令（builder）：
+#   timeout 120 /glibc-lab/work/qemu-7.2-tcg/qemu-system-x86_64 -L /tmp/h2diag/data \
+#     -machine q35 -accel tcg -cpu <CPU> -m 1024 -smp 2 -nic none -display none -vga none -no-reboot \
+#     -kernel /home/ubuntu/aos-kernel-bundle-fbcon/bzImage -initrd /tmp/h2diag/diag-plain.cpio.gz \
+#     -append "console=ttyS0 rdinit=/init panic=-1" -serial file:/tmp/h2diag/tmp-serial.log
+# 结果（原始串口逐条见 tcg-adx-matrix-serial.txt）：
+#   A) -cpu max, 默认 env                 → RSA FAIL; EC OK
+#        handshake errq:
+#          error:02000086:rsa routines::last octet invalid
+#          error:1C880004:Provider routines::RSA lib
+#          error:0A00007B:SSL routines::bad signature
+#        fixture 日志：TLS_FIXTURE_READY / TLS_FIXTURE_HANDSHAKE_FAILED（服务端也失败 → 两侧 RSA 运算都错）
+#   B) -cpu max, 两侧 OPENSSL_ia32cap=0（纯 C 路径） → RSA OK, EC OK
+#   C) -cpu max,-adx                      → RSA OK, EC OK
+#   D) -cpu max,-bmi2                     → RSA OK, EC OK
+#   E) -cpu qemu64（无 ADX/BMI2）          → RSA OK, EC OK
+#   （另测：只客户端 OPENSSL_ia32cap=0 仍 FAIL → 服务端签名也算错；-cpu max,-avx2,-avx,-fma 仍 FAIL
+#     → 与 AVX/AVX2/FMA 无关。）
+#
+# ── 4. 结论 ──
+# QEMU 7.2 TCG 在 `-cpu max` 同时暴露 ADX + BMI2 时，客户机内 OpenSSL 3.5.10 的 bn_mul_mont 选择了
+# x86_64-mont5 的 mulx/adcx/adox（ADX）路径；该路径在 TCG 下给出错误的 RSA 大数运算结果（EC 路径不受影响），
+# 表现为 TLS1.3 RSA 叶证的 RSA-PSS 验签失败（恢复出的 EM 末字节非 0xbc → RSA_R_LAST_OCTET_INVALID →
+# SSL_R_BAD_SIGNATURE），fixture 侧 SSL_accept 同时失败。真实 x86_64 CPU、OpenSSL 纯 C 路径、
+# 不暴露 ADX/BMI2 的 CPU 模型（max,-adx / max,-bmi2 / qemu64）均正常。
+# 因此门禁默认 CPU 改为 `max,-adx`（保留 AVX2，仍 TCG、-nic none）；产品代码未做任何改动。
+# 第 3 轮（脚本 sha256=d44889fd01b7b785eaee5a1c591ec531b954b2ba0c4c16debde00b271bc6d749）：
+#   QEMU_H2_RSA_RC=0 / QEMU_H2_CERT_RSA_OK=1 / STRICT_INF_QEMU_RESULT: OK / QEMU_SCRIPT_RC=0
+# 同脚本第 2 轮（sha256=f6365885643bebba07dc6fb213d653bb1b5e8fbd514f4b10e4ab0b0a5cc8eefc）RSA 已通过，
+# 但另暴露 H2-D 轮询竞态（门禁脚本缺陷，见 ROUND-HISTORY.txt / gate-run2-fail.log），已修（d44889fd… → 第 3 轮 PASS）。
+# 第 3 轮（d44889fd…）截图拍到上一段旧页（证据质量问题，见 ROUND-HISTORY.txt 修②），再收紧 H2-D poll/截图时机后，
+# 最终第 4 轮（sha256=5b6552a9f757fa85599ccea1ef961f424911bb44aad0373d3983f3d0946afd58）PASS 并作为本目录最终证据：
+#   QEMU_H2_RSA_RC=0 / QEMU_H2_CERT_RSA_OK=1 / QEMU_H2_ASK_CJK=90 / QEMU_H2_ASK_PAGES=1 /
+#   STRICT_INF_QEMU_RESULT: OK / QEMU_SCRIPT_RC=0；desktop-h2-https.ppm 显示新 https 页（夜航星图 HTTPS 测试 / NIGHTCHART-HTTPS-OK）。
+#
+# 附件（同目录原始输出）：
+#   tcg-adx-matrix-serial.txt   —— 上表 A~E 五组 TCG 运行的串口原文（DIAG…DIAG_DONE 段）
+#   host-native-serial.txt      —— 宿主原生 CPU 对照（RSA/EC 均 OK）
+#   diag-init-plain.sh          —— 最小 initramfs 的 /init（diag 用的 busybox 脚本）
+#   diag-dbg-tls.c              —— dbg_tls 源码（打印 SSL 错误队列）

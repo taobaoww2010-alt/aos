@@ -1,0 +1,14 @@
+=== host-native (builder CPU, x86_64, no TCG): fixture runs inside chroot of QEMU rootfs
+# sudo chroot /tmp/aos-strict-inference-qemu-pkgH2/rootfs /usr/bin/aos-tls-fixture --port 19446 --cert /etc/aos-h2/leaf-ok-rsa.pem --key /etc/aos-h2/leaf-ok-rsa.key --body /etc/aos-h2/body.html &
+# sudo chroot /tmp/aos-strict-inference-qemu-pkgH2/rootfs /usr/bin/aos-tls-fixture --port 19443 --cert /etc/aos-h2/leaf-ok.pem --key /etc/aos-h2/leaf-ok.key --body /etc/aos-h2/body.html &
+TLS_FIXTURE_READY port=19446
+TLS_FIXTURE_READY port=19443
+--- dbg_tls 127.0.0.1 19446 ca.pem (RSA leaf)
+SSL_do_handshake r=1 ssl_err=0 verify=0
+OK proto=TLSv1.3 cipher=TLS_AES_256_GCM_SHA384
+DIAG_RSA_RC=0
+--- dbg_tls 127.0.0.1 19443 ca.pem (ECDSA leaf)
+SSL_do_handshake r=1 ssl_err=0 verify=0
+OK proto=TLSv1.3 cipher=TLS_AES_256_GCM_SHA384
+DIAG_EC_RC=0
+model name	: QEMU Virtual CPU version 2.5+

@@ -18,7 +18,8 @@
 #   ⑨ 包 H1 联网取数与阅读 + 桌面中文 READER 第三视图（QEMU_H_*）：
 #      aos-net read/fetch 租约 fail-closed（无租约 rc=3 + NET_DENY reason=no-lease）、
 #      grant web.read 后 UTF-8 中文保留/<script> 剔除/实体解码（A&amp;B→A&B）、
-#      https→NET_ERR reason=tls-unsupported、非 GBK 字符集页→unsupported-charset（负向覆盖：包 H1.5 起
+#      https→NET_ERR reason=tls-unsupported（包 H2 起 https 受支持，旧断言按 ⑪ 的 H2 语义更新为
+#      明文端口 https → tls-handshake-failed）、非 GBK 字符集页→unsupported-charset（负向覆盖：包 H1.5 起
 #      GBK 可解码，该断言改用 /big5 页，见 ⑩）、
 #      net.fetch 同样 fail-closed（grant 后 fetch 原始字节含 <script> 哨兵）、
 #      will.jsonl 审计 web.read.ok / net.fetch.ok / web.read.deny + ledger-verify PASS、
@@ -45,6 +46,48 @@
 #      :find NOSUCHWORD（页码不变）→ end/home/pgdn/pgup 翻页断言 + rot_deg 变化；
 #      截图 desktop-h15-gbk.ppm / desktop-h15-next.ppm 由 host PPM 校验。
 #      桌面端只用 US ASCII 参数（QEMU sendkey 无 IME/中文输入）；中文查询编码与二级字由 H15-C CLI 覆盖。
+#   ⑪ 包 H2「连上真站」（QEMU_H2_*）：
+#      H2-C（guest CLI，独立状态目录 /run/aos-h2-goal）：门禁 [2/7] 把静态 fixture `aos-tls-fixture`
+#      注入 $QROOT/usr/bin/aos-tls-fixture、把 h2-certs/* 与中文正文 body.html 注入 $QROOT/etc/aos-h2/
+#      （均不进任何清单），并把测试 CA ca.pem **追加**进 $QROOT 的默认系统 CA bundle
+#      /etc/ssl/certs/ca-certificates.crt、把 `127.0.0.1 localhost|aos.test|other.test` **追加**进
+#      $QROOT 的 /etc/hosts（rootfs 原件无 /etc/hosts；仅测试副本，用于 DNS 主机名校验路径）。
+#      $ROOTFS 原件的 pin 断言在 [1/7] 先做。
+#      起 4 个 guest 回环 TLS fixture 实例（18443 leaf-ok（ECDSA）/ 18444 leaf-wronghost / 18445 leaf-expired /
+#      18446 leaf-ok-rsa，均 --body /etc/aos-h2/body.html），nc -z 等就绪后断言：
+#      https 无租约 rc=3 + NET_DENY reason=no-lease → grant web.read（actor agent）→
+#      read https://127.0.0.1:18443/c --cacert /etc/aos-h2/ca.pem（rc=0、NET_READ ok=1 … scheme=https、
+#      正文哨兵「夜航星图 HTTPS 测试」）→ 不带 --cacert 走默认系统 CA 读 https 成功 →
+#      RSA 叶证 https://127.0.0.1:18446/c 成功 → --cacert other-ca.pem rc=4 tls-verify-failed detail=verify=20 →
+#      主机名不符 https://localhost:18444 → verify=62；同端口 IP 字面量 https://127.0.0.1:18444 → verify=64
+#      （aos-net 对 IP 字面量用 X509_VERIFY_PARAM_set1_ip_asc，OpenSSL 报 X509_V_ERR_IP_ADDRESS_MISMATCH=64；
+#      62 只在 DNS 主机名不匹配时出现，故两条都断言）→ https://aos.test:18443 DNS 名正例成功（SAN 命中）→
+#      18445（过期）verify=10 → 明文端口 18890 + https →
+#      rc=4 tls-handshake-failed → 缺 CA 文件（--cacert /run/nonexistent）fail-closed rc=4 tls-verify-failed →
+#      https fetch（cap=net.fetch）：明文端口 → net.fetch.err tls-handshake-failed；fixture 18443 → NET_FETCH ok=1
+#      scheme=https → resolve --search 'https://127.0.0.1:18443/search?q={q}' 合法（NET_RESOLVE ok=1 url=https://…）→
+#      账本 ledger-verify PASS + will.jsonl 的 web.read.ok / net.fetch.ok 行含 scheme=https、
+#      web.read.err 含 tls-verify-failed/tls-handshake-failed、net.fetch.err 含 tls-handshake-failed →
+#      能力基线仍 16/14、aos-core/aos-caps sha 不变。
+#      H2-D（桌面，默认 /var/lib/aos/goal，H1.5-D 之后同一会话）：/etc/aos/net.conf 覆写为
+#      search_endpoint=https://127.0.0.1:18443/search?q={q} → :ask atlas → view=reader、
+#      last.url=https://127.0.0.1:18443/search?q=atlas、last.err 含 NET_RESOLVE + NET_READ + scheme=https、
+#      reader_cjk>0 → 截图 desktop-h2-https.ppm 走既有 PPM 组校验（P6/几何/非黑≥1%/amber/与 desktop-0/1 差异）。
+#      host 侧（[6b] h2-host-check.txt，结果由本脚本 grep 判定）：aos-net 静态链 OpenSSL 3.5.10 且
+#      NEEDED 仅 libc.so.6；pkgH2 tar 无 libssl/libcrypto 动态库、无 aos-tls-fixture、无 etc/aos-h2；
+#      CA bundle 167,431 B / 112 张 / sha abdbee3f…3f44；fixture 二进制 NEEDED 仅 libc.so.6；
+#      build/agent-core/h2-certs/SHA256SUMS 自校；aos-caps/aos-core sha 与 H1.5 pin 一致（能力仍 16 项）；
+#      $ROOTFS 无 curl/wget/openssl 可执行且无 libssl*/libcrypto* 文件；tar 成员/字节/sha 与产出一致。
+#      门禁仍 `-nic none`（物理断网）：TLS fixture 与客户端全部在 guest 回环内。
+#      另一处旧断言有意更新（H2 使 https 模板合法）：H15 「resolve ⑤ 坏模板」的 5a 用例
+#      原 `https://example.invalid/?q={q}`（H1 时 https 模板非法）→ 改为 `ftp://example.invalid/?q={q}`
+#      （非 http(s) 方案仍须 bad-search-endpoint），5b（缺 {q}）不变；断言不放松。
+#      环境限制（QEMU TCG，非产品缺陷）：QEMU 7.2 TCG 的 `-cpu max` 同时暴露 ADX+BMI2 时，
+#      OpenSSL 3.5.10 的 bn_mul_mont（mulx/adcx/adox）路径在 TCG 下给出错误 RSA 结果 →
+#      第 1 轮门禁仅 RSA 叶证（18446）失败（客户端 error:02000086 rsa routines::last octet invalid /
+#      0A00007B bad signature，fixture 侧 TLS_FIXTURE_HANDSHAKE_FAILED）。宿主 CPU、两侧
+#      OPENSSL_ia32cap=0 纯 C 路径、-cpu max,-adx / max,-bmi2 / qemu64 均通过，EC 路径不受影响。
+#      故 AOS_QEMU_CPU 默认 "max,-adx"（保留 AVX2/BMI2，仍 TCG、-nic none；env 可覆盖）。
 #
 # 说明：严格链 rootfs 无 python3/curl，test-opencode-bridge.py 与 TUI 真实问答无法在 QEMU 内
 # 直接运行；QEMU 负责冷启/服务/自校/监听门禁，协议契约与真实问答由真机（T05）实证。
@@ -52,6 +95,11 @@
 # QEMU 版本要求：>= 7.2（TCG 支持 AVX2；AOS_QEMU 指向新版 qemu-system-x86_64）。
 # Ubuntu 22.04 自带 6.2 TCG 不支持 AVX2 → 严格链 v3 ELF 直接 Illegal instruction（环境限制非镜像缺陷）：
 #   /tmp/qemu-new/qemu-7.2.0/build/qemu-system-x86_64（本机源码编，见 README 说明）
+# CPU 模型（AOS_QEMU_CPU，默认 max,-adx）：QEMU 7.2 TCG 在 -cpu max 同时暴露 ADX+BMI2 时，
+#   OpenSSL 3.5.10 的 bn_mul_mont（mulx/adcx/adox）路径在 TCG 下算出错误的 RSA 结果 → 包 H2 的
+#   RSA 叶证握手失败（客户端 error:02000086 rsa routines::last octet invalid / 0A00007B bad signature，
+#   fixture 侧 TLS_FIXTURE_HANDSHAKE_FAILED；宿主 CPU 与 OPENSSL_ia32cap=0 纯 C 路径均正常，
+#   -cpu max,-adx / max,-bmi2 / qemu64 均正常，EC 路径不受影响）。故门禁默认关掉 ADX、保留 AVX2。
 set -euo pipefail
 
 D3=${AOS_D3_WORK:-/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/p8-formal-d3-ovmf-20261218-1005}
@@ -65,6 +113,42 @@ MODEL_FILE=${MODEL_FILE:-SmolLM2-360M-Instruct-Q3_K_M.gguf}
 MODEL_SHA=${MODEL_SHA:-39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63}
 MODEL_SRC=${MODEL_SRC:-/glibc-lab/work/strict-inference/model-cache/$MODEL_FILE}
 RUN=${AOS_RUN:-/tmp/aos-strict-inference-qemu}
+# ===== 包 H2「连上真站」门禁输入与 pin =====
+# 测试资产（不进 pkgH2 tar，只在 guest 回环内使用）：静态 TLS fixture 二进制 + h2-certs 证书目录
+H2_FIXTURE=${AOS_H2_FIXTURE:-/tmp/aos-tls-fixture-out/aos-tls-fixture}
+# h2-certs：优先 AOS_H2_CERTS；否则按脚本相对定位仓库内 build/agent-core/h2-certs；再否则 /tmp/aos-h2-certs
+if [ -z "${AOS_H2_CERTS:-}" ]; then
+  H2_CERTS=""
+  for h2c in "$(cd "$(dirname "$0")/../.." && pwd)/build/agent-core/h2-certs" \
+             /tmp/aos-h2-certs; do
+    if [ -f "$h2c/SHA256SUMS" ]; then H2_CERTS=$h2c; break; fi
+  done
+else
+  H2_CERTS=$AOS_H2_CERTS
+fi
+# pkgH2 rootfs tar（host 侧 pin：成员数 / 字节数 / sha256）
+H2_TAR=${AOS_H2_TAR:-/tmp/aos-rootfs-tui-infer-pkgH2.tar}
+# dev 报告（builder 实测一致）：100,587,520 B / 1294 成员（pkgH15 1291 + etc/ssl/ + etc/ssl/certs/ +
+# etc/ssl/certs/ca-certificates.crt）/ sha256 f13b902a…84e4
+H2_TAR_MEMBERS=${H2_TAR_MEMBERS:-1294}
+H2_TAR_BYTES=${H2_TAR_BYTES:-100587520}
+H2_TAR_SHA=${H2_TAR_SHA:-f13b902a28b9c8af347561110aa5e4dba773e4499116c22c63b6f7902df484e4}
+# CA bundle pin（pkgH2 新增 etc/ssl/certs/ca-certificates.crt）
+H2_CA_BYTES=${H2_CA_BYTES:-167431}
+H2_CA_SHA=${H2_CA_SHA:-abdbee3fd02dfed3e85f784a4cab55791a6138f9af932ab87b4233e82aca3f44}
+H2_CA_CERTS=${H2_CA_CERTS:-112}
+# 能力基线 16 项 / aos-core 与 aos-caps 的 sha（与包 H1/H1.5 pin 一致，本包不应改）
+H2_CAPS_TOTAL=16
+H2_CAPS_AVAIL=14
+H2_CORE_SHA_PIN=a01ecb57424cdd969dc0a8344fa5013669886841beed742bfb7bbd302cee474d
+H2_CAPS_SHA_PIN=9bfe3ff198257e39a8499f107d6231b74b5fd88a4d40f433c1b23c871f4ee2b3
+# guest 回环 TLS fixture 端口 / 正文哨兵
+H2_PORT_OK=18443
+H2_PORT_WRONGHOST=18444
+H2_PORT_EXPIRED=18445
+H2_PORT_RSA=18446
+H2_SENTINEL='夜航星图 HTTPS 测试'
+
 QEMU=${AOS_QEMU:-}
 if [ -z "$QEMU" ]; then
   if [ -x /glibc-lab/work/qemu-7.2-tcg/qemu-system-x86_64 ]; then
@@ -94,7 +178,18 @@ done
 if grep -rIn '192\.0\.2\.160' "$ROOTFS/etc/aos" "$ROOTFS/usr/lib/systemd/system/aos-agent-runtime.service" "$ROOTFS/usr/lib/systemd/system/aos-inference.service" 2>/dev/null; then
   die "rootfs 配置/单元含宿主地址 192.0.2.160"
 fi
-ok "rootfs 双清单 + 模型 pin + 零宿主地址"
+# 包 H2 前置：测试资产（fixture / h2-certs / pkgH2 tar）与 $ROOTFS 原件 pin（在 [2/7] 复制并追加测试 CA 之前）
+for h2f in "$H2_FIXTURE" "$H2_TAR"; do [ -f "$h2f" ] || die "缺包 H2 前置: $h2f"; done
+[ -n "$H2_CERTS" ] && [ -f "$H2_CERTS/SHA256SUMS" ] || die "缺包 H2 前置: h2-certs/SHA256SUMS（可用 AOS_H2_CERTS 指定）"
+for h2c2 in ca.pem other-ca.pem leaf-ok.pem leaf-ok.key leaf-wronghost.pem leaf-wronghost.key leaf-expired.pem leaf-expired.key leaf-ok-rsa.pem leaf-ok-rsa.key; do
+  [ -f "$H2_CERTS/$h2c2" ] || die "h2-certs 缺文件: $h2c2"
+done
+H2_CA_ORIG=$ROOTFS/etc/ssl/certs/ca-certificates.crt
+[ -f "$H2_CA_ORIG" ] || die "pkgH2 rootfs 缺 etc/ssl/certs/ca-certificates.crt（CA bundle）"
+[ "$(wc -c < "$H2_CA_ORIG" | tr -d ' ')" = "$H2_CA_BYTES" ] || die "rootfs CA bundle 字节数非 $H2_CA_BYTES（实测 $(wc -c < "$H2_CA_ORIG" | tr -d ' ')）"
+[ "$(sha256sum "$H2_CA_ORIG" | cut -d' ' -f1)" = "$H2_CA_SHA" ] || die "rootfs CA bundle sha 与 pin $H2_CA_SHA 不符"
+[ "$(grep -c '^-----BEGIN CERTIFICATE-----' "$H2_CA_ORIG")" = "$H2_CA_CERTS" ] || die "rootfs CA bundle 证书张数非 $H2_CA_CERTS"
+ok "rootfs 双清单 + 模型 pin + 零宿主地址 + 包 H2 前置（fixture/h2-certs/CA bundle pin $H2_CA_CERTS 张）"
 
 echo "[2/7] 准备 QEMU rootfs 副本：加模型到 /aos/models + ttyS0 跑 TUI + QEMU 推理检查"
 sudo -n rm -rf "$RUN"; mkdir -p "$RUN"
@@ -108,6 +203,35 @@ if ! grep -q "aos/models/$MODEL_FILE" "$QROOT/AOS_STRICT_INFERENCE_MANIFEST.txt"
   ( cd "$QROOT" && sha256sum "aos/models/$MODEL_FILE" >> AOS_STRICT_INFERENCE_MANIFEST.txt )
 fi
 ( cd "$QROOT" && sha256sum -c AOS_STRICT_INFERENCE_MANIFEST.txt >/dev/null ) || die "QROOT 严格链清单自校失败"
+# ===== 包 H2：注入 guest 回环 TLS fixture + 测试证书 + 中文正文页（均不进任何清单，只服务 H2 段）=====
+# 注意：这些只存在于 QEMU 临时副本 $QROOT；$ROOTFS 原件未被改动（其 pin 断言已在 [1/7] 完成）。
+sudo -n mkdir -p "$QROOT/etc/aos-h2"
+sudo -n cp -f "$H2_FIXTURE" "$QROOT/usr/bin/aos-tls-fixture"
+sudo -n chmod 0755 "$QROOT/usr/bin/aos-tls-fixture"
+for h2c3 in ca.pem other-ca.pem leaf-ok.pem leaf-ok.key leaf-wronghost.pem leaf-wronghost.key leaf-expired.pem leaf-expired.key leaf-ok-rsa.pem leaf-ok-rsa.key SHA256SUMS; do
+  sudo -n cp -f "$H2_CERTS/$h2c3" "$QROOT/etc/aos-h2/$h2c3"
+done
+sudo -n tee "$QROOT/etc/aos-h2/body.html" >/dev/null <<'H2BODY'
+<!doctype html>
+<html><head><meta charset="utf-8"><title>夜航星图 HTTPS 测试</title></head><body>
+<h1>夜航星图 HTTPS 测试</h1>
+<p>HTTPS 哨兵：夜航星图 HTTPS 测试。这条正文来自 guest 回环 TLS fixture（127.0.0.1:18443/18444/18445/18446），用于验证 aos-net 的 https 取数：证书链校验、默认系统 CA / --cacert 指定 CA、ECDSA 与 RSA 叶证、主机名与有效期校验。</p>
+<p>桌面 :ask 走 search_endpoint=https://127.0.0.1:18443/search?q={q} 时应进入 reader 视图并把这些中文字形渲染出来。</p>
+<p>Token: NIGHTCHART-HTTPS-OK</p>
+</body></html>
+H2BODY
+# 仅临时副本：把测试 CA 追加进 QROOT 的默认系统 CA bundle（桌面 :ask 不带 --cacert，走
+# /etc/ssl/certs/ca-certificates.crt 默认路径）；对 $ROOTFS 原件的 sha/字节/张数 pin 已在 [1/7] 做过。
+sudo -n sh -c "cat '$H2_CERTS/ca.pem' >> '$QROOT/etc/ssl/certs/ca-certificates.crt'"
+# 仅临时副本：rootfs 原件无 /etc/hosts（与任何清单无关），注入本地名 → 127.0.0.1，
+# 供「DNS 主机名校验」路径使用（IP 字面量走 IP SAN 校验，OpenSSL 报 verify=64；
+# 主机名不匹配才报 verify=62；DNS 正例 aos.test）。
+printf '127.0.0.1 localhost\n127.0.0.1 aos.test\n127.0.0.1 other.test\n' | sudo -n tee -a "$QROOT/etc/hosts" >/dev/null
+H2_QHOSTS=$(sudo -n cat "$QROOT/etc/hosts" | tr '\n' '|')
+echo "H2_QROOT_HOSTS=$H2_QHOSTS"
+H2_QCAB=$(sudo -n stat -c %s "$QROOT/etc/ssl/certs/ca-certificates.crt")
+[ "$H2_QCAB" -gt "$H2_CA_BYTES" ] || die "QROOT CA bundle 追加测试 CA 后字节数未增长（$H2_QCAB）"
+ok "QROOT 注入包 H2 测试资产（/usr/bin/aos-tls-fixture + /etc/aos-h2/* + CA bundle 追加测试 CA，${H2_CA_BYTES}→${H2_QCAB} B）"
 sudo -n rm -f "$QROOT/etc/systemd/system/multi-user.target.wants/aos-tui@tty1.service"
 sudo -n ln -sf /usr/lib/systemd/system/aos-tui@.service "$QROOT/etc/systemd/system/multi-user.target.wants/aos-tui@ttyS0.service"
 sudo -n rm -f "$QROOT/etc/systemd/system/multi-user.target.wants/aos-console.service"
@@ -567,12 +691,13 @@ CGI
   H_READ_CN=0
   if [ "$H_READ_RC" = 0 ] && [ -s /run/aos-h-read.txt ] && grep -q '夜航星图测试' /run/aos-h-read.txt && ! grep -q 'SECRET_MARKER' /run/aos-h-read.txt && ! grep -q '<script' /run/aos-h-read.txt && grep -q 'A&B' /run/aos-h-read.txt && ! grep -q '&amp;' /run/aos-h-read.txt && ! grep -q '&#20013;' /run/aos-h-read.txt; then H_READ_CN=1; fi
   echo "QEMU_H_READ_CN=$H_READ_CN"
-  # ④ https → tls-unsupported（rc=4）
+  # ④ https（指向明文端口 18890 的 busybox httpd）→ rc=4 tls-handshake-failed
+  #    包 H2 起 https 受支持：旧断言「https → tls-unsupported」按 H2 语义更新（断言不放松：仍 rc=4 + NET_ERR）
   H_HTTPS_OUT=$($H_NET --state-dir "$H_GOAL" --core-sock "$H_CORE" read --url https://127.0.0.1:18890/c --actor agent 2>&1); H_HTTPS_RC=$?
   echo "QEMU_H_HTTPS_RC=$H_HTTPS_RC"
   echo "QEMU_H_HTTPS_ERR=$(printf '%s' "$H_HTTPS_OUT" | grep -m1 'NET_ERR' | cut -c1-160)"
   H_HTTPS=0
-  if [ "$H_HTTPS_RC" = 4 ] && printf '%s' "$H_HTTPS_OUT" | grep -q 'NET_ERR reason=tls-unsupported'; then H_HTTPS=1; fi
+  if [ "$H_HTTPS_RC" = 4 ] && printf '%s' "$H_HTTPS_OUT" | grep -q 'NET_ERR reason=tls-handshake-failed'; then H_HTTPS=1; fi
   echo "QEMU_H_HTTPS=$H_HTTPS"
   # ⑤ big5 页 → unsupported-charset（rc=4；包 H1.5 起 GBK 改为可解码，负向覆盖落在 big5）
   H_BIG5_OUT=$($H_NET --state-dir "$H_GOAL" --core-sock "$H_CORE" read --url http://127.0.0.1:18890/big5 --actor agent 2>&1); H_BIG5_RC=$?
@@ -840,8 +965,9 @@ CGI
   H15_R4=0
   if [ "$R4RC" = 4 ] && grep -q 'NET_ERR reason=no-search-endpoint' /run/aos-h15-r4.err; then H15_R4=1; fi
   echo "QEMU_H15_RESOLVE_NOEND=$H15_R4"
-  # resolve ⑤：坏模板（https:// 非 http；缺 {q}）→ bad-search-endpoint
-  $H15_NET --state-dir "$H15_GOAL" --core-sock "$H15_CORE" resolve --query '夜航星图' --search 'https://example.invalid/?q={q}' > /run/aos-h15-r5a.out 2> /run/aos-h15-r5a.err; R5ARC=$?
+  # resolve ⑤：坏模板（包 H2 起 https:// 模板合法，旧 5a 的「https 模板」负向用例改为 ftp:// 非 http(s) 方案；
+  # 5b 缺 {q} 不变）→ bad-search-endpoint
+  $H15_NET --state-dir "$H15_GOAL" --core-sock "$H15_CORE" resolve --query '夜航星图' --search 'ftp://example.invalid/?q={q}' > /run/aos-h15-r5a.out 2> /run/aos-h15-r5a.err; R5ARC=$?
   $H15_NET --state-dir "$H15_GOAL" --core-sock "$H15_CORE" resolve --query '夜航星图' --search 'http://example.invalid/' > /run/aos-h15-r5b.out 2> /run/aos-h15-r5b.err; R5BRC=$?
   echo "QEMU_H15_RES5_RC=$R5ARC/$R5BRC"
   echo "QEMU_H15_RES5A_ERR=$(head -1 /run/aos-h15-r5a.err | cut -c1-160)"
@@ -1205,6 +1331,274 @@ CGI
   echo "QEMU_H15_WILL_ERR_BIG5=$(grep '"path":"web.read.err"' "$H15_WILL" 2>/dev/null | grep -c 'reason=unsupported-charset' || true)"
   echo "QEMU_H15_LEDGER2=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)"
   echo "QEMU_H15_CHECK_DONE"
+  # ===== 包 H2「连上真站」：aos-net HTTPS（--cacert / 默认系统 CA / 校验码 / 降级拒绝）+ 桌面 https :ask =====
+  # H2-C 走独立状态目录 /run/aos-h2-goal（不污染 H1/H1.5 与默认 goal）；
+  # fixture（/usr/bin/aos-tls-fixture，静态链 libssl，NEEDED 仅 libc.so.6）与证书/正文在 /etc/aos-h2/，
+  # 全部由门禁 [2/7] 注入 QROOT；QEMU 仍 -nic none（物理断网），TLS 全程 guest 回环。
+  # 默认系统 CA bundle /etc/ssl/certs/ca-certificates.crt 在 QROOT 内被追加了测试 CA（仅临时副本）。
+  H2_GOAL=/run/aos-h2-goal
+  H2_NET=/usr/bin/aos-net
+  H2_CAPS=/usr/bin/aos-caps
+  H2_CORE=$H_CORE
+  H2_CD=/etc/aos-h2
+  H2_BODY=$H2_CD/body.html
+  H2_FIXBIN=/usr/bin/aos-tls-fixture
+  H2_ASKURL='https://127.0.0.1:18443/search?q=atlas'
+  mkdir -p "$H2_GOAL"
+  echo "QEMU_H2_FIXTURE_ELF=$([ -x "$H2_FIXBIN" ] && echo 1 || echo 0)"
+  echo "QEMU_H2_CERT_FILES=$(ls "$H2_CD" 2>/dev/null | wc -l | tr -d ' ')"
+  echo "QEMU_H2_BODY_CJK=$(grep -c '夜航星图 HTTPS 测试' "$H2_BODY" 2>/dev/null || true)"
+  echo "QEMU_H2_SYS_CAFILE_BYTES=$(wc -c < /etc/ssl/certs/ca-certificates.crt 2>/dev/null | tr -d ' ')"
+  echo "QEMU_H2_SYS_CAFILE_PEM=$(grep -c '^-----BEGIN CERTIFICATE-----' /etc/ssl/certs/ca-certificates.crt 2>/dev/null || true)"
+  # ① 起 4 个回环 TLS fixture 实例（端口与叶证一一对应）
+  $H2_FIXBIN --port 18443 --cert "$H2_CD/leaf-ok.pem" --key "$H2_CD/leaf-ok.key" --body "$H2_BODY" > /run/aos-h2-fix-18443.log 2>&1 &
+  H2_FIX1=$!
+  $H2_FIXBIN --port 18444 --cert "$H2_CD/leaf-wronghost.pem" --key "$H2_CD/leaf-wronghost.key" --body "$H2_BODY" > /run/aos-h2-fix-18444.log 2>&1 &
+  H2_FIX2=$!
+  $H2_FIXBIN --port 18445 --cert "$H2_CD/leaf-expired.pem" --key "$H2_CD/leaf-expired.key" --body "$H2_BODY" > /run/aos-h2-fix-18445.log 2>&1 &
+  H2_FIX3=$!
+  $H2_FIXBIN --port 18446 --cert "$H2_CD/leaf-ok-rsa.pem" --key "$H2_CD/leaf-ok-rsa.key" --body "$H2_BODY" > /run/aos-h2-fix-18446.log 2>&1 &
+  H2_FIX4=$!
+  hi=1; H2_UP=0
+  while [ $hi -le 60 ]; do
+    H2_UPC=0
+    for H2_P in 18443 18444 18445 18446; do
+      /usr/bin/busybox nc -w 1 -z 127.0.0.1 "$H2_P" >/dev/null 2>&1 && H2_UPC=$((H2_UPC + 1))
+    done
+    [ "$H2_UPC" = 4 ] && { H2_UP=1; break; }
+    sleep 0.25; hi=$((hi + 1))
+  done
+  echo "QEMU_H2_FIXTURES=$H2_UP"
+  echo "QEMU_H2_FIX_PORTS_UP=$H2_UPC"
+  echo "QEMU_H2_FIX_READY_LINES=$(cat /run/aos-h2-fix-18443.log /run/aos-h2-fix-18444.log /run/aos-h2-fix-18445.log /run/aos-h2-fix-18446.log 2>/dev/null | grep -c 'TLS_FIXTURE_READY' || true)"
+  # ② https 无租约 → fail-closed rc=3 + NET_DENY reason=no-lease
+  H2_DENY_OUT=$($H2_NET --state-dir "$H2_GOAL" --core-sock "$H2_CORE" read --url https://127.0.0.1:18443/c --cacert "$H2_CD/ca.pem" --actor agent 2>&1); H2_DENY_RC=$?
+  echo "QEMU_H2_DENY_RC=$H2_DENY_RC"
+  echo "QEMU_H2_DENY_ERR=$(printf '%s' "$H2_DENY_OUT" | grep -m1 'NET_DENY' | cut -c1-160)"
+  H2_DENY=0
+  if [ "$H2_DENY_RC" = 3 ] && printf '%s' "$H2_DENY_OUT" | grep -q 'NET_DENY reason=no-lease cap=web.read rule=web actor=agent'; then H2_DENY=1; fi
+  echo "QEMU_H2_DENY=$H2_DENY"
+  # ③ 授权 web.read + net.fetch（actor agent，同 H15 用法；net.fetch 用于覆盖 net.fetch.err / net.fetch.ok 账本路径）
+  $H2_CAPS --state-dir "$H2_GOAL" --core-sock "$H2_CORE" grant --for-rule web --cap web.read --actor agent --reason qemu-h2 > /run/aos-h2-grant.log 2>&1
+  echo "QEMU_H2_GRANT_RC=$?"
+  echo "QEMU_H2_GRANT=$(grep -m1 'CAP_GRANT cap=web.read' /run/aos-h2-grant.log | cut -c1-160)"
+  $H2_CAPS --state-dir "$H2_GOAL" --core-sock "$H2_CORE" grant --for-rule web --cap net.fetch --actor agent --reason qemu-h2 > /run/aos-h2-grant-fetch.log 2>&1
+  echo "QEMU_H2_GRANT_FETCH_RC=$?"
+  echo "QEMU_H2_GRANT_FETCH=$(grep -m1 'CAP_GRANT cap=net.fetch' /run/aos-h2-grant-fetch.log | cut -c1-160)"
+  # ④ https + --cacert ca.pem → rc=0 / NET_READ ok=1 … scheme=https / 正文哨兵
+  rm -f /run/aos-h2-ok.out
+  H2_OK_OUT=$($H2_NET --state-dir "$H2_GOAL" --core-sock "$H2_CORE" read --url https://127.0.0.1:18443/c --cacert "$H2_CD/ca.pem" --actor agent --out /run/aos-h2-ok.out 2>&1); H2_OK_RC=$?
+  H2_RL=$(printf '%s' "$H2_OK_OUT" | grep -m1 'NET_READ ok=1')
+  H2_SCHEME=none
+  case "$H2_RL" in *scheme=https*) H2_SCHEME=https ;; *scheme=http*) H2_SCHEME=http ;; esac
+  echo "QEMU_H2_READ_RC=$H2_OK_RC"
+  echo "QEMU_H2_READ_LINE=$(printf '%s' "$H2_RL" | cut -c1-200)"
+  echo "QEMU_H2_READ_ERR=$(printf '%s' "$H2_OK_OUT" | grep -m1 'NET_ERR' | cut -c1-200)"
+  echo "QEMU_H2_READ_BYTES=$([ -f /run/aos-h2-ok.out ] && wc -c < /run/aos-h2-ok.out | tr -d ' ' || echo 0)"
+  echo "QEMU_H2_SCHEME=$H2_SCHEME"
+  H2_READ=0
+  if [ "$H2_OK_RC" = 0 ] && [ "$H2_SCHEME" = https ] && [ -s /run/aos-h2-ok.out ] \
+     && grep -q '夜航星图 HTTPS 测试' /run/aos-h2-ok.out && grep -q 'NIGHTCHART-HTTPS-OK' /run/aos-h2-ok.out; then H2_READ=1; fi
+  echo "QEMU_H2_READ_HTTPS=$H2_READ"
+  # ⑤ 默认系统 CA（不带 --cacert，走 /etc/ssl/certs/ca-certificates.crt）读 https 成功
+  rm -f /run/aos-h2-sysca.out
+  H2_SYS_OUT=$($H2_NET --state-dir "$H2_GOAL" --core-sock "$H2_CORE" read --url https://127.0.0.1:18443/c --actor agent --out /run/aos-h2-sysca.out 2>&1); H2_SYS_RC=$?
+  echo "QEMU_H2_SYSCA_RC=$H2_SYS_RC"
+  echo "QEMU_H2_SYSCA_LINE=$(printf '%s' "$H2_SYS_OUT" | grep -m1 -E 'NET_READ ok=1|NET_ERR' | cut -c1-200)"
+  H2_SYS=0
+  if [ "$H2_SYS_RC" = 0 ] && printf '%s' "$H2_SYS_OUT" | grep -q 'NET_READ ok=1' \
+     && printf '%s' "$H2_SYS_OUT" | grep -q 'scheme=https' \
+     && [ -s /run/aos-h2-sysca.out ] && grep -q '夜航星图 HTTPS 测试' /run/aos-h2-sysca.out; then H2_SYS=1; fi
+  echo "QEMU_H2_SYS_CA=$H2_SYS"
+  # ⑥ RSA 叶证 https://127.0.0.1:18446/c（--cacert ca.pem）→ 成功
+  rm -f /run/aos-h2-rsa.out
+  H2_RSA_OUT=$($H2_NET --state-dir "$H2_GOAL" --core-sock "$H2_CORE" read --url https://127.0.0.1:18446/c --cacert "$H2_CD/ca.pem" --actor agent --out /run/aos-h2-rsa.out 2>&1); H2_RSA_RC=$?
+  echo "QEMU_H2_RSA_RC=$H2_RSA_RC"
+  echo "QEMU_H2_RSA_LINE=$(printf '%s' "$H2_RSA_OUT" | grep -m1 -E 'NET_READ ok=1|NET_ERR' | cut -c1-200)"
+  H2_RSA=0
+  if [ "$H2_RSA_RC" = 0 ] && printf '%s' "$H2_RSA_OUT" | grep -q 'NET_READ ok=1' \
+     && printf '%s' "$H2_RSA_OUT" | grep -q 'scheme=https' \
+     && [ -s /run/aos-h2-rsa.out ] && grep -q '夜航星图 HTTPS 测试' /run/aos-h2-rsa.out; then H2_RSA=1; fi
+  echo "QEMU_H2_CERT_RSA_OK=$H2_RSA"
+  # ⑦ 校验码：不可信 CA（other-ca.pem）→ verify=20；主机名不符 → verify=62；
+  #    IP 字面量不符 → verify=64（X509_V_ERR_IP_ADDRESS_MISMATCH）；过期（18445）→ verify=10。
+  #    注意：aos-net 对 IP 字面量用 X509_VERIFY_PARAM_set1_ip_asc（IP SAN 校验）→ 127.0.0.1:18444 得 64；
+  #    主机名不符（62）用 DNS 名 localhost:18444（QROOT 的 /etc/hosts 已注入 127.0.0.1 localhost）。
+  #    两条都断言：既守「62 主机名不符」契约，也如实覆盖 IP SAN 校验码。
+  H2_V20_OUT=$($H2_NET --state-dir "$H2_GOAL" --core-sock "$H2_CORE" read --url https://127.0.0.1:18443/c --cacert "$H2_CD/other-ca.pem" --actor agent 2>&1); H2_V20_RC=$?
+  H2_V20_CODE=$(printf '%s' "$H2_V20_OUT" | sed -n 's/.*detail=verify=\([0-9][0-9]*\).*/\1/p' | head -1)
+  [ -n "$H2_V20_CODE" ] || H2_V20_CODE=none
+  echo "QEMU_H2_V20_RC=$H2_V20_RC"
+  echo "QEMU_H2_V20_ERR=$(printf '%s' "$H2_V20_OUT" | grep -m1 'NET_ERR' | cut -c1-200)"
+  H2_V20=0
+  if [ "$H2_V20_RC" = 4 ] && [ "$H2_V20_CODE" = 20 ] && printf '%s' "$H2_V20_OUT" | grep -q 'NET_ERR reason=tls-verify-failed detail=verify=20'; then H2_V20=1; fi
+  echo "QEMU_H2_VERIFY_CODE=$H2_V20_CODE"
+  echo "QEMU_H2_VERIFY_OTHER_CA=$H2_V20"
+  H2_V62_OUT=$($H2_NET --state-dir "$H2_GOAL" --core-sock "$H2_CORE" read --url https://localhost:18444/c --cacert "$H2_CD/ca.pem" --actor agent 2>&1); H2_V62_RC=$?
+  H2_V62_CODE=$(printf '%s' "$H2_V62_OUT" | sed -n 's/.*detail=verify=\([0-9][0-9]*\).*/\1/p' | head -1)
+  [ -n "$H2_V62_CODE" ] || H2_V62_CODE=none
+  echo "QEMU_H2_V62_RC=$H2_V62_RC"
+  echo "QEMU_H2_V62_ERR=$(printf '%s' "$H2_V62_OUT" | grep -m1 'NET_ERR' | cut -c1-200)"
+  H2_V62=0
+  if [ "$H2_V62_RC" = 4 ] && [ "$H2_V62_CODE" = 62 ] && printf '%s' "$H2_V62_OUT" | grep -q 'NET_ERR reason=tls-verify-failed detail=verify=62'; then H2_V62=1; fi
+  echo "QEMU_H2_VERIFY_CODE_WRONGHOST=$H2_V62_CODE"
+  echo "QEMU_H2_VERIFY_WRONGHOST=$H2_V62"
+  H2_V64_OUT=$($H2_NET --state-dir "$H2_GOAL" --core-sock "$H2_CORE" read --url https://127.0.0.1:18444/c --cacert "$H2_CD/ca.pem" --actor agent 2>&1); H2_V64_RC=$?
+  H2_V64_CODE=$(printf '%s' "$H2_V64_OUT" | sed -n 's/.*detail=verify=\([0-9][0-9]*\).*/\1/p' | head -1)
+  [ -n "$H2_V64_CODE" ] || H2_V64_CODE=none
+  echo "QEMU_H2_V64_RC=$H2_V64_RC"
+  echo "QEMU_H2_V64_ERR=$(printf '%s' "$H2_V64_OUT" | grep -m1 'NET_ERR' | cut -c1-200)"
+  H2_V64=0
+  if [ "$H2_V64_RC" = 4 ] && [ "$H2_V64_CODE" = 64 ] && printf '%s' "$H2_V64_OUT" | grep -q 'NET_ERR reason=tls-verify-failed detail=verify=64'; then H2_V64=1; fi
+  echo "QEMU_H2_VERIFY_CODE_IP_MISMATCH=$H2_V64_CODE"
+  echo "QEMU_H2_VERIFY_IP_MISMATCH=$H2_V64"
+  # DNS 名正例（aos.test 在 leaf-ok 的 DNS SAN 内）→ 主机名校验通过
+  rm -f /run/aos-h2-dns.out
+  H2_DNS_OUT=$($H2_NET --state-dir "$H2_GOAL" --core-sock "$H2_CORE" read --url https://aos.test:18443/c --cacert "$H2_CD/ca.pem" --actor agent --out /run/aos-h2-dns.out 2>&1); H2_DNS_RC=$?
+  echo "QEMU_H2_DNS_RC=$H2_DNS_RC"
+  echo "QEMU_H2_DNS_LINE=$(printf '%s' "$H2_DNS_OUT" | grep -m1 -E 'NET_READ ok=1|NET_ERR' | cut -c1-200)"
+  H2_DNS=0
+  if [ "$H2_DNS_RC" = 0 ] && printf '%s' "$H2_DNS_OUT" | grep -q 'NET_READ ok=1' \
+     && printf '%s' "$H2_DNS_OUT" | grep -q 'scheme=https' \
+     && [ -s /run/aos-h2-dns.out ] && grep -q '夜航星图 HTTPS 测试' /run/aos-h2-dns.out; then H2_DNS=1; fi
+  echo "QEMU_H2_CERT_DNS_OK=$H2_DNS"
+  H2_V10_OUT=$($H2_NET --state-dir "$H2_GOAL" --core-sock "$H2_CORE" read --url https://127.0.0.1:18445/c --cacert "$H2_CD/ca.pem" --actor agent 2>&1); H2_V10_RC=$?
+  H2_V10_CODE=$(printf '%s' "$H2_V10_OUT" | sed -n 's/.*detail=verify=\([0-9][0-9]*\).*/\1/p' | head -1)
+  [ -n "$H2_V10_CODE" ] || H2_V10_CODE=none
+  echo "QEMU_H2_V10_RC=$H2_V10_RC"
+  echo "QEMU_H2_V10_ERR=$(printf '%s' "$H2_V10_OUT" | grep -m1 'NET_ERR' | cut -c1-200)"
+  H2_V10=0
+  if [ "$H2_V10_RC" = 4 ] && [ "$H2_V10_CODE" = 10 ] && printf '%s' "$H2_V10_OUT" | grep -q 'NET_ERR reason=tls-verify-failed detail=verify=10'; then H2_V10=1; fi
+  echo "QEMU_H2_VERIFY_CODE_EXPIRED=$H2_V10_CODE"
+  echo "QEMU_H2_VERIFY_EXPIRED=$H2_V10"
+  echo "QEMU_H2_VERIFY_CODES=$H2_V20_CODE,$H2_V62_CODE,$H2_V10_CODE"
+  # ⑧ 明文端口（H1 的 18890 busybox httpd）+ https → rc=4 tls-handshake-failed
+  H2_HS_OUT=$($H2_NET --state-dir "$H2_GOAL" --core-sock "$H2_CORE" read --url https://127.0.0.1:18890/c --cacert "$H2_CD/ca.pem" --actor agent 2>&1); H2_HS_RC=$?
+  echo "QEMU_H2_HS_RC=$H2_HS_RC"
+  echo "QEMU_H2_HS_ERR=$(printf '%s' "$H2_HS_OUT" | grep -m1 -E 'NET_ERR|NET_READ' | cut -c1-200)"
+  H2_HS=0
+  if [ "$H2_HS_RC" = 4 ] && printf '%s' "$H2_HS_OUT" | grep -q 'NET_ERR reason=tls-handshake-failed'; then H2_HS=1; fi
+  echo "QEMU_H2_HS_FAIL=$H2_HS"
+  # ⑧b https fetch（cap=net.fetch）：明文端口 → net.fetch.err 路径；正例 https fetch 到 18443（NET_FETCH ok=1 … scheme=https）
+  H2_FHS_OUT=$($H2_NET --state-dir "$H2_GOAL" --core-sock "$H2_CORE" fetch --url https://127.0.0.1:18890/c --cacert "$H2_CD/ca.pem" --actor agent 2>&1); H2_FHS_RC=$?
+  echo "QEMU_H2_FETCH_HS_RC=$H2_FHS_RC"
+  echo "QEMU_H2_FETCH_HS_ERR=$(printf '%s' "$H2_FHS_OUT" | grep -m1 -E 'NET_ERR|NET_FETCH' | cut -c1-200)"
+  H2_FHS=0
+  if [ "$H2_FHS_RC" = 4 ] && printf '%s' "$H2_FHS_OUT" | grep -q 'NET_ERR reason=tls-handshake-failed'; then H2_FHS=1; fi
+  echo "QEMU_H2_FETCH_HS_FAIL=$H2_FHS"
+  rm -f /run/aos-h2-fetch.raw
+  H2_FOK_OUT=$($H2_NET --state-dir "$H2_GOAL" --core-sock "$H2_CORE" fetch --url https://127.0.0.1:18443/c --cacert "$H2_CD/ca.pem" --actor agent --out /run/aos-h2-fetch.raw 2>&1); H2_FOK_RC=$?
+  echo "QEMU_H2_FETCH_HTTPS_RC=$H2_FOK_RC"
+  echo "QEMU_H2_FETCH_HTTPS_LINE=$(printf '%s' "$H2_FOK_OUT" | grep -m1 -E 'NET_FETCH ok=1|NET_ERR' | cut -c1-200)"
+  echo "QEMU_H2_FETCH_HTTPS_BYTES=$([ -f /run/aos-h2-fetch.raw ] && wc -c < /run/aos-h2-fetch.raw | tr -d ' ' || echo 0)"
+  H2_FOK=0
+  if [ "$H2_FOK_RC" = 0 ] && printf '%s' "$H2_FOK_OUT" | grep -q 'NET_FETCH ok=1' \
+     && printf '%s' "$H2_FOK_OUT" | grep -q 'scheme=https' \
+     && [ -s /run/aos-h2-fetch.raw ] && grep -q '夜航星图 HTTPS 测试' /run/aos-h2-fetch.raw; then H2_FOK=1; fi
+  echo "QEMU_H2_FETCH_HTTPS=$H2_FOK"
+  # ⑨ 缺 CA 文件（--cacert 指向不存在路径）→ fail-closed rc=4 tls-verify-failed
+  H2_NOCA_OUT=$($H2_NET --state-dir "$H2_GOAL" --core-sock "$H2_CORE" read --url https://127.0.0.1:18443/c --cacert /run/nonexistent --actor agent 2>&1); H2_NOCA_RC=$?
+  echo "QEMU_H2_NOCA_RC=$H2_NOCA_RC"
+  echo "QEMU_H2_NOCA_ERR=$(printf '%s' "$H2_NOCA_OUT" | grep -m1 -E 'NET_ERR|NET_READ' | cut -c1-200)"
+  H2_NOCA=0
+  if [ "$H2_NOCA_RC" = 4 ] && printf '%s' "$H2_NOCA_OUT" | grep -q 'NET_ERR reason=tls-verify-failed'; then H2_NOCA=1; fi
+  echo "QEMU_H2_NO_CA_FAILCLOSED=$H2_NOCA"
+  # ⑩ resolve --search https://…（H2 起 https 模板合法）
+  $H2_NET --state-dir "$H2_GOAL" --core-sock "$H2_CORE" resolve --query 'atlas' --search 'https://127.0.0.1:18443/search?q={q}' > /run/aos-h2-res.out 2> /run/aos-h2-res.err; H2_RES_RC=$?
+  echo "QEMU_H2_RESOLVE_RC=$H2_RES_RC"
+  echo "QEMU_H2_RESOLVE_OUT=$(tr -d '\n' < /run/aos-h2-res.out | cut -c1-160)"
+  echo "QEMU_H2_RESOLVE_ERR=$(head -1 /run/aos-h2-res.err | cut -c1-200)"
+  H2_RES=0
+  if [ "$H2_RES_RC" = 0 ] && [ "$(tr -d '\n' < /run/aos-h2-res.out)" = 'https://127.0.0.1:18443/search?q=atlas' ] \
+     && grep -q 'NET_RESOLVE ok=1 url=https://127.0.0.1:18443/search?q=atlas' /run/aos-h2-res.err; then H2_RES=1; fi
+  echo "QEMU_H2_RESOLVE_HTTPS=$H2_RES"
+  # ⑪ 账本：哈希链 PASS + will.jsonl 的 web.read.ok 含 scheme=https + web.read.err 含 tls-verify-failed / tls-handshake-failed
+  H2_WILL=/var/lib/aos/will.jsonl
+  H2_LEDGER=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)
+  H2_WOK=$(grep '"path":"web.read.ok"' "$H2_WILL" 2>/dev/null | grep -c 'scheme=https' || true)
+  H2_WERRV=$(grep '"path":"web.read.err"' "$H2_WILL" 2>/dev/null | grep -c 'tls-verify-failed' || true)
+  H2_WERRH=$(grep '"path":"web.read.err"' "$H2_WILL" 2>/dev/null | grep -c 'tls-handshake-failed' || true)
+  H2_WFERRH=$(grep '"path":"net.fetch.err"' "$H2_WILL" 2>/dev/null | grep -c 'tls-handshake-failed' || true)
+  H2_WFOK=$(grep '"path":"net.fetch.ok"' "$H2_WILL" 2>/dev/null | grep -c 'scheme=https' || true)
+  echo "QEMU_H2_LEDGER=$H2_LEDGER"
+  echo "QEMU_H2_WILL_OK_SCHEME=$H2_WOK"
+  echo "QEMU_H2_WILL_ERR_VERIFY=$H2_WERRV"
+  echo "QEMU_H2_WILL_ERR_HS=$H2_WERRH"
+  echo "QEMU_H2_WILL_FETCH_OK_SCHEME=$H2_WFOK"
+  echo "QEMU_H2_WILL_FETCH_ERR_HS=$H2_WFERRH"
+  H2_LEDGER_PASS=0
+  case "$H2_LEDGER" in LEDGER_VERIFY_PASS*) H2_LEDGER_PASS=1 ;; esac
+  H2_LED=0
+  if [ "$H2_LEDGER_PASS" = 1 ] && [ "$H2_WOK" -ge 1 ] && [ "$H2_WERRV" -ge 1 ] && [ "$H2_WERRH" -ge 1 ] \
+     && [ "$H2_WFOK" -ge 1 ] && [ "$H2_WFERRH" -ge 1 ]; then H2_LED=1; fi
+  echo "QEMU_H2_LEDGER_SCHEME=$H2_LED"
+  # ⑫ 能力基线仍 16/14（aos-caps/aos-core 未改，sha 不变）
+  echo "QEMU_H2_NET_SHA=$(/usr/bin/busybox sha256sum "$H2_NET" 2>/dev/null | cut -d' ' -f1)"
+  echo "QEMU_H2_CAPS_SHA=$(/usr/bin/busybox sha256sum "$H2_CAPS" 2>/dev/null | cut -d' ' -f1)"
+  echo "QEMU_H2_CORE_SHA=$(/usr/bin/busybox sha256sum /usr/bin/aos-core 2>/dev/null | cut -d' ' -f1)"
+  $H2_CAPS --state-dir "$H2_GOAL" --core-sock "$H2_CORE" discover > /run/aos-h2-discover.log 2>&1
+  echo "QEMU_H2_DISCOVER_RC=$?"
+  echo "QEMU_H2_CAPS_DISCOVER=$(grep -o 'CAP_DISCOVER total=[0-9]* available=[0-9]*' /run/aos-h2-discover.log | head -1)"
+  echo "QEMU_H2_CLI_DONE"
+  # ---- ⑬ H2-D：桌面（默认 goal /var/lib/aos/goal；H1.5-D 之后同一会话）https :ask ----
+  printf '# QEMU H2 gate (pkgH2)\nsearch_endpoint=https://127.0.0.1:18443/search?q={q}\n' > /etc/aos/net.conf
+  echo "QEMU_H2_NETCONF=$(tr '\n' '|' < /etc/aos/net.conf | cut -c1-160)"
+  H2_ST=/run/aos/desktop-status.txt
+  H2_L0=$(cat "$H2_ST" 2>/dev/null | head -1)
+  H2_PRE_CHARS=$(g_field reader_chars "$H2_L0")
+  echo "QEMU_H2_PRE_STATUS=$H2_L0"
+  echo "QEMU_H2_PRE_VIEW=$(g_field view "$H2_L0")"
+  echo "QEMU_H2_PRE_LEASES=$(g_field caps_leases "$H2_L0")"
+  echo "QEMU_H2_PRE_ROT=$(g_field rot_deg "$H2_L0")"
+  if [ "$(g_int "$(g_field caps_leases "$H2_L0")")" -lt 1 ]; then
+    echo "QEMU_H2_NEED_GRANT"
+    if h_wait_enter 90; then echo "QEMU_H2_TYPED_GRANT=1"; else echo "QEMU_H2_TYPED_GRANT=0"; fi
+    sleep 1
+  fi
+  echo "QEMU_H2_READY"
+  if h_wait_enter 90; then H2_T1=1; else H2_T1=0; fi
+  hi=0; H2_L1=""; H2_U1=""
+  # 注意：last.url 在 spawn 前就写入、状态行里的 view=reader/reader_cjk 可能是上一轮（H15 :ask）遗留，
+  # 故必须同时满足：状态行 reader_chars 相对 H2_PRE_STATUS 已变化（新页已换入渲染）、
+  # last.err 里 NET_RESOLVE + NET_READ ok=1 + scheme=https 都已落盘（run 2 竞态 / run 3 截图拍到旧页）。
+  while [ $hi -lt 900 ]; do
+    H2_L1=$(cat "$H2_ST" 2>/dev/null | head -1)
+    H2_U1=$(tr -d '\n' < /run/aos/net/last.url 2>/dev/null)
+    if [ "$H2_U1" = "$H2_ASKURL" ] && [ "$(g_field view "$H2_L1")" = reader ] && [ "$(g_int "$(g_field reader_cjk "$H2_L1")")" -gt 0 ] \
+       && [ "$(g_field reader_chars "$H2_L1")" != "$H2_PRE_CHARS" ] \
+       && grep -q 'NET_RESOLVE ok=1 ' /run/aos/net/last.err 2>/dev/null \
+       && grep -q 'NET_READ ok=1 ' /run/aos/net/last.err 2>/dev/null \
+       && grep -q 'scheme=https' /run/aos/net/last.err 2>/dev/null; then break; fi
+    sleep 0.2; hi=$((hi + 1))
+  done
+  echo "QEMU_H2_ASK_STATUS=$H2_L1"
+  echo "QEMU_H2_ASK_LAST_URL=$H2_U1"
+  echo "QEMU_H2_ASK_HOST=$(printf '%s' "$H2_U1" | sed -n 's|^https://\([^/]*\)/.*$|\1|p')"
+  echo "QEMU_H2_ASK_LAST_ERR=$(tr '\n' '|' < /run/aos/net/last.err 2>/dev/null | cut -c1-400)"
+  echo "QEMU_H2_ASK_VIEW=$(g_field view "$H2_L1")"
+  echo "QEMU_H2_ASK_CJK=$(g_field reader_cjk "$H2_L1")"
+  echo "QEMU_H2_ASK_PAGES=$(g_field reader_pages "$H2_L1")"
+  echo "QEMU_H2_ASK_ROT=$(g_field rot_deg "$H2_L1")"
+  sleep 4
+  echo "QEMU_H2_SHOT_REQ"   # 在 poll 已确认新页换入之后再留 4s 渲染余量，截图落在 https 页上
+  H2_ASK=0
+  if [ "$H2_U1" = "$H2_ASKURL" ] && [ "$(g_field view "$H2_L1")" = reader ] && [ "$(g_int "$(g_field reader_cjk "$H2_L1")")" -gt 0 ] \
+     && grep -q 'NET_RESOLVE ok=1 ' /run/aos/net/last.err 2>/dev/null \
+     && grep -q 'NET_READ ok=1 ' /run/aos/net/last.err 2>/dev/null \
+     && grep -q 'scheme=https' /run/aos/net/last.err 2>/dev/null; then H2_ASK=1; fi
+  echo "QEMU_H2_ASK_HTTPS=$H2_ASK"
+  if [ "$H2_T1" = 0 ] && [ "$H2_ASK" = 1 ]; then H2_T1=1; fi
+  echo "QEMU_H2_TYPED1=$H2_T1"
+  H2_ROTNOW=$(g_field rot_deg "$(cat "$H2_ST" 2>/dev/null | head -1)")
+  echo "QEMU_H2_ROT_PRE=$(g_field rot_deg "$H2_L0")"
+  echo "QEMU_H2_ROT_NOW=$H2_ROTNOW"
+  H2_ROT=0
+  [ -n "$H2_ROTNOW" ] && [ "$H2_ROTNOW" != "$(g_field rot_deg "$H2_L0")" ] && H2_ROT=1
+  echo "QEMU_H2_ROT=$H2_ROT"
+  echo "QEMU_H2_FINAL_STATUS=$(cat "$H2_ST" 2>/dev/null | head -1)"
+  echo "QEMU_H2_LEDGER2=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)"
+  kill "$H2_FIX1" "$H2_FIX2" "$H2_FIX3" "$H2_FIX4" 2>/dev/null || true
+  echo "QEMU_H2_CHECK_DONE"
   kill "$H_HTTPD_C" "$H_HTTPD_D" 2>/dev/null || true
   echo "QEMU_CHECK_DONE"
 } >/dev/console 2>&1
@@ -1288,7 +1682,7 @@ python3 - "$RUN" <<'PYEOF'
 import os, sys, time, socket, signal, subprocess
 RUN = sys.argv[1]
 QEMU = os.environ.get("AOS_QEMU", "qemu-system-x86_64")
-QEMU_CPU = os.environ.get("AOS_QEMU_CPU", "max")  # TCG 下需 max 才暴露 AVX2（严格链 -march=x86-64-v3）；KVM 用 host
+QEMU_CPU = os.environ.get("AOS_QEMU_CPU", "max,-adx")  # TCG 下需 max 才暴露 AVX2（严格链 -march=x86-64-v3）；关 ADX：QEMU 7.2 TCG 的 ADX+BMI2 模拟会让 OpenSSL 3.5.10 bn_mul_mont(mulx/adcx/adox) 算出错误 RSA 结果（RSA 叶证握手 bad signature）；KVM 用 host
 QEMU_DATA = os.environ.get("AOS_QEMU_DATA", "")   # 自编 QEMU 的 ROM/BIOS 目录（-L；需含 vgabios/bios 资源）
 CODE = os.environ["AOS_CODE"]; VARS = os.environ["AOS_VARS"]
 TIMEOUT = int(os.environ.get("AOS_TIMEOUT", "240"))
@@ -1387,12 +1781,23 @@ H15_FINDMISS_KEYS = h15_keys(":find NOSUCHWORD")
 # 会在同一帧内被一次吞掉，状态行 input_len 从未 >0（首轮实测 :follow 1 的 TYPED3=0）。
 # 放慢到每键 0.8s（短行 :follow 1 = 8s > 数帧）保证行内跨帧、input_len 可被 guest 观测。
 H15_KEY_DELAY = 0.8
+# 包 H2：桌面 https :ask（默认 goal；H1.5-D 之后同一会话）—— QEMU_H2_READY → 发 ":ask atlas"+Enter
+# → 进入 reader 后 guest 发 QEMU_H2_SHOT_REQ → host 截 desktop-h2-https.ppm。
+# 若桌面租约丢失（理论上不会：H1-D 的 :grant web.read 仍在默认 goal），guest 先发 QEMU_H2_NEED_GRANT。
+H2_STEPS = [
+    ("QEMU_H2_NEED_GRANT", "keys", H_GRANT_KEYS),
+    ("QEMU_H2_READY", "keys", H15_ASK_KEYS),
+    ("QEMU_H2_SHOT_REQ", "shot", "desktop-h2-https.ppm"),
+]
+h2_done = set()
+seen_h2_check = False
 
 proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-# 超时放宽到 AOS_TIMEOUT+480（包 G 段含最多 60+60+30+60+30+90s 的 guest 轮询；包 H1.5 段再叠加
+# 超时放宽到 AOS_TIMEOUT+900（包 G 段含最多 60+60+30+60+30+90s 的 guest 轮询；包 H1.5 段再叠加
 # H15-C CLI（~15 次 aos-net 调用）与 H15-D 桌面 6 次键入命令（每键 0.8s，共 ~75s）+ 4 次单键 +
-# 2 次 screendump 的 TCG 渲染耗时）
-deadline = time.time() + TIMEOUT + 480
+# 2 次 screendump 的 TCG 渲染耗时；包 H2 段再叠加 4 个 TLS fixture 启停 + ~12 次 aos-net https 调用 +
+# 1 次桌面 :ask（每键 0.8s）+ 1 次 screendump。H1.5 整跑实测 ~7 min，H2 段再加 ~4 min，留足余量）
+deadline = time.time() + TIMEOUT + 900
 seen_kernel = seen_banner = seen_prompt = seen_done = False
 seen_g_ready = seen_g_snap2 = seen_g_check = False
 g_done_ready = g_done_snap2 = False
@@ -1555,7 +1960,28 @@ try:
             break
         if b"QEMU_H15_CHECK_DONE" in data:
             seen_h15_check = True
-        if seen_done and seen_g_check and seen_h_check and seen_h15_check:
+        # 包 H2：桌面 https :ask（marker → 发键/截图；每个 marker 只执行一次）
+        for marker, kind, payload in H2_STEPS:
+            if marker.encode() in data and marker not in h2_done:
+                try:
+                    if h is None:
+                        h = wait_monitor(MON, timeout=10)
+                    if kind == "keys":
+                        sendkeys(h, payload, delay=H15_KEY_DELAY)
+                    elif kind == "shot":
+                        h.cmd(f"screendump {RUN}/{payload}")
+                        time.sleep(0.2)
+                    h2_done.add(marker)
+                except Exception as e:
+                    hmp_err = f"h2 step {marker} failed: {e}"
+                    break
+            if hmp_err:
+                break
+        if hmp_err:
+            break
+        if b"QEMU_H2_CHECK_DONE" in data:
+            seen_h2_check = True
+        if seen_done and seen_g_check and seen_h_check and seen_h15_check and seen_h2_check:
             break
         if proc.poll() is not None:
             break
@@ -1573,6 +1999,7 @@ print(f"PYDRIVER: kernel={seen_kernel} banner={seen_banner} prompt={seen_prompt}
       f"h_ready={seen_h_ready} h_deny_view_ok={seen_h_deny_view} h_grant_leases={seen_h_grant} "
       f"h_reader={seen_h_reader} h_page2={seen_h_page2} h_back={seen_h_back} h_check_done={seen_h_check} "
       f"h15_steps={len(h15_done)}/{len(H15_STEPS)} h15_check_done={seen_h15_check} "
+      f"h2_steps={len(h2_done)}/{len(H2_STEPS)} h2_check_done={seen_h2_check} "
       f"check_done={seen_done}")
 if hmp_err:
     print(f"PYDRIVER_FAIL: {hmp_err}"); sys.exit(1)
@@ -1586,9 +2013,11 @@ if not seen_h_check:
     print("PYDRIVER_FAIL: QEMU_H_CHECK_DONE not seen"); sys.exit(1)
 if not seen_h15_check:
     print("PYDRIVER_FAIL: QEMU_H15_CHECK_DONE not seen"); sys.exit(1)
+if not seen_h2_check:
+    print("PYDRIVER_FAIL: QEMU_H2_CHECK_DONE not seen"); sys.exit(1)
 if not seen_done:
     print("PYDRIVER_FAIL: QEMU_CHECK_DONE not seen"); sys.exit(1)
-print("PYDRIVER_OK: kernel + TUI banner/prompt + inference check + desktop G check + H1 reader check + H1.5 ask/follow/find check done")
+print("PYDRIVER_OK: kernel + TUI banner/prompt + inference check + desktop G check + H1 reader check + H1.5 ask/follow/find check + H2 https check done")
 PYEOF
 ok "QEMU 冷启完成（串口日志 $SERIAL）"
 
@@ -1750,10 +2179,11 @@ grep -q 'QEMU_G_STATE=' "$SERIAL" || die "QEMU 内缺 QEMU_G_STATE"
 grep -q 'QEMU_G_CHECK_DONE' "$SERIAL" || die "QEMU 内缺 QEMU_G_CHECK_DONE"
 # host 侧 PPM 校验（desktop-0=result 视图 / desktop-1=knowledge 视图：P6、宽高==QEMU_G_GEOM、非黑≥1%、含 amber 像素、两图字节差>0）
 python3 - "$SERIAL" "$RUN/desktop-0.ppm" "$RUN/desktop-1.ppm" "$RUN/desktop-h-reader.ppm" \
-  "$RUN/desktop-h15-gbk.ppm" "$RUN/desktop-h15-next.ppm" > "$RUN/ppm-check.txt" <<'PYEOF'
+  "$RUN/desktop-h15-gbk.ppm" "$RUN/desktop-h15-next.ppm" "$RUN/desktop-h2-https.ppm" > "$RUN/ppm-check.txt" <<'PYEOF'
 import re, sys
 serial, p0, p1, ph = sys.argv[1:5]
 p_h15_gbk, p_h15_next = sys.argv[5], sys.argv[6]
+p_h2_https = sys.argv[7]
 with open(serial, "rb") as f:
     sdata = f.read()
 m = re.search(rb"^QEMU_G_GEOM=(\d+)x(\d+)", sdata, re.M)
@@ -1883,23 +2313,25 @@ else:
     all_ok = geom_h_ok and sh["pct"] >= 1.0 and sh["amber"] >= 1 and diff_ok
     print("QEMU_H_PPM_OK=%d" % (1 if all_ok else 0))
 # 包 H1.5：桌面截图 desktop-h15-gbk.ppm（GBK 页阅读）/ desktop-h15-next.ppm（/next.html + :find 命中页）
+# 包 H2：桌面截图 desktop-h2-https.ppm（https :ask 结果页 reader 视图）
 # 同一口径：P6、宽高==QEMU_G_GEOM、非黑≥1%、含 amber、与 G 段 desktop-0/1 像素均有差异
-for tag, path in (("GBK", p_h15_gbk), ("NEXT", p_h15_next)):
+for prefix, tag, path in (("QEMU_H15", "GBK", p_h15_gbk), ("QEMU_H15", "NEXT", p_h15_next),
+                          ("QEMU_H2", "HTTPS", p_h2_https)):
     imgx, errx = load_ppm(path)
     sx = stats(imgx)
     if sx is None:
-        print("QEMU_H15_PPM_%s=0" % tag)
-        print("QEMU_H15_PPM_%s_ERR=%s" % (tag, errx))
-        print("QEMU_H15_PPM_%s_GEOM=NA" % tag)
-        print("QEMU_H15_PPM_%s_BYTES=0" % tag)
-        print("QEMU_H15_PPM_%s_NONBLACK_PCT=0" % tag)
-        print("QEMU_H15_PPM_%s_AMBER=0" % tag)
-        print("QEMU_H15_PPM_%s_NONBLACK_OK=0" % tag)
-        print("QEMU_H15_PPM_%s_AMBER_OK=0" % tag)
-        print("QEMU_H15_PPM_%s_DIFF0=-1" % tag)
-        print("QEMU_H15_PPM_%s_DIFF1=-1" % tag)
-        print("QEMU_H15_PPM_%s_DIFF_OK=0" % tag)
-        print("QEMU_H15_PPM_%s_OK=0" % tag)
+        print("%s_PPM_%s=0" % (prefix, tag))
+        print("%s_PPM_%s_ERR=%s" % (prefix, tag, errx))
+        print("%s_PPM_%s_GEOM=NA" % (prefix, tag))
+        print("%s_PPM_%s_BYTES=0" % (prefix, tag))
+        print("%s_PPM_%s_NONBLACK_PCT=0" % (prefix, tag))
+        print("%s_PPM_%s_AMBER=0" % (prefix, tag))
+        print("%s_PPM_%s_NONBLACK_OK=0" % (prefix, tag))
+        print("%s_PPM_%s_AMBER_OK=0" % (prefix, tag))
+        print("%s_PPM_%s_DIFF0=-1" % (prefix, tag))
+        print("%s_PPM_%s_DIFF1=-1" % (prefix, tag))
+        print("%s_PPM_%s_DIFF_OK=0" % (prefix, tag))
+        print("%s_PPM_%s_OK=0" % (prefix, tag))
         continue
     geom_x_ok = exp is not None and (sx["w"], sx["h"]) == exp
     dx0 = dx1 = -1
@@ -1916,17 +2348,17 @@ for tag, path in (("GBK", p_h15_gbk), ("NEXT", p_h15_next)):
     nb_x = 1 if sx["pct"] >= 1.0 else 0
     am_x = 1 if sx["amber"] >= 1 else 0
     dok_x = 1 if (dx0 > 0 and dx1 > 0) else 0
-    print("QEMU_H15_PPM_%s=%d" % (tag, 1 if geom_x_ok else 0))
-    print("QEMU_H15_PPM_%s_GEOM=%dx%d" % (tag, sx["w"], sx["h"]))
-    print("QEMU_H15_PPM_%s_BYTES=%d" % (tag, sx["bytes"]))
-    print("QEMU_H15_PPM_%s_NONBLACK_PCT=%.2f" % (tag, sx["pct"]))
-    print("QEMU_H15_PPM_%s_AMBER=%d" % (tag, sx["amber"]))
-    print("QEMU_H15_PPM_%s_NONBLACK_OK=%d" % (tag, nb_x))
-    print("QEMU_H15_PPM_%s_AMBER_OK=%d" % (tag, am_x))
-    print("QEMU_H15_PPM_%s_DIFF0=%d" % (tag, dx0))
-    print("QEMU_H15_PPM_%s_DIFF1=%d" % (tag, dx1))
-    print("QEMU_H15_PPM_%s_DIFF_OK=%d" % (tag, dok_x))
-    print("QEMU_H15_PPM_%s_OK=%d" % (tag, 1 if (geom_x_ok and nb_x and am_x and dok_x) else 0))
+    print("%s_PPM_%s=%d" % (prefix, tag, 1 if geom_x_ok else 0))
+    print("%s_PPM_%s_GEOM=%dx%d" % (prefix, tag, sx["w"], sx["h"]))
+    print("%s_PPM_%s_BYTES=%d" % (prefix, tag, sx["bytes"]))
+    print("%s_PPM_%s_NONBLACK_PCT=%.2f" % (prefix, tag, sx["pct"]))
+    print("%s_PPM_%s_AMBER=%d" % (prefix, tag, sx["amber"]))
+    print("%s_PPM_%s_NONBLACK_OK=%d" % (prefix, tag, nb_x))
+    print("%s_PPM_%s_AMBER_OK=%d" % (prefix, tag, am_x))
+    print("%s_PPM_%s_DIFF0=%d" % (prefix, tag, dx0))
+    print("%s_PPM_%s_DIFF1=%d" % (prefix, tag, dx1))
+    print("%s_PPM_%s_DIFF_OK=%d" % (prefix, tag, dok_x))
+    print("%s_PPM_%s_OK=%d" % (prefix, tag, 1 if (geom_x_ok and nb_x and am_x and dok_x) else 0))
 PYEOF
 cat "$RUN/ppm-check.txt"
 grep -q 'QEMU_G_PPM0=1' "$RUN/ppm-check.txt" || die "desktop-0.ppm 非合法 P6 或宽高与 QEMU_G_GEOM 不符"
@@ -1953,8 +2385,9 @@ grep -q 'QEMU_H_GRANT_READ=CAP_GRANT cap=web.read rule=web actor=agent' "$SERIAL
 grep -q 'QEMU_H_READ_RC=0' "$SERIAL" || die "QEMU 内授权后 aos-net read 失败"
 grep -q 'QEMU_H_READ_LINE=NET_READ ok=1 status=200' "$SERIAL" || die "QEMU 内 aos-net read 无 NET_READ ok=1 status=200"
 grep -q 'QEMU_H_READ_CN=1' "$SERIAL" || die "QEMU 内 read 输出非中文哨兵/未剔除 script/实体未解码"
-grep -q 'QEMU_H_HTTPS_RC=4' "$SERIAL" || die "QEMU 内 https URL 退出码非 4"
-grep -q 'QEMU_H_HTTPS=1' "$SERIAL" || die "QEMU 内 https URL 未 NET_ERR reason=tls-unsupported"
+grep -q 'QEMU_H_HTTPS_RC=4' "$SERIAL" || die "QEMU 内 https URL（明文端口）退出码非 4"
+grep -q 'QEMU_H_HTTPS=1' "$SERIAL" || die "QEMU 内 https（明文端口）未 NET_ERR reason=tls-handshake-failed（包 H2 语义；旧 tls-unsupported 已按 H2 更新）"
+grep -q 'QEMU_H_HTTPS_ERR=NET_ERR reason=tls-handshake-failed' "$SERIAL" || die "QEMU 内 https（明文端口）NET_ERR 行缺 reason=tls-handshake-failed"
 grep -q 'QEMU_H_BIG5_RC=4' "$SERIAL" || die "QEMU 内 big5 页退出码非 4"
 grep -q 'QEMU_H_BIG5=1' "$SERIAL" || die "QEMU 内 big5 页未 NET_ERR reason=unsupported-charset charset=big5（H1 GBK 拒绝断言的负向覆盖）"
 grep -q 'QEMU_H_FETCH_DENY_RC=3' "$SERIAL" || die "QEMU 内无 net.fetch 租约时 fetch 退出码非 3"
@@ -2119,6 +2552,91 @@ grep -q 'QEMU_H15_PPM_NEXT_NONBLACK_OK=1' "$RUN/ppm-check.txt" || die "desktop-h
 grep -q 'QEMU_H15_PPM_NEXT_AMBER_OK=1' "$RUN/ppm-check.txt" || die "desktop-h15-next.ppm 不含 amber 像素"
 grep -q 'QEMU_H15_PPM_NEXT_DIFF_OK=1' "$RUN/ppm-check.txt" || die "desktop-h15-next.ppm 与 desktop-0/1 无差异（/next.html 阅读视图未真实重绘）"
 grep -q 'QEMU_H15_PPM_NEXT_OK=1' "$RUN/ppm-check.txt" || die "desktop-h15-next.ppm 综合校验未通过"
+# ===== 包 H2「连上真站」全量断言（QEMU_H2_*）=====
+# H2-C 工具链（独立状态目录 /run/aos-h2-goal；guest 回环 TLS fixture 18443/18444/18445/18446）
+grep -q 'QEMU_H2_FIXTURE_ELF=1' "$SERIAL" || die "QEMU 内 /usr/bin/aos-tls-fixture 不存在或不可执行（[2/7] 注入失败）"
+awk -F= '/^QEMU_H2_CERT_FILES=/{if ($2+0 >= 11) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内 /etc/aos-h2 证书/正文文件数 < 11"
+awk -F= '/^QEMU_H2_BODY_CJK=/{if ($2+0 >= 1) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内 /etc/aos-h2/body.html 缺中文哨兵「$H2_SENTINEL」"
+awk -F= '/^QEMU_H2_SYS_CAFILE_BYTES=/{if ($2+0 > '"$H2_CA_BYTES"') ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内默认系统 CA bundle 未追加测试 CA（字节数未超 $H2_CA_BYTES）"
+awk -F= '/^QEMU_H2_SYS_CAFILE_PEM=/{if ($2+0 > '"$H2_CA_CERTS"') ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内默认系统 CA bundle 证书张数未超 $H2_CA_CERTS（未追加测试 CA）"
+grep -q 'QEMU_H2_FIXTURES=1' "$SERIAL" || die "QEMU 内 4 个回环 TLS fixture（18443/18444/18445/18446）未全部就绪"
+grep -q 'QEMU_H2_FIX_PORTS_UP=4' "$SERIAL" || die "QEMU 内回环 TLS fixture 端口就绪数非 4"
+grep -q 'QEMU_H2_DENY_RC=3' "$SERIAL" || die "QEMU 内 https 无租约 read 退出码非 3（fail-closed 破坏）"
+grep -q 'QEMU_H2_DENY=1' "$SERIAL" || die "QEMU 内 https 无租约 read 未 NET_DENY reason=no-lease"
+grep -q 'QEMU_H2_GRANT_RC=0' "$SERIAL" || die "QEMU 内 H2 grant web.read 失败"
+grep -q 'QEMU_H2_GRANT=CAP_GRANT cap=web.read rule=web actor=agent' "$SERIAL" || die "QEMU 内 H2 grant web.read 输出不符"
+grep -q 'QEMU_H2_GRANT_FETCH_RC=0' "$SERIAL" || die "QEMU 内 H2 grant net.fetch 失败"
+grep -q 'QEMU_H2_GRANT_FETCH=CAP_GRANT cap=net.fetch rule=web actor=agent' "$SERIAL" || die "QEMU 内 H2 grant net.fetch 输出不符"
+grep -q 'QEMU_H2_READ_RC=0' "$SERIAL" || die "QEMU 内 https（--cacert ca.pem）read 失败"
+grep -q 'QEMU_H2_SCHEME=https' "$SERIAL" || die "QEMU 内 https read 的 NET_READ 行未带 scheme=https"
+grep -q 'QEMU_H2_READ_LINE=NET_READ ok=1 ' "$SERIAL" || die "QEMU 内 https read 无 NET_READ ok=1 行"
+grep -q 'QEMU_H2_READ_HTTPS=1' "$SERIAL" || die "QEMU 内 https read 断言失败（rc / scheme=https / 正文哨兵「$H2_SENTINEL」）"
+grep -q 'QEMU_H2_SYSCA_RC=0' "$SERIAL" || die "QEMU 内不带 --cacert（默认系统 CA）读 https 失败"
+grep -q 'QEMU_H2_SYS_CA=1' "$SERIAL" || die "QEMU 内默认系统 CA 路径（/etc/ssl/certs/ca-certificates.crt）读 https 未成功"
+grep -q 'QEMU_H2_RSA_RC=0' "$SERIAL" || die "QEMU 内 RSA 叶证（18446）https read 失败"
+grep -q 'QEMU_H2_CERT_RSA_OK=1' "$SERIAL" || die "QEMU 内 RSA 叶证 https 断言失败"
+grep -q 'QEMU_H2_V20_RC=4' "$SERIAL" || die "QEMU 内不可信 CA（other-ca.pem）退出码非 4"
+grep -q 'QEMU_H2_VERIFY_CODE=20' "$SERIAL" || die "QEMU 内不可信 CA 未 detail=verify=20（X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY）"
+grep -q 'QEMU_H2_VERIFY_OTHER_CA=1' "$SERIAL" || die "QEMU 内不可信 CA 未 NET_ERR reason=tls-verify-failed detail=verify=20"
+grep -q 'QEMU_H2_V62_RC=4' "$SERIAL" || die "QEMU 内主机名不符（https://localhost:18444）退出码非 4"
+grep -q 'QEMU_H2_VERIFY_CODE_WRONGHOST=62' "$SERIAL" || die "QEMU 内主机名不符未 detail=verify=62（X509_V_ERR_HOSTNAME_MISMATCH）"
+grep -q 'QEMU_H2_VERIFY_WRONGHOST=1' "$SERIAL" || die "QEMU 内主机名不符未 NET_ERR reason=tls-verify-failed detail=verify=62"
+grep -q 'QEMU_H2_V64_RC=4' "$SERIAL" || die "QEMU 内 IP 字面量不符（https://127.0.0.1:18444）退出码非 4"
+grep -q 'QEMU_H2_VERIFY_CODE_IP_MISMATCH=64' "$SERIAL" || die "QEMU 内 IP 字面量不符未 detail=verify=64（X509_V_ERR_IP_ADDRESS_MISMATCH；IP SAN 校验路径）"
+grep -q 'QEMU_H2_VERIFY_IP_MISMATCH=1' "$SERIAL" || die "QEMU 内 IP 字面量不符未 NET_ERR reason=tls-verify-failed detail=verify=64"
+grep -q 'QEMU_H2_DNS_RC=0' "$SERIAL" || die "QEMU 内 DNS 名正例（https://aos.test:18443，SAN DNS 命中）失败"
+grep -q 'QEMU_H2_CERT_DNS_OK=1' "$SERIAL" || die "QEMU 内 DNS 名正例断言失败（主机名校验不应误杀 SAN 内 DNS 名）"
+grep -q 'QEMU_H2_V10_RC=4' "$SERIAL" || die "QEMU 内过期叶证（18445）退出码非 4"
+grep -q 'QEMU_H2_VERIFY_CODE_EXPIRED=10' "$SERIAL" || die "QEMU 内过期叶证未 detail=verify=10（X509_V_ERR_CERT_HAS_EXPIRED）"
+grep -q 'QEMU_H2_VERIFY_EXPIRED=1' "$SERIAL" || die "QEMU 内过期叶证未 NET_ERR reason=tls-verify-failed detail=verify=10"
+grep -q 'QEMU_H2_VERIFY_CODES=20,62,10' "$SERIAL" || die "QEMU 内三组契约校验码汇总非 20,62,10（20 不可信 CA / 62 主机名不符 / 10 过期）"
+grep -q 'QEMU_H2_HS_RC=4' "$SERIAL" || die "QEMU 内明文端口 + https（18890）退出码非 4"
+grep -q 'QEMU_H2_HS_FAIL=1' "$SERIAL" || die "QEMU 内明文端口 + https 未 NET_ERR reason=tls-handshake-failed"
+grep -q 'QEMU_H2_FETCH_HS_RC=4' "$SERIAL" || die "QEMU 内 https fetch 指向明文端口退出码非 4"
+grep -q 'QEMU_H2_FETCH_HS_FAIL=1' "$SERIAL" || die "QEMU 内 https fetch 指向明文端口未 NET_ERR reason=tls-handshake-failed（net.fetch.err 路径）"
+grep -q 'QEMU_H2_FETCH_HTTPS_RC=0' "$SERIAL" || die "QEMU 内 https fetch（fixture 18443）失败"
+grep -q 'QEMU_H2_FETCH_HTTPS_LINE=NET_FETCH ok=1 ' "$SERIAL" || die "QEMU 内 https fetch 无 NET_FETCH ok=1 行"
+grep -q 'QEMU_H2_FETCH_HTTPS=1' "$SERIAL" || die "QEMU 内 https fetch 断言失败（NET_FETCH ok=1 + scheme=https + 原始字节含哨兵）"
+grep -q 'QEMU_H2_NOCA_RC=4' "$SERIAL" || die "QEMU 内缺 CA 文件（--cacert /run/nonexistent）退出码非 4"
+grep -q 'QEMU_H2_NO_CA_FAILCLOSED=1' "$SERIAL" || die "QEMU 内缺 CA 文件未 fail-closed（应 NET_ERR reason=tls-verify-failed）"
+grep -q 'QEMU_H2_RESOLVE_RC=0' "$SERIAL" || die "QEMU 内 resolve --search 'https://…{q}' 失败（H2 起 https 模板应合法）"
+grep -q 'QEMU_H2_RESOLVE_OUT=https://127.0.0.1:18443/search?q=atlas' "$SERIAL" || die "QEMU 内 resolve https 模板输出 URL 不符"
+grep -q 'QEMU_H2_RESOLVE_ERR=NET_RESOLVE ok=1 url=https://127.0.0.1:18443/search?q=atlas' "$SERIAL" || die "QEMU 内 resolve https 模板 stderr 非 NET_RESOLVE ok=1 url=https://…"
+grep -q 'QEMU_H2_RESOLVE_HTTPS=1' "$SERIAL" || die "QEMU 内 resolve https 模板综合断言失败"
+grep -q 'QEMU_H2_LEDGER=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内 H2-C 后 will 账本哈希链校验失败"
+awk -F= '/^QEMU_H2_WILL_OK_SCHEME=/{if ($2+0 >= 1) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内 will.jsonl 缺带 scheme=https 的 web.read.ok 行"
+awk -F= '/^QEMU_H2_WILL_ERR_VERIFY=/{if ($2+0 >= 1) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内 will.jsonl 缺 tls-verify-failed 的 web.read.err 行"
+awk -F= '/^QEMU_H2_WILL_ERR_HS=/{if ($2+0 >= 1) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内 will.jsonl 缺 tls-handshake-failed 的 web.read.err 行"
+awk -F= '/^QEMU_H2_WILL_FETCH_OK_SCHEME=/{if ($2+0 >= 1) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内 will.jsonl 缺带 scheme=https 的 net.fetch.ok 行"
+awk -F= '/^QEMU_H2_WILL_FETCH_ERR_HS=/{if ($2+0 >= 1) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内 will.jsonl 缺 tls-handshake-failed 的 net.fetch.err 行（fetch 路径账本）"
+grep -q 'QEMU_H2_LEDGER_SCHEME=1' "$SERIAL" || die "QEMU 内账本断言失败（哈希链 PASS + web.read.ok/net.fetch.ok 含 scheme=https + web.read.err/net.fetch.err 含 tls-* 原因）"
+grep -q 'QEMU_H2_DISCOVER_RC=0' "$SERIAL" || die "QEMU 内 H2 aos-caps discover 失败"
+grep -q 'QEMU_H2_CAPS_DISCOVER=CAP_DISCOVER total=16 available=14' "$SERIAL" || die "QEMU 内 H2 能力基线非 16/14"
+grep -q "QEMU_H2_CORE_SHA=$H2_CORE_SHA_PIN" "$SERIAL" || die "QEMU 内 aos-core sha 与 H1.5 pin 不一致（本包不应改 core）"
+grep -q "QEMU_H2_CAPS_SHA=$H2_CAPS_SHA_PIN" "$SERIAL" || die "QEMU 内 aos-caps sha 与 H1.5 pin 不一致（本包不应改 caps）"
+grep -q 'QEMU_H2_CLI_DONE' "$SERIAL" || die "QEMU 内缺 QEMU_H2_CLI_DONE"
+# H2-D 桌面 https :ask（默认 goal /var/lib/aos/goal；H1.5-D 之后同一会话）
+grep -q 'QEMU_H2_NETCONF=.*search_endpoint=https://127.0.0.1:18443/search?q={q}' "$SERIAL" || die "QEMU 内 /etc/aos/net.conf 未写入 https search_endpoint"
+grep -q 'QEMU_H2_PRE_STATUS=DESKTOP_STATUS ' "$SERIAL" || die "QEMU 内缺 H2 起始桌面状态行"
+grep -q 'QEMU_H2_READY' "$SERIAL" || die "QEMU 内缺 QEMU_H2_READY（host 发键时机）"
+grep -q 'QEMU_H2_TYPED1=1' "$SERIAL" || die "QEMU 内桌面未收到 :ask atlas 输入（H2）"
+grep -q 'QEMU_H2_ASK_HOST=127.0.0.1:18443' "$SERIAL" || die "QEMU 内 :ask atlas 的 last.url 主机端口非 127.0.0.1:18443"
+grep -q 'QEMU_H2_ASK_LAST_URL=https://127.0.0.1:18443/search?q=atlas' "$SERIAL" || die "QEMU 内 :ask atlas 的 last.url 非 https://127.0.0.1:18443/search?q=atlas"
+grep -q 'QEMU_H2_ASK_VIEW=reader' "$SERIAL" || die "QEMU 内 https :ask 后桌面视图非 reader"
+awk -F= '/^QEMU_H2_ASK_CJK=/{if ($2+0 > 0) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内 https :ask 后 reader_cjk 非 >0（中文未渲染）"
+grep -q 'QEMU_H2_ASK_LAST_ERR=NET_RESOLVE ok=1 url=https://127.0.0.1:18443/search?q=atlas .*NET_READ ok=1 .*scheme=https' "$SERIAL" || die "QEMU 内 :ask atlas 的 last.err 非 NET_RESOLVE … NET_READ … scheme=https"
+grep -q 'QEMU_H2_ASK_HTTPS=1' "$SERIAL" || die "QEMU 内桌面 https :ask 综合断言失败"
+grep -q 'QEMU_H2_SHOT_REQ' "$SERIAL" || die "QEMU 内缺 QEMU_H2_SHOT_REQ（desktop-h2-https.ppm 截图时机）"
+grep -q 'QEMU_H2_ROT=1' "$SERIAL" || die "QEMU 内 rot_deg 在 H2 段未变化（桌面未持续自转）"
+grep -q 'QEMU_H2_FINAL_STATUS=DESKTOP_STATUS ' "$SERIAL" || die "QEMU 内缺 H2 收尾桌面状态行"
+grep -q 'QEMU_H2_LEDGER2=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内 H2 结束后 will 账本哈希链校验失败"
+grep -q 'QEMU_H2_CHECK_DONE' "$SERIAL" || die "QEMU 内缺 QEMU_H2_CHECK_DONE"
+# H2-D 截图断言：desktop-h2-https.ppm（P6、宽高==QEMU_G_GEOM、非黑≥1%、含 amber、与 desktop-0/1 有差异）
+grep -q 'QEMU_H2_PPM_HTTPS=1' "$RUN/ppm-check.txt" || die "desktop-h2-https.ppm 非合法 P6 或宽高与 QEMU_G_GEOM 不符"
+grep -q 'QEMU_H2_PPM_HTTPS_NONBLACK_OK=1' "$RUN/ppm-check.txt" || die "desktop-h2-https.ppm 非黑像素 <1%"
+grep -q 'QEMU_H2_PPM_HTTPS_AMBER_OK=1' "$RUN/ppm-check.txt" || die "desktop-h2-https.ppm 不含 amber 像素"
+grep -q 'QEMU_H2_PPM_HTTPS_DIFF_OK=1' "$RUN/ppm-check.txt" || die "desktop-h2-https.ppm 与 desktop-0/1 无差异（https :ask 阅读视图未真实重绘）"
+grep -q 'QEMU_H2_PPM_HTTPS_OK=1' "$RUN/ppm-check.txt" || die "desktop-h2-https.ppm 综合校验未通过"
 # QEMU 内不得出现宿主残留地址
 if grep -q '192\.0\.2\.160' "$SERIAL"; then die "串口日志出现宿主地址 192.0.2.160"; fi
 # 配置/单元/目录静态断言
@@ -2128,6 +2646,117 @@ grep -q 'Environment=AOS_OPENCODE_URL=http://127.0.0.1:4096' "$ROOTFS/etc/system
 grep -q 'http://127.0.0.1:4096/v1' "$ROOTFS/etc/aos/opencode-engine.json" || die "opencode-engine.json baseURL 非 127.0.0.1:4096"
 grep -q '"model": "aos-strict/SmolLM2-360M-Instruct-Q3_K_M"' "$ROOTFS/etc/aos/opencode-engine.json" || die "opencode-engine.json model 非 aos-strict/..."
 grep -q '"model_sha256": "39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63"' "$ROOTFS/etc/aos/inference/model-manifest.json" || die "model-manifest model_sha256 不符"
+# ===== 包 H2 host 侧断言（$ROOTFS 原件 / pkgH2 tar / fixture 二进制 / h2-certs pin）=====
+echo "[6b/7] 包 H2 host 侧断言（ROOTFS / tar / 二进制 / 证书 pin）"
+H2H=$RUN/h2-host-check.txt
+(
+set +e
+echo "# 包 H2 host 侧断言 $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+echo "H2_ROOTFS=$ROOTFS"
+echo "H2_TAR=$H2_TAR"
+echo "H2_CERTS_DIR=$H2_CERTS"
+echo "H2_FIXTURE=$H2_FIXTURE"
+# ① aos-net：静态链 OpenSSL（TLS 实现）+ NEEDED
+H2_NET_BIN=$ROOTFS/usr/bin/aos-net
+echo "H2_NET_BYTES=$(wc -c < "$H2_NET_BIN" 2>/dev/null | tr -d ' ')"
+echo "H2_NET_SHA=$(sha256sum "$H2_NET_BIN" 2>/dev/null | cut -d' ' -f1)"
+echo "H2_OPENSSL_STRS=$(grep -ao 'OpenSSL 3\.[0-9][0-9.]*' "$H2_NET_BIN" 2>/dev/null | sort -u | tr '\n' ',' | sed 's/,$//')"
+if grep -aq 'OpenSSL 3\.5\.10' "$H2_NET_BIN" 2>/dev/null; then echo "QEMU_H2_TLS_LINKED=1"; else echo "QEMU_H2_TLS_LINKED=0"; fi
+H2_NET_NEEDED=$(readelf -d "$H2_NET_BIN" 2>/dev/null | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | sort -u | tr '\n' ',' | sed 's/,$//')
+echo "QEMU_H2_NEEDED=$H2_NET_NEEDED"
+# ② pkgH2 tar：成员数 / 字节 / sha；无 libssl/libcrypto 动态库；无 aos-tls-fixture；无 etc/aos-h2
+echo "H2_TAR_BYTES=$(wc -c < "$H2_TAR" 2>/dev/null | tr -d ' ')"
+echo "H2_TAR_SHA=$(sha256sum "$H2_TAR" 2>/dev/null | cut -d' ' -f1)"
+tar -tf "$H2_TAR" > "$RUN/h2-tar-members.txt" 2>/dev/null
+echo "H2_TAR_MEMBERS=$(wc -l < "$RUN/h2-tar-members.txt" 2>/dev/null | tr -d ' ')"
+H2_TAR_LIBSSL=$(grep -cE '(^|/)(libssl|libcrypto)[^/]*\.so' "$RUN/h2-tar-members.txt" 2>/dev/null)
+echo "H2_TAR_LIBSSL_MATCH=$H2_TAR_LIBSSL"
+if [ "$H2_TAR_LIBSSL" = 0 ]; then echo "QEMU_H2_NO_LIBSSL_SO=1"; else echo "QEMU_H2_NO_LIBSSL_SO=0"; fi
+H2_TAR_FIX=$(grep -c 'aos-tls-fixture' "$RUN/h2-tar-members.txt" 2>/dev/null)
+H2_TAR_H2D=$(grep -c 'etc/aos-h2' "$RUN/h2-tar-members.txt" 2>/dev/null)
+echo "H2_TAR_FIXTURE_MATCH=$H2_TAR_FIX"
+echo "H2_TAR_AOSH2_MATCH=$H2_TAR_H2D"
+if [ "$H2_TAR_FIX" = 0 ]; then echo "QEMU_H2_FIXTURE_NOT_IN_TAR=1"; else echo "QEMU_H2_FIXTURE_NOT_IN_TAR=0"; fi
+if [ "$H2_TAR_H2D" = 0 ]; then echo "QEMU_H2_CERTS_NOT_IN_TAR=1"; else echo "QEMU_H2_CERTS_NOT_IN_TAR=0"; fi
+echo "H2_TAR_CA_MEMBER=$(grep -c 'etc/ssl/certs/ca-certificates.crt' "$RUN/h2-tar-members.txt" 2>/dev/null)"
+# ③ CA bundle（$ROOTFS 原件）
+H2_CA=$ROOTFS/etc/ssl/certs/ca-certificates.crt
+H2_CAB=$(wc -c < "$H2_CA" 2>/dev/null | tr -d ' ')
+H2_CAS=$(sha256sum "$H2_CA" 2>/dev/null | cut -d' ' -f1)
+H2_CAC=$(grep -c '^-----BEGIN CERTIFICATE-----' "$H2_CA" 2>/dev/null)
+echo "H2_CA_BYTES=$H2_CAB"
+echo "H2_CA_SHA=$H2_CAS"
+echo "H2_CA_CERTS=$H2_CAC"
+if [ "$H2_CAB" = "$H2_CA_BYTES" ] && [ "$H2_CAS" = "$H2_CA_SHA" ] && [ "$H2_CAC" = "$H2_CA_CERTS" ]; then
+  echo "QEMU_H2_CA_BUNDLE=1"
+else
+  echo "QEMU_H2_CA_BUNDLE=0"
+fi
+# ④ fixture 二进制（$H2_FIXTURE，静态链 libssl，NEEDED=libc.so.6）
+echo "H2_FIX_BYTES=$(wc -c < "$H2_FIXTURE" 2>/dev/null | tr -d ' ')"
+echo "H2_FIX_SHA=$(sha256sum "$H2_FIXTURE" 2>/dev/null | cut -d' ' -f1)"
+echo "H2_FIX_OPENSSL_STRS=$(grep -ao 'OpenSSL 3\.[0-9][0-9.]*' "$H2_FIXTURE" 2>/dev/null | sort -u | tr '\n' ',' | sed 's/,$//')"
+H2_FIX_NEEDED=$(readelf -d "$H2_FIXTURE" 2>/dev/null | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | sort -u | tr '\n' ',' | sed 's/,$//')
+echo "QEMU_H2_FIXTURE_NEEDED=$H2_FIX_NEEDED"
+# ⑤ h2-certs SHA256SUMS 自校（pin）
+( cd "$H2_CERTS" && sha256sum -c SHA256SUMS ) > "$RUN/h2-certs-check.txt" 2>&1
+H2_CERTRC=$?
+if [ "$H2_CERTRC" = 0 ]; then echo "QEMU_H2_CERTS_PINNED=1"; else echo "QEMU_H2_CERTS_PINNED=0"; fi
+echo "H2_CERTS_FILES=$(ls -1 "$H2_CERTS" 2>/dev/null | wc -l | tr -d ' ')"
+# ⑥ 能力基线 16 项与二进制 pin（aos-caps/aos-core 未改）
+H2_CAPS_SHA=$(sha256sum "$ROOTFS/usr/bin/aos-caps" 2>/dev/null | cut -d' ' -f1)
+H2_CORE_SHA=$(sha256sum "$ROOTFS/usr/bin/aos-core" 2>/dev/null | cut -d' ' -f1)
+echo "H2_CAPS_SHA=$H2_CAPS_SHA"
+echo "H2_CORE_SHA=$H2_CORE_SHA"
+if [ "$H2_CAPS_SHA" = "$H2_CAPS_SHA_PIN" ] && [ "$H2_CORE_SHA" = "$H2_CORE_SHA_PIN" ]; then
+  echo "QEMU_H2_CAPS=$H2_CAPS_TOTAL"
+else
+  echo "QEMU_H2_CAPS=0"
+fi
+echo "H2_NETWORK_PATHS_LINES=$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt" 2>/dev/null | tr -d ' ')"
+echo "H2_NETWORK_MANIFEST_LINES=$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null | tr -d ' ')"
+echo "H2_STRICT_MANIFEST_LINES=$(wc -l < "$ROOTFS/AOS_STRICT_INFERENCE_MANIFEST.txt" 2>/dev/null | tr -d ' ')"
+echo "H2_MANIFEST_CA_LINE=$(grep -c 'etc/ssl/certs/ca-certificates.crt' "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null)"
+if [ "$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null | tr -d ' ')" = 43 ] \
+   && [ "$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt" 2>/dev/null | tr -d ' ')" = 43 ] \
+   && [ "$(grep -c 'etc/ssl/certs/ca-certificates.crt' "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null)" = 1 ]; then
+  echo "QEMU_H2_MANIFEST_43=1"
+else
+  echo "QEMU_H2_MANIFEST_43=0"
+fi
+# ⑦ 镜像内无独立 TLS 引擎可执行、无 libssl/libcrypto 动态库
+H2_TLSENG=$(ls "$ROOTFS/usr/bin" "$ROOTFS/bin" "$ROOTFS/usr/sbin" "$ROOTFS/sbin" 2>/dev/null | grep -cE '^(curl|wget|openssl)$')
+echo "H2_TLS_ENGINE_HITS=$H2_TLSENG"
+if [ "$H2_TLSENG" = 0 ]; then echo "QEMU_H2_NO_TLS_ENGINE=1"; else echo "QEMU_H2_NO_TLS_ENGINE=0"; fi
+H2_SOFILES=$(find "$ROOTFS" \( -name 'libssl*' -o -name 'libcrypto*' \) 2>/dev/null | wc -l | tr -d ' ')
+echo "H2_ROOTFS_LIBSSL_FILES=$H2_SOFILES"
+if [ "$H2_SOFILES" = 0 ]; then echo "QEMU_H2_NO_LIBSSL_IN_ROOTFS=1"; else echo "QEMU_H2_NO_LIBSSL_IN_ROOTFS=0"; fi
+# ⑧ pkgH2 tar pin（成员数 / 字节 / sha，dev 产出后回填）
+H2_TB=$(wc -c < "$H2_TAR" 2>/dev/null | tr -d ' ')
+H2_TS=$(sha256sum "$H2_TAR" 2>/dev/null | cut -d' ' -f1)
+H2_TM=$(wc -l < "$RUN/h2-tar-members.txt" 2>/dev/null | tr -d ' ')
+if [ "$H2_TB" = "$H2_TAR_BYTES" ] && [ "$H2_TS" = "$H2_TAR_SHA" ] && [ "$H2_TM" = "$H2_TAR_MEMBERS" ]; then
+  echo "QEMU_H2_PKG_TAR_OK=1"
+else
+  echo "QEMU_H2_PKG_TAR_OK=0"
+fi
+exit 0
+) > "$H2H" 2>&1
+cat "$H2H"
+grep -q 'QEMU_H2_TLS_LINKED=1' "$H2H" || die "host: $ROOTFS/usr/bin/aos-net 未静态链 OpenSSL 3.5.10（TLS 未进 aos-net）"
+grep -q 'QEMU_H2_NEEDED=libc.so.6' "$H2H" || die "host: aos-net NEEDED 非仅 libc.so.6（静态链接被破坏）"
+grep -q 'QEMU_H2_NO_LIBSSL_SO=1' "$H2H" || die "host: pkgH2 tar 含 libssl/libcrypto 动态库（应静态链，不进镜像）"
+grep -q 'QEMU_H2_CA_BUNDLE=1' "$H2H" || die "host: pkgH2 rootfs CA bundle 不符 pin（$H2_CA_BYTES B / $H2_CA_CERTS 张 / sha $H2_CA_SHA）"
+grep -q 'QEMU_H2_FIXTURE_NOT_IN_TAR=1' "$H2H" || die "host: pkgH2 tar 含 aos-tls-fixture（测试资产不得进 tar）"
+grep -q 'QEMU_H2_CERTS_NOT_IN_TAR=1' "$H2H" || die "host: pkgH2 tar 含 etc/aos-h2（测试证书不得进 tar）"
+grep -q 'H2_TAR_CA_MEMBER=1' "$H2H" || die "host: pkgH2 tar 缺 etc/ssl/certs/ca-certificates.crt"
+grep -q 'QEMU_H2_FIXTURE_NEEDED=libc.so.6' "$H2H" || die "host: aos-tls-fixture NEEDED 非仅 libc.so.6"
+grep -q 'QEMU_H2_CERTS_PINNED=1' "$H2H" || die "host: h2-certs/SHA256SUMS 自校失败（证书资产被改动）"
+grep -q "QEMU_H2_CAPS=$H2_CAPS_TOTAL" "$H2H" || die "host: aos-caps/aos-core sha 与 pin 不一致（本包不应改 caps/core）"
+grep -q 'QEMU_H2_MANIFEST_43=1' "$H2H" || die "host: AOS_TUI_NETWORK_PATHS/MANIFEST 非 43 行或未收录 etc/ssl/certs/ca-certificates.crt"
+grep -q 'QEMU_H2_NO_TLS_ENGINE=1' "$H2H" || die "host: rootfs 出现 curl/wget/openssl 可执行（应无独立 TLS 引擎）"
+grep -q 'QEMU_H2_NO_LIBSSL_IN_ROOTFS=1' "$H2H" || die "host: rootfs 出现 libssl*/libcrypto*（应静态链）"
+grep -q 'QEMU_H2_PKG_TAR_OK=1' "$H2H" || die "host: pkgH2 tar 成员数/字节/sha 与 pin 不一致（$H2_TAR_MEMBERS / $H2_TAR_BYTES / $H2_TAR_SHA）"
 ok "QEMU 门禁断言全通过（服务 active / 仅回环监听 / --status 自校 / /config 身份 / TUI / 零宿主残留）"
 
 echo "[7/7] 归档摘要"
@@ -2135,13 +2764,24 @@ echo "[7/7] 归档摘要"
   echo "# T04 QEMU 门禁结果 $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
   echo "rootfs=$ROOTFS"
   echo "model=$MODEL_FILE sha256=$MODEL_SHA"
+  echo "h2_tar=$H2_TAR bytes=$H2_TAR_BYTES sha256=$H2_TAR_SHA members=$H2_TAR_MEMBERS"
+  echo "h2_ca_bundle_bytes=$H2_CA_BYTES sha256=$H2_CA_SHA certs=$H2_CA_CERTS"
+  echo "h2_fixture=$H2_FIXTURE h2_certs=$H2_CERTS (测试资产，不进 tar；TLS 全程 guest 回环，-nic none)"
   echo "serial=$SERIAL"
   echo "QEMU_SCRIPT_RC=0"
   echo "## 关键串口行"
-  grep -E 'QEMU_H15_|QEMU_H_|QEMU_G_|QEMU_F_|QEMU_D_|QEMU_RB_|QEMU_RECIPE_|QEMU_E_|QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_SVC_HTTP=|QEMU_TRIG_RULE=|QEMU_NOTIFY_LINE=|QEMU_WILL_|QEMU_DISTILL_|QEMU_MIND_SKILL=|QEMU_APPROVE=|QEMU_SKILL_APPROVED=|QEMU_BODY_|QEMU_CHECK_DONE' "$SERIAL" | head -460
+  grep -E 'QEMU_H2_|QEMU_H15_|QEMU_H_|QEMU_G_|QEMU_F_|QEMU_D_|QEMU_RB_|QEMU_RECIPE_|QEMU_E_|QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_SVC_HTTP=|QEMU_TRIG_RULE=|QEMU_NOTIFY_LINE=|QEMU_WILL_|QEMU_DISTILL_|QEMU_MIND_SKILL=|QEMU_APPROVE=|QEMU_SKILL_APPROVED=|QEMU_BODY_|QEMU_CHECK_DONE' "$SERIAL" | head -900
   if [ -f "$RUN/ppm-check.txt" ]; then
     echo "## 桌面 PPM 校验（host）"
     cat "$RUN/ppm-check.txt"
+  fi
+  if [ -f "$RUN/h2-host-check.txt" ]; then
+    echo "## 包 H2 host 侧断言（ROOTFS / tar / 二进制 / 证书 pin）"
+    cat "$RUN/h2-host-check.txt"
+  fi
+  if [ -f "$RUN/h2-certs-check.txt" ]; then
+    echo "## 包 H2 h2-certs/SHA256SUMS 自校"
+    cat "$RUN/h2-certs-check.txt"
   fi
 } > "$RUN/RESULTS.txt"
 cat "$RUN/RESULTS.txt"

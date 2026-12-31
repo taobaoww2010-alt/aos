@@ -1,0 +1,1130 @@
+[2J[001;001H[=3h[2J[001;001H[2J[001;001H[8;042;160t[2J[001;001HBdsDxe: loading Boot0002 "UEFI Non-Block Boot Device" from PciRoot(0x0)/Pci(0x2,0x0)
+BdsDxe: starting Boot0002 "UEFI Non-Block Boot Device" from PciRoot(0x0)/Pci(0x2,0x0)
+[    0.000000] Linux version 6.18.67 (ubuntu@aos-build) (x86_64-unknown-linux-gnu-gcc (GCC) 15.2.0, GNU ld (GNU Binutils) 2.41) #2 SMP PREEMPT_DYNAMIC Mon Dec 21 09:16:29 UTC 2026
+[    0.000000] Command line: initrd=\initrd-nvme.cpio rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs console=ttyS0,115200 loglevel=7 panic=-1
+[    0.000000] BIOS-provided physical RAM map:
+[    0.000000] BIOS-e820: [mem 0x0000000000000000-0x000000000009ffff] usable
+[    0.000000] BIOS-e820: [mem 0x0000000000100000-0x00000000007fffff] usable
+[    0.000000] BIOS-e820: [mem 0x0000000000800000-0x0000000000807fff] ACPI NVS
+[    0.000000] BIOS-e820: [mem 0x0000000000808000-0x000000000080afff] usable
+[    0.000000] BIOS-e820: [mem 0x000000000080b000-0x000000000080bfff] ACPI NVS
+[    0.000000] BIOS-e820: [mem 0x000000000080c000-0x0000000000811fff] usable
+[    0.000000] BIOS-e820: [mem 0x0000000000812000-0x0000000000812fff] reserved
+[    0.000000] BIOS-e820: [mem 0x0000000000813000-0x0000000000813fff] usable
+[    0.000000] BIOS-e820: [mem 0x0000000000814000-0x00000000008fffff] ACPI NVS
+[    0.000000] BIOS-e820: [mem 0x0000000000900000-0x000000003fbd1fff] usable
+[    0.000000] BIOS-e820: [mem 0x000000003fbd2000-0x000000003fe51fff] reserved
+[    0.000000] BIOS-e820: [mem 0x000000003fe52000-0x000000003fe63fff] ACPI data
+[    0.000000] BIOS-e820: [mem 0x000000003fe64000-0x000000003fee3fff] ACPI NVS
+[    0.000000] BIOS-e820: [mem 0x000000003fee4000-0x000000003feebfff] usable
+[    0.000000] BIOS-e820: [mem 0x000000003feec000-0x000000003ff6ffff] reserved
+[    0.000000] BIOS-e820: [mem 0x000000003ff70000-0x000000003fffffff] ACPI NVS
+[    0.000000] BIOS-e820: [mem 0x00000000e0000000-0x00000000efffffff] reserved
+[    0.000000] BIOS-e820: [mem 0x00000000ffc00000-0x00000000ffffffff] reserved
+[    0.000000] BIOS-e820: [mem 0x000000fd00000000-0x000000ffffffffff] reserved
+[    0.000000] NX (Execute Disable) protection: active
+[    0.000000] APIC: Static calls initialized
+[    0.000000] efi: EFI v2.7 by EDK II
+[    0.000000] efi: SMBIOS=0x3fc20000 ACPI=0x3fe63000 ACPI 2.0=0x3fe63014 MEMATTR=0x3ebe6018 INITRD=0x3ebe7c98 RNG=0x3fe58018 
+[    0.000000] random: crng init done
+[    0.000000] efi: Remove mem103: MMIO range=[0xffc00000-0xffffffff] (4MB) from e820 map
+[    0.000000] SMBIOS 2.8 present.
+[    0.000000] DMI: QEMU Standard PC (Q35 + ICH9, 2009), BIOS unknown 02/02/2022
+[    0.000000] DMI: Memory slots populated: 1/1
+[    0.000000] last_pfn = 0x3feec max_arch_pfn = 0x10000000000
+[    0.000000] MTRR map: 4 entries (2 fixed + 2 variable; max 18), built from 8 variable MTRRs
+[    0.000000] x86/PAT: Configuration [0-7]: WB  WC  UC- UC  WB  WP  UC- WT  
+[    0.000000] Using GB pages for direct mapping
+[    0.000000] Secure boot disabled
+[    0.000000] RAMDISK: [mem 0x3dfb7000-0x3e227fff]
+[    0.000000] ACPI: Early table checksum verification disabled
+[    0.000000] ACPI: RSDP 0x000000003FE63014 000024 (v02 BOCHS )
+[    0.000000] ACPI: XSDT 0x000000003FE620E8 000054 (v01 BOCHS  BXPC     00000001      01000013)
+[    0.000000] ACPI: FACP 0x000000003FE5E000 0000F4 (v03 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.000000] ACPI: DSDT 0x000000003FE5F000 0020EB (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.000000] ACPI: FACS 0x000000003FEC2000 000040
+[    0.000000] ACPI: APIC 0x000000003FE5D000 000080 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.000000] ACPI: HPET 0x000000003FE5C000 000038 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.000000] ACPI: MCFG 0x000000003FE5B000 00003C (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.000000] ACPI: WAET 0x000000003FE5A000 000028 (v01 BOCHS  BXPC     00000001 BXPC 00000001)
+[    0.000000] ACPI: BGRT 0x000000003FE59000 000038 (v01 INTEL  EDK2     00000002      01000013)
+[    0.000000] ACPI: Reserving FACP table memory at [mem 0x3fe5e000-0x3fe5e0f3]
+[    0.000000] ACPI: Reserving DSDT table memory at [mem 0x3fe5f000-0x3fe610ea]
+[    0.000000] ACPI: Reserving FACS table memory at [mem 0x3fec2000-0x3fec203f]
+[    0.000000] ACPI: Reserving APIC table memory at [mem 0x3fe5d000-0x3fe5d07f]
+[    0.000000] ACPI: Reserving HPET table memory at [mem 0x3fe5c000-0x3fe5c037]
+[    0.000000] ACPI: Reserving MCFG table memory at [mem 0x3fe5b000-0x3fe5b03b]
+[    0.000000] ACPI: Reserving WAET table memory at [mem 0x3fe5a000-0x3fe5a027]
+[    0.000000] ACPI: Reserving BGRT table memory at [mem 0x3fe59000-0x3fe59037]
+[    0.000000] No NUMA configuration found
+[    0.000000] Faking a node at [mem 0x0000000000000000-0x000000003feebfff]
+[    0.000000] NODE_DATA(0) allocated [mem 0x3ebe2900-0x3ebe5fff]
+[    0.000000] Zone ranges:
+[    0.000000]   DMA      [mem 0x0000000000001000-0x0000000000ffffff]
+[    0.000000]   DMA32    [mem 0x0000000001000000-0x000000003feebfff]
+[    0.000000]   Normal   empty
+[    0.000000] Movable zone start for each node
+[    0.000000] Early memory node ranges
+[    0.000000]   node   0: [mem 0x0000000000001000-0x000000000009ffff]
+[    0.000000]   node   0: [mem 0x0000000000100000-0x00000000007fffff]
+[    0.000000]   node   0: [mem 0x0000000000808000-0x000000000080afff]
+[    0.000000]   node   0: [mem 0x000000000080c000-0x0000000000811fff]
+[    0.000000]   node   0: [mem 0x0000000000813000-0x0000000000813fff]
+[    0.000000]   node   0: [mem 0x0000000000900000-0x000000003fbd1fff]
+[    0.000000]   node   0: [mem 0x000000003fee4000-0x000000003feebfff]
+[    0.000000] Initmem setup node 0 [mem 0x0000000000001000-0x000000003feebfff]
+[    0.000000] On node 0, zone DMA: 1 pages in unavailable ranges
+[    0.000000] On node 0, zone DMA: 96 pages in unavailable ranges
+[    0.000000] On node 0, zone DMA: 8 pages in unavailable ranges
+[    0.000000] On node 0, zone DMA: 1 pages in unavailable ranges
+[    0.000000] On node 0, zone DMA: 1 pages in unavailable ranges
+[    0.000000] On node 0, zone DMA: 236 pages in unavailable ranges
+[    0.000000] On node 0, zone DMA32: 786 pages in unavailable ranges
+[    0.000000] On node 0, zone DMA32: 276 pages in unavailable ranges
+[    0.000000] ACPI: PM-Timer IO Port: 0x608
+[    0.000000] ACPI: LAPIC_NMI (acpi_id[0xff] dfl dfl lint[0x1])
+[    0.000000] IOAPIC[0]: apic_id 0, version 32, address 0xfec00000, GSI 0-23
+[    0.000000] ACPI: INT_SRC_OVR (bus 0 bus_irq 0 global_irq 2 dfl dfl)
+[    0.000000] ACPI: INT_SRC_OVR (bus 0 bus_irq 5 global_irq 5 high level)
+[    0.000000] ACPI: INT_SRC_OVR (bus 0 bus_irq 9 global_irq 9 high level)
+[    0.000000] ACPI: INT_SRC_OVR (bus 0 bus_irq 10 global_irq 10 high level)
+[    0.000000] ACPI: INT_SRC_OVR (bus 0 bus_irq 11 global_irq 11 high level)
+[    0.000000] ACPI: Using ACPI (MADT) for SMP configuration information
+[    0.000000] ACPI: HPET id: 0x8086a201 base: 0xfed00000
+[    0.000000] CPU topo: Max. logical packages:   1
+[    0.000000] CPU topo: Max. logical dies:       1
+[    0.000000] CPU topo: Max. dies per package:   1
+[    0.000000] CPU topo: Max. threads per core:   1
+[    0.000000] CPU topo: Num. cores per package:     2
+[    0.000000] CPU topo: Num. threads per package:   2
+[    0.000000] CPU topo: Allowing 2 present CPUs plus 0 hotplug CPUs
+[    0.000000] PM: hibernation: Registered nosave memory: [mem 0x00000000-0x00000fff]
+[    0.000000] PM: hibernation: Registered nosave memory: [mem 0x000a0000-0x000fffff]
+[    0.000000] PM: hibernation: Registered nosave memory: [mem 0x00800000-0x00807fff]
+[    0.000000] PM: hibernation: Registered nosave memory: [mem 0x0080b000-0x0080bfff]
+[    0.000000] PM: hibernation: Registered nosave memory: [mem 0x00812000-0x00812fff]
+[    0.000000] PM: hibernation: Registered nosave memory: [mem 0x00814000-0x008fffff]
+[    0.000000] PM: hibernation: Registered nosave memory: [mem 0x3e4e1000-0x3e4e9fff]
+[    0.000000] PM: hibernation: Registered nosave memory: [mem 0x3fbd2000-0x3fee3fff]
+[    0.000000] [mem 0x40000000-0xdfffffff] available for PCI devices
+[    0.000000] Booting paravirtualized kernel on bare hardware
+[    0.000000] clocksource: refined-jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 1910969940391419 ns
+[    0.000000] setup_percpu: NR_CPUS:64 nr_cpumask_bits:2 nr_cpu_ids:2 nr_node_ids:1
+[    0.000000] percpu: Embedded 52 pages/cpu s173272 r8192 d31528 u1048576
+[    0.000000] Kernel command line: initrd=\initrd-nvme.cpio rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs console=ttyS0,115200 loglevel=7 panic=-1
+[    0.000000] Unknown kernel command line parameters "aosroot=aos-strict-rootfs", will be passed to user space.
+[    0.000000] printk: log buffer data + meta data: 262144 + 917504 = 1179648 bytes
+[    0.000000] Dentry cache hash table entries: 131072 (order: 8, 1048576 bytes, linear)
+[    0.000000] Inode-cache hash table entries: 65536 (order: 7, 524288 bytes, linear)
+[    0.000000] Fallback order for Node 0: 0 
+[    0.000000] Built 1 zonelists, mobility grouping on.  Total pages: 260739
+[    0.000000] Policy zone: DMA32
+[    0.000000] mem auto-init: stack:all(zero), heap alloc:off, heap free:off
+[    0.000000] SLUB: HWalign=64, Order=0-3, MinObjects=0, CPUs=2, Nodes=1
+[    0.000000] Dynamic Preempt: voluntary
+[    0.000000] rcu: Preemptible hierarchical RCU implementation.
+[    0.000000] rcu: 	RCU event tracing is enabled.
+[    0.000000] rcu: 	RCU restricting CPUs from NR_CPUS=64 to nr_cpu_ids=2.
+[    0.000000] 	Trampoline variant of Tasks RCU enabled.
+[    0.000000] 	Tracing variant of Tasks RCU enabled.
+[    0.000000] rcu: RCU calculated value of scheduler-enlistment delay is 100 jiffies.
+[    0.000000] rcu: Adjusting geometry for rcu_fanout_leaf=16, nr_cpu_ids=2
+[    0.000000] RCU Tasks: Setting shift to 1 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=2.
+[    0.000000] RCU Tasks Trace: Setting shift to 1 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=2.
+[    0.000000] NR_IRQS: 4352, nr_irqs: 440, preallocated irqs: 16
+[    0.000000] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+[    0.000000] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 1911260446275000 ns
+[    0.000000] Console: colour dummy device 80x25
+[    0.000000] printk: legacy console [ttyS0] enabled
+[    0.000000] ACPI: Core revision 20250807
+[    0.000000] clocksource: hpet: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604467 ns
+[    0.003000] APIC: Switch to symmetric I/O mode setup
+[    0.012000] ..TIMER: vector=0x30 apic1=0 pin1=2 apic2=-1 pin2=-1
+[    0.021000] tsc: Unable to calibrate against PIT
+[    0.022000] tsc: using HPET reference calibration
+[    0.023000] tsc: Detected 2194.545 MHz processor
+[    0.001043] clocksource: tsc-early: mask: 0xffffffffffffffff max_cycles: 0x1fa211e97ff, max_idle_ns: 440795310684 ns
+[    0.004026] Calibrating delay loop (skipped), value calculated using timer frequency.. 4389.09 BogoMIPS (lpj=2194545)
+[    0.011860] x86/cpu: User Mode Instruction Prevention (UMIP) activated
+[    0.027581] Last level iTLB entries: 4KB 512, 2MB 255, 4MB 127
+[    0.028518] Last level dTLB entries: 4KB 512, 2MB 255, 4MB 127, 1GB 0
+[    0.033892] mitigations: Enabled attack vectors: user_kernel, user_user, SMT mitigations: auto
+[    0.038094] Spectre V2 : Mitigation: Retpolines
+[    0.039627] Spectre V1 : Mitigation: usercopy/swapgs barriers and __user pointer sanitization
+[    0.041625] Spectre V2 : Spectre v2 / SpectreRSB: Filling RSB on context switch and VMEXIT
+[    0.053042] x86/fpu: Supporting XSAVE feature 0x001: 'x87 floating point registers'
+[    0.057627] x86/fpu: Supporting XSAVE feature 0x002: 'SSE registers'
+[    0.058482] x86/fpu: Supporting XSAVE feature 0x004: 'AVX registers'
+[    0.059480] x86/fpu: Supporting XSAVE feature 0x008: 'MPX bounds registers'
+[    0.060479] x86/fpu: Supporting XSAVE feature 0x010: 'MPX CSR'
+[    0.062480] x86/fpu: Supporting XSAVE feature 0x200: 'Protection Keys User registers'
+[    0.064632] x86/fpu: xstate_offset[2]:  576, xstate_sizes[2]:  256
+[    0.065575] x86/fpu: xstate_offset[3]:  960, xstate_sizes[3]:   64
+[    0.066500] x86/fpu: xstate_offset[4]: 1024, xstate_sizes[4]:   64
+[    0.067500] x86/fpu: xstate_offset[9]: 2688, xstate_sizes[9]:    8
+[    0.068653] x86/fpu: Enabled xstate features 0x21f, context size is 2696 bytes, using 'standard' format.
+[    0.483684] Freeing SMP alternatives memory: 52K
+[    0.486002] pid_max: default: 32768 minimum: 301
+[    0.498709] LSM: initializing lsm=capability,selinux
+[    0.503585] SELinux:  Initializing.
+[    0.514516] VFS: Disk quotas dquot_6.6.0
+[    0.515531] VFS: Dquot-cache hash table entries: 512 (order 0, 4096 bytes)
+[    0.518659] Mount-cache hash table entries: 2048 (order: 2, 16384 bytes, linear)
+[    0.520555] Mountpoint-cache hash table entries: 2048 (order: 2, 16384 bytes, linear)
+[    0.687448] smpboot: CPU0: AMD QEMU TCG CPU version 2.5+ (family: 0xf, model: 0x6b, stepping: 0x1)
+[    0.721133] Performance Events: PMU not available due to virtualization, using software events only.
+[    0.726045] signal: max sigframe size: 3632
+[    0.731567] rcu: Hierarchical SRCU implementation.
+[    0.732601] rcu: 	Max phase no-delay instances is 400.
+[    0.740258] Timer migration: 1 hierarchy levels; 8 children per group; 1 crossnode level
+[    0.757277] smp: Bringing up secondary CPUs ...
+[    0.777932] smpboot: x86: Booting SMP configuration:
+[    0.779659] .... node  #0, CPUs:      #1
+[    0.872628] smp: Brought up 1 node, 2 CPUs
+[    0.874861] smpboot: Total of 2 processors activated (8777.77 BogoMIPS)
+[    0.908484] Memory: 939204K/1042956K available (17801K kernel code, 2885K rwdata, 6684K rodata, 2712K init, 1564K bss, 100072K reserved, 0K cma-reserved)
+[    0.945658] devtmpfs: initialized
+[    0.986630] ACPI: PM: Registering ACPI NVS region [mem 0x00800000-0x00807fff] (32768 bytes)
+[    0.987817] ACPI: PM: Registering ACPI NVS region [mem 0x0080b000-0x0080bfff] (4096 bytes)
+[    0.988448] ACPI: PM: Registering ACPI NVS region [mem 0x00814000-0x008fffff] (966656 bytes)
+[    0.989738] ACPI: PM: Registering ACPI NVS region [mem 0x3fe64000-0x3fee3fff] (524288 bytes)
+[    0.990622] ACPI: PM: Registering ACPI NVS region [mem 0x3ff70000-0x3fffffff] (589824 bytes)
+[    1.003052] posixtimers hash table entries: 1024 (order: 2, 16384 bytes, linear)
+[    1.007240] futex hash table entries: 512 (32768 bytes on 1 NUMA nodes, total 32 KiB, linear).
+[    1.024903] PM: RTC time: 03:47:21, date: 2026-12-31
+[    1.048492] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+[    1.060927] audit: initializing netlink subsys (disabled)
+[    1.069594] audit: type=2000 audit(1798688841.089:1): state=initialized audit_enabled=0 res=1
+[    1.086166] thermal_sys: Registered thermal governor 'step_wise'
+[    1.088788] cpuidle: using governor menu
+[    1.123352] efi: Freeing EFI boot services memory: 38504K
+[    1.131770] PCI: ECAM [mem 0xe0000000-0xefffffff] (base 0xe0000000) for domain 0000 [bus 00-ff]
+[    1.138084] PCI: Using configuration type 1 for base access
+[    1.142058] mtrr: your CPUs had inconsistent fixed MTRR settings
+[    1.142594] mtrr: your CPUs had inconsistent variable MTRR settings
+[    1.144546] mtrr: your CPUs had inconsistent MTRRdefType settings
+[    1.145520] mtrr: probably your BIOS does not setup all CPUs.
+[    1.147535] mtrr: corrected configuration.
+[    1.157926] kprobes: kprobe jump-optimization is enabled. All kprobes are optimized if possible.
+[    1.172069] HugeTLB: registered 2.00 MiB page size, pre-allocated 0 pages
+[    1.173567] HugeTLB: 28 KiB vmemmap can be freed for a 2.00 MiB page
+[    1.224636] raid6: avx2x4   gen()   312 MB/s
+[    1.241495] raid6: avx2x2   gen()   430 MB/s
+[    1.258493] raid6: avx2x1   gen()   435 MB/s
+[    1.259164] raid6: using algorithm avx2x1 gen() 435 MB/s
+[    1.276548] raid6: .... xor() 249 MB/s, rmw enabled
+[    1.277652] raid6: using avx2x2 recovery algorithm
+[    1.285582] ACPI: Added _OSI(Module Device)
+[    1.286309] ACPI: Added _OSI(Processor Device)
+[    1.286512] ACPI: Added _OSI(Processor Aggregator Device)
+[    1.352961] ACPI: 1 ACPI AML tables successfully acquired and loaded
+[    1.401197] ACPI: Interpreter enabled
+[    1.404102] ACPI: PM: (supports S0 S3 S4 S5)
+[    1.404562] ACPI: Using IOAPIC for interrupt routing
+[    1.408144] PCI: Using host bridge windows from ACPI; if necessary, use "pci=nocrs" and report a bug
+[    1.409505] PCI: Using E820 reservations for host bridge windows
+[    1.413976] ACPI: Enabled 2 GPEs in block 00 to 3F
+[    1.497595] ACPI: PCI Root Bridge [PCI0] (domain 0000 [bus 00-ff])
+[    1.499312] acpi PNP0A08:00: _OSC: OS supports [ExtendedConfig ASPM ClockPM Segments MSI HPX-Type3]
+[    1.504242] acpi PNP0A08:00: _OSC: platform does not support [LTR]
+[    1.508019] acpi PNP0A08:00: _OSC: OS now controls [PME PCIeCapability]
+[    1.516823] PCI host bridge to bus 0000:00
+[    1.517871] pci_bus 0000:00: root bus resource [io  0x0000-0x0cf7 window]
+[    1.518527] pci_bus 0000:00: root bus resource [io  0x0d00-0xffff window]
+[    1.519488] pci_bus 0000:00: root bus resource [mem 0x000a0000-0x000bffff window]
+[    1.520487] pci_bus 0000:00: root bus resource [mem 0x40000000-0xdfffffff window]
+[    1.521485] pci_bus 0000:00: root bus resource [mem 0xf0000000-0xfebfffff window]
+[    1.522171] pci_bus 0000:00: root bus resource [mem 0x8000000000-0x87ffffffff window]
+[    1.523826] pci_bus 0000:00: root bus resource [bus 00-ff]
+[    1.527750] pci 0000:00:00.0: [8086:29c0] type 00 class 0x060000 conventional PCI endpoint
+[    1.538537] pci 0000:00:01.0: [1234:1111] type 00 class 0x030000 conventional PCI endpoint
+[    1.542753] pci 0000:00:01.0: BAR 0 [mem 0x80000000-0x80ffffff pref]
+[    1.543539] pci 0000:00:01.0: BAR 2 [mem 0x81010000-0x81010fff]
+[    1.544240] pci 0000:00:01.0: ROM [mem 0xffff0000-0xffffffff pref]
+[    1.546189] pci 0000:00:01.0: Video device with shadowed ROM at [mem 0x000c0000-0x000dffff]
+[    1.550261] pci 0000:00:02.0: [1af4:1001] type 00 class 0x010000 conventional PCI endpoint
+[    1.552586] pci 0000:00:02.0: BAR 0 [io  0x6000-0x607f]
+[    1.553546] pci 0000:00:02.0: BAR 1 [mem 0x81011000-0x81011fff]
+[    1.555448] pci 0000:00:02.0: BAR 4 [mem 0x8000004000-0x8000007fff 64bit pref]
+[    1.560542] pci 0000:00:03.0: [1b36:0010] type 00 class 0x010802 PCIe Root Complex Integrated Endpoint
+[    1.563571] pci 0000:00:03.0: BAR 0 [mem 0x8000000000-0x8000003fff 64bit]
+[    1.571624] pci 0000:00:1f.0: [8086:2918] type 00 class 0x060100 conventional PCI endpoint
+[    1.574768] pci 0000:00:1f.0: quirk: [io  0x0600-0x067f] claimed by ICH6 ACPI/GPIO/TCO
+[    1.578871] pci 0000:00:1f.2: [8086:2922] type 00 class 0x010601 conventional PCI endpoint
+[    1.582448] pci 0000:00:1f.2: BAR 4 [io  0x60c0-0x60df]
+[    1.584508] pci 0000:00:1f.2: BAR 5 [mem 0x81012000-0x81012fff]
+[    1.587019] pci 0000:00:1f.3: [8086:2930] type 00 class 0x0c0500 conventional PCI endpoint
+[    1.588607] pci 0000:00:1f.3: BAR 4 [io  0x6080-0x60bf]
+[    1.604839] ACPI: PCI: Interrupt link LNKA configured for IRQ 10
+[    1.607845] ACPI: PCI: Interrupt link LNKB configured for IRQ 10
+[    1.610302] ACPI: PCI: Interrupt link LNKC configured for IRQ 11
+[    1.613137] ACPI: PCI: Interrupt link LNKD configured for IRQ 11
+[    1.615559] ACPI: PCI: Interrupt link LNKE configured for IRQ 10
+[    1.618182] ACPI: PCI: Interrupt link LNKF configured for IRQ 10
+[    1.620783] ACPI: PCI: Interrupt link LNKG configured for IRQ 11
+[    1.623166] ACPI: PCI: Interrupt link LNKH configured for IRQ 11
+[    1.623945] ACPI: PCI: Interrupt link GSIA configured for IRQ 16
+[    1.625615] ACPI: PCI: Interrupt link GSIB configured for IRQ 17
+[    1.626518] ACPI: PCI: Interrupt link GSIC configured for IRQ 18
+[    1.627730] ACPI: PCI: Interrupt link GSID configured for IRQ 19
+[    1.628679] ACPI: PCI: Interrupt link GSIE configured for IRQ 20
+[    1.629753] ACPI: PCI: Interrupt link GSIF configured for IRQ 21
+[    1.630728] ACPI: PCI: Interrupt link GSIG configured for IRQ 22
+[    1.631661] ACPI: PCI: Interrupt link GSIH configured for IRQ 23
+[    1.641021] iommu: Default domain type: Translated
+[    1.641556] iommu: DMA domain TLB invalidation policy: lazy mode
+[    1.674723] SCSI subsystem initialized
+[    1.702421] ACPI: bus type USB registered
+[    1.705112] usbcore: registered new interface driver usbfs
+[    1.706773] usbcore: registered new interface driver hub
+[    1.707671] usbcore: registered new device driver usb
+[    1.710202] pps_core: LinuxPPS API ver. 1 registered
+[    1.710535] pps_core: Software ver. 5.3.6 - Copyright 2005-2007 Rodolfo Giometti <giometti@linux.it>
+[    1.711709] PTP clock support registered
+[    1.720739] efivars: Registered efivars operations
+[    1.724035] Advanced Linux Sound Architecture Driver Initialized.
+[    1.742729] NetLabel: Initializing
+[    1.743253] NetLabel:  domain hash size = 128
+[    1.743527] NetLabel:  protocols = UNLABELED CIPSOv4 CALIPSO
+[    1.747221] NetLabel:  unlabeled traffic allowed by default
+[    1.758171] PCI: Using ACPI for IRQ routing
+[    1.771448] pci 0000:00:01.0: vgaarb: setting as boot VGA device
+[    1.771448] pci 0000:00:01.0: vgaarb: bridge control possible
+[    1.771448] pci 0000:00:01.0: vgaarb: VGA device added: decodes=io+mem,owns=io+mem,locks=none
+[    1.774593] vgaarb: loaded
+[    1.776829] hpet0: at MMIO 0xfed00000, IRQs 2, 8, 0
+[    1.777554] hpet0: 3 comparators, 64-bit 100.000000 MHz counter
+[    1.796194] clocksource: Switched to clocksource tsc-early
+[    1.821439] pnp: PnP ACPI init
+[    1.831757] system 00:04: [mem 0xe0000000-0xefffffff window] has been reserved
+[    1.844831] pnp: PnP ACPI: found 5 devices
+[    1.904646] clocksource: acpi_pm: mask: 0xffffff max_cycles: 0xffffff, max_idle_ns: 2085701024 ns
+[    1.907217] NET: Registered PF_INET protocol family
+[    1.911780] IP idents hash table entries: 16384 (order: 5, 131072 bytes, linear)
+[    1.927985] tcp_listen_portaddr_hash hash table entries: 512 (order: 1, 8192 bytes, linear)
+[    1.929130] Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)
+[    1.930219] TCP established hash table entries: 8192 (order: 4, 65536 bytes, linear)
+[    1.931856] TCP bind hash table entries: 8192 (order: 6, 262144 bytes, linear)
+[    1.933690] TCP: Hash tables configured (established 8192 bind 8192)
+[    1.936887] UDP hash table entries: 512 (order: 3, 32768 bytes, linear)
+[    1.938217] UDP-Lite hash table entries: 512 (order: 3, 32768 bytes, linear)
+[    1.943388] NET: Registered PF_UNIX/PF_LOCAL protocol family
+[    1.950690] RPC: Registered named UNIX socket transport module.
+[    1.951337] RPC: Registered udp transport module.
+[    1.952089] RPC: Registered tcp transport module.
+[    1.952707] RPC: Registered tcp-with-tls transport module.
+[    1.953222] RPC: Registered tcp NFSv4.1 backchannel transport module.
+[    1.967248] pci_bus 0000:00: resource 4 [io  0x0000-0x0cf7 window]
+[    1.969248] pci_bus 0000:00: resource 5 [io  0x0d00-0xffff window]
+[    1.970984] pci_bus 0000:00: resource 6 [mem 0x000a0000-0x000bffff window]
+[    1.972878] pci_bus 0000:00: resource 7 [mem 0x40000000-0xdfffffff window]
+[    1.974290] pci_bus 0000:00: resource 8 [mem 0xf0000000-0xfebfffff window]
+[    1.975898] pci_bus 0000:00: resource 9 [mem 0x8000000000-0x87ffffffff window]
+[    1.979782] PCI: CLS 0 bytes, default 64
+[    2.008764] Unpacking initramfs...
+[    2.071351] Freeing initrd memory: 2500K
+[    2.442315] Initialise system trusted keyrings
+[    2.453000] workingset: timestamp_bits=56 max_order=18 bucket_order=0
+[    2.472263] NFS: Registering the id_resolver key type
+[    2.473229] Key type id_resolver registered
+[    2.473727] Key type id_legacy registered
+[    2.476336] 9p: Installing v9fs 9p2000 file system support
+[    2.655114] xor: automatically using best checksumming function   avx       
+[    2.656038] Key type asymmetric registered
+[    2.656649] Asymmetric key parser 'x509' registered
+[    2.657708] Block layer SCSI generic (bsg) driver version 0.4 loaded (major 251)
+[    2.659305] io scheduler mq-deadline registered
+[    2.660026] io scheduler kyber registered
+[    2.668241] input: Power Button as /devices/platform/LNXPWRBN:00/input/input0
+[    2.670995] ACPI: button: Power Button [PWRF]
+[    2.681963] virtio-pci 0000:00:02.0: enabling device (0005 -> 0007)
+[    2.701727] ACPI: \_SB_.GSIG: Enabled at IRQ 22
+[    2.718120] Serial: 8250/16550 driver, 4 ports, IRQ sharing enabled
+[    2.738747] 00:03: ttyS0 at I/O 0x3f8 (irq = 4, base_baud = 115200) is a 16550A
+[    2.766116] Non-volatile memory driver v1.3
+[    2.768166] Linux agpgart interface v0.103
+[    2.854051] loop: module loaded
+[    2.858389] virtio_blk virtio0: 2/0/0 default/read/poll queues
+[    2.883827] virtio_blk virtio0: [vda] 131072 512-byte logical blocks (67.1 MB/64.0 MiB)
+[    2.904625]  vda:
+[    2.924327] nvme nvme0: pci function 0000:00:03.0
+[    2.929916] ACPI: \_SB_.GSIA: Enabled at IRQ 16
+[    2.931971] ACPI: \_SB_.GSIH: Enabled at IRQ 23
+[    2.950806] ahci 0000:00:1f.2: AHCI vers 0001.0000, 32 command slots, 1.5 Gbps, SATA mode
+[    2.952943] ahci 0000:00:1f.2: 6/6 ports implemented (port mask 0x3f)
+[    2.954897] ahci 0000:00:1f.2: flags: 64bit ncq only 
+[    2.966137] nvme nvme0: 2/0/0 default/read/poll queues
+[    2.976491] nvme nvme0: Ignoring bogus Namespace Identifiers
+[    2.980898] scsi host0: ahci
+[    2.989275] scsi host1: ahci
+[    2.994859] scsi host2: ahci
+[    2.999241] scsi host3: ahci
+[    3.004374] scsi host4: ahci
+[    3.009782] scsi host5: ahci
+[    3.012242] ata1: SATA max UDMA/133 abar m4096@0x81012000 port 0x81012100 irq 28 lpm-pol 1
+[    3.013879] ata2: SATA max UDMA/133 abar m4096@0x81012000 port 0x81012180 irq 28 lpm-pol 1
+[    3.014355]  nvme0n1: p1 p2 p3 p4 p5 p6 p7
+[    3.015130] ata3: SATA max UDMA/133 abar m4096@0x81012000 port 0x81012200 irq 28 lpm-pol 1
+[    3.015209] ata4: SATA max UDMA/133 abar m4096@0x81012000 port 0x81012280 irq 28 lpm-pol 1
+[    3.017292] tsc: Refined TSC clocksource calibration: 2194.931 MHz
+[    3.017469] ata5: SATA max UDMA/133 abar m4096@0x81012000 port 0x81012300 irq 28 lpm-pol 1
+[    3.021781] ata6: SATA max UDMA/133 abar m4096@0x81012000 port 0x81012380 irq 28 lpm-pol 1
+[    3.022315] clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x1fa37e3a27f, max_idle_ns: 440795212633 ns
+[    3.027468] clocksource: Switched to clocksource tsc
+[    3.046484] e100: Intel(R) PRO/100 Network Driver
+[    3.047146] e100: Copyright(c) 1999-2006 Intel Corporation
+[    3.049418] e1000: Intel(R) PRO/1000 Network Driver
+[    3.050305] e1000: Copyright (c) 1999-2006 Intel Corporation.
+[    3.051864] e1000e: Intel(R) PRO/1000 Network Driver
+[    3.052828] e1000e: Copyright(c) 1999 - 2015 Intel Corporation.
+[    3.054258] sky2: driver version 1.30
+[    3.061180] usbcore: registered new interface driver usblp
+[    3.062719] usbcore: registered new interface driver usb-storage
+[    3.065354] i8042: PNP: PS/2 Controller [PNP0303:KBD,PNP0f13:MOU] at 0x60,0x64 irq 1,12
+[    3.071919] serio: i8042 KBD port at 0x60,0x64 irq 1
+[    3.073047] serio: i8042 AUX port at 0x60,0x64 irq 12
+[    3.086746] rtc_cmos PNP0B00:00: RTC can wake from S4
+[    3.091101] input: AT Translated Set 2 keyboard as /devices/platform/i8042/serio0/input/input1
+[    3.094480] rtc_cmos PNP0B00:00: registered as rtc0
+[    3.096977] rtc_cmos PNP0B00:00: alarms up to one day, y3k, 242 bytes nvram
+[    3.126557] i801_smbus 0000:00:1f.3: enabling device (0000 -> 0001)
+[    3.131903] device-mapper: ioctl: 4.50.0-ioctl (2025-04-28) initialised: dm-devel@lists.linux.dev
+[    3.134284] i801_smbus 0000:00:1f.3: Enabling SMBus device
+[    3.136020] i801_smbus 0000:00:1f.3: SMBus using PCI interrupt
+[    3.138462] amd_pstate: the _CPC object is not present in SBIOS or ACPI disabled
+[    3.142905] i2c i2c-0: Memory type 0x07 not supported yet, not instantiating SPD
+[    3.149629] efifb: probing for efifb
+[    3.152673] efifb: framebuffer at 0x80000000, using 4000k, total 4000k
+[    3.154626] efifb: mode is 1280x800x32, linelength=5120, pages=1
+[    3.156697] efifb: scrolling: redraw
+[    3.158116] efifb: Truecolor: size=8:8:8:8, shift=24:16:8:0
+[    3.175781] Console: switching to colour frame buffer device 160x50
+[    3.197281] fb0: EFI VGA frame buffer device
+[    3.199716] hid: raw HID events driver (C) Jiri Kosina
+[    3.208058] usbcore: registered new interface driver usbhid
+[    3.209139] usbhid: USB HID core driver
+[    3.230095] Initializing XFRM netlink socket
+[    3.232024] NET: Registered PF_INET6 protocol family
+[    3.258052] Segment Routing with IPv6
+[    3.260169] In-situ OAM (IOAM) with IPv6
+[    3.265000] sit: IPv6, IPv4 and MPLS over IPv4 tunneling driver
+[    3.278755] NET: Registered PF_PACKET protocol family
+[    3.286199] 9pnet: Installing 9P2000 support
+[    3.288825] Key type dns_resolver registered
+[    3.300814] IPI shorthand broadcast: enabled
+[    3.366011] ata3: SATA link up 1.5 Gbps (SStatus 113 SControl 300)
+[    3.375878] ata1: SATA link down (SStatus 0 SControl 300)
+[    3.381220] ata5: SATA link down (SStatus 0 SControl 300)
+[    3.382824] ata6: SATA link down (SStatus 0 SControl 300)
+[    3.384368] ata4: SATA link down (SStatus 0 SControl 300)
+[    3.385376] sched_clock: Marking stable (3408216693, -23551873)->(3470007167, -85342347)
+[    3.387664] ata2: SATA link down (SStatus 0 SControl 300)
+[    3.397382] ata3.00: ATAPI: QEMU DVD-ROM, 2.5+, max UDMA/100
+[    3.399817] ata3.00: applying bridge limits
+[    3.400351] registered taskstats version 1
+[    3.401754] Loading compiled-in X.509 certificates
+[    3.405331] ata3.00: configured for UDMA/100
+[    3.432094] scsi 2:0:0:0: CD-ROM            QEMU     QEMU DVD-ROM     2.5+ PQ: 0 ANSI: 5
+[    3.446414] sr 2:0:0:0: [sr0] scsi3-mmc drive: 4x/4x cd/rw xa/form2 tray
+[    3.446725] Demotion targets for Node 0: null
+[    3.451040] cdrom: Uniform CD-ROM driver Revision: 3.20
+[    3.454098] sr 2:0:0:0: [sr0] Hmm, seems the drive doesn't support multisession CD's
+[    3.470384] Btrfs loaded, zoned=no, fsverity=yes
+[    3.484848] PM:   Magic number: 6:918:766
+[    3.487122] netconsole: network logging started
+[    3.493218] sr 2:0:0:0: Attached scsi generic sg0 type 5
+[    3.494325] cfg80211: Loading compiled-in X.509 certificates for regulatory database
+[    3.521819] kworker/u8:5 (79) used greatest stack depth: 15240 bytes left
+[    3.570194] Loaded X.509 cert 'sforshee: 00b28ddf47aef9cea7'
+[    3.575289] Loaded X.509 cert 'wens: 61c038651aabdcf94bd0ac7ff06c7248db18c600'
+[    3.576424] input: ImExPS/2 Generic Explorer Mouse as /devices/platform/i8042/serio1/input/input3
+[    3.584762] ALSA device list:
+[    3.585499]   No soundcards found.
+[    3.588495] faux_driver regulatory: Direct firmware load for regulatory.db failed with error -2
+[    3.591945] cfg80211: failed to load regulatory.db
+[    3.800772] Freeing unused kernel image (initmem) memory: 2712K
+[    3.802872] Write protecting the kernel read-only data: 26624k
+[    3.812795] Freeing unused kernel image (text/rodata gap) memory: 628K
+[    3.824444] Freeing unused kernel image (rodata/data gap) memory: 1508K
+[    4.049292] x86/mm: Checked W+X mappings: passed, no W+X pages found.
+[    4.051138] Run /init as init process
+[    4.267978] mount (83) used greatest stack depth: 13952 bytes left
+[    4.364113] mount (85) used greatest stack depth: 13912 bytes left
+[    4.425493] mount (87) used greatest stack depth: 13896 bytes left
+
+=== AOS_MINIMAL_IDENTITY_BEGIN ===
+AOS_IDENTITY=aos
+AOS_PRETTY_NAME=AOS minimal BusyBox verification initramfs
+AOS_PID1=1
+AOS_UNAME=Linux 6.18.67 x86_64
+AOS_KERNEL_CMDLINE=initrd=\initrd-nvme.cpio rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs console=ttyS0,115200 loglevel=7 panic=-1
+AOS_INPUT_HASHES_BEGIN
+892e0c5e90691988cb7bcfd1bf4f7367a33be4f7f8012b31b5e998ee685d9d05  /bin/busybox
+ac155380f7894b312c7085275bdcd4ee0b35f2c96252e47326eb0b80865d5ec7  /bzImage
+8b3176f493b535acb93f987b8428a947b2669e2fb985960185309480aa92c61e  /config
+AOS_INPUT_HASHES_END
+AOS_MOUNTS_BEGIN
+rootfs / rootfs rw 0 0
+proc /proc proc rw,relatime 0 0
+sysfs /sys sysfs rw,relatime 0 0
+devtmpfs /dev devtmpfs rw,relatime,size=471440k,nr_inodes=117860,mode=755 0 0
+devpts /dev/pts devpts rw,relatime,mode=600,ptmxmode=000 0 0
+tmpfs /run tmpfs rw,relatime 0 0
+AOS_MOUNTS_END
+=== AOS_MINIMAL_IDENTITY_END ===
+[    4.901689] EXT4-fs (nvme0n1p7): mounted filesystem b4974d25-b1f2-493a-825e-1314bfeabc08 r/w with ordered data mode. Quota mode: none.
+[    4.908114] mount (96) used greatest stack depth: 13080 bytes left
+[    5.934979] systemd[1]: systemd 255 running in system mode (-PAM -AUDIT -SELINUX -APPARMOR -IMA -SMACK -SECCOMP -GCRYPT -GNUTLS -OPENSSL -ACL +BLKID -CURL -ELFUTILS -FIDO2 -IDN2 -IDN -IPTC +KMOD -LIBCRYPTSETUP +LIBFDISK -PCRE2 -PWQUALITY -P11KIT -QRENCODE -TPM2 -BZIP2 -LZ4 -XZ -ZLIB -ZSTD -BPF_FRAMEWORK -XKBCOMMON +UTMP +SYSVINIT default-hierarchy=unified)
+[    5.938683] systemd[1]: Detected virtualization qemu.
+[    5.940005] systemd[1]: Detected architecture x86-64.
+
+Welcome to [0;36mAOS P5 strict base (systemd 255.7 / Linux 6.18.67)[0m!
+
+[    5.975340] systemd[1]: Hostname set to <aos-base>.
+[    6.566097] systemd-debug-g (105) used greatest stack depth: 12768 bytes left
+[    8.482192] systemd[1]: Queued start job for default target Multi-User System.
+[    8.575550] systemd[1]: Created slice Slice /system/aos-desktop.
+[[0;32m  OK  [0m] Created slice [0;1;39mSlice /system/aos-desktop[0m.
+[    8.589194] systemd[1]: Created slice Slice /system/aos-tui.
+[[0;32m  OK  [0m] Created slice [0;1;39mSlice /system/aos-tui[0m.
+[    8.596480] systemd[1]: Created slice Slice /system/modprobe.
+[[0;32m  OK  [0m] Created slice [0;1;39mSlice /system/modprobe[0m.
+[    8.608999] systemd[1]: Created slice Slice /system/wpa_supplicant.
+[[0;32m  OK  [0m] Created slice [0;1;39mSlice /system/wpa_supplicant[0m.
+[    8.625381] systemd[1]: Started Dispatch Password Requests to Console Directory Watch.
+[[0;32m  OK  [0m] Started [0;1;39mDispatch Password Requests to Console Directory Watch[0m.
+[    8.633750] systemd[1]: Started Forward Password Requests to Wall Directory Watch.
+[[0;32m  OK  [0m] Started [0;1;39mForward Password Requests to Wall Directory Watch[0m.
+[    8.652403] systemd[1]: Set up automount Arbitrary Executable File Formats File System Automount Point.
+[[0;32m  OK  [0m] Set up automount [0;1;39mArbitrary Executa…ormats File System Automount Point[0m.
+[    8.657128] systemd[1]: Reached target Login Prompts.
+[[0;32m  OK  [0m] Reached target [0;1;39mLogin Prompts[0m.
+[    8.660764] systemd[1]: Reached target Slice Units.
+[[0;32m  OK  [0m] Reached target [0;1;39mSlice Units[0m.
+[    8.663222] systemd[1]: Reached target Swaps.
+[[0;32m  OK  [0m] Reached target [0;1;39mSwaps[0m.
+[    8.671425] systemd[1]: Listening on initctl Compatibility Named Pipe.
+[[0;32m  OK  [0m] Listening on [0;1;39minitctl Compatibility Named Pipe[0m.
+[    8.680421] systemd[1]: Listening on Journal Socket (/dev/log).
+[[0;32m  OK  [0m] Listening on [0;1;39mJournal Socket (/dev/log)[0m.
+[    8.686414] systemd[1]: Listening on Journal Socket.
+[[0;32m  OK  [0m] Listening on [0;1;39mJournal Socket[0m.
+[    8.693222] systemd[1]: Listening on Network Service Netlink Socket.
+[[0;32m  OK  [0m] Listening on [0;1;39mNetwork Service Netlink Socket[0m.
+[    8.701378] systemd[1]: Listening on udev Control Socket.
+[[0;32m  OK  [0m] Listening on [0;1;39mudev Control Socket[0m.
+[    8.707090] systemd[1]: Listening on udev Kernel Socket.
+[[0;32m  OK  [0m] Listening on [0;1;39mudev Kernel Socket[0m.
+[    8.710112] systemd[1]: Reached target Socket Units.
+[[0;32m  OK  [0m] Reached target [0;1;39mSocket Units[0m.
+[    8.767720] systemd[1]: Mounting Huge Pages File System...
+         Mounting [0;1;39mHuge Pages File System[0m...
+[    8.805658] systemd[1]: Mounting POSIX Message Queue File System...
+         Mounting [0;1;39mPOSIX Message Queue File System[0m...
+[    8.851377] systemd[1]: Mounting Kernel Debug File System...
+         Mounting [0;1;39mKernel Debug File System[0m...
+[    8.898511] systemd[1]: Mounting Kernel Trace File System...
+         Mounting [0;1;39mKernel Trace File System[0m...
+[    9.013285] systemd[1]: Mounting Temporary Directory /tmp...
+         Mounting [0;1;39mTemporary Directory /tmp[0m...
+[    9.028891] systemd[1]: Create List of Static Device Nodes was skipped because of an unmet condition check (ConditionFileNotEmpty=/lib/modules/6.18.67/modules.devname).
+[    9.085136] systemd[1]: Starting Load Kernel Module fuse...
+         Starting [0;1;39mLoad Kernel Module fuse[0m...
+[    9.096435] systemd[1]: systemd-journald.service: unit configures an IP firewall, but the local system does not support BPF/cgroup firewalling.
+[    9.102917] systemd[1]: systemd-journald.service: (This warning is only shown for the first unit using IP firewalling.)
+[    9.131038] systemd[1]: Starting Journal Service...
+         Starting [0;1;39mJournal Service[0m...
+[    9.148041] systemd[1]: Load Kernel Modules was skipped because no trigger condition checks were met.
+[    9.202963] systemd[1]: Starting Remount Root and Kernel File Systems...
+         Starting [0;1;39mRemount Root and Kernel File Systems[0m...
+[    9.259088] systemd[1]: Starting Apply Kernel Variables...
+         Starting [0;1;39mApply Kernel Variables[0m...
+[    9.315662] systemd[1]: Starting Create Static Device Nodes in /dev gracefully...
+         Starting [0;1;39mCreate Static Device Nodes in /dev gracefully[0m...
+[    9.363011] systemd-journald[119]: /etc/systemd/journald.conf:9: Unknown key 'RuntimeDirectory' in section [Journal], ignoring.
+[    9.375830] systemd[1]: Starting Coldplug All udev Devices...
+         Starting [0;1;39mColdplug All udev Devices[0m...
+[    9.402022] systemd-journald[119]: Collecting audit messages is disabled.
+[    9.548927] systemd[1]: Mounted Huge Pages File System.
+[[0;32m  OK  [0m] Mounted [0;1;39mHuge Pages File System[0m.
+[    9.570148] systemd[1]: Mounted POSIX Message Queue File System.
+[[0;32m  OK  [0m] Mounted [0;1;39mPOSIX Message Queue File System[0m.
+[    9.596929] systemd[1]: Mounted Kernel Debug File System.
+[[0;32m  OK  [0m] Mounted [0;1;39mKernel Debug File System[0m.
+[    9.612400] systemd[1]: Mounted Kernel Trace File System.
+[[0;32m  OK  [0m] Mounted [0;1;39mKernel Trace File System[0m.
+[    9.637259] systemd[1]: Mounted Temporary Directory /tmp.
+[[0;32m  OK  [0m] Mounted [0;1;39mTemporary Directory /tmp[0m.
+[    9.685252] systemd[1]: modprobe@fuse.service: Deactivated successfully.
+[    9.720157] systemd[1]: Finished Load Kernel Module fuse.
+[[0;32m  OK  [0m] Finished [0;1;39mLoad Kernel Module fuse[0m.
+[    9.772341] systemd[1]: FUSE Control File System was skipped because of an unmet condition check (ConditionPathExists=/sys/fs/fuse/connections).
+[    9.937903] systemd[1]: Finished Apply Kernel Variables.
+[[0;32m  OK  [0m] Finished [0;1;39mApply Kernel Variables[0m.
+[   10.164453] systemd-tmpfile (122) used greatest stack depth: 12520 bytes left
+[   10.186149] systemd[1]: Finished Create Static Device Nodes in /dev gracefully.
+[[0;32m  OK  [0m] Finished [0;1;39mCreate Static Device Nodes in /dev gracefully[0m.
+[   10.518429] systemd[1]: systemd-remount-fs.service: Main process exited, code=exited, status=1/FAILURE
+[   10.531986] systemd[1]: systemd-remount-fs.service: Failed with result 'exit-code'.
+[   10.541341] systemd[1]: Failed to start Remount Root and Kernel File Systems.
+[[0;1;31mFAILED[0m] Failed to start [0;1;39mRemount Root and Kernel File Systems[0m.
+See 'systemctl status systemd-remount-fs.service' for details.
+[   10.599953] systemd[1]: Starting Load/Save OS Random Seed...
+         Starting [0;1;39mLoad/Save OS Random Seed[0m...
+[   10.648701] systemd[1]: Starting Create System Users...
+         Starting [0;1;39mCreate System Users[0m...
+[   10.723113] systemd[1]: Started Journal Service.
+[[0;32m  OK  [0m] Started [0;1;39mJournal Service[0m.
+         Starting [0;1;39mFlush Journal to Persistent Storage[0m...
+[   11.097844] systemd-journald[119]: Received client request to flush runtime journal.
+[[0;32m  OK  [0m] Finished [0;1;39mFlush Journal to Persistent Storage[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mLoad/Save OS Random Seed[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mCreate System Users[0m.
+         Starting [0;1;39mCreate Static Device Nodes in /dev[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mColdplug All udev Devices[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mCreate Static Device Nodes in /dev[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mPreparation for Local File Systems[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mLocal File Systems[0m.
+         Starting [0;1;39mAOS strict boot milestone (diagnostic)[0m...
+         Starting [0;1;39mRebuild Dynamic Linker Cache[0m...
+         Starting [0;1;39mCreate Volatile Files and Directories[0m...
+         Starting [0;1;39mRule-based Manager for Device Events and Files[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mAOS strict boot milestone (diagnostic)[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mRebuild Dynamic Linker Cache[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mCreate Volatile Files and Directories[0m.
+         Starting [0;1;39mRebuild Journal Catalog[0m...
+         Starting [0;1;39mRecord System Boot/Shutdown in UTMP[0m...
+[[0;32m  OK  [0m] Started [0;1;39mRule-based Manager for Device Events and Files[0m.
+         Starting [0;1;39mNetwork Configuration[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mRecord System Boot/Shutdown in UTMP[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mRebuild Journal Catalog[0m.
+         Starting [0;1;39mUpdate is Completed[0m...
+[[0;32m  OK  [0m] Finished [0;1;39mUpdate is Completed[0m.
+[[0;32m  OK  [0m] Started [0;1;39mNetwork Configuration[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mSystem Initialization[0m.
+[[0;32m  OK  [0m] Started [0;1;39mWatch systemd-networkd DHCP leases for DNS changes[0m.
+[[0;32m  OK  [0m] Started [0;1;39mAOS knowledge distill time…(periodic sediment + invalidation)[0m.
+[[0;32m  OK  [0m] Started [0;1;39mDaily Cleanup of Temporary Directories[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mPath Units[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mBasic System[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mTimer Units[0m.
+[[0;32m  OK  [0m] Started [0;1;39mAOS minimal body telemetry…iod recipe -> /var/lib/aos/recipe)[0m.
+[[0;32m  OK  [0m] Started [0;1;39mAOS proactive goal daemon …sistent sensor watches -> actions)[0m.
+         Starting [0;1;39mAOS strict-chain local in…Code HTTP/SSE on 127.0.0.1:4096)[0m...
+[[0;32m  OK  [0m] Started [0;1;39mAOS notification delivery …/ local outbox -> delivery ledger)[0m.
+[[0;32m  OK  [0m] Started [0;1;39mDropbear SSH server (strict chain)[0m.
+         Starting [0;1;39mWPA supplicant on wlp0s20f3[0m...
+[[0;32m  OK  [0m] Started [0;1;39mAOS strict-chain local inf…enCode HTTP/SSE on 127.0.0.1:4096)[0m.
+[[0;32m  OK  [0m] Started [0;1;39mWPA supplicant on wlp0s20f3[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mNetwork[0m.
+[[0;32m  OK  [0m] Reached target [0;1;39mNetwork is Online[0m.
+         Starting [0;1;39mAOS Agent runtime (headless IPC gateway + chat backend)[0m...
+[[0;32m  OK  [0m] Started [0;1;39mAOS P7 portable agent core (ABI 1)[0m.
+         Starting [0;1;39mAOS knowledge distill (wi…s / skill drafts / invalidation)[0m...
+         Starting [0;1;39mAOS L3 four-gate in-guest verifier[0m...
+         Starting [0;1;39mAOS P6 resolv.conf from systemd-networkd DHCP leases[0m...
+[[0;32m  OK  [0m] Started [0;1;39mAOS Agent runtime (headless IPC gateway + chat backend)[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mAOS knowledge distill (wi…ces / skill drafts / invalidation)[0m.
+         Starting [0;1;39mAOS desktop GUI on tty1 (fbdev + evdev)[0m...
+         Starting [0;1;39mQEMU-only strict inference gate check[0m...
+[[0;32m  OK  [0m] Started [0;1;39mAOS txt UI on ttyS0 (framebuffer console)[0m.
+[[0;32m  OK  [0m] Finished [0;1;39mAOS P6 resolv.conf from systemd-networkd DHCP leases[0m.
+[[0;32m  OK  [0m] Started [0;1;39mAOS desktop GUI on tty1 (fbdev + evdev)[0m.
+[[0;32m  OK  [0m] Started [0;1;39mAOS notification delivery …/ local outbox -> delivery ledger)[0m.
+         Starting [0;1;39mWPA supplicant on wlp0s20f3[0m...
+[[0;32m  OK  [0m] Started [0;1;39mWPA supplicant on wlp0s20f3[0m.
+[[0;32m  OK  [0m] Started [0;1;39mAOS notification delivery …/ local outbox -> delivery ledger)[0m.
+         Starting [0;1;39mAOS knowledge distill (wi…s / skill drafts / invalidation)[0m...
+[2J[H+------------------------------------------------------------+
+|  AOS  ::  Boot-to-Agent                                    |
+|  Knowledge belongs to the OS.  Model swaps, state persists.|
++------------------------------------------------------------+
+
+Model: aos-strict/SmolLM2-360M-Instruct-Q3_K_M [ready]
+Type :help for commands.
+
+aos> QEMU_INF_STATE=active
+QEMU_LISTEN_COUNT=1
+QEMU_LISTEN_WILDCARD=0
+MODEL_SHA_OK 39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63
+BINARY_SHA_OK 996f81241fddad7e29e027c883bb7e71880fdc76a872ac0bbb2ebbc107b3b346
+MODEL_SHA_OK
+MODEL=aos-strict/SmolLM2-360M-Instruct-Q3_K_M
+LLAMA_COMMIT=b580dc116e822c85138c7dfcfc396ec60645cb23
+READY=1
+LISTEN=127.0.0.1:4096
+QEMU_CONFIG={"model":"aos-strict/SmolLM2-360M-Instruct-Q3_K_M"}
+QEMU_HEALTH={"healthy":true,"model":"aos-strict/SmolLM2-360M-Instruct-Q3_K_M","ready":true,"version":"aos-strict-inference"}
+QEMU_MODEL_MANIFEST={   "schema": 1,   "provider_id": "aos-strict",   "model_id": "SmolLM2-360M-Instruct-Q3_K_M",   "model_path": "/aos/models/SmolLM2-360M-Instruct-Q3_K_M.gguf",   "model_bytes": 234686880,   "model_sha256": "39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63",   "binary_sha256": "996f81241fddad7e29e027c883bb7e71880fdc76a872ac0bbb2ebbc107b3b346",   "llama_commit": "b580dc116e822c85138c7dfcfc396ec60645cb23",   "license": "apache-2.0",   "origin": "HuggingFaceTB/SmolLM2-360M-Instruct (apache-2.0) via bartowski GGUF" } 
+QEMU_GOALD_STATE=active
+QEMU_GOALD_RUN=GOAL_WILL path=goal.event.qemu-demo gen=2 GOAL_FIRED id=qemu-demo sensor=uptime_s value=97 op=> threshold=0 action=notify exit=0 RUN_ONCE evaluated=1 fired=1 skipped_sensor=0 skipped_cooldown=0 skipped_rate=0 
+QEMU_GOALD_STATUS=GOALD_STATUS dir=/run/goald-qemu rules=1 events=1 notify=1 daemon_pid=0 daemon_alive=no will_socket=/run/aos/aos-core.sock dead=0
+QEMU_NL_GOAL_REPLY=goal-mem-avail-lt-100
+QEMU_NL_GOAL_LIST=1
+QEMU_SVC_HTTP=GOAL_WILL path=goal.event.qemu-svc gen=6 GOAL_FIRED id=qemu-svc sensor=svc:aos-inference value=1 op=== threshold=1 action=log exit=0 GOAL_WILL path=goal.event.qemu-http gen=7 GOAL_FIRED id=qemu-http sensor=http:4096/global/health value=200 op=== threshold=200 action=log exit=0 RUN_ONCE evaluated=2 fired=2 skipped_sensor=0 skipped_cooldown=0 skipped_rate=0 
+QEMU_TRIG_RULE=goal-uptime-gt-0
+QEMU_NOTIFY_LINE=[NOTIFY] id=goal-uptime-gt-0 uptime_s=103>0 action=notify t=1798688943 msg=. 0 .
+QEMU_WILL_VERIFY=LEDGER_VERIFY_PASS entries=9
+QEMU_WILL_RULE_ROWS=2
+QEMU_WILL_EVENT_ROWS=1
+QEMU_WILL_ACTOR="actor":"agent"
+QEMU_DISTILL_DRAFT=SKILL name=aos-fix-goal-exec-qemu-fix subject=goal.exec.qemu-fix status=draft risk=low success=0 failure=1 streak=0 gate=hold:feedback approved=0 invalidated=0 will_invalidate=none
+QEMU_DISTILL_EXP=1
+QEMU_DISTILL_SKILL_STATUS=draft
+QEMU_DISTILL_VERIFIED=SKILL name=aos-fix-goal-exec-qemu-fix subject=goal.exec.qemu-fix status=draft risk=low success=3 failure=1 streak=3 gate=hold:attribution approved=0 invalidated=0 will_invalidate=none
+QEMU_MIND_SKILL=SKILL name=aos-fix-goal-exec-qemu-fix subject=goal.exec.qemu-fix status=draft risk=low success=3 failure=1 streak=3 gate=hold:attribution approved=0 invalidated=0 will_invalidate=none
+QEMU_APPROVE=DISTILL_APPROVE name=aos-fix-goal-exec-qemu-fix status=active approved=1 reopened=0
+QEMU_SKILL_APPROVED=1
+QEMU_DISTILL_REGRESS=SKILL name=aos-fix-goal-exec-qemu-fix subject=goal.exec.qemu-fix status=retired risk=low success=3 failure=2 streak=0 gate=hold:feedback approved=1 invalidated=1 will_invalidate=too_many_failures
+QEMU_DISTILL_INVALIDATED=reason: too_many_failures
+QEMU_DISTILL_RETIRED_STATUS=retired
+QEMU_DISTILL_AUDIT=1
+QEMU_WILL_VERIFY2=LEDGER_VERIFY_PASS entries=19
+QEMU_BODY_STATE=active
+QEMU_BODY_ID=esp32c3-01
+QEMU_BODY_TEMP_PRE=31
+QEMU_BODY_HUM_PRE=58
+QEMU_BODY_RULE=goal-body-temp-gt-35
+QEMU_BODY_LIST=1
+QEMU_BODY_PRE_FIRED=0
+QEMU_BODY_TEMP_POST=36
+QEMU_BODY_SAMPLE_POST=104
+QEMU_BODY_FIRED=1
+QEMU_BODY_NOTIFY=[NOTIFY] id=goal-body-temp-gt-35 body_temp_c=36>35 action=notify t=1798688953 msg=. 35.
+QEMU_BODY_WILL=1
+QEMU_D_POLICY=exec_actors=root exec_prefixes=* max_exec_rules=8 max_rules_per_actor=32 max_exec_per_min=12 exec_retries=1 log_max_bytes=262144
+QEMU_D_AGENT_EXEC_RC=2
+QEMU_D_RETRY=1
+QEMU_D_DEAD=1
+QEMU_D_DEAD_CLEAR=1
+QEMU_D_ROTATE=1
+QEMU_RB_GEN0=30
+QEMU_RB_PATCH=1
+QEMU_RB_STATE1=QemuRollbackTheme
+QEMU_RB_PATCH2=1
+QEMU_RB_STATE_PRE=QemuSecondTheme
+QEMU_RB_ROLLBACK=1
+QEMU_RB_STATE2=QemuRollbackTheme
+QEMU_RB_LEDGER=1
+QEMU_RB_BAD_RC=1
+QEMU_RB_GET=theme.package|QemuRollbackTheme
+QEMU_RB_VERIFY=LEDGER_VERIFY_PASS entries=33
+QEMU_RECIPE_INIT=body.period_ms=1000 prev=no
+QEMU_RECIPE_APPLY=RECIPE_APPLIED key=body.period_ms old=1000 new=500 apply_exit=0 verify_exit=0
+QEMU_RECIPE_PROC1=1
+QEMU_RECIPE_MANUAL=RECIPE_MANUAL_ROLLBACK key=body.period_ms old=500 restored=1000 apply_exit=0
+QEMU_RECIPE_PROC2=1
+QEMU_RECIPE_ROLLBACK=RECIPE_ROLLBACK key=body.period_ms old=1000 new=99999 apply_exit=0 verify_exit=1 restored=1000 restore_apply_exit=0 restored_verify=ok
+QEMU_RECIPE_AFTER=body.period_ms=1000
+QEMU_RECIPE_HIST=1
+QEMU_RECIPE_STATE=active
+QEMU_RECIPE_PROC3=1
+QEMU_E_CAPS_DISCOVER_RC=0
+QEMU_E_CAPS_DISCOVER=CAP_DISCOVER total=16 available=14
+QEMU_E_CAPS_MANIFEST=1
+QEMU_E_CAPS_RESOLVE_RC=0
+QEMU_E_CAPS_RESOLVE=CAP_RESOLVE name=disk_free_mb available=1
+QEMU_E_CAPS_RESOLVE_BAD_RC=1
+QEMU_E_CAPS_RESOLVE_BAD=CAP_RESOLVE name=nonexistent_cap available=0
+QEMU_E_CAPS_GRANT_RC=0
+QEMU_E_CAPS_LEASES=leases=1
+QEMU_E_CAPS_LEASE=CAP_LEASE cap=disk_free_mb rule=qemu-e-rule actor=root
+QEMU_E_CAPS_GRANT_WILL=1
+QEMU_E_GRANT_LEDGER=LEDGER_VERIFY_PASS entries=34
+QEMU_E_NOTIFY_RECEIVER=1
+QEMU_E_NOTIFY_ONCE_RC=0
+QEMU_E_NOTIFY_DELIVERED=1
+QEMU_E_NOTIFY_RECV=1
+QEMU_E_NOTIFY_WILL=1
+QEMU_E_NOTIFY_ONCE2_RC=0
+QEMU_E_NOTIFY_DELIVERED2=1
+QEMU_E_NOTIFY_RECV2=1
+QEMU_E_CAPS_RELEASE_RC=0
+QEMU_E_CAPS_LEASES_AFTER=leases=0
+QEMU_E_CAPS_LEASE_GONE=0
+QEMU_E_CAPS_RELEASE_WILL=1
+QEMU_E_RELEASE_LEDGER=LEDGER_VERIFY_PASS entries=36
+QEMU_E_FINAL_LEDGER=LEDGER_VERIFY_PASS entries=36
+QEMU_F_DISCOVER_RC=0
+QEMU_F_TUI_CAPS=CAP_STATUS caps_dir=/var/lib/aos/goal/caps goal_dir=/var/lib/aos/goal manifest_total=16 manifest_available=14 leases=0 grants=2 notify_lan=off core=/run/aos/aos-core.sock
+QEMU_F_NL_CAPS=CAP_STATUS caps_dir=/var/lib/aos/goal/caps goal_dir=/var/lib/aos/goal manifest_total=16 manifest_available=14 leases=0 grants=2 notify_lan=off core=/run/aos/aos-core.sock
+QEMU_F_NL_GRANT=CAP_GRANT cap=disk_free_mb rule=f-rule
+QEMU_F_TUI_RELEASE=CAP_RELEASE rule=f-rule removed=1 released=1
+QEMU_F_LEASES_AFTER_RELEASE=leases=0
+QEMU_F_TUI_GRANT=CAP_GRANT cap=disk_free_mb rule=f-rule2
+QEMU_F_LEASES_AFTER_GRANT=leases=1
+QEMU_F_TUI_RELEASE2=CAP_RELEASE rule=f-rule2 removed=1 released=1
+QEMU_F_LEASES_FINAL=leases=0
+QEMU_F_LEDGER=LEDGER_VERIFY_PASS entries=40
+QEMU_G_SERVICE=active
+QEMU_G_STATUS=DESKTOP_STATUS view=result msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=ready w=1280 h=800 nonblack_pct=46 amber_px=2249 snap=0 know_exp=6 know_skills=2 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=0 goals=3 ledger=38 rot_deg=357 t=1798688986 reader_page=0 reader_pages=1 reader_chars=0 reader_cjk=0 reader_links=0 reader_missing=0
+QEMU_G_VIEW=result
+QEMU_G_NONBLACK=46
+QEMU_G_AMBER=2249
+QEMU_G_GEOM=1280x800
+QEMU_G_KNOW=6
+QEMU_G_KNOW_SKILLS=2
+QEMU_G_KNOW_SKILLS_OK=0
+QEMU_G_CAPS=16
+QEMU_G_CAPS_AVAIL=14
+QEMU_G_CAPS_LEASES=0
+QEMU_G_GOALS=3
+QEMU_G_LEDGER=38
+QEMU_G_ROT=357
+QEMU_G_SNAP=1
+QEMU_G_SNAP_BYTES=3072016
+QEMU_G_READY
+QEMU_G_VIEW_KNOWLEDGE=1
+QEMU_G_STATUS2=DESKTOP_STATUS view=knowledge msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=ready w=1280 h=800 nonblack_pct=46 amber_px=3431 snap=1 know_exp=9 know_skills=4 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=0 goals=3 ledger=40 rot_deg=76 t=1798688992 reader_page=0 reader_pages=1 reader_chars=0 reader_cjk=0 reader_links=0 reader_missing=0
+QEMU_G_KNOW2=9
+QEMU_G_ROT2=76
+QEMU_G_SNAP2=1
+QEMU_G_MSGS=5
+QEMU_G_STATE=ready
+QEMU_G_CHECK_DONE
+QEMU_H_HTTPD=1
+QEMU_H_NET_ELF=1
+QEMU_H_DISCOVER_RC=0
+QEMU_H_CAPS_DISCOVER=CAP_DISCOVER total=16 available=14
+QEMU_H_MANIFEST_NET={"name":"net.fetch","kind":"network","source":"aos-net","available":1,"detail":"http get only (no tls)"}
+QEMU_H_MANIFEST_WEB={"name":"web.read","kind":"content","source":"aos-net","available":1,"detail":"http html to text"}
+QEMU_H_MANIFEST=1
+QEMU_H_DENY_RC=3
+QEMU_H_DENY_ERR=NET_DENY reason=no-lease cap=web.read rule=web actor=agent
+QEMU_H_DENY=1
+QEMU_H_GRANT_READ_RC=0
+QEMU_H_GRANT_READ=CAP_GRANT cap=web.read rule=web actor=agent refcount=1 idempotent=0
+QEMU_H_READ_RC=0
+QEMU_H_READ_LINE=NET_READ ok=1 status=200 bytes=17583 chars=8246 truncated=0 title_bytes=18 ms=43 host=127.0.0.1 enc=identity charset=utf-8 bad=0 links=0 scheme=http
+QEMU_H_READ_BYTES=17076
+QEMU_H_READ_CN=1
+QEMU_H_HTTPS_RC=4
+QEMU_H_HTTPS_ERR=NET_ERR reason=tls-handshake-failed host=127.0.0.1 port=18890 ms=4415 scheme=https
+QEMU_H_HTTPS=1
+QEMU_H_BIG5_RC=4
+QEMU_H_BIG5_ERR=NET_ERR reason=unsupported-charset charset=big5 host=127.0.0.1 status=200 bytes=156 ms=22 scheme=http
+QEMU_H_BIG5=1
+QEMU_H_FETCH_DENY_RC=3
+QEMU_H_FETCH_DENY_ERR=NET_DENY reason=no-lease cap=net.fetch rule=web actor=agent
+QEMU_H_FETCH_DENY=1
+QEMU_H_GRANT_FETCH_RC=0
+QEMU_H_GRANT_FETCH=CAP_GRANT cap=net.fetch rule=web actor=agent refcount=1 idempotent=0
+QEMU_H_FETCH_RC=0
+QEMU_H_FETCH_LINE=NET_FETCH ok=1 status=200 bytes=17583 truncated=0 ms=43 enc=identity scheme=http
+QEMU_H_FETCH_BYTES=17583
+QEMU_H_FETCH_OK=1
+QEMU_H_LEDGER=LEDGER_VERIFY_PASS entries=48
+QEMU_H_READ_WILL=1
+QEMU_H_FETCH_WILL=1
+QEMU_H_DENY_WILL=1
+QEMU_H_RELEASE_RC=0
+QEMU_H_RELEASE_LINE=CAP_RELEASE rule=web removed=2 released=2
+QEMU_H_RELEASE_LEASES_LEFT=0
+QEMU_H_RELEASE_READ_RC=3
+QEMU_H_RELEASE=1
+QEMU_H_RELEASE_LEDGER=LEDGER_VERIFY_PASS entries=51
+QEMU_H_DGOAL_POLICY_ABSENT=1
+QEMU_H_PRE_STATUS=DESKTOP_STATUS view=knowledge msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=thinking w=1280 h=800 nonblack_pct=46 amber_px=4305 snap=1 know_exp=9 know_skills=4 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=0 goals=3 ledger=46 rot_deg=216 t=1798689001 reader_page=0 reader_pages=1 reader_chars=0 reader_cjk=0 reader_links=0 reader_missing=0
+QEMU_H_PRE_VIEW=knowledge
+QEMU_H_PRE_LEASES=0
+QEMU_H_PRE_ROT=216
+QEMU_H_READY
+QEMU_H_TYPED1=1
+QEMU_H_DENY_STATUS=DESKTOP_STATUS view=knowledge msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=thinking w=1280 h=800 nonblack_pct=46 amber_px=3978 snap=1 know_exp=18 know_skills=4 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=0 goals=3 ledger=51 rot_deg=345 t=1798689010 reader_page=0 reader_pages=1 reader_chars=0 reader_cjk=0 reader_links=0 reader_missing=0
+QEMU_H_DENY_VIEW=knowledge
+QEMU_H_DENY_VIEW_OK=1
+QEMU_H_TYPED2=1
+QEMU_H_GRANT_LEASES=1
+QEMU_H_GRANT_LEASES_LINE=DESKTOP_STATUS view=knowledge msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=thinking w=1280 h=800 nonblack_pct=46 amber_px=4014 snap=1 know_exp=18 know_skills=5 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=1 goals=3 ledger=53 rot_deg=132 t=1798689021 reader_page=0 reader_pages=1 reader_chars=0 reader_cjk=0 reader_links=0 reader_missing=0
+QEMU_H_TYPED3=1
+QEMU_H_VIEW_READER=1
+QEMU_H_LAST_URL_LEN=18
+QEMU_H_LAST_URL=http://127.0.0.1/c
+QEMU_H_LAST_ERR=NET_READ ok=1 status=200 bytes=17583 chars=8246 truncated=0 title_bytes=18 ms=65 host=127.0.0.1 enc=identity charset=utf-8 bad=0 links=0 scheme=http
+QEMU_H_READER_STATUS=DESKTOP_STATUS view=reader msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=thinking w=1280 h=800 nonblack_pct=57 amber_px=3275 snap=1 know_exp=18 know_skills=5 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=1 goals=3 ledger=54 rot_deg=295 t=1798689032 reader_page=1 reader_pages=13 reader_chars=8238 reader_cjk=327 reader_links=0 reader_missing=0
+QEMU_H_READER_CJK=327
+QEMU_H_READER_PAGES=13
+QEMU_H_READER_PAGE=1
+QEMU_H_PAGE2=1
+QEMU_H_PAGE2_STATUS=DESKTOP_STATUS view=reader msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=thinking w=1280 h=800 nonblack_pct=57 amber_px=3452 snap=1 know_exp=18 know_skills=5 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=1 goals=3 ledger=54 rot_deg=358 t=1798689037 reader_page=2 reader_pages=13 reader_chars=8238 reader_cjk=371 reader_links=0 reader_missing=0
+QEMU_H_BACK=1
+QEMU_H_BACK_STATUS=DESKTOP_STATUS view=result msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=thinking w=1280 h=800 nonblack_pct=46 amber_px=2044 snap=1 know_exp=18 know_skills=5 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=1 goals=3 ledger=54 rot_deg=60 t=1798689041 reader_page=2 reader_pages=13 reader_chars=8238 reader_cjk=0 reader_links=0 reader_missing=0
+QEMU_H_ROT_PRE=216
+QEMU_H_ROT_NOW=60
+QEMU_H_ROT=1
+QEMU_H_CHECK_DONE
+QEMU_H15_WILL_OK_BEFORE=2
+QEMU_H15_WILL_ERR_BEFORE=2
+QEMU_H15_FIX_GZ_HDR=Content-Encoding: gzip
+QEMU_H15_FIX_GZ_MAGIC=1
+QEMU_H15_FIX_PLAIN_ENC=0
+QEMU_H15_FIXTURES=1
+QEMU_H15_ENV_SEARCH_EMPTY=1
+QEMU_H15_RES1_RC=0
+QEMU_H15_RES1_OUT=http://127.0.0.1:18890/cgi-bin/search?q=%E5%A4%9C%E8%88%AA%E6%98%9F%E5%9B%BE
+QEMU_H15_RES1_LINES=1
+QEMU_H15_RES1_ERR=NET_RESOLVE ok=1 url=http://127.0.0.1:18890/cgi-bin/search?q=%E5%A4%9C%E8%88%AA%E6%98%9F%E5%9B%BE ms=11
+QEMU_H15_RESOLVE_Q=1
+QEMU_H15_RES2_RC=0
+QEMU_H15_RES2_OUT=http://127.0.0.1:18890/next.html
+QEMU_H15_RESOLVE_HOST=1
+QEMU_H15_RES3_RC=0
+QEMU_H15_RES3_OUT=http://127.0.0.1:18890/c
+QEMU_H15_RESOLVE_PASS=1
+QEMU_H15_NETCONF_EFFECTIVE_LINES=0
+QEMU_H15_RES4_RC=4
+QEMU_H15_RES4_ERR=NET_ERR reason=no-search-endpoint host=- status=0 bytes=0 ms=10 scheme=http
+QEMU_H15_RESOLVE_NOEND=1
+QEMU_H15_RES5_RC=4/4
+QEMU_H15_RES5A_ERR=NET_ERR reason=bad-search-endpoint host=- status=0 bytes=0 ms=9 scheme=http
+QEMU_H15_RES5B_ERR=NET_ERR reason=bad-search-endpoint host=- status=0 bytes=0 ms=1 scheme=http
+QEMU_H15_RESOLVE_BADEND=1
+QEMU_H15_RES6_RC=4
+QEMU_H15_RES6_ERR=NET_ERR reason=empty-query host=- status=0 bytes=0 ms=1 scheme=http
+QEMU_H15_RESOLVE_EMPTY=1
+QEMU_H15_RESOLVE_NOLEDGER=1
+QEMU_H15_LEASES_ABSENT=1
+QEMU_H15_QUERY_NOLEASE_RC=3
+QEMU_H15_QUERY_NOLEASE_ERR=NET_DENY reason=no-lease cap=web.read rule=web actor=agent
+QEMU_H15_QUERY_NOLEASE=1
+QEMU_H15_GRANT_RC=0
+QEMU_H15_GRANT=CAP_GRANT cap=web.read rule=web actor=agent refcount=1 idempotent=0
+QEMU_H15_GZ_RC=0
+QEMU_H15_GZ_ERR=NET_READ ok=1 status=200 bytes=258 chars=56 truncated=0 title_bytes=24 ms=209 host=127.0.0.1 enc=gzip charset=utf-8 bad=0 links=0 scheme=http
+QEMU_H15_GZ_BYTES=150
+QEMU_H15_PLAIN_RC=0
+QEMU_H15_PLAIN_ERR=NET_READ ok=1 status=200 bytes=258 chars=56 truncated=0 title_bytes=24 ms=62 host=127.0.0.1 enc=identity charset=utf-8 bad=0 links=0 scheme=http
+QEMU_H15_GZ=1
+QEMU_H15_GZ_SAME=1
+QEMU_H15_GZ_LINKS=0
+QEMU_H15_BADGZ_RC=4
+QEMU_H15_BADGZ_ERR=NET_ERR reason=bad-encoding encoding=gzip ms=153 scheme=http
+QEMU_H15_BADGZ=1
+QEMU_H15_BR_RC=4
+QEMU_H15_BR_ERR=NET_ERR reason=unsupported-encoding encoding=br ms=146 scheme=http
+QEMU_H15_BR=1
+QEMU_H15_GBK_RC=0
+QEMU_H15_GBK_ERR=NET_READ ok=1 status=200 bytes=178 chars=40 truncated=0 title_bytes=18 ms=69 host=127.0.0.1 enc=identity charset=gbk bad=0 links=0 scheme=http
+QEMU_H15_GBK_BYTES=104
+QEMU_H15_GBK=1
+QEMU_H15_GBK_OUT=夜航星图测试||
+QEMU_H15_BIG5_RC=4
+QEMU_H15_BIG5_ERR=NET_ERR reason=unsupported-charset charset=big5 host=127.0.0.1 status=200 bytes=156 ms=56 scheme=http
+QEMU_H15_BIG5=1
+QEMU_H15_READQ_RC=0
+QEMU_H15_READQ_ERR=NET_RESOLVE ok=1 url=http://127.0.0.1:18890/cgi-bin/search?q=%E5%A4%9C%E8%88%AA%E6%98%9F%E5%9B%BE ms=11|NET_READ ok=1 status=200 bytes=295 chars=74 truncated=0 title_bytes=30 ms=125 host=127.0.0.1 enc=identity charset=utf-8 bad=0 links=1 sc
+QEMU_H15_READQ_URL_BYTES=76
+QEMU_H15_READQ_URL=http://127.0.0.1:18890/cgi-bin/search?q=%E5%A4%9C%E8%88%AA%E6%98%9F%E5%9B%BE
+QEMU_H15_READQ_LINKS=1	http://127.0.0.1:18890/next.html|
+QEMU_H15_READQ_OUT_BYTES=134
+QEMU_H15_READQ=1
+QEMU_H15_LINKS_RC=0/0
+QEMU_H15_LINKS_LINE=NET_READ ok=1 status=200 bytes=483 chars=55 truncated=0 title_bytes=12 ms=81 host=127.0.0.1 enc=identity charset=utf-8 bad=0 links=4 scheme=http
+QEMU_H15_LINKS_FILE=1 http://127.0.0.1:18890/next.html|2 http://127.0.0.1:18890/abs.html|3 http://127.0.0.1:18890/single|4 http://127.0.0.1:18890/rootrel|
+QEMU_H15_LINKS_COUNT=4
+QEMU_H15_LINKS_EXACT=1
+QEMU_H15_LINKS_DROP=1
+QEMU_H15_LINKS_STDOUT_SAME=1
+QEMU_H15_LINKS_NO_HREF=0
+QEMU_H15_LINKS=1
+QEMU_H15_URL_QUERY_BOTH_RC=2
+QEMU_H15_URL_QUERY_BOTH_ERR=usage:
+QEMU_H15_URL_QUERY_BOTH=1
+QEMU_H15_READQ_NOEND_RC=4
+QEMU_H15_READQ_NOEND_ERR=NET_ERR reason=no-search-endpoint host=- status=0 bytes=0 ms=12 scheme=http
+QEMU_H15_READQ_NOEND=1
+QEMU_H15_NET_SHA=b1ed1df2302441c42cd0032312e7b6fd1a94a429f9550380618d9a20d5bdefc8
+QEMU_H15_CAPS_SHA=9bfe3ff198257e39a8499f107d6231b74b5fd88a4d40f433c1b23c871f4ee2b3
+QEMU_H15_CORE_SHA=a01ecb57424cdd969dc0a8344fa5013669886841beed742bfb7bbd302cee474d
+QEMU_H15_DESKTOP_SHA=a5ce01bba5b156ba61ca54c65bc155047b60751462bacf67b7ed0d4cb12c0892
+QEMU_H15_DISCOVER_RC=0
+QEMU_H15_CAPS_DISCOVER=CAP_DISCOVER total=16 available=14
+QEMU_H15_CLI_WILL_OK=8
+QEMU_H15_CLI_WILL_ERR=6
+QEMU_H15_CLI_WILL_OK_DELTA=6
+QEMU_H15_CLI_WILL_ERR_DELTA=4
+QEMU_H15_LEDGER=LEDGER_VERIFY_PASS entries=66
+QEMU_H15_NETCONF=# QEMU H1.5 gate (pkgH15)|search_endpoint=http://127.0.0.1:18890/cgi-bin/search?q={q}|
+QEMU_H15_PRE_STATUS=DESKTOP_STATUS view=result msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=thinking w=1280 h=800 nonblack_pct=46 amber_px=2206 snap=1 know_exp=18 know_skills=5 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=1 goals=3 ledger=66 rot_deg=18 t=1798689063 reader_page=2 reader_pages=13 reader_chars=8238 reader_cjk=0 reader_links=0 reader_missing=0
+QEMU_H15_PRE_VIEW=result
+QEMU_H15_PRE_LEASES=1
+QEMU_H15_PRE_ROT=18
+QEMU_H15_READY
+QEMU_H15_GBK_STATUS=DESKTOP_STATUS view=reader msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=thinking w=1280 h=800 nonblack_pct=57 amber_px=4876 snap=1 know_exp=18 know_skills=8 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=1 goals=3 ledger=67 rot_deg=144 t=1798689097 reader_page=1 reader_pages=1 reader_chars=32 reader_cjk=32 reader_links=0 reader_missing=0
+QEMU_H15_GBK_READER_URL=http://127.0.0.1:18890/gbk
+QEMU_H15_GBK_READER_ERR=NET_READ ok=1 status=200 bytes=178 chars=40 truncated=0 title_bytes=18 ms=66 host=127.0.0.1 enc=identity charset=gbk bad=0 links=0 scheme=http
+QEMU_H15_GBK_READER_CJK=32
+QEMU_H15_GBK_READER_LINKS=0
+QEMU_H15_GBK_READER_MISSING=0
+QEMU_H15_GBK_READER_PAGES=1
+QEMU_H15_READ_GBK_VIEW=1
+QEMU_H15_TYPED1=1
+QEMU_H15_STEP1_DONE
+QEMU_H15_ASK_STATUS=DESKTOP_STATUS view=reader msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=thinking w=1280 h=800 nonblack_pct=57 amber_px=5392 snap=1 know_exp=18 know_skills=8 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=1 goals=3 ledger=68 rot_deg=21 t=1798689114 reader_page=1 reader_pages=1 reader_chars=31 reader_cjk=30 reader_links=1 reader_missing=0
+QEMU_H15_ASK_LAST_URL=http://127.0.0.1:18890/cgi-bin/search?q=atlas
+QEMU_H15_ASK_LAST_ERR=NET_RESOLVE ok=1 url=http://127.0.0.1:18890/cgi-bin/search?q=atlas ms=14|NET_READ ok=1 status=200 bytes=264 chars=43 truncated=0 title_bytes=30 ms=212 host=127.0.0.1 enc=identity charset=utf-8 bad=0 links=1 scheme=http|
+QEMU_H15_ASK_LINKS=1
+QEMU_H15_ASK_FOLLOWFILE=1 http://127.0.0.1:18890/next.html|
+QEMU_H15_ASK=1
+QEMU_H15_TYPED2=1
+QEMU_H15_STEP2_DONE
+QEMU_H15_FOLLOW_STATUS=DESKTOP_STATUS view=reader msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=thinking w=1280 h=800 nonblack_pct=57 amber_px=3388 snap=1 know_exp=18 know_skills=8 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=1 goals=3 ledger=69 rot_deg=245 t=1798689129 reader_page=1 reader_pages=15 reader_chars=8693 reader_cjk=377 reader_links=0 reader_missing=0
+QEMU_H15_FOLLOW_URL=http://127.0.0.1:18890/next.html
+QEMU_H15_FOLLOW_CJK=377
+QEMU_H15_FOLLOW_PAGES=15
+QEMU_H15_FOLLOW_PAGE=1
+QEMU_H15_FOLLOW_LINKS=0
+QEMU_H15_FOLLOW_MISSING=0
+QEMU_H15_TYPED3=1
+QEMU_H15_FOLLOW1=1
+QEMU_H15_STEP3_DONE
+QEMU_H15_FOLLOW_BAD_URL=http://127.0.0.1:18890/next.html
+QEMU_H15_FOLLOW_BAD_VIEW=reader
+QEMU_H15_FOLLOW_BAD=1
+QEMU_H15_FOLLOW_QUICK=1
+QEMU_H15_FIND_PAGE_BEFORE=1
+QEMU_H15_STEP4_DONE
+QEMU_H15_FIND_STATUS=DESKTOP_STATUS view=reader msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=thinking w=1280 h=800 nonblack_pct=58 amber_px=3714 snap=1 know_exp=18 know_skills=8 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=1 goals=3 ledger=69 rot_deg=317 t=1798689159 reader_page=4 reader_pages=15 reader_chars=8693 reader_cjk=301 reader_links=0 reader_missing=0
+QEMU_H15_FIND_PAGE=4
+QEMU_H15_FIND_TARGET=1
+QEMU_H15_TYPED5=1
+QEMU_H15_FOLLOW_BAD2_URL=http://127.0.0.1:18890/next.html
+QEMU_H15_FOLLOW_BAD2_VIEW=reader
+QEMU_H15_FOLLOW_BAD2=1
+QEMU_H15_FOLLOW=1
+QEMU_H15_TYPED4=1
+QEMU_H15_STEP5_DONE
+QEMU_H15_TYPED6=1
+QEMU_H15_FIND_MISS_PAGE=4
+QEMU_H15_FIND_MISS=1
+QEMU_H15_FIND=1
+QEMU_H15_STEP6_DONE
+QEMU_H15_KEY_PAGES=15
+QEMU_H15_KEY_END_REQ
+QEMU_H15_KEY_END_PAGE=15
+QEMU_H15_KEY_END=1
+QEMU_H15_KEY_HOME_REQ
+QEMU_H15_KEY_HOME_PAGE=1
+QEMU_H15_KEY_HOME=1
+QEMU_H15_KEY_PGDN_REQ
+QEMU_H15_KEY_PGDN_PAGE=2
+QEMU_H15_KEY_PGDN=1
+QEMU_H15_KEY_PGUP_REQ
+QEMU_H15_KEY_PGUP_PAGE=1
+QEMU_H15_KEY_PGUP=1
+QEMU_H15_ROT_PRE=18
+QEMU_H15_ROT_NOW=158
+QEMU_H15_ROT=1
+QEMU_H15_KEYS=1
+QEMU_H15_FINAL_STATUS=DESKTOP_STATUS view=reader msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=thinking w=1280 h=800 nonblack_pct=58 amber_px=3277 snap=1 know_exp=18 know_skills=8 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=1 goals=3 ledger=69 rot_deg=158 t=1798689199 reader_page=1 reader_pages=15 reader_chars=8693 reader_cjk=377 reader_links=0 reader_missing=0
+QEMU_H15_WILL_OK_TOTAL=11
+QEMU_H15_WILL_ERR_TOTAL=6
+QEMU_H15_WILL_OK_DELTA=9
+QEMU_H15_WILL_ERR_DELTA=4
+QEMU_H15_WILL_ERR_BADENC=1
+QEMU_H15_WILL_ERR_NOEND=1
+QEMU_H15_WILL_ERR_UNSUP=1
+QEMU_H15_WILL_ERR_BIG5=2
+QEMU_H15_LEDGER2=LEDGER_VERIFY_PASS entries=69
+QEMU_H15_CHECK_DONE
+QEMU_H2_FIXTURE_ELF=1
+QEMU_H2_CERT_FILES=12
+QEMU_H2_BODY_CJK=3
+QEMU_H2_SYS_CAFILE_BYTES=168083
+QEMU_H2_SYS_CAFILE_PEM=113
+QEMU_H2_FIXTURES=1
+QEMU_H2_FIX_PORTS_UP=4
+QEMU_H2_FIX_READY_LINES=4
+QEMU_H2_DENY_RC=3
+QEMU_H2_DENY_ERR=NET_DENY reason=no-lease cap=web.read rule=web actor=agent
+QEMU_H2_DENY=1
+QEMU_H2_GRANT_RC=0
+QEMU_H2_GRANT=CAP_GRANT cap=web.read rule=web actor=agent refcount=1 idempotent=0
+QEMU_H2_GRANT_FETCH_RC=0
+QEMU_H2_GRANT_FETCH=CAP_GRANT cap=net.fetch rule=web actor=agent refcount=1 idempotent=0
+QEMU_H2_READ_RC=0
+QEMU_H2_READ_LINE=NET_READ ok=1 status=200 bytes=616 chars=316 truncated=0 title_bytes=25 ms=2739 host=127.0.0.1 enc=identity charset=utf-8 bad=0 links=0 scheme=https
+QEMU_H2_READ_ERR=
+QEMU_H2_READ_BYTES=496
+QEMU_H2_SCHEME=https
+QEMU_H2_READ_HTTPS=1
+QEMU_H2_SYSCA_RC=0
+QEMU_H2_SYSCA_LINE=NET_READ ok=1 status=200 bytes=616 chars=316 truncated=0 title_bytes=25 ms=3806 host=127.0.0.1 enc=identity charset=utf-8 bad=0 links=0 scheme=https
+QEMU_H2_SYS_CA=1
+QEMU_H2_RSA_RC=0
+QEMU_H2_RSA_LINE=NET_READ ok=1 status=200 bytes=616 chars=316 truncated=0 title_bytes=25 ms=2715 host=127.0.0.1 enc=identity charset=utf-8 bad=0 links=0 scheme=https
+QEMU_H2_CERT_RSA_OK=1
+QEMU_H2_V20_RC=4
+QEMU_H2_V20_ERR=NET_ERR reason=tls-verify-failed detail=verify=20 host=127.0.0.1 ms=802 scheme=https
+QEMU_H2_VERIFY_CODE=20
+QEMU_H2_VERIFY_OTHER_CA=1
+QEMU_H2_V62_RC=4
+QEMU_H2_V62_ERR=NET_ERR reason=tls-verify-failed detail=verify=62 host=localhost ms=835 scheme=https
+QEMU_H2_VERIFY_CODE_WRONGHOST=62
+QEMU_H2_VERIFY_WRONGHOST=1
+QEMU_H2_V64_RC=4
+QEMU_H2_V64_ERR=NET_ERR reason=tls-verify-failed detail=verify=64 host=127.0.0.1 ms=907 scheme=https
+QEMU_H2_VERIFY_CODE_IP_MISMATCH=64
+QEMU_H2_VERIFY_IP_MISMATCH=1
+QEMU_H2_DNS_RC=0
+QEMU_H2_DNS_LINE=NET_READ ok=1 status=200 bytes=616 chars=316 truncated=0 title_bytes=25 ms=947 host=aos.test enc=identity charset=utf-8 bad=0 links=0 scheme=https
+QEMU_H2_CERT_DNS_OK=1
+QEMU_H2_V10_RC=4
+QEMU_H2_V10_ERR=NET_ERR reason=tls-verify-failed detail=verify=10 host=127.0.0.1 ms=1104 scheme=https
+QEMU_H2_VERIFY_CODE_EXPIRED=10
+QEMU_H2_VERIFY_EXPIRED=1
+QEMU_H2_VERIFY_CODES=20,62,10
+QEMU_H2_HS_RC=4
+QEMU_H2_HS_ERR=NET_ERR reason=tls-handshake-failed host=127.0.0.1 port=18890 ms=451 scheme=https
+QEMU_H2_HS_FAIL=1
+QEMU_H2_FETCH_HS_RC=4
+QEMU_H2_FETCH_HS_ERR=NET_ERR reason=tls-handshake-failed host=127.0.0.1 port=18890 ms=676 scheme=https
+QEMU_H2_FETCH_HS_FAIL=1
+QEMU_H2_FETCH_HTTPS_RC=0
+QEMU_H2_FETCH_HTTPS_LINE=NET_FETCH ok=1 status=200 bytes=616 truncated=0 ms=1001 enc=identity scheme=https
+QEMU_H2_FETCH_HTTPS_BYTES=616
+QEMU_H2_FETCH_HTTPS=1
+QEMU_H2_NOCA_RC=4
+QEMU_H2_NOCA_ERR=NET_ERR reason=tls-verify-failed detail=verify=20 host=127.0.0.1 ms=596 scheme=https
+QEMU_H2_NO_CA_FAILCLOSED=1
+QEMU_H2_RESOLVE_RC=0
+QEMU_H2_RESOLVE_OUT=https://127.0.0.1:18443/search?q=atlas
+QEMU_H2_RESOLVE_ERR=NET_RESOLVE ok=1 url=https://127.0.0.1:18443/search?q=atlas ms=1
+QEMU_H2_RESOLVE_HTTPS=1
+QEMU_H2_LEDGER=LEDGER_VERIFY_PASS entries=84
+QEMU_H2_WILL_OK_SCHEME=4
+QEMU_H2_WILL_ERR_VERIFY=5
+QEMU_H2_WILL_ERR_HS=2
+QEMU_H2_WILL_FETCH_OK_SCHEME=1
+QEMU_H2_WILL_FETCH_ERR_HS=1
+QEMU_H2_LEDGER_SCHEME=1
+QEMU_H2_NET_SHA=b1ed1df2302441c42cd0032312e7b6fd1a94a429f9550380618d9a20d5bdefc8
+QEMU_H2_CAPS_SHA=9bfe3ff198257e39a8499f107d6231b74b5fd88a4d40f433c1b23c871f4ee2b3
+QEMU_H2_CORE_SHA=a01ecb57424cdd969dc0a8344fa5013669886841beed742bfb7bbd302cee474d
+QEMU_H2_DISCOVER_RC=0
+QEMU_H2_CAPS_DISCOVER=CAP_DISCOVER total=16 available=14
+QEMU_H2_CLI_DONE
+QEMU_H2_NETCONF=# QEMU H2 gate (pkgH2)|search_endpoint=https://127.0.0.1:18443/search?q={q}|
+QEMU_H2_PRE_STATUS=DESKTOP_STATUS view=reader msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=thinking w=1280 h=800 nonblack_pct=58 amber_px=3383 snap=1 know_exp=19 know_skills=8 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=1 goals=3 ledger=84 rot_deg=338 t=1798689236 reader_page=1 reader_pages=15 reader_chars=8693 reader_cjk=377 reader_links=0 reader_missing=0
+QEMU_H2_PRE_VIEW=reader
+QEMU_H2_PRE_LEASES=1
+QEMU_H2_PRE_ROT=338
+QEMU_H2_READY
+QEMU_H2_ASK_STATUS=DESKTOP_STATUS view=reader msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=thinking w=1280 h=800 nonblack_pct=57 amber_px=5220 snap=1 know_exp=19 know_skills=8 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=1 goals=3 ledger=85 rot_deg=221 t=1798689253 reader_page=1 reader_pages=1 reader_chars=301 reader_cjk=90 reader_links=0 reader_missing=0
+QEMU_H2_ASK_LAST_URL=https://127.0.0.1:18443/search?q=atlas
+QEMU_H2_ASK_HOST=127.0.0.1:18443
+QEMU_H2_ASK_LAST_ERR=NET_RESOLVE ok=1 url=https://127.0.0.1:18443/search?q=atlas ms=12|NET_READ ok=1 status=200 bytes=616 chars=316 truncated=0 title_bytes=25 ms=3037 host=127.0.0.1 enc=identity charset=utf-8 bad=0 links=0 scheme=https|
+QEMU_H2_ASK_VIEW=reader
+QEMU_H2_ASK_CJK=90
+QEMU_H2_ASK_PAGES=1
+QEMU_H2_ASK_ROT=221
+QEMU_H2_SHOT_REQ
+QEMU_H2_ASK_HTTPS=1
+QEMU_H2_TYPED1=1
+QEMU_H2_ROT_PRE=338
+QEMU_H2_ROT_NOW=309
+QEMU_H2_ROT=1
+QEMU_H2_FINAL_STATUS=DESKTOP_STATUS view=reader msgs=5 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=thinking w=1280 h=800 nonblack_pct=57 amber_px=5196 snap=1 know_exp=19 know_skills=8 know_skills_ok=0 caps_total=16 caps_avail=14 caps_leases=1 goals=3 ledger=85 rot_deg=309 t=1798689259 reader_page=1 reader_pages=1 reader_chars=301 reader_cjk=90 reader_links=0 reader_missing=0
+QEMU_H2_LEDGER2=LEDGER_VERIFY_PASS entries=85
+QEMU_H2_CHECK_DONE
+QEMU_CHECK_DONE
