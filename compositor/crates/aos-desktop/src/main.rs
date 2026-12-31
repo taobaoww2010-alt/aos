@@ -1276,7 +1276,16 @@ mod tests {
         );
         assert_eq!(
             state::failure_note_for(JobKind::Follow.prefix(), Some(4), "NET_ERR reason=no-search-endpoint host=- status=0 bytes=0 ms=1"),
-            "FOLLOW FAILED - no-search-endpoint"
+            "FOLLOW FAILED - NO SEARCH ENDPOINT (SET search_endpoint= IN /etc/aos/net.conf)"
+        );
+        // 包 H2：ASK/FOLLOW 的 TLS 文案同样走 failure_note_for（:ask 走默认 CA，无 --insecure）
+        assert_eq!(
+            state::failure_note_for(JobKind::Ask.prefix(), Some(4), "NET_ERR reason=tls-verify-failed detail=verify=20 host=127.0.0.1 ms=3 scheme=https"),
+            "ASK FAILED - TLS CERT UNTRUSTED"
+        );
+        assert_eq!(
+            state::failure_note_for(JobKind::Follow.prefix(), Some(4), "NET_ERR reason=tls-downgrade host=- status=0 bytes=0 ms=3 scheme=https"),
+            "FOLLOW FAILED - TLS DOWNGRADE BLOCKED"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

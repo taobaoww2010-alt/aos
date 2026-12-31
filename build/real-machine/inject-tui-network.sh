@@ -23,6 +23,12 @@
 #      `:ask` 报 no-search-endpoint；运维写一行 search_endpoint=http://…?q={q} 即启用，aos-net 每次启动现读）。
 #      AOS_TUI_NETWORK_PATHS 41→42 项（+etc/aos/net.conf，位于 etc/aos/inference/model-manifest.json 之后），
 #      严格链清单仍 4 项不变；不新增单位/服务/可执行路径。
+#  10) 包 H2「连上真站」HTTPS 最小闭环：aos-net 换新件（strict-chain 静态 OpenSSL 3.5.10；https 强制
+#      TLS 校验、无 --insecure、无明文回退；CA 优先级 --cacert > AOS_NET_CAFILE > 系统库）并注入
+#      系统 CA bundle /etc/ssl/certs/ca-certificates.crt（167431 B / 112 张，root:root 0644，
+#      源文件 build/real-machine/ca-certificates.crt 入库并校验 sha/大小/张数）。
+#      AOS_TUI_NETWORK_PATHS 42→43 项（+etc/ssl/certs/ca-certificates.crt，位于 etc/aos/net.conf 之后），
+#      严格链清单仍 4 项不变；不新增单位/服务/可执行路径（aos-tls-fixture / h2-certs 仅测试件，不进 rootfs）。
 #
 # 0) 注入前裁剪构建残留（/usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a，
 #    约 43MiB；SLIM_ROOTFS=NO 可跳过，2026-12-23 起默认开启）。
@@ -102,6 +108,7 @@ for f in \
   usr/bin/aos-notify-d \
   usr/lib/systemd/system/aos-notify-d.service \
   etc/aos/opencode-engine.json etc/aos/inference/model-manifest.json etc/aos/net.conf \
+  etc/ssl/certs/ca-certificates.crt \
   usr/bin/aos-net-probe.sh \
   usr/lib/systemd/system/aos-tui@.service \
   usr/lib/systemd/system/aos-desktop@.service \
@@ -278,6 +285,25 @@ install -m 0644 "$NET_CONF_SRC" "$ROOTFS/etc/aos/net.conf"
 chmod 0644 "$ROOTFS/etc/aos/net.conf"
 NET_CONF_SHA=$(sha256sum "$ROOTFS/etc/aos/net.conf" | awk '{print $1}')
 ok "net.conf 已注入 /etc/aos/net.conf（0644，sha256=${NET_CONF_SHA:0:16}…；默认无生效行）"
+
+# 包 H2：系统 CA bundle（/etc/ssl/certs/ca-certificates.crt，root:root 0644；aos-net https 的默认信任库）
+# 源文件 build/real-machine/ca-certificates.crt 入库（Debian ca-certificates 汇总），注入前先校验 sha/大小/张数。
+CA_BUNDLE_SRC="$SCRIPT_DIR/ca-certificates.crt"
+[ -f "$CA_BUNDLE_SRC" ] || die "缺 CA bundle 源文件 $CA_BUNDLE_SRC（应入库于 build/real-machine/ca-certificates.crt）"
+CA_EXPECT_SHA=abdbee3fd02dfed3e85f784a4cab55791a6138f9af932ab87b4233e82aca3f44
+CA_SRC_SHA=$(sha256sum "$CA_BUNDLE_SRC" | awk '{print $1}')
+[ "$CA_SRC_SHA" = "$CA_EXPECT_SHA" ] || die "CA bundle 源 sha256 不符: got $CA_SRC_SHA"
+[ "$(stat -c %s "$CA_BUNDLE_SRC")" = 167431 ] || die "CA bundle 源大小不符: $(stat -c %s "$CA_BUNDLE_SRC")（应 167431 B）"
+CA_SRC_N=$(grep -c '^-----BEGIN CERTIFICATE-----$' "$CA_BUNDLE_SRC" || true)
+[ "$CA_SRC_N" = 112 ] || die "CA bundle 源证书张数不符: $CA_SRC_N（应 112）"
+mkdir -p "$ROOTFS/etc/ssl/certs"
+install -m 0644 "$CA_BUNDLE_SRC" "$ROOTFS/etc/ssl/certs/ca-certificates.crt"
+chmod 0644 "$ROOTFS/etc/ssl/certs/ca-certificates.crt"
+CA_DST_SHA=$(sha256sum "$ROOTFS/etc/ssl/certs/ca-certificates.crt" | awk '{print $1}')
+[ "$CA_DST_SHA" = "$CA_EXPECT_SHA" ] || die "CA bundle 落盘 sha256 不符: $CA_DST_SHA"
+[ "$(stat -c %s "$ROOTFS/etc/ssl/certs/ca-certificates.crt")" = 167431 ] || die "CA bundle 落盘大小不符"
+[ "$(stat -c %a "$ROOTFS/etc/ssl/certs/ca-certificates.crt")" = 644 ] || die "CA bundle 落盘权限应为 0644"
+ok "CA bundle 已注入 /etc/ssl/certs/ca-certificates.crt（0644，167431 B / 112 张，sha256=${CA_DST_SHA:0:16}…）"
 
 # 可选：严格链 aos-core（will 账本 goal.* 审计命名空间）。未设置 CORE_BIN 时保留 rootfs 内既有件。
 if [ -n "$CORE_BIN" ] && [ -x "$CORE_BIN" ]; then
@@ -846,6 +872,7 @@ echo "=== 7/7 生成注入清单（相对路径，rootfs 内任意位置可校�
   echo "etc/aos/opencode-engine.json"
   echo "etc/aos/inference/model-manifest.json"
   echo "etc/aos/net.conf"
+  echo "etc/ssl/certs/ca-certificates.crt"
   echo "etc/systemd/system/getty@tty1.service.d/override.conf"
   echo "etc/systemd/system/aos-l3-guest.service.d/override.conf"
   echo "etc/wpa_supplicant/wpa_supplicant.conf"
@@ -857,8 +884,9 @@ echo "=== 7/7 生成注入清单（相对路径，rootfs 内任意位置可校�
   [ -n "$FW_MANIFEST" ] && printf '%s\n' "$FW_MANIFEST"
 } > "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt"
 # 清单项数门卫：原 35 项 + 包 E 2 个 ELF + 1 个 unit + 包 G aos-desktop ELF + unit + 包 H1 aos-net ELF
-# + 包 H1.5 etc/aos/net.conf（配置，位于 model-manifest.json 之后）= 42 项（INJECT_FW=NO 时少 4 个固件项）
-EXPECTED_PATHS=42
+# + 包 H1.5 etc/aos/net.conf（配置，位于 model-manifest.json 之后）
+# + 包 H2 etc/ssl/certs/ca-certificates.crt（配置，位于 net.conf 之后）= 43 项（INJECT_FW=NO 时少 4 个固件项）
+EXPECTED_PATHS=43
 [ "$INJECT_FW" = YES ] || EXPECTED_PATHS=$((EXPECTED_PATHS - 4))
 ACTUAL_PATHS=$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt")
 [ "$ACTUAL_PATHS" -eq "$EXPECTED_PATHS" ] || die "AOS_TUI_NETWORK_PATHS 项数不符: got $ACTUAL_PATHS expected $EXPECTED_PATHS"
@@ -882,4 +910,8 @@ fi
 [ ! -e "$ROOTFS/etc/systemd/system/multi-user.target.wants/aos-tui@tty1.service" ] || die "aos-tui@tty1.service 仍被 enable（应仅保留 aos-desktop@tty1）"
 # 包 H1 注入终检：aos-net 已落盘且可执行（桌面 :read / TUI :read 的能力门卫）
 [ -x "$ROOTFS/usr/bin/aos-net" ] || die "aos-net 未注入或不可执行"
-ok "注入完成（清单为相对路径 42 项；严格链零宿主地址 192.0.2.160；tty1 启用 aos-desktop@tty1）"
+# 包 H2 注入终检：CA bundle 落盘且非空 / aos-net 为含 TLS 的新件（静态 OpenSSL 3.5.10；NEEDED 仅 libc）
+[ -f "$ROOTFS/etc/ssl/certs/ca-certificates.crt" ] && [ -s "$ROOTFS/etc/ssl/certs/ca-certificates.crt" ] || die "CA bundle 未落盘"
+[ "$(sha256sum "$ROOTFS/etc/ssl/certs/ca-certificates.crt" | awk '{print $1}')" = "$CA_EXPECT_SHA" ] || die "CA bundle 落盘 sha 不符"
+grep -q 'OpenSSL 3.5.10' "$ROOTFS/usr/bin/aos-net" || die "aos-net 不含 OpenSSL 3.5.10（不是包 H2 的 https 新件）"
+ok "注入完成（清单为相对路径 43 项；严格链零宿主地址 192.0.2.160；tty1 启用 aos-desktop@tty1；CA bundle + aos-net(TLS/OpenSSL 3.5.10) 已就位）"

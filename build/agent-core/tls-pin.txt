@@ -1,0 +1,9 @@
+# AOS 包 H2「连上真站」：严格链自编 OpenSSL 3.5.10 静态件 pin（build-net.sh / build-tls-fixture.sh 链接前校验）。
+# 来源：/glibc-lab/p8-formal/prefix（见 provenance 文件；prefix 仅入链接，不进 sysroot）。
+# 键=值；脚本用 sed 取键，勿改键名。
+openssl_version=3.5.10
+openssl_src_sha256=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
+libcrypto.a_sha256=80bd07c1a494df35576265488b52cd862ed2ae61695f5453c4564474432944c3
+libssl.a_sha256=dd28ea7f1b5d14d11a2a45eb95fce07477450c39e417588a8448920408220cee
+prefix=/glibc-lab/p8-formal/prefix
+provenance=/glibc-lab/p8-formal/prefix/PROVENANCE.txt

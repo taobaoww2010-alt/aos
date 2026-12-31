@@ -43,6 +43,7 @@ Commands:
   :grant <rule> <cap>  grant a capability lease to a goal rule
   :release <rule>  release all capability leases of a goal rule
   :read <http://url>  fetch an http page and print its text (aos-net read)
+  :read <https://url> fetch an https page (TLS always verified; CA /etc/ssl/certs/ca-certificates.crt)
   :ask <query>  ask (NL -> search URL) and read
   :quit    exit (systemd will restart me)
 Any other text is sent to the Agent as a prompt.";
@@ -550,12 +551,12 @@ fn main() {
                 }
             }
             ":read" => {
-                println!("Usage: :read <http://url>");
+                println!("Usage: :read <http://url | https://url>");
             }
             _ if text.starts_with(":read ") => {
                 let url = text.trim_start_matches(":read ").trim();
                 if url.is_empty() {
-                    println!("Usage: :read <http://url>");
+                    println!("Usage: :read <http://url | https://url>");
                 } else {
                     let (out, err) = read_cmd(url);
                     if let Some(e) = err {
@@ -655,6 +656,51 @@ mod tests {
         let (out, err) = read_cmd("http://127.0.0.1:9/x.html");
         assert!(out.is_empty());
         assert!(err.as_deref().unwrap_or("").contains("aos-net unavailable"));
+
+        let _ = std::env::remove_var("AOS_NET_BIN");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_cmd_passes_https_url_verbatim_and_help_mentions_https() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("aos-tui-https-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // 包 H2：:read https://… 原样透传给 aos-net（TLS 校验/CA 由 aos-net 负责；TUI 不加 --insecure、不改 URL）
+        let ok_bin = fake_net(
+            &dir,
+            "#!/bin/sh\nprintf 'ARGV: %s\\n' \"$*\"\nprintf 'TITLE\\n\\nhttps body\\n'\n",
+        );
+        std::env::set_var("AOS_NET_BIN", &ok_bin);
+        let (out, err) = read_cmd("https://127.0.0.1:443/x.html");
+        assert!(err.is_none(), "err={err:?}");
+        assert!(out.contains("read --url https://127.0.0.1:443/x.html"), "{out}");
+        assert!(out.contains("--actor tui --rule web"), "{out}");
+        assert!(!out.contains("--insecure"), "不得传 --insecure: {out}");
+        assert!(out.contains("https body"), "{out}");
+
+        // 失败：原样回报 stderr 首行（slug/detail/scheme 由 aos-net 给出，TUI 不改写）
+        let bad_bin = fake_net(
+            &dir,
+            "#!/bin/sh\necho 'NET_ERR reason=tls-verify-failed detail=verify=20 host=127.0.0.1 status=0 bytes=0 ms=3 scheme=https' >&2\necho second >&2\nexit 4\n",
+        );
+        std::env::set_var("AOS_NET_BIN", &bad_bin);
+        let (out, err) = read_cmd("https://127.0.0.1:443/x.html");
+        assert!(out.is_empty());
+        assert_eq!(
+            err.as_deref(),
+            Some("NET_ERR reason=tls-verify-failed detail=verify=20 host=127.0.0.1 status=0 bytes=0 ms=3 scheme=https")
+        );
+
+        // 命令解析：:read https://… 归入 Url 模式并保留 https:// 前缀
+        assert_eq!(NetMode::Url("https://a.test/p").flag(), "--url");
+        assert_eq!(NetMode::Url("https://a.test/p").value(), "https://a.test/p");
+
+        // HELP 提到 https（旧行仍在）
+        assert!(HELP.contains(":read <https://url>"), "{HELP}");
+        assert!(HELP.contains(":read <http://url>"), "{HELP}");
 
         let _ = std::env::remove_var("AOS_NET_BIN");
         let _ = std::fs::remove_dir_all(&dir);

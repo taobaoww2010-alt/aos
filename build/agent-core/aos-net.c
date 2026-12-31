@@ -1,10 +1,10 @@
 /*
- * aos-net — AOS 联网取数与网页阅读 CLI（包 H1；包 H15 增 resolve / 解压 / GBK / 链接）
+ * aos-net — AOS 联网取数与网页阅读 CLI（包 H1；H1.5 增 resolve / 解压 / GBK / 链接；H2 增 HTTPS/TLS）
  *
  * 用法：
- *   aos-net [--state-dir DIR] [--core-sock PATH] fetch --url URL [--actor A] [--rule R]
+ *   aos-net [--state-dir DIR] [--core-sock PATH] [--cacert FILE] fetch --url URL [--actor A] [--rule R]
  *           [--out FILE] [--max-bytes N] [--timeout S]
- *   aos-net [--state-dir DIR] [--core-sock PATH] read  --url URL | --query TEXT
+ *   aos-net [--state-dir DIR] [--core-sock PATH] [--cacert FILE] read  --url URL | --query TEXT
  *           [--search TPL] [--url-out FILE] [--links-out FILE] [--actor A] [--rule R]
  *           [--out FILE] [--max-bytes N] [--timeout S]
  *   aos-net resolve --query TEXT [--search TPL]
@@ -14,12 +14,19 @@
  *     fetch 需要 net.fetch，read 需要 web.read（read 内部 GET 由同一份 web.read 租约覆盖）。
  *     无租约：stderr `NET_DENY reason=no-lease cap=<cap> rule=<rule> actor=<actor>`，退出码 3。
  *     resolve 子命令为确定性 NL→URL 变换：不联网、不查租约、不写账本。
- *   * 仅 http://（https:// 或重定向到 https → NET_ERR reason=tls-unsupported，退出 4）。
+ *   * 支持 http:// 与 https://（包 H2，TLS 1.2+ 强制校验；**无 --insecure / 无明文回退**）：
+ *     https 用严格链自编 OpenSSL 3.5.10 静态件（libssl.a/libcrypto.a，见 tls-pin.txt）；
+ *     CA 文件优先级 --cacert > env AOS_NET_CAFILE > /etc/ssl/certs/ca-certificates.crt；
+ *     校验失败 → NET_ERR reason=tls-verify-failed detail=verify=<N>（N=X509_V_ERR_*，20 不可信/缺 CA、
+ *     10 过期、62 DNS 主机名不符（set1_host 路径）、64 IP 字面量不符（set1_ip_asc 路径））；
+ *     CA 文件缺失/不可读/0 证书同走 tls-verify-failed（fail-closed）；
+ *     握手/协议/对端非 TLS → tls-handshake-failed；https→http 重定向降级 → tls-downgrade（拒绝）；
+ *     http→https 升级允许；其它 scheme → bad-url。
  *   * 数据走 stdout（或 --out 文件），状态/错误走 stderr：
- *       成功：NET_FETCH ok=1 status=200 bytes=N truncated=0 ms=N enc=identity|gzip|deflate
- *             NET_READ  ok=1 status=200 bytes=N chars=N truncated=0 title_bytes=N ms=N host=H enc=.. charset=.. bad=N links=N
+ *       成功：NET_FETCH ok=1 status=200 bytes=N truncated=0 ms=N enc=identity|gzip|deflate scheme=http|https
+ *             NET_READ  ok=1 status=200 bytes=N chars=N truncated=0 title_bytes=N ms=N host=H enc=.. charset=.. bad=N links=N scheme=http|https
  *             resolve → stdout 一行 URL；stderr NET_RESOLVE ok=1 url=<url> ms=N
- *       失败：NET_ERR reason=<slug> ...（退出码 4）
+ *       失败：NET_ERR reason=<slug> ... scheme=<http|https>（退出码 4）
  *   * 每次结束经 will 账本写一条审计（<cap>.ok|deny|err），AOS_NET_LEDGER=0 可关；resolve 不审计。
  *   * 响应 Content-Encoding：空/identity 原样；gzip/x-gzip → RFC1952 解压（自包含 inflate）；
  *     deflate → 仅 RFC1950 zlib 封装；其它 → NET_ERR reason=unsupported-encoding。
@@ -31,10 +38,11 @@
  *
  * 默认值：--state-dir → env AOS_GOALD_STATE_DIR → /var/lib/aos/goal
  *         --core-sock → env AOS_CORE_SOCK → /run/aos/aos-core.sock
+ *         --cacert → env AOS_NET_CAFILE → /etc/ssl/certs/ca-certificates.crt（仅 https 使用）
  *         --actor desktop   --rule web   --max-bytes 2097152   --timeout 10
  *         搜索模板：--search TPL → env AOS_NET_SEARCH → /etc/aos/net.conf 的 search_endpoint
  *
- * 本文件只依赖 libc（严格链 cross2 GCC 15.2.0 + sysroot-p6 编译），自包含。
+ * 本文件只依赖 libc + 严格链自编 OpenSSL 静态件（cross2 GCC 15.2.0 + sysroot-p6 编译；链接见 build-net.sh）。
  */
 
 #define _GNU_SOURCE
@@ -59,9 +67,14 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <openssl/err.h>
+#include <openssl/ssl.h>
+#include <openssl/x509v3.h>
+
 #include "aos-gbk-table.h"
 
 #define NET_PATH_MAX       600
+#define NET_TLS_DEFAULT_CA "/etc/ssl/certs/ca-certificates.crt"
 #define NET_URL_MAX        4096
 #define NET_LINKS_MAX      64
 #define NET_LINKS_RAW_MAX  4096
@@ -173,6 +186,7 @@ static int write_file_atomic(const char *path, const char *data, size_t len)
 /* ---------- will 账本审计（与 aos-caps.c will_note 同协议） ---------- */
 
 static char g_core_sock[300] = NET_DEFAULT_SOCK;
+static char g_cafile[NET_PATH_MAX] = NET_TLS_DEFAULT_CA;   /* 包 H2：CA bundle（--cacert > AOS_NET_CAFILE > 默认） */
 
 static int will_note(const char *actor, const char *path,
                      const char *new_value, const char *reason)
@@ -225,14 +239,15 @@ static int will_note(const char *actor, const char *path,
     return 0;
 }
 
-/* 写一条审计：path = <cap>.<kind>，value 一行摘要（≤240B，不含 tab/换行） */
+/* 写一条审计：path = <cap>.<kind>，value 一行摘要（≤240B，不含 tab/换行；包 H2 起带 scheme=） */
 static void audit(const char *cap, const char *kind, const char *actor, const char *rule,
                   const char *host, int status, unsigned long long bytes, int truncated,
-                  long long ms, const char *reason)
+                  long long ms, const char *reason, const char *scheme)
 {
     char path[96], value[NET_VALUE_MAX + 1];
     char ca[40], cr[56], ch[72], cre[40];
     const char *rs = "";
+    const char *sc = (scheme != NULL && strcmp(scheme, "https") == 0) ? "https" : "http";
     clean_field(actor, ca, sizeof(ca), 31u);
     clean_field(rule, cr, sizeof(cr), 47u);
     clean_field(host ? host : "-", ch, sizeof(ch), 63u);
@@ -243,12 +258,12 @@ static void audit(const char *cap, const char *kind, const char *actor, const ch
     snprintf(path, sizeof(path), "%s.%s", cap, kind);
     if (reason != NULL && reason[0] != '\0') {
         snprintf(value, sizeof(value),
-                 "actor=%s rule=%s host=%s status=%d bytes=%llu truncated=%d ms=%lld reason=%s",
-                 ca, cr, ch, status, bytes, truncated ? 1 : 0, ms, rs);
+                 "actor=%s rule=%s host=%s status=%d bytes=%llu truncated=%d ms=%lld reason=%s scheme=%s",
+                 ca, cr, ch, status, bytes, truncated ? 1 : 0, ms, rs, sc);
     } else {
         snprintf(value, sizeof(value),
-                 "actor=%s rule=%s host=%s status=%d bytes=%llu truncated=%d ms=%lld",
-                 ca, cr, ch, status, bytes, truncated ? 1 : 0, ms);
+                 "actor=%s rule=%s host=%s status=%d bytes=%llu truncated=%d ms=%lld scheme=%s",
+                 ca, cr, ch, status, bytes, truncated ? 1 : 0, ms, sc);
     }
     value[240] = '\0';
     if (will_note(actor, path, value, "aos-net") != 0) {
@@ -287,14 +302,16 @@ static int lease_present(const char *caps_dir, const char *cap, const char *rule
 /* ---------- URL 解析 ---------- */
 
 struct url {
+    int https;                         /* 包 H2：0=http，1=https */
+    int is_ip;                         /* host 为 IPv4/IPv6 字面量（TLS 用 IP 校验，不发 SNI） */
     char host[NET_HOST_MAX];
     int port;
     char path[NET_URL_MAX + 8];
     char authority[NET_HOST_MAX + 16]; /* Host 头值 */
-    char origin[NET_HOST_MAX + 32];    /* http://authority */
+    char origin[NET_HOST_MAX + 32];    /* scheme://authority */
 };
 
-/* 返回 0 成功；-1 bad-url；-2 tls-unsupported */
+/* 返回 0 成功（http/https）；-1 bad-url（其它 scheme 或畸形） */
 static int parse_url(const char *s, struct url *u)
 {
     size_t len, alen;
@@ -308,9 +325,15 @@ static int parse_url(const char *s, struct url *u)
         unsigned char c = (unsigned char)s[i];
         if (c <= 0x20 || c == 0x7f) return -1;
     }
-    if (strncasecmp(s, "https://", 8) == 0) return -2;
-    if (strncasecmp(s, "http://", 7) != 0) return -1;
-    p = s + 7;
+    if (strncasecmp(s, "https://", 8) == 0) {
+        u->https = 1;
+        p = s + 8;
+    } else if (strncasecmp(s, "http://", 7) == 0) {
+        u->https = 0;
+        p = s + 7;
+    } else {
+        return -1;
+    }
     auth_end = p;
     while (*auth_end && *auth_end != '/' && *auth_end != '?' && *auth_end != '#') auth_end++;
     alen = (size_t)(auth_end - p);
@@ -330,6 +353,7 @@ static int parse_url(const char *s, struct url *u)
         }
         memcpy(u->host, p + 1, hl);
         u->host[hl] = '\0';
+        u->is_ip = 1; /* [IPv6] 字面量 */
         if (rb + 1 < p + alen) {
             if (rb[1] != ':') return -1;
             colon = rb + 1;
@@ -349,8 +373,12 @@ static int parse_url(const char *s, struct url *u)
         }
         memcpy(u->host, p, hl);
         u->host[hl] = '\0';
+        {
+            struct in_addr ina4;
+            if (inet_pton(AF_INET, u->host, &ina4) == 1) u->is_ip = 1;
+        }
     }
-    u->port = 80;
+    u->port = u->https ? 443 : 80;
     if (colon != NULL) {
         const char *d = colon + 1;
         long v = 0;
@@ -377,7 +405,7 @@ static int parse_url(const char *s, struct url *u)
         memcpy(u->path, rest, pl);
         u->path[pl] = '\0';
     }
-    if (u->port == 80) {
+    if (u->port == (u->https ? 443 : 80)) {
         snprintf(u->authority, sizeof(u->authority), "%s", u->host);
     } else {
         snprintf(u->authority, sizeof(u->authority), "%s:%d", u->host, u->port);
@@ -385,15 +413,17 @@ static int parse_url(const char *s, struct url *u)
     /* origin = scheme://authority 原样 */
     {
         size_t al = (size_t)(auth_end - p);
-        if (al + 8 >= sizeof(u->origin)) return -1;
-        memcpy(u->origin, "http://", 7);
-        memcpy(u->origin + 7, p, al);
-        u->origin[7 + al] = '\0';
+        const char *sch = u->https ? "https://" : "http://";
+        size_t sl = strlen(sch);
+        if (al + sl + 1 >= sizeof(u->origin)) return -1;
+        memcpy(u->origin, sch, sl);
+        memcpy(u->origin + sl, p, al);
+        u->origin[sl + al] = '\0';
     }
     return 0;
 }
 
-/* 解析重定向 Location：返回 0 成功（out=绝对 http URL），-2 tls，-1 bad-url */
+/* 解析重定向 Location：返回 0 成功（out=绝对 http/https URL；相对路径与 //host 继承基址 scheme），-1 bad-url */
 static int resolve_location(const char *base_url, const char *loc, char *out, size_t cap)
 {
     char l[NET_URL_MAX];
@@ -407,13 +437,13 @@ static int resolve_location(const char *base_url, const char *loc, char *out, si
         char *hash = strchr(l, '#');
         if (hash != NULL) *hash = '\0';
     }
-    if (strncasecmp(l, "https://", 8) == 0) return -2;
-    if (strncasecmp(l, "http://", 7) == 0) {
+    if (strncasecmp(l, "https://", 8) == 0 || strncasecmp(l, "http://", 7) == 0) {
         if (snprintf(out, cap, "%s", l) >= (int)cap) return -1;
         return 0;
     }
     if (l[0] == '/' && l[1] == '/') {
-        if (snprintf(out, cap, "http:%s", l) >= (int)cap) return -1;
+        const char *sch = (strncasecmp(base_url, "https://", 8) == 0) ? "https" : "http";
+        if (snprintf(out, cap, "%s:%s", sch, l) >= (int)cap) return -1;
         return 0;
     }
     {
@@ -675,8 +705,8 @@ static int resolve_query(const char *raw, const char *search_opt, char *out, siz
             snprintf(reason, rcap, "no-search-endpoint");
             return -1;
         }
-        if (strncmp(tpl, "http://", 7) != 0 || strstr(tpl, "{q}") == NULL ||
-            strlen(tpl) > NET_URL_MAX) {
+        if ((strncmp(tpl, "http://", 7) != 0 && strncmp(tpl, "https://", 8) != 0) ||
+            strstr(tpl, "{q}") == NULL || strlen(tpl) > NET_URL_MAX) {
             free(q);
             snprintf(reason, rcap, "bad-search-endpoint");
             return -1;
@@ -1095,6 +1125,224 @@ static int zlib_decode(const unsigned char *in, size_t n, unsigned char *out, si
     return 0;
 }
 
+/* ---------- TLS 客户端层（包 H2：严格链自编 OpenSSL 3.5.10 静态件；fail-closed） ---------- */
+
+struct tls_conn {
+    SSL_CTX *ctx;
+    SSL *ssl;   /* NULL = 明文 http */
+};
+
+static void tls_free(struct tls_conn *tc)
+{
+    if (tc == NULL) return;
+    if (tc->ssl != NULL) SSL_free(tc->ssl);
+    if (tc->ctx != NULL) SSL_CTX_free(tc->ctx);
+    tc->ssl = NULL;
+    tc->ctx = NULL;
+}
+
+/* 在剩余 deadline 内等 fd 就绪：0 就绪；1 超时；-1 poll 错误 */
+static int tls_wait(int fd, short events, long long deadline)
+{
+    for (;;) {
+        long long r = rem_ms(deadline);
+        struct pollfd pfd;
+        int pp;
+        if (r <= 0) return 1;
+        pfd.fd = fd;
+        pfd.events = events;
+        pfd.revents = 0;
+        pp = poll(&pfd, 1, (int)r);
+        if (pp > 0) return 0;
+        if (pp == 0) return 1;
+        if (errno == EINTR) continue;
+        return -1;
+    }
+}
+
+/* TLS 握手（fd 必须非阻塞）。成功 0；失败 -1 并填 reason/detail：
+ *   CA 缺失/不可读/0 证书 → tls-verify-failed detail=verify=20（fail-closed）
+ *   证书校验失败 → tls-verify-failed detail=verify=<SSL_get_verify_result()>（20/10/62 DNS 名/64 IP 字面量）
+ *   握手/协议/对端非 TLS → tls-handshake-failed；超时 → timeout */
+static int tls_connect(struct tls_conn *tc, int fd, const struct url *u, long long deadline,
+                       char *reason, size_t rcap, char *detail, size_t dcap)
+{
+    SSL_CTX *ctx;
+    SSL *ssl;
+    X509_VERIFY_PARAM *param;
+    const X509_STORE *store;
+
+    memset(tc, 0, sizeof(*tc));
+    reason[0] = '\0';
+    detail[0] = '\0';
+    ctx = SSL_CTX_new(TLS_client_method());
+    if (ctx == NULL) {
+        snprintf(reason, rcap, "tls-handshake-failed");
+        snprintf(detail, dcap, "host=%s port=%d", u->host, u->port);
+        return -1;
+    }
+    (void)SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION);
+    SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, NULL); /* 绝不 SSL_VERIFY_NONE */
+    if (g_cafile[0] == '\0' || SSL_CTX_load_verify_locations(ctx, g_cafile, NULL) != 1) {
+        SSL_CTX_free(ctx);
+        snprintf(reason, rcap, "tls-verify-failed");
+        snprintf(detail, dcap, "detail=verify=20 host=%s", u->host);
+        return -1;
+    }
+    store = SSL_CTX_get_cert_store(ctx);
+    if (store == NULL || X509_STORE_get0_objects(store) == NULL ||
+        sk_X509_OBJECT_num(X509_STORE_get0_objects(store)) <= 0) {
+        SSL_CTX_free(ctx);
+        snprintf(reason, rcap, "tls-verify-failed");
+        snprintf(detail, dcap, "detail=verify=20 host=%s", u->host);
+        return -1;
+    }
+    ssl = SSL_new(ctx);
+    if (ssl == NULL) {
+        SSL_CTX_free(ctx);
+        snprintf(reason, rcap, "tls-handshake-failed");
+        snprintf(detail, dcap, "host=%s port=%d", u->host, u->port);
+        return -1;
+    }
+    param = SSL_get0_param(ssl);
+    if (u->is_ip) {
+        /* IP 字面量：校验 IP SAN（hostname 校验不适用于 IP）；不发 SNI */
+        if (X509_VERIFY_PARAM_set1_ip_asc(param, u->host) != 1) goto hs_setup_fail;
+    } else {
+        X509_VERIFY_PARAM_set_hostflags(param, X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS);
+        if (X509_VERIFY_PARAM_set1_host(param, u->host, 0) != 1) goto hs_setup_fail;
+        if (SSL_set_tlsext_host_name(ssl, u->host) != 1) goto hs_setup_fail;
+    }
+    if (SSL_set_fd(ssl, fd) != 1) goto hs_setup_fail;
+    SSL_set_connect_state(ssl);
+    tc->ctx = ctx;
+    tc->ssl = ssl;
+    for (;;) {
+        int r = SSL_do_handshake(ssl);
+        int e, w;
+        long vr;
+        if (r == 1) return 0;
+        e = SSL_get_error(ssl, r);
+        if (e == SSL_ERROR_WANT_READ || e == SSL_ERROR_WANT_WRITE) {
+            w = tls_wait(fd, (e == SSL_ERROR_WANT_READ) ? POLLIN : POLLOUT, deadline);
+            if (w == 0) continue;
+            if (w == 1) {
+                snprintf(reason, rcap, "timeout");
+            } else {
+                snprintf(reason, rcap, "tls-handshake-failed");
+                snprintf(detail, dcap, "host=%s port=%d", u->host, u->port);
+            }
+            tls_free(tc);
+            return -1;
+        }
+        vr = (long)SSL_get_verify_result(ssl);
+        if (vr != (long)X509_V_OK) {
+            snprintf(reason, rcap, "tls-verify-failed");
+            snprintf(detail, dcap, "detail=verify=%ld host=%s", vr, u->host);
+        } else {
+            snprintf(reason, rcap, "tls-handshake-failed");
+            snprintf(detail, dcap, "host=%s port=%d", u->host, u->port);
+        }
+        ERR_clear_error();
+        tls_free(tc);
+        return -1;
+    }
+
+hs_setup_fail:
+    ERR_clear_error();
+    SSL_free(ssl);
+    SSL_CTX_free(ctx);
+    snprintf(reason, rcap, "tls-handshake-failed");
+    snprintf(detail, dcap, "host=%s port=%d", u->host, u->port);
+    return -1;
+}
+
+/* 读：>0 字节；0 EOF（含 SSL_ERROR_ZERO_RETURN / 对端无 close_notify 关闭）；-1 错误（errno=ETIMEDOUT 表超时，其余 EIO/bad-response） */
+static ssize_t net_read(int fd, struct tls_conn *tc, void *buf, size_t n, long long deadline)
+{
+    if (tc != NULL && tc->ssl != NULL) {
+        for (;;) {
+            int want = (n > 16384u) ? 16384 : (int)n;
+            int r = SSL_read(tc->ssl, buf, want);
+            int e, w;
+            if (r > 0) return (ssize_t)r;
+            e = SSL_get_error(tc->ssl, r);
+            if (e == SSL_ERROR_ZERO_RETURN) return 0;
+            if (e == SSL_ERROR_WANT_READ || e == SSL_ERROR_WANT_WRITE) {
+                w = tls_wait(fd, (e == SSL_ERROR_WANT_READ) ? POLLIN : POLLOUT, deadline);
+                if (w == 0) continue;
+                errno = (w == 1) ? ETIMEDOUT : EIO;
+                return -1;
+            }
+            if (e == SSL_ERROR_SYSCALL) {
+                if (errno == EINTR) continue;
+                if (r == 0 || errno == 0) return 0; /* 对端未发 close_notify 直接关 → 视作 EOF */
+                if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                    w = tls_wait(fd, POLLIN, deadline);
+                    if (w == 0) continue;
+                    errno = (w == 1) ? ETIMEDOUT : EIO;
+                    return -1;
+                }
+                errno = EIO;
+                return -1;
+            }
+            ERR_clear_error();
+            errno = EIO;
+            return -1;
+        }
+    }
+    for (;;) {
+        long long r = rem_ms(deadline);
+        struct timeval tv;
+        ssize_t got;
+        if (r <= 0) { errno = ETIMEDOUT; return -1; }
+        tv.tv_sec = (time_t)(r / 1000);
+        tv.tv_usec = (suseconds_t)((r % 1000) * 1000);
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+        got = recv(fd, buf, n, 0);
+        if (got < 0) {
+            if (errno == EINTR) continue;
+            if (errno == EAGAIN || errno == EWOULDBLOCK) errno = ETIMEDOUT;
+        }
+        return got;
+    }
+}
+
+/* 写：>0 已写字节；-1 错误（errno=ETIMEDOUT 表超时） */
+static ssize_t net_write(int fd, struct tls_conn *tc, const void *buf, size_t n, long long deadline)
+{
+    if (tc != NULL && tc->ssl != NULL) {
+        for (;;) {
+            int want = (n > 16384u) ? 16384 : (int)n;
+            int r = SSL_write(tc->ssl, buf, want);
+            int e, w;
+            if (r > 0) return (ssize_t)r;
+            e = SSL_get_error(tc->ssl, r);
+            if (e == SSL_ERROR_WANT_READ || e == SSL_ERROR_WANT_WRITE) {
+                w = tls_wait(fd, (e == SSL_ERROR_WANT_READ) ? POLLIN : POLLOUT, deadline);
+                if (w == 0) continue;
+                errno = (w == 1) ? ETIMEDOUT : EIO;
+                return -1;
+            }
+            ERR_clear_error();
+            errno = EIO;
+            return -1;
+        }
+    }
+    for (;;) {
+        ssize_t got = send(fd, buf, n, 0);
+        if (got >= 0) return got;
+        if (errno == EINTR) continue;
+        if (errno == EAGAIN || errno == EWOULDBLOCK) {
+            int w = tls_wait(fd, POLLOUT, deadline);
+            if (w == 0) continue;
+            errno = (w == 1) ? ETIMEDOUT : EIO;
+            return -1;
+        }
+        return -1;
+    }
+}
+
 /* ---------- HTTP 取数 ---------- */
 
 struct http_result {
@@ -1106,6 +1354,7 @@ struct http_result {
     char final_host[NET_HOST_MAX];
     char final_url[NET_URL_MAX + 8];
     char enc[16];        /* identity | gzip | deflate */
+    char scheme[8];      /* 包 H2：最终响应（或失败所在跳）的 scheme：http | https */
 };
 
 /* 返回 0 成功；-1 失败，reason/detail 填 slug 与附加字段 */
@@ -1119,9 +1368,12 @@ static int http_fetch(const char *url_in, unsigned long long max_bytes, int time
     snprintf(cur, sizeof(cur), "%s", url_in);
     reason[0] = '\0';
     detail[0] = '\0';
+    snprintf(out->scheme, sizeof(out->scheme), "%s",
+             (strncasecmp(url_in, "https://", 8) == 0) ? "https" : "http");
     for (hop = 0; hop <= NET_REDIRECT_MAX; hop++) {
         int pr = parse_url(cur, &u);
         int fd = -1;
+        struct tls_conn tc;
         struct addrinfo hints, *res = NULL, *ai;
         char portstr[8];
         char req[NET_URL_MAX + 512];
@@ -1138,16 +1390,14 @@ static int http_fetch(const char *url_in, unsigned long long max_bytes, int time
         char ctype[256];
         long long connect_deadline;
 
+        memset(&tc, 0, sizeof(tc));
         location[0] = '\0';
         ctype[0] = '\0';
-        if (pr == -2) {
-            snprintf(reason, rcap, "tls-unsupported");
-            return -1;
-        }
         if (pr != 0) {
             snprintf(reason, rcap, "bad-url");
             return -1;
         }
+        snprintf(out->scheme, sizeof(out->scheme), "%s", u.https ? "https" : "http");
         /* 解析 + 连接 */
         snprintf(portstr, sizeof(portstr), "%d", u.port);
         memset(&hints, 0, sizeof(hints));
@@ -1191,8 +1441,11 @@ static int http_fetch(const char *url_in, unsigned long long max_bytes, int time
                 }
             }
             if (cr == 0) {
-                int fl2 = fcntl(fd, F_GETFL, 0);
-                if (fl2 >= 0) (void)fcntl(fd, F_SETFL, fl2 & ~O_NONBLOCK);
+                if (!u.https) {
+                    /* 明文 http：转回阻塞 + SO_RCVTIMEO 模型；https 保持非阻塞走 SSL + poll(deadline) */
+                    int fl2 = fcntl(fd, F_GETFL, 0);
+                    if (fl2 >= 0) (void)fcntl(fd, F_SETFL, fl2 & ~O_NONBLOCK);
+                }
                 break;
             }
             close(fd);
@@ -1209,6 +1462,14 @@ static int http_fetch(const char *url_in, unsigned long long max_bytes, int time
             snprintf(reason, rcap, "timeout");
             return -1;
         }
+        if (u.https) {
+            /* 包 H2：TLS 握手 + 证书/主机名校验（fail-closed；失败即返回，绝不回退明文） */
+            if (tls_connect(&tc, fd, &u, deadline, reason, rcap, detail, dcap) != 0) {
+                tls_free(&tc);
+                close(fd);
+                return -1;
+            }
+        }
         /* 发送请求：GET <path> HTTP/1.0 */
         reqlen = snprintf(req, sizeof(req),
                           "GET %s HTTP/1.0\r\n"
@@ -1219,6 +1480,7 @@ static int http_fetch(const char *url_in, unsigned long long max_bytes, int time
                           "Connection: close\r\n\r\n",
                           u.path, u.authority);
         if (reqlen <= 0 || reqlen >= (int)sizeof(req)) {
+            tls_free(&tc);
             close(fd);
             snprintf(reason, rcap, "bad-url");
             return -1;
@@ -1226,42 +1488,24 @@ static int http_fetch(const char *url_in, unsigned long long max_bytes, int time
         {
             int sent = 0;
             while (sent < reqlen) {
-                ssize_t n = send(fd, req + sent, (size_t)(reqlen - sent), 0);
-                if (n < 0) {
-                    if (errno == EINTR) continue;
-                    if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                        struct pollfd pfd;
-                        int pp;
-                        pfd.fd = fd;
-                        pfd.events = POLLOUT;
-                        pfd.revents = 0;
-                        pp = poll(&pfd, 1, (int)rem_ms(deadline));
-                        if (pp <= 0) { sent = -1; errno = (pp == 0) ? ETIMEDOUT : errno; break; }
-                        continue;
-                    }
-                    sent = -1;
-                    break;
+                ssize_t n = net_write(fd, &tc, req + sent, (size_t)(reqlen - sent), deadline);
+                if (n <= 0) {
+                    int terr = errno;
+                    tls_free(&tc);
+                    close(fd);
+                    snprintf(reason, rcap, (terr == ETIMEDOUT) ? "timeout" : "connect-failed");
+                    return -1;
                 }
                 sent += (int)n;
-            }
-            if (sent < 0) {
-                close(fd);
-                snprintf(reason, rcap, (errno == ETIMEDOUT) ? "timeout" : "connect-failed");
-                return -1;
             }
         }
         /* 读响应头（直到 \r\n\r\n，上限 NET_REQHDR_MAX） */
         hcap = 8192;
         hbuf = malloc(hcap);
-        if (hbuf == NULL) { close(fd); snprintf(reason, rcap, "bad-response"); return -1; }
+        if (hbuf == NULL) { tls_free(&tc); close(fd); snprintf(reason, rcap, "bad-response"); return -1; }
         for (;;) {
-            long long r = rem_ms(deadline);
-            struct timeval tv;
             ssize_t n;
-            if (r <= 0) { snprintf(reason, rcap, "timeout"); goto hop_fail; }
-            tv.tv_sec = (time_t)(r / 1000);
-            tv.tv_usec = (suseconds_t)((r % 1000) * 1000);
-            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+            if (rem_ms(deadline) <= 0) { snprintf(reason, rcap, "timeout"); goto hop_fail; }
             if (hlen + 4096 > hcap) {
                 size_t nc = hcap * 2;
                 char *nb;
@@ -1275,10 +1519,9 @@ static int http_fetch(const char *url_in, unsigned long long max_bytes, int time
                 hbuf = nb;
                 hcap = nc;
             }
-            n = recv(fd, hbuf + hlen, hcap - hlen - 1, 0);
+            n = net_read(fd, &tc, hbuf + hlen, hcap - hlen - 1, deadline);
             if (n < 0) {
-                if (errno == EINTR) continue;
-                if (errno == EAGAIN || errno == EWOULDBLOCK) { snprintf(reason, rcap, "timeout"); goto hop_fail; }
+                if (errno == ETIMEDOUT) { snprintf(reason, rcap, "timeout"); goto hop_fail; }
                 snprintf(reason, rcap, "bad-response");
                 goto hop_fail;
             }
@@ -1378,8 +1621,12 @@ static int http_fetch(const char *url_in, unsigned long long max_bytes, int time
                 {
                     char next[NET_URL_MAX + 8];
                     int rr = resolve_location(cur, location, next, sizeof(next));
-                    if (rr == -2) { snprintf(reason, rcap, "tls-unsupported"); goto hop_fail; }
                     if (rr != 0) { snprintf(reason, rcap, "bad-url"); goto hop_fail; }
+                    /* 包 H2：https → http 重定向降级一律拒绝；http → https 升级允许 */
+                    if (u.https && strncasecmp(next, "http://", 7) == 0) {
+                        snprintf(reason, rcap, "tls-downgrade");
+                        goto hop_fail;
+                    }
                     snprintf(cur, sizeof(cur), "%s", next);
                 }
             } else if (status < 200 || status > 299) {
@@ -1409,39 +1656,29 @@ static int http_fetch(const char *url_in, unsigned long long max_bytes, int time
                     if (take < initial) truncated = 1;
                 }
                 while (!truncated) {
-                    long long r;
-                    struct timeval tv;
                     ssize_t n;
                     char tmp[65536];
                     if (content_length >= 0 && (long long)blen >= content_length) break;
                     if (blen >= cap) {
-                        /* 探一个字节判断是否还有更多数据（truncated=1） */
+                        /* 探一个字节判断是否还有更多数据（truncated=1；TLS 允许 close_notify 后 EOF） */
                         if (content_length >= 0 && (long long)blen >= content_length) break;
-                        r = rem_ms(deadline);
-                        if (r <= 0) { snprintf(reason, rcap, "timeout"); free(body); goto hop_fail; }
-                        tv.tv_sec = (time_t)(r / 1000);
-                        tv.tv_usec = (suseconds_t)((r % 1000) * 1000);
-                        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-                        n = recv(fd, tmp, 1, 0);
+                        if (rem_ms(deadline) <= 0) { snprintf(reason, rcap, "timeout"); free(body); goto hop_fail; }
+                        n = net_read(fd, &tc, tmp, 1, deadline);
                         if (n > 0) truncated = 1;
-                        else if (n < 0 && !(errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+                        else if (n < 0 && errno == ETIMEDOUT) {
+                            /* 探字节超时：与既有明文语义一致（探不到更多即按已读满结束） */
                             truncated = 0;
                         }
                         break;
                     }
-                    r = rem_ms(deadline);
-                    if (r <= 0) { snprintf(reason, rcap, "timeout"); free(body); goto hop_fail; }
-                    tv.tv_sec = (time_t)(r / 1000);
-                    tv.tv_usec = (suseconds_t)((r % 1000) * 1000);
-                    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+                    if (rem_ms(deadline) <= 0) { snprintf(reason, rcap, "timeout"); free(body); goto hop_fail; }
                     {
                         size_t want = cap - blen;
                         if (want > sizeof(tmp)) want = sizeof(tmp);
-                        n = recv(fd, tmp, want, 0);
+                        n = net_read(fd, &tc, tmp, want, deadline);
                     }
                     if (n < 0) {
-                        if (errno == EINTR) continue;
-                        if (errno == EAGAIN || errno == EWOULDBLOCK) { snprintf(reason, rcap, "timeout"); free(body); goto hop_fail; }
+                        if (errno == ETIMEDOUT) { snprintf(reason, rcap, "timeout"); free(body); goto hop_fail; }
                         snprintf(reason, rcap, "bad-response"); free(body); goto hop_fail;
                     }
                     if (n == 0) {
@@ -1519,11 +1756,13 @@ static int http_fetch(const char *url_in, unsigned long long max_bytes, int time
                 snprintf(out->content_type, sizeof(out->content_type), "%s", ctype);
                 snprintf(out->final_host, sizeof(out->final_host), "%s", u.host);
                 snprintf(out->final_url, sizeof(out->final_url), "%s", cur);
+                tls_free(&tc);
                 close(fd);
                 free(hbuf);
                 return 0;
             }
             /* 重定向：丢弃连接，跟下一跳 */
+            tls_free(&tc);
             close(fd);
             free(hbuf);
             fd = -1;
@@ -1531,6 +1770,7 @@ static int http_fetch(const char *url_in, unsigned long long max_bytes, int time
             continue;
         }
     hop_fail:
+        tls_free(&tc);
         if (fd >= 0) close(fd);
         free(hbuf);
         return -1;
@@ -2245,10 +2485,12 @@ static void usage(void)
 {
     fprintf(stderr,
             "usage:\n"
-            "  aos-net [--state-dir DIR] [--core-sock PATH] fetch --url URL [--actor A] [--rule R] [--out FILE] [--max-bytes N] [--timeout S]\n"
-            "  aos-net [--state-dir DIR] [--core-sock PATH] read  (--url URL | --query TEXT) [--search TPL] [--url-out FILE] [--links-out FILE]\n"
+            "  aos-net [--state-dir DIR] [--core-sock PATH] [--cacert FILE] fetch --url URL [--actor A] [--rule R] [--out FILE] [--max-bytes N] [--timeout S]\n"
+            "  aos-net [--state-dir DIR] [--core-sock PATH] [--cacert FILE] read  (--url URL | --query TEXT) [--search TPL] [--url-out FILE] [--links-out FILE]\n"
             "          [--actor A] [--rule R] [--out FILE] [--max-bytes N] [--timeout S]\n"
-            "  aos-net resolve --query TEXT [--search TPL]\n");
+            "  aos-net resolve --query TEXT [--search TPL]\n"
+            "  --cacert FILE: https CA bundle (env AOS_NET_CAFILE, default /etc/ssl/certs/ca-certificates.crt);\n"
+            "  TLS verification is always enforced (no --insecure, no plaintext fallback).\n");
 }
 
 int main(int argc, char **argv)
@@ -2257,6 +2499,7 @@ int main(int argc, char **argv)
     const char *state_dir = NULL, *core_sock = NULL, *url = NULL, *actor = "desktop";
     const char *rule = "web", *out_file = NULL;
     const char *query = NULL, *search_tpl = NULL, *url_out = NULL, *links_out = NULL;
+    const char *cacert_opt = NULL;
     char resolved[NET_URL_MAX + 8];
     int have_resolved = 0;
     unsigned long long max_bytes = NET_DEFAULT_MAX;
@@ -2274,6 +2517,7 @@ int main(int argc, char **argv)
         if (strcmp(a, "--state-dir") == 0 && i + 1 < argc) { state_dir = argv[++i]; }
         else if (strcmp(a, "--core-sock") == 0 && i + 1 < argc) { core_sock = argv[++i]; }
         else if (strcmp(a, "--url") == 0 && i + 1 < argc) { url = argv[++i]; }
+        else if (strcmp(a, "--cacert") == 0 && i + 1 < argc) { cacert_opt = argv[++i]; }
         else if (strcmp(a, "--query") == 0 && i + 1 < argc) { query = argv[++i]; }
         else if (strcmp(a, "--search") == 0 && i + 1 < argc) { search_tpl = argv[++i]; }
         else if (strcmp(a, "--url-out") == 0 && i + 1 < argc) { url_out = argv[++i]; }
@@ -2300,16 +2544,31 @@ int main(int argc, char **argv)
     }
     is_fetch = strcmp(cmd, "fetch") == 0;
     is_resolve = strcmp(cmd, "resolve") == 0;
+    /* 包 H2：CA bundle 优先级 --cacert > env AOS_NET_CAFILE > /etc/ssl/certs/ca-certificates.crt（仅 https 使用） */
+    {
+        const char *env_ca = getenv("AOS_NET_CAFILE");
+        if (cacert_opt != NULL && cacert_opt[0] != '\0') {
+            snprintf(g_cafile, sizeof(g_cafile), "%s", cacert_opt);
+        } else if (env_ca != NULL && env_ca[0] != '\0') {
+            snprintf(g_cafile, sizeof(g_cafile), "%s", env_ca);
+        } else {
+            snprintf(g_cafile, sizeof(g_cafile), "%s", NET_TLS_DEFAULT_CA);
+        }
+    }
     /* resolve 子命令：确定性 NL→URL；不查租约、不联网、不审计 */
     if (is_resolve) {
         char rsn[64];
         long long ms;
+        const char *rsch = "http";
         if (query == NULL) {
             usage();
             return 2;
         }
+        if ((query != NULL && strncasecmp(query, "https://", 8) == 0) ||
+            (search_tpl != NULL && strncasecmp(search_tpl, "https://", 8) == 0)) rsch = "https";
         if (resolve_query(query, search_tpl, resolved, sizeof(resolved), rsn, sizeof(rsn)) != 0) {
-            fprintf(stderr, "NET_ERR reason=%s host=- status=0 bytes=0 ms=%lld\n", rsn, now_ms() - t0);
+            fprintf(stderr, "NET_ERR reason=%s host=- status=0 bytes=0 ms=%lld scheme=%s\n", rsn,
+                    now_ms() - t0, rsch);
             return 4;
         }
         ms = now_ms() - t0;
@@ -2357,14 +2616,18 @@ int main(int argc, char **argv)
     clean_field(rule, san_rule, sizeof(san_rule), 47u);
     snprintf(host_s, sizeof(host_s), "-");
 
+    const char *sch = "http";
+    if ((url != NULL && strncasecmp(url, "https://", 8) == 0) ||
+        (query != NULL && strncasecmp(query, "https://", 8) == 0) ||
+        (search_tpl != NULL && strncasecmp(search_tpl, "https://", 8) == 0)) sch = "https";
     if (!name_ok(actor, 31u) || !name_ok(rule, 47u)) {
-        fprintf(stderr, "NET_ERR reason=bad-args actor=%s rule=%s\n", san_actor, san_rule);
+        fprintf(stderr, "NET_ERR reason=bad-args actor=%s rule=%s scheme=%s\n", san_actor, san_rule, sch);
         return 4;
     }
     /* fail-closed 租约校验（最先；无租约时不解析/不联网/不写 url-out） */
     if (!lease_present(caps_dir, cap, rule)) {
         fprintf(stderr, "NET_DENY reason=no-lease cap=%s rule=%s actor=%s\n", cap, rule, actor);
-        audit(cap, "deny", actor, rule, "-", 0, 0, 0, now_ms() - t0, "no-lease");
+        audit(cap, "deny", actor, rule, "-", 0, 0, 0, now_ms() - t0, "no-lease", sch);
         return 3;
     }
     if (!is_fetch && query != NULL) {
@@ -2372,25 +2635,28 @@ int main(int argc, char **argv)
         char rsn[64];
         if (resolve_query(query, search_tpl, resolved, sizeof(resolved), rsn, sizeof(rsn)) != 0) {
             long long ms = now_ms() - t0;
-            fprintf(stderr, "NET_ERR reason=%s host=- status=0 bytes=0 ms=%lld\n", rsn, ms);
-            audit(cap, "err", actor, rule, "-", 0, 0, 0, ms, rsn);
+            fprintf(stderr, "NET_ERR reason=%s host=- status=0 bytes=0 ms=%lld scheme=%s\n", rsn, ms, sch);
+            audit(cap, "err", actor, rule, "-", 0, 0, 0, ms, rsn, sch);
             return 4;
         }
         have_resolved = 1;
         url = resolved;
+        sch = (strncasecmp(resolved, "https://", 8) == 0) ? "https" : "http";
         fprintf(stderr, "NET_RESOLVE ok=1 url=%s ms=%lld\n", resolved, now_ms() - t0);
     }
     if (url == NULL || url[0] == '\0') {
-        fprintf(stderr, "NET_ERR reason=bad-url host=- status=0 bytes=0 ms=%lld\n", now_ms() - t0);
-        audit(cap, "err", actor, rule, "-", 0, 0, 0, now_ms() - t0, "bad-url");
+        long long ms = now_ms() - t0;
+        fprintf(stderr, "NET_ERR reason=bad-url host=- status=0 bytes=0 ms=%lld scheme=%s\n", ms, sch);
+        audit(cap, "err", actor, rule, "-", 0, 0, 0, ms, "bad-url", sch);
         return 4;
     }
+    sch = (strncasecmp(url, "https://", 8) == 0) ? "https" : "http";
     if (url_out != NULL && url_out[0] != '\0') {
         /* 解析出的 URL 原文（无尾部换行），在 fetch 之前落盘 */
         if (write_file_atomic(url_out, url, strlen(url)) != 0) {
             long long ms = now_ms() - t0;
-            fprintf(stderr, "NET_ERR reason=write-failed host=- status=0 bytes=0 ms=%lld\n", ms);
-            audit(cap, "err", actor, rule, "-", 0, 0, 0, ms, "write-failed");
+            fprintf(stderr, "NET_ERR reason=write-failed host=- status=0 bytes=0 ms=%lld scheme=%s\n", ms, sch);
+            audit(cap, "err", actor, rule, "-", 0, 0, 0, ms, "write-failed", sch);
             return 4;
         }
     }
@@ -2401,10 +2667,11 @@ int main(int argc, char **argv)
         memset(&hr, 0, sizeof(hr));
         if (http_fetch(url, max_bytes, timeout_s, &hr, reason, sizeof(reason), detail, sizeof(detail)) != 0) {
             long long ms = now_ms() - t0;
+            const char *hsch = hr.scheme[0] ? hr.scheme : sch;
             if (detail[0] != '\0') {
-                fprintf(stderr, "NET_ERR reason=%s %s ms=%lld\n", reason, detail, ms);
+                fprintf(stderr, "NET_ERR reason=%s %s ms=%lld scheme=%s\n", reason, detail, ms, hsch);
             } else {
-                fprintf(stderr, "NET_ERR reason=%s host=- status=0 bytes=0 ms=%lld\n", reason, ms);
+                fprintf(stderr, "NET_ERR reason=%s host=- status=0 bytes=0 ms=%lld scheme=%s\n", reason, ms, hsch);
             }
             /* 从 detail/host 里取 host 进审计 */
             snprintf(host_s, sizeof(host_s), "%s", hr.final_host[0] ? hr.final_host : "-");
@@ -2416,9 +2683,10 @@ int main(int argc, char **argv)
                 hb[ho] = '\0';
                 snprintf(host_s, sizeof(host_s), "%s", hb);
             }
-            audit(cap, "err", actor, rule, host_s, 0, 0, 0, ms, reason);
+            audit(cap, "err", actor, rule, host_s, 0, 0, 0, ms, reason, hsch);
             return 4;
         }
+        sch = hr.scheme[0] ? hr.scheme : sch;
         snprintf(host_s, sizeof(host_s), "%s", hr.final_host[0] ? hr.final_host : "-");
 
         if (is_fetch) {
@@ -2427,26 +2695,26 @@ int main(int argc, char **argv)
             if (out_file != NULL && out_file[0] != '\0') {
                 wrc = write_file_atomic(out_file, hr.body, hr.len);
                 if (wrc != 0) {
-                    fprintf(stderr, "NET_ERR reason=write-failed host=%s status=%d bytes=0 ms=%lld\n",
-                            host_s, hr.status, ms);
-                    audit(cap, "err", actor, rule, host_s, hr.status, 0, 0, ms, "write-failed");
+                    fprintf(stderr, "NET_ERR reason=write-failed host=%s status=%d bytes=0 ms=%lld scheme=%s\n",
+                            host_s, hr.status, ms, sch);
+                    audit(cap, "err", actor, rule, host_s, hr.status, 0, 0, ms, "write-failed", sch);
                     free(hr.body);
                     return 4;
                 }
             } else {
                 if (hr.len > 0 && fwrite(hr.body, 1, hr.len, stdout) != hr.len) {
-                    fprintf(stderr, "NET_ERR reason=write-failed host=%s status=%d bytes=0 ms=%lld\n",
-                            host_s, hr.status, ms);
-                    audit(cap, "err", actor, rule, host_s, hr.status, 0, 0, ms, "write-failed");
+                    fprintf(stderr, "NET_ERR reason=write-failed host=%s status=%d bytes=0 ms=%lld scheme=%s\n",
+                            host_s, hr.status, ms, sch);
+                    audit(cap, "err", actor, rule, host_s, hr.status, 0, 0, ms, "write-failed", sch);
                     free(hr.body);
                     return 4;
                 }
                 fflush(stdout);
             }
-            fprintf(stderr, "NET_FETCH ok=1 status=%d bytes=%zu truncated=%d ms=%lld enc=%s\n",
-                    hr.status, hr.len, hr.truncated ? 1 : 0, ms, hr.enc[0] ? hr.enc : "identity");
+            fprintf(stderr, "NET_FETCH ok=1 status=%d bytes=%zu truncated=%d ms=%lld enc=%s scheme=%s\n",
+                    hr.status, hr.len, hr.truncated ? 1 : 0, ms, hr.enc[0] ? hr.enc : "identity", sch);
             audit(cap, "ok", actor, rule, host_s, hr.status, (unsigned long long)hr.len,
-                  hr.truncated, ms, NULL);
+                  hr.truncated, ms, NULL, sch);
             free(hr.body);
             return 0;
         }
@@ -2477,10 +2745,10 @@ int main(int argc, char **argv)
                 char csafe[64];
                 clean_field(cs, csafe, sizeof(csafe), 31u);
                 ms = now_ms() - t0;
-                fprintf(stderr, "NET_ERR reason=unsupported-charset charset=%s host=%s status=%d bytes=%zu ms=%lld\n",
-                        csafe, host_s, hr.status, hr.len, ms);
+                fprintf(stderr, "NET_ERR reason=unsupported-charset charset=%s host=%s status=%d bytes=%zu ms=%lld scheme=%s\n",
+                        csafe, host_s, hr.status, hr.len, ms, sch);
                 audit(cap, "err", actor, rule, host_s, hr.status, (unsigned long long)hr.len, 0, ms,
-                      "unsupported-charset");
+                      "unsupported-charset", sch);
                 free(hr.body);
                 return 4;
             }
@@ -2491,9 +2759,9 @@ int main(int argc, char **argv)
             }
             if (san == NULL) {
                 ms = now_ms() - t0;
-                fprintf(stderr, "NET_ERR reason=bad-response host=%s status=%d bytes=0 ms=%lld\n",
-                        host_s, hr.status, ms);
-                audit(cap, "err", actor, rule, host_s, hr.status, 0, 0, ms, "bad-response");
+                fprintf(stderr, "NET_ERR reason=bad-response host=%s status=%d bytes=0 ms=%lld scheme=%s\n",
+                        host_s, hr.status, ms, sch);
+                audit(cap, "err", actor, rule, host_s, hr.status, 0, 0, ms, "bad-response", sch);
                 free(hr.body);
                 return 4;
             }
@@ -2530,18 +2798,18 @@ int main(int argc, char **argv)
             ms = now_ms() - t0;
             if (out_file != NULL && out_file[0] != '\0') {
                 if (write_file_atomic(out_file, outp.p ? outp.p : "", outp.n) != 0) {
-                    fprintf(stderr, "NET_ERR reason=write-failed host=%s status=%d bytes=0 ms=%lld\n",
-                            host_s, hr.status, ms);
-                    audit(cap, "err", actor, rule, host_s, hr.status, 0, 0, ms, "write-failed");
+                    fprintf(stderr, "NET_ERR reason=write-failed host=%s status=%d bytes=0 ms=%lld scheme=%s\n",
+                            host_s, hr.status, ms, sch);
+                    audit(cap, "err", actor, rule, host_s, hr.status, 0, 0, ms, "write-failed", sch);
                     free(title); free(body); free(outp.p); free(linkbuf.p); free(hr.body);
                     link_final_free(&links);
                     return 4;
                 }
             } else {
                 if (outp.n > 0 && fwrite(outp.p, 1, outp.n, stdout) != outp.n) {
-                    fprintf(stderr, "NET_ERR reason=write-failed host=%s status=%d bytes=0 ms=%lld\n",
-                            host_s, hr.status, ms);
-                    audit(cap, "err", actor, rule, host_s, hr.status, 0, 0, ms, "write-failed");
+                    fprintf(stderr, "NET_ERR reason=write-failed host=%s status=%d bytes=0 ms=%lld scheme=%s\n",
+                            host_s, hr.status, ms, sch);
+                    audit(cap, "err", actor, rule, host_s, hr.status, 0, 0, ms, "write-failed", sch);
                     free(title); free(body); free(outp.p); free(linkbuf.p); free(hr.body);
                     link_final_free(&links);
                     return 4;
@@ -2550,20 +2818,20 @@ int main(int argc, char **argv)
             }
             if (links_out != NULL && links_out[0] != '\0') {
                 if (write_file_atomic(links_out, linkbuf.p ? linkbuf.p : "", nl) != 0) {
-                    fprintf(stderr, "NET_ERR reason=write-failed host=%s status=%d bytes=0 ms=%lld\n",
-                            host_s, hr.status, ms);
-                    audit(cap, "err", actor, rule, host_s, hr.status, 0, 0, ms, "write-failed");
+                    fprintf(stderr, "NET_ERR reason=write-failed host=%s status=%d bytes=0 ms=%lld scheme=%s\n",
+                            host_s, hr.status, ms, sch);
+                    audit(cap, "err", actor, rule, host_s, hr.status, 0, 0, ms, "write-failed", sch);
                     free(title); free(body); free(outp.p); free(linkbuf.p); free(hr.body);
                     link_final_free(&links);
                     return 4;
                 }
             }
             fprintf(stderr,
-                    "NET_READ ok=1 status=%d bytes=%zu chars=%llu truncated=%d title_bytes=%zu ms=%lld host=%s enc=%s charset=%s bad=%zu links=%zu\n",
+                    "NET_READ ok=1 status=%d bytes=%zu chars=%llu truncated=%d title_bytes=%zu ms=%lld host=%s enc=%s charset=%s bad=%zu links=%zu scheme=%s\n",
                     hr.status, hr.len, chars, any_trunc ? 1 : 0, title_len, ms, host_s,
-                    hr.enc[0] ? hr.enc : "identity", csn, bad, links.n);
+                    hr.enc[0] ? hr.enc : "identity", csn, bad, links.n, sch);
             audit(cap, "ok", actor, rule, host_s, hr.status, (unsigned long long)hr.len,
-                  any_trunc, ms, NULL);
+                  any_trunc, ms, NULL, sch);
             free(title); free(body); free(outp.p); free(linkbuf.p); free(hr.body);
             link_final_free(&links);
             (void)rc;

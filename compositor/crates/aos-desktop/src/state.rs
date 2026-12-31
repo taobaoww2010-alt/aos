@@ -662,13 +662,28 @@ fn field_value<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     Some(&rest[..end])
 }
 
+/// 从 `aos-net` 失败行里取 `detail=verify=<N>` 的 N（N 为 OpenSSL `X509_V_ERR_*`：
+/// 20 不可信/缺 CA、10 过期、62 DNS 主机名不符、64 IP 字面量不符）
+fn verify_code(line: &str) -> Option<u32> {
+    let d = field_value(line, "detail")?;
+    d.strip_prefix("verify=")?.parse::<u32>().ok()
+}
+
 /// `aos-net` 取数失败 → 桌面 note 文案（失败 stderr 首行 + 退出码）；`prefix` 为命令前缀
 /// （`:read` → `READ`、`:ask` → `ASK`、`:follow` → `FOLLOW`）
 ///
 ///   * rc=3 / `NET_DENY reason=no-lease` → `<P> DENIED - NO LEASE - TYPE :grant web.read`
-///   * `NET_ERR reason=tls-unsupported`  → `<P> FAILED - TLS UNSUPPORTED (HTTP ONLY)`
-///   * 其它 `NET_ERR reason=<slug>`      → `<P> FAILED - <slug>`
-///   * 无 reason（崩溃/找不到二进制）     → `<P> FAILED - exit-<n>` / `<P> FAILED - aos-net-missing`
+///   * `NET_ERR reason=tls-verify-failed detail=verify=<N>`（包 H2；无 `--insecure`，fail-closed）：
+///       - 20（证书不可信/缺 CA）  → `<P> FAILED - TLS CERT UNTRUSTED`
+///       - 10（证书过期）          → `<P> FAILED - TLS CERT EXPIRED`
+///       - 62 / 64（主机名不符：62 = DNS 名、64 = IP 字面量）→ `<P> FAILED - TLS HOSTNAME MISMATCH`
+///       - 其它 / 无 detail        → `<P> FAILED - TLS VERIFY FAILED`
+///   * `NET_ERR reason=tls-handshake-failed` → `<P> FAILED - TLS HANDSHAKE FAILED`
+///   * `NET_ERR reason=tls-downgrade`        → `<P> FAILED - TLS DOWNGRADE BLOCKED`
+///   * `NET_ERR reason=no-search-endpoint`   → `<P> FAILED - NO SEARCH ENDPOINT (SET search_endpoint= IN /etc/aos/net.conf)`
+///   * `NET_ERR reason=tls-unsupported`      → `<P> FAILED - TLS UNSUPPORTED (HTTP ONLY)`（旧 slug 保留）
+///   * 其它 `NET_ERR reason=<slug>`          → `<P> FAILED - <slug>`
+///   * 无 reason（崩溃/找不到二进制）         → `<P> FAILED - exit-<n>` / `<P> FAILED - aos-net-missing`
 pub fn failure_note_for(prefix: &str, exit: Option<i32>, stderr_first_line: &str) -> String {
     let line = stderr_first_line.trim();
     let reason = field_value(line, "reason");
@@ -676,6 +691,17 @@ pub fn failure_note_for(prefix: &str, exit: Option<i32>, stderr_first_line: &str
         return format!("{prefix} DENIED - NO LEASE - TYPE :grant web.read");
     }
     match reason {
+        Some("tls-verify-failed") => match verify_code(line) {
+            Some(20) => format!("{prefix} FAILED - TLS CERT UNTRUSTED"),
+            Some(10) => format!("{prefix} FAILED - TLS CERT EXPIRED"),
+            Some(62) | Some(64) => format!("{prefix} FAILED - TLS HOSTNAME MISMATCH"),
+            _ => format!("{prefix} FAILED - TLS VERIFY FAILED"),
+        },
+        Some("tls-handshake-failed") => format!("{prefix} FAILED - TLS HANDSHAKE FAILED"),
+        Some("tls-downgrade") => format!("{prefix} FAILED - TLS DOWNGRADE BLOCKED"),
+        Some("no-search-endpoint") => format!(
+            "{prefix} FAILED - NO SEARCH ENDPOINT (SET search_endpoint= IN /etc/aos/net.conf)"
+        ),
         Some("tls-unsupported") => format!("{prefix} FAILED - TLS UNSUPPORTED (HTTP ONLY)"),
         Some(r) if !r.is_empty() => format!("{prefix} FAILED - {r}"),
         _ => match exit {
@@ -2072,6 +2098,144 @@ mod tests {
     }
 
     #[test]
+    fn tls_verify_20_maps_to_cert_untrusted_for_all_prefixes() {
+        for p in ["READ", "ASK", "FOLLOW"] {
+            for line in [
+                "NET_ERR reason=tls-verify-failed detail=verify=20 host=127.0.0.1 ms=12 scheme=https",
+                "NET_ERR reason=tls-verify-failed detail=verify=20 host=localhost ms=3 scheme=https",
+                "NET_ERR reason=tls-verify-failed detail=verify=20 host=example.com ms=9 scheme=https",
+            ] {
+                assert_eq!(
+                    failure_note_for(p, Some(4), line),
+                    format!("{p} FAILED - TLS CERT UNTRUSTED"),
+                    "line={line}"
+                );
+            }
+            // 尾随换行/前后空白照常容忍
+            assert_eq!(
+                failure_note_for(p, Some(4), "  NET_ERR reason=tls-verify-failed detail=verify=20 host=127.0.0.1 ms=1 scheme=https \n"),
+                format!("{p} FAILED - TLS CERT UNTRUSTED")
+            );
+        }
+        assert_eq!(
+            read_failure_note(Some(4), "NET_ERR reason=tls-verify-failed detail=verify=20 host=127.0.0.1 ms=1 scheme=https"),
+            "READ FAILED - TLS CERT UNTRUSTED"
+        );
+    }
+
+    #[test]
+    fn tls_verify_10_maps_to_cert_expired() {
+        let line = "NET_ERR reason=tls-verify-failed detail=verify=10 host=127.0.0.1 ms=7 scheme=https";
+        assert_eq!(failure_note_for("READ", Some(4), line), "READ FAILED - TLS CERT EXPIRED");
+        assert_eq!(failure_note_for("ASK", Some(4), line), "ASK FAILED - TLS CERT EXPIRED");
+        assert_eq!(failure_note_for("FOLLOW", Some(4), line), "FOLLOW FAILED - TLS CERT EXPIRED");
+        // 10 与 20 不串
+        assert_ne!(
+            failure_note_for("READ", Some(4), line),
+            failure_note_for("READ", Some(4), "NET_ERR reason=tls-verify-failed detail=verify=20 host=127.0.0.1 ms=7 scheme=https")
+        );
+    }
+
+    #[test]
+    fn tls_verify_62_and_64_both_map_to_hostname_mismatch() {
+        // 62 = DNS 主机名不符（set1_host）；64 = IP 字面量不符（set1_ip_asc）——对用户是同一类
+        let dns = "NET_ERR reason=tls-verify-failed detail=verify=62 host=localhost ms=5 scheme=https";
+        let ip = "NET_ERR reason=tls-verify-failed detail=verify=64 host=127.0.0.1 ms=5 scheme=https";
+        for p in ["READ", "ASK", "FOLLOW"] {
+            assert_eq!(failure_note_for(p, Some(4), dns), format!("{p} FAILED - TLS HOSTNAME MISMATCH"));
+            assert_eq!(failure_note_for(p, Some(4), ip), format!("{p} FAILED - TLS HOSTNAME MISMATCH"));
+        }
+        assert_eq!(read_failure_note(Some(4), dns), "READ FAILED - TLS HOSTNAME MISMATCH");
+        assert_eq!(read_failure_note(Some(4), ip), "READ FAILED - TLS HOSTNAME MISMATCH");
+    }
+
+    #[test]
+    fn tls_verify_other_or_missing_code_maps_to_verify_failed() {
+        for line in [
+            "NET_ERR reason=tls-verify-failed detail=verify=2 host=127.0.0.1 ms=4 scheme=https",
+            "NET_ERR reason=tls-verify-failed detail=verify=18 host=127.0.0.1 ms=4 scheme=https",
+            "NET_ERR reason=tls-verify-failed detail=verify=19 host=127.0.0.1 ms=4 scheme=https",
+            "NET_ERR reason=tls-verify-failed detail=verify=26 host=127.0.0.1 ms=4 scheme=https",
+            "NET_ERR reason=tls-verify-failed detail=verify=0 host=127.0.0.1 ms=4 scheme=https",
+            "NET_ERR reason=tls-verify-failed host=127.0.0.1 ms=4 scheme=https",
+            "NET_ERR reason=tls-verify-failed detail=verify=abc host=127.0.0.1 ms=4 scheme=https",
+            "NET_ERR reason=tls-verify-failed detail=verify=-1 host=127.0.0.1 ms=4 scheme=https",
+        ] {
+            assert_eq!(
+                failure_note_for("READ", Some(4), line),
+                "READ FAILED - TLS VERIFY FAILED",
+                "line={line}"
+            );
+        }
+    }
+
+    #[test]
+    fn tls_handshake_failed_and_downgrade_map_to_fixed_notes() {
+        for p in ["READ", "ASK", "FOLLOW"] {
+            assert_eq!(
+                failure_note_for(p, Some(4), "NET_ERR reason=tls-handshake-failed host=127.0.0.1 port=18890 ms=4 scheme=https"),
+                format!("{p} FAILED - TLS HANDSHAKE FAILED")
+            );
+            assert_eq!(
+                failure_note_for(p, Some(4), "NET_ERR reason=tls-downgrade host=- status=0 bytes=0 ms=4 scheme=https"),
+                format!("{p} FAILED - TLS DOWNGRADE BLOCKED")
+            );
+            // 旧 slug 臂保留（不回归）
+            assert_eq!(
+                failure_note_for(p, Some(4), "NET_ERR reason=tls-unsupported host=- status=0 bytes=0 ms=1"),
+                format!("{p} FAILED - TLS UNSUPPORTED (HTTP ONLY)")
+            );
+        }
+        assert_eq!(
+            read_failure_note(Some(4), "NET_ERR reason=tls-handshake-failed host=127.0.0.1 port=1 ms=4 scheme=https"),
+            "READ FAILED - TLS HANDSHAKE FAILED"
+        );
+        assert_eq!(
+            read_failure_note(Some(4), "NET_ERR reason=tls-downgrade host=- status=0 bytes=0 ms=4 scheme=https"),
+            "READ FAILED - TLS DOWNGRADE BLOCKED"
+        );
+    }
+
+    #[test]
+    fn no_search_endpoint_maps_to_actionable_hint() {
+        let line = "NET_ERR reason=no-search-endpoint host=- status=0 bytes=0 ms=1 scheme=http";
+        for p in ["READ", "ASK", "FOLLOW"] {
+            assert_eq!(
+                failure_note_for(p, Some(4), line),
+                format!("{p} FAILED - NO SEARCH ENDPOINT (SET search_endpoint= IN /etc/aos/net.conf)")
+            );
+        }
+        assert_eq!(
+            read_failure_note(Some(4), "NET_ERR reason=no-search-endpoint host=- status=0 bytes=0 ms=1"),
+            "READ FAILED - NO SEARCH ENDPOINT (SET search_endpoint= IN /etc/aos/net.conf)"
+        );
+        // 相关但不同的 slug 不走这条文案
+        assert_eq!(
+            failure_note_for("ASK", Some(4), "NET_ERR reason=bad-search-endpoint host=- status=0 bytes=0 ms=1 scheme=http"),
+            "ASK FAILED - bad-search-endpoint"
+        );
+    }
+
+    #[test]
+    fn tls_notes_take_precedence_over_generic_slug_fallback() {
+        // 通用兜底仍工作（未知 slug → `<P> FAILED - <slug>`），且不会被 TLS 分支误吞
+        for slug in ["connect-failed", "timeout", "resolve-failed", "bad-url", "bad-response", "unsupported-encoding"] {
+            let line = format!("NET_ERR reason={slug} host=127.0.0.1 status=0 bytes=0 ms=3 scheme=https");
+            assert_eq!(failure_note_for("READ", Some(4), &line), format!("READ FAILED - {slug}"));
+        }
+        // verify 码只认 tls-verify-failed 的 detail（其它 slug 即使带 detail=verify=20 也不误判）
+        assert_eq!(
+            failure_note_for("READ", Some(4), "NET_ERR reason=bad-response detail=verify=20 host=127.0.0.1 status=0 bytes=0 ms=3 scheme=https"),
+            "READ FAILED - bad-response"
+        );
+        // 退出码非 4（如被杀）但仍带 TLS slug：按 slug 文案，不按 exit-<n>
+        assert_eq!(
+            failure_note_for("ASK", Some(1), "NET_ERR reason=tls-verify-failed detail=verify=20 host=127.0.0.1 ms=1 scheme=https"),
+            "ASK FAILED - TLS CERT UNTRUSTED"
+        );
+    }
+
+    #[test]
     fn failure_note_prefixes_for_read_ask_follow() {
         // 无租约（rc=3 / NET_DENY / reason=no-lease）三种都映射到 <P> DENIED - NO LEASE
         for p in ["READ", "ASK", "FOLLOW"] {
@@ -2093,11 +2257,40 @@ mod tests {
             );
             assert_eq!(
                 failure_note_for(p, Some(4), "NET_ERR reason=no-search-endpoint host=- status=0 bytes=0 ms=1"),
-                format!("{p} FAILED - no-search-endpoint")
+                format!("{p} FAILED - NO SEARCH ENDPOINT (SET search_endpoint= IN /etc/aos/net.conf)")
             );
             assert_eq!(
                 failure_note_for(p, Some(4), "NET_ERR reason=bad-search-endpoint host=- status=0 bytes=0 ms=1"),
                 format!("{p} FAILED - bad-search-endpoint")
+            );
+            // 包 H2：TLS 失败 slug / verify 码文案
+            assert_eq!(
+                failure_note_for(p, Some(4), "NET_ERR reason=tls-verify-failed detail=verify=20 host=127.0.0.1 ms=2 scheme=https"),
+                format!("{p} FAILED - TLS CERT UNTRUSTED")
+            );
+            assert_eq!(
+                failure_note_for(p, Some(4), "NET_ERR reason=tls-verify-failed detail=verify=10 host=127.0.0.1 ms=2 scheme=https"),
+                format!("{p} FAILED - TLS CERT EXPIRED")
+            );
+            assert_eq!(
+                failure_note_for(p, Some(4), "NET_ERR reason=tls-verify-failed detail=verify=62 host=localhost ms=2 scheme=https"),
+                format!("{p} FAILED - TLS HOSTNAME MISMATCH")
+            );
+            assert_eq!(
+                failure_note_for(p, Some(4), "NET_ERR reason=tls-verify-failed detail=verify=64 host=127.0.0.1 ms=2 scheme=https"),
+                format!("{p} FAILED - TLS HOSTNAME MISMATCH")
+            );
+            assert_eq!(
+                failure_note_for(p, Some(4), "NET_ERR reason=tls-verify-failed detail=verify=2 host=127.0.0.1 ms=2 scheme=https"),
+                format!("{p} FAILED - TLS VERIFY FAILED")
+            );
+            assert_eq!(
+                failure_note_for(p, Some(4), "NET_ERR reason=tls-handshake-failed host=127.0.0.1 port=18890 ms=2 scheme=https"),
+                format!("{p} FAILED - TLS HANDSHAKE FAILED")
+            );
+            assert_eq!(
+                failure_note_for(p, Some(4), "NET_ERR reason=tls-downgrade host=- status=0 bytes=0 ms=2 scheme=https"),
+                format!("{p} FAILED - TLS DOWNGRADE BLOCKED")
             );
             assert_eq!(failure_note_for(p, Some(1), "segfault"), format!("{p} FAILED - exit-1"));
             assert_eq!(failure_note_for(p, None, ""), format!("{p} FAILED - aos-net-missing"));

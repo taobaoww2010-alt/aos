@@ -186,6 +186,40 @@
 #     - pkgH15 tar：94,904,320 B（POSIX/GNU tar 未压缩），sha256 065823ffa2d8da903cbe0722a3b9597dca686913169aaf87b967789d7170244f
 #     - 新增/变更门卫：[2/6] `AOS_TUI_NETWORK_PATHS.txt` 行数由 41 项改为 42 项；新增 `etc/aos/net.conf` 存在、
 #       属主/权限 root:root 644、不含生效行（只允许注释/空行）且含 search_endpoint 说明；其余门卫不变。
+#   包 H2 门卫说明（2026-12-31；pkgH2 = pkgH15 +「连上真站」HTTPS 最小闭环；基于 pkgH15 tar 增量重打；
+#     aos-core 与 aos-caps 两件不动，Wi-Fi 两文件保持 clean 版）：
+#     - 新增 etc/ssl/certs/ca-certificates.crt（167,431 B，sha256 abdbee3fd02dfed3e85f784a4cab55791a6138f9af932ab87b4233e82aca3f44，
+#       112 张 CA，root:root 0644；新增目录 etc/ssl/、etc/ssl/certs/ 为 ubuntu:ubuntu 0775）。
+#       AOS_TUI_NETWORK_PATHS / AOS_TUI_NETWORK_MANIFEST 由 42 项增至 43 项（新增行 etc/ssl/certs/ca-certificates.crt，
+#       位于 etc/aos/net.conf 之后，为清单第 31 行）；AOS_STRICT_INFERENCE_MANIFEST 仍 4 项且逐字节不变。
+#     - usr/bin/aos-net（5,583,632 B，sha256 b1ed1df2302441c42cd0032312e7b6fd1a94a429f9550380618d9a20d5bdefc8；严格链
+#       cross2 GCC 15.2.0，NEEDED 仅 libc.so.6；替代 H1.5 的 73,352 B 3671f52a496f979fdfc30c0818f4a687e77ea62299ea2ee639a35462a3d93d5d）：
+#       静态链接严格链自编 OpenSSL 3.5.10（libssl.a dd28ea7f1b5d14d11a2a45eb95fce07477450c39e417588a8448920408220cee /
+#       libcrypto.a 80bd07c1a494df35576265488b52cd862ed2ae61695f5453c4564474432944c3，pin 见 build/agent-core/tls-pin.txt）；
+#       https:// 强制 TLS 1.2+ 证书链 + 主机名校验（IP SAN / DNS+SNI；无 --insecure、无明文回退、动态 libssl/libcrypto 不进 rootfs）；
+#       CA 优先级 --cacert > env AOS_NET_CAFILE > /etc/ssl/certs/ca-certificates.crt；TLS 失败 slug：
+#       tls-verify-failed detail=verify=<N>（20 不可信/缺 CA、10 过期、62 DNS 主机名不符、64 IP 字面量不符）、
+#       tls-handshake-failed、tls-downgrade（https→http 重定向拒绝；http→https 升级允许）；NET_READ/NET_FETCH/NET_ERR
+#       行尾追加 scheme=<http|https>，will 账本审计值同带 scheme=（NET_RESOLVE 行不变）；resolve 搜索模板允许 http(s)://。
+#     - usr/bin/aos-desktop（7,244,480 B，sha256 a5ce01bba5b156ba61ca54c65bc155047b60751462bacf67b7ed0d4cb12c0892；
+#       static-pie、NEEDED=0；替代 H1.5 的 7,242,472 B 81ac26fc961dd07e17f16c8c2c911850863fe12a53961808d14280a974b6f147）：
+#       :read/:ask/:follow 失败文案映射 TLS slug（TLS CERT UNTRUSTED / TLS CERT EXPIRED / TLS HOSTNAME MISMATCH（62 与 64 同文案）/
+#       TLS VERIFY FAILED / TLS HANDSHAKE FAILED / TLS DOWNGRADE BLOCKED；no-search-endpoint →
+#       NO SEARCH ENDPOINT (SET search_endpoint= IN /etc/aos/net.conf)）；单测 121→128 passed（+7，1 ignored 不变）。
+#     - usr/bin/aos-tui（2,527,296 B，sha256 e0b386d8fe53fd923378b44194d7206ebfba36a826bd55cb23fc484abf6bbfb0；替代 H1.5 的
+#       2,527,232 B 01041c8464d6f9a8a0338b856c966607b920062c91fe6a5f3df3d52a32a02764）：HELP 增 `:read <https://url>`
+#       （https URL 原样透传 aos-net，无 --insecure）；单测 5→6。
+#     - 测试件（不进 rootfs tar）：build/agent-core/h2-certs/（test-only 证书，gen-h2-certs.sh + SHA256SUMS）、
+#       build/agent-core/aos-tls-fixture.c + build-tls-fixture.sh（原生 TLS fixture，host 单测/QEMU 门禁用）。
+#     - 与 pkgH15 逐成员比对：成员 1291→1294（+ ./etc/ssl/、./etc/ssl/certs/、./etc/ssl/certs/ca-certificates.crt；
+#       顺序不变，插在 ./etc/ 之后）；内容差异仅 usr/bin/aos-net + usr/bin/aos-desktop + usr/bin/aos-tui + 两份清单；
+#       root:root 属主项 7→8（+ CA bundle）；Wi-Fi 两文件保持 clean 版（wpa_supplicant.conf 133 B sha 4afed923…0cb7 root:root 600；
+#       25-wlan.network 78 B sha f156196b…956fe root:root 644）；aos-core（a01ecb57…474d）、aos-caps（9bfe3ff1…e2b3）逐字节不变；
+#       其余 1286 项为 ubuntu:ubuntu。
+#     - pkgH2 tar：100,587,520 B（POSIX/GNU tar 未压缩），sha256 f13b902a28b9c8af347561110aa5e4dba773e4499116c22c63b6f7902df484e4
+#     - 新增/变更门卫：[2/6] `AOS_TUI_NETWORK_PATHS.txt` 行数由 42 项改为 43 项；新增 etc/ssl/certs/ca-certificates.crt
+#       存在、root:root 644、大小 167431、sha256 匹配、含 112 张证书、两清单含该行；aos-net 含 `OpenSSL 3.5.10`
+#       且不含 libssl/libcrypto 动态库；[6/6] ls 增 CA bundle。其余门卫不变。
 #     - 注意：本脚本不自动刷写；是否同步到真机由 lead 决定。
 # 在真机上以 aos 用户执行（内部 sudo），全程不自动重启。
 set -euo pipefail
@@ -218,7 +252,12 @@ IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
 # （atlas v3 7,445 字 + :ask/:follow/:find + reader_links/reader_missing）/ aos-tui 2,527,232 B 01041c84…a02764
 # （+:ask）+ 新增 etc/aos/net.conf 1,303 B 38d97f8a…bd6832e root:root 644；双清单 42 项 + 4 项，成员 1291；
 # aos-core/aos-caps 与 Wi-Fi 两文件 clean 版不动）。
-TAR_SHA=065823ffa2d8da903cbe0722a3b9597dca686913169aaf87b967789d7170244f
+# 包 H2 tar 100,587,520 B（pkgH15 增量重打：aos-net 5,583,632 B b1ed1df2302441c42cd0032312e7b6fd1a94a429f9550380618d9a20d5bdefc8（静态 OpenSSL 3.5.10 https）/
+# aos-desktop 7,244,480 B a5ce01bba5b156ba61ca54c65bc155047b60751462bacf67b7ed0d4cb12c0892（TLS 失败文案）/ aos-tui 2,527,296 B
+# e0b386d8fe53fd923378b44194d7206ebfba36a826bd55cb23fc484abf6bbfb0（HELP :read https）+ 新增 etc/ssl/certs/ca-certificates.crt 167,431 B
+# abdbee3fd02dfed3e85f784a4cab55791a6138f9af932ab87b4233e82aca3f44 root:root 644；双清单 43 项 + 4 项，成员 1294；
+# aos-core/aos-caps 与 Wi-Fi 两文件 clean 版不动）。
+TAR_SHA=f13b902a28b9c8af347561110aa5e4dba773e4499116c22c63b6f7902df484e4
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new
@@ -387,7 +426,7 @@ grep -aq 'notify.delivery.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 notif
 [ -x "$STAGE/usr/bin/aos-net" ] || die "新 rootfs 缺 aos-net"
 grep -aq 'net.fetch.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 net.fetch.* 白名单"
 grep -aq 'web.read.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 web.read.* 白名单"
-[ "$(wc -l < "$STAGE/AOS_TUI_NETWORK_PATHS.txt")" = 42 ] || die "AOS_TUI_NETWORK_PATHS 非 42 项"
+[ "$(wc -l < "$STAGE/AOS_TUI_NETWORK_PATHS.txt")" = 43 ] || die "AOS_TUI_NETWORK_PATHS 非 43 项"
 # 包 H1.5 门卫：搜索模板配置 etc/aos/net.conf（root:root 644；默认只含注释/空行、无生效行）+ 清单含该行
 [ -f "$STAGE/etc/aos/net.conf" ] || die "新 rootfs 缺 /etc/aos/net.conf"
 [ "$(stat -c '%U:%G %a' "$STAGE/etc/aos/net.conf")" = "root:root 644" ] || die "etc/aos/net.conf 属主/权限非 root:root 644（实际 $(stat -c '%U:%G %a' "$STAGE/etc/aos/net.conf")）"
@@ -395,7 +434,21 @@ if grep -qE '^[[:space:]]*[^#[:space:]]' "$STAGE/etc/aos/net.conf"; then die "et
 grep -q 'search_endpoint=' "$STAGE/etc/aos/net.conf" || die "etc/aos/net.conf 缺 search_endpoint 配置说明"
 grep -qx 'etc/aos/net.conf' "$STAGE/AOS_TUI_NETWORK_PATHS.txt" || die "AOS_TUI_NETWORK_PATHS.txt 缺 etc/aos/net.conf 行"
 grep -q '  etc/aos/net.conf$' "$STAGE/AOS_TUI_NETWORK_MANIFEST.txt" || die "AOS_TUI_NETWORK_MANIFEST.txt 缺 etc/aos/net.conf 行"
-# 清单 SHA 自校（网络/TUI 清单 42 项 + 严格链推理清单 4 项）
+# 包 H2 门卫：系统 CA bundle（etc/ssl/certs/ca-certificates.crt；root:root 644；167431 B / 112 张 / 固定 sha256）+ 两清单一览含该行
+[ -f "$STAGE/etc/ssl/certs/ca-certificates.crt" ] || die "新 rootfs 缺 /etc/ssl/certs/ca-certificates.crt（系统 CA bundle）"
+[ "$(stat -c '%U:%G %a' "$STAGE/etc/ssl/certs/ca-certificates.crt")" = "root:root 644" ] || die "etc/ssl/certs/ca-certificates.crt 属主/权限非 root:root 644（实际 $(stat -c '%U:%G %a' "$STAGE/etc/ssl/certs/ca-certificates.crt")）"
+[ "$(stat -c %s "$STAGE/etc/ssl/certs/ca-certificates.crt")" = 167431 ] || die "etc/ssl/certs/ca-certificates.crt 大小非 167431 B（实际 $(stat -c %s "$STAGE/etc/ssl/certs/ca-certificates.crt")）"
+[ "$(sha256sum "$STAGE/etc/ssl/certs/ca-certificates.crt" | cut -d' ' -f1)" = "abdbee3fdd02dfed3e85f784a4cab55791a6138f9af932ab87b4233e82aca3f44" ] || die "etc/ssl/certs/ca-certificates.crt sha256 不符（实际 $(sha256sum "$STAGE/etc/ssl/certs/ca-certificates.crt" | cut -d' ' -f1)）"
+[ "$(grep -c '^-----BEGIN CERTIFICATE-----$' "$STAGE/etc/ssl/certs/ca-certificates.crt")" = 112 ] || die "etc/ssl/certs/ca-certificates.crt 证书张数非 112"
+grep -qx 'etc/ssl/certs/ca-certificates.crt' "$STAGE/AOS_TUI_NETWORK_PATHS.txt" || die "AOS_TUI_NETWORK_PATHS.txt 缺 etc/ssl/certs/ca-certificates.crt 行"
+grep -q '  etc/ssl/certs/ca-certificates.crt$' "$STAGE/AOS_TUI_NETWORK_MANIFEST.txt" || die "AOS_TUI_NETWORK_MANIFEST.txt 缺 etc/ssl/certs/ca-certificates.crt 行"
+# 包 H2 门卫：aos-net 为含 TLS 的新件（静态 OpenSSL 3.5.10；不得带 libssl/libcrypto 动态库或外部 openssl/curl 可执行）
+grep -q 'OpenSSL 3.5.10' "$STAGE/usr/bin/aos-net" || die "aos-net 不含 OpenSSL 3.5.10（不是包 H2 的 https 新件）"
+[ -z "$(readelf -d "$STAGE/usr/bin/aos-net" 2>/dev/null | grep -E 'NEEDED.*(libssl|libcrypto)')" ] || die "aos-net 依赖动态 libssl/libcrypto"
+[ ! -e "$STAGE/usr/bin/curl" ] && [ ! -e "$STAGE/usr/bin/wget" ] && [ ! -e "$STAGE/usr/bin/openssl" ] || die "rootfs 不应含 curl/wget/openssl 可执行"
+[ -z "$(find "$STAGE" \( -name 'libssl*' -o -name 'libcrypto*' \) -print -quit 2>/dev/null)" ] || die "rootfs 不应含动态 libssl/libcrypto 文件"
+[ ! -e "$STAGE/etc/aos-h2" ] && [ ! -e "$STAGE/usr/bin/aos-tls-fixture" ] || die "rootfs 不得含测试件 etc/aos-h2 / aos-tls-fixture"
+# 清单 SHA 自校（网络/TUI 清单 43 项 + 严格链推理清单 4 项）
 ( cd "$STAGE" && su_run sha256sum -c AOS_TUI_NETWORK_MANIFEST.txt ) || die "新 rootfs 清单 SHA 校验失败（AOS_TUI_NETWORK_MANIFEST）"
 ( cd "$STAGE" && su_run sha256sum -c AOS_STRICT_INFERENCE_MANIFEST.txt ) || die "新 rootfs 清单 SHA 校验失败（AOS_STRICT_INFERENCE_MANIFEST）"
 ok "新 rootfs 解包 + 双清单自校通过（含 aos-tui/aos-desktop/aos-net + 固件 + 本机严格链推理）"
@@ -444,6 +497,7 @@ su_run ls -la "$ROOT/usr/bin/aos-tui" "$ROOT/usr/bin/aos-desktop" "$ROOT/usr/bin
   "$ROOT/etc/aos/opencode-engine.json" \
   "$ROOT/etc/aos/inference/model-manifest.json" \
   "$ROOT/etc/aos/net.conf" \
+  "$ROOT/etc/ssl/certs/ca-certificates.crt" \
   "$ROOT/aos/models/$MODEL_FILE"
 echo "TUI_FLASH_DONE"
 echo "回退：重启回旧栈后，sudo rm -rf $ROOT && sudo mv $BACKUP $ROOT && sudo efibootmgr -n 0004（或直接 BootNext 回落）"
