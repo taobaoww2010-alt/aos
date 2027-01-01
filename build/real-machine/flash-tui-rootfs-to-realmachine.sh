@@ -444,7 +444,7 @@ if command -v readelf >/dev/null 2>&1; then
 else
   LDSO_STAGE=$(ls "$STAGE/lib64/ld-linux-x86-64.so.2" "$STAGE/usr/lib/ld-linux-x86-64.so.2" 2>/dev/null | head -1)
   [ -n "$LDSO_STAGE" ] || die "staging 缺动态链接器 ld-linux（无法做 NEEDED 门卫）"
-  DESK_NEED=$("$LDSO_STAGE" --list "$STAGE/usr/bin/aos-desktop" 2>/dev/null | sed -n 's/^\([a-zA-Z0-9._+-]*\.so[0-9.]*\) => .*/\1/p' | sort -u || true)
+  DESK_NEED=$("$LDSO_STAGE" --list "$STAGE/usr/bin/aos-desktop" 2>/dev/null | sed -n 's/^[[:space:]]*\([a-zA-Z0-9._+-]*\.so[0-9.]*\) => .*/\1/p' | sort -u || true)
 fi
 [ -n "$DESK_NEED" ] || die "aos-desktop 无 NEEDED（疑似静态件）"
 for lib in $DESK_NEED; do
