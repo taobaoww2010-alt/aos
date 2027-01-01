@@ -1,0 +1,30 @@
+# 包 H2.5d「桌面改动态链接二进制」真机实证 RESULTS（2027-01-01）
+# 目的：按用户决定把 aos-desktop 从 static-pie（7,244,480 B）改为动态链接二进制（像素渲染形态不变），
+#       动态共享严格链 glibc + 严格链补建 shared libgcc（rootfs 无 libgcc_s.so.1）。
+# 前置门禁：QEMU 7.2 TCG 门禁 STRICT_INF_QEMU_RESULT: OK（最终 tar 8f2848e3…ce2fb，100,679,680 B，1295 成员，
+#           双清单 44+4；门禁日志 gate-h25d-final.log 于构建机 /tmp/）。
+# 产物：aos-desktop 5,949,200 B sha256 47f99aee0294f96977e28b93bc7f7236e032e005797d2ea3a4c1334691e1fb17
+#       （动态 PIE，NEEDED=libgcc_s.so.1 libm.so.6 libc.so.6 ld-linux-x86-64.so.2，较静态版 -1,295,280 B / -17.9%）
+#       usr/lib/libgcc_s.so.1 1,387,416 B sha256 893df06d4cd4608bea26615f08bef9aa79a13fa62bf628226064802cd3e22483
+#       （严格链 gcc15.2.0 源码 + prefix1 sysroot 补建，build-libgcc-shared.sh，NEEDED=libc.so.6）
+#       aos-net b1ed1df2…（H2 基线复现）/ aos-tui e0b386d8…（不变）/ net.conf 1,303 B 38d97f8a…（出厂，无生效行）
+# 写盘：旧栈 .113 flash 第 6 轮 TUI_FLASH_DONE（前 5 轮失败：① h25-wip 归档占空间→删除（功能已冻结砍掉）
+#       ② inject 缺真实 Wi-Fi PSK→从真机备份 conf 提取重打 tar ③ staging 残留占空间→清理
+#       ④ 旧栈 .113 无 readelf→门卫回退 staging 自带 ld-linux --list（fail-closed 保持）
+#       ⑤ ld --list 输出行首 TAB，sed 锚定行首漏配→加 [[:space:]]*（期间 sudo 撞 faillock 冷却等待）。
+#       TAR sha 复核 8f2848e3…；BootNext=0002 一次性；备份 /boot/aos-strict-rootfs.pre-tui-wifi（pkgH2）。
+# 真机验证（严格链 .102，2027-01-01 09:52-09:56）：
+#   内核 6.18.67；cmdline initrd=\EFI\aos-strict\initrd-v3.cpio rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs
+#   服务 aos-desktop@tty1 / aos-inference / aos-core 全 active
+#   Wi-Fi wlp0s20f3 192.168.31.102/24（MAC 4c:49:6c:61:01:bb）
+#   双清单自校 44/44 + 4/4 全 OK（busybox sha256sum -c 于 /）
+#   桌面（动态件）状态行 DESKTOP_STATUS view=result state=ready w=2560 h=1600 nonblack_pct=13 amber_px=3703
+#   rot_deg 连续自转采样 297 → 355 → 52（wrap，动态版渲染循环正常）
+#   SIGUSR1 快照 /run/aos/desktop-snap.ppm 12,288,017 B（PPM 828c8b79…af1e9）→ PNG 2560x1600
+#   目视：NIGHT ATLAS 全要素（海岸线世界地图/琥珀莫比斯环/知识粒子流/城市光点/字幕带/aos> 输入行/模型 READY 徽标）
+#   https 回归：NET_READ ok=1 status=200 bytes=147376 chars=1437 enc=gzip links=4 scheme=https host=www.qq.com（正文 3,337 B）
+#   （cn.bing.com/search HTML 端点 bad-response=2026-12-31 已定性的本网络重置，与本包无关，非回归）
+# 诚实边界：
+#   - 桌面运行中即 libgcc_s.so.1 动态加载成功（NEEDED 四库全部就位）；无独立 ldd 门卫（严格链无 readelf，
+#     构建/门禁侧覆盖）；静态→动态切换不改任何渲染代码/单测（desktop 单测沿用 H2 基线 128 passed）。
+#   - PPM 原件未入 git（12,288,017 B）；证据以 PNG + 本 RESULTS + sha 记录为准。
