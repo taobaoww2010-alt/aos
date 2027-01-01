@@ -1,0 +1,24 @@
+QEMU_G6_CREG_PRESENT=1
+QEMU_G6_BUNDLE_BYTES=10240
+QEMU_G6_INSTALL_RC=0
+QEMU_G6_INSTALL=CREG_INSTALL_OK name=demo.echo version=1.0 kind=exec files=4 bytes=298 sha=ed40178bad578819
+QEMU_G6_INSTALL_ERR=
+QEMU_G6_LIST=CREG_LIST state=enabled name=demo.echo version=1.0 kind=exec sha=ed40178bad578819
+QEMU_G6_DISCOVER_TOTAL=CAP_DISCOVER total=17 available=15
+QEMU_G6_DISCOVER_DEMO={"name":"demo.echo","kind":"exec","source":"aos-creg","available":1,"detail":"v1.0 qemu g6 loopback echo probe"}
+QEMU_G6_GRANT_RC=0
+QEMU_G6_GRANT=CAP_GRANT cap=demo.echo rule=demo actor=agent refcount=1 idempotent=0
+QEMU_G6_DISABLE_RC=0
+QEMU_G6_DISABLE=CREG_DISABLE_OK name=demo.echo released=1
+QEMU_G6_DIS2_TOTAL=CAP_DISCOVER total=17 available=14
+QEMU_G6_DIS2_DEMO={"name":"demo.echo","kind":"exec","source":"aos-creg","available":0,"detail":"v1.0 [disabled] qemu g6 loopback echo probe"}
+QEMU_G6_STATUS_AFTER_DISABLE=CAP_STATUS caps_dir=/run/aos-g6-goal/caps goal_dir=/run/aos-g6-goal manifest_total=17 manifest_available=14 leases=0 grants=2 notify_lan=off core=/run/aos/aos-c
+QEMU_G6_ENABLE_RC=0
+QEMU_G6_ENABLE=CREG_ENABLE_OK name=demo.echo version=1.0
+QEMU_G6_REMOVE_RC=0
+QEMU_G6_REMOVE=CREG_REMOVE_OK name=demo.echo released=0
+QEMU_G6_REINSTALL_RC=0
+QEMU_G6_REINSTALL=CREG_INSTALL_OK name=demo.echo version=1.0 kind=exec files=4 bytes=298 sha=ed40178bad578819
+QEMU_G6_LEDGER=LEDGER_VERIFY_PASS entries=91
+QEMU_G6_REGISTRY_LINES=5
+QEMU_G6_CHECK_DONE
