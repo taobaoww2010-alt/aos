@@ -582,6 +582,8 @@ static uint32_t aos_split_tabs(char *line, char **fields, uint32_t cap)
  *   notify.delivery.<id>  outbox delivery delivered / dead
  *   net.fetch.<ok|deny|err>   ao-net fetch outcome (audit-only summary)
  *   web.read.<ok|deny|err>    aos-net read outcome  (audit-only summary)
+ *   cap.registry.<event>  capability hot-plug registry (aos-creg): installed /
+ *                         enabled / disabled / removed / install-fail / verify-fail
  * The suffix is restricted to ASCII [A-Za-z0-9._-], 1..48 chars, so a ledger
  * row can never smuggle control bytes or escape its namespace.  These paths are
  * audit-only: they never touch state.toml (the single intent document keeps
@@ -604,6 +606,8 @@ static int aos_goal_path_ok(const char *path)
         rest = path + 10u;
     } else if (strncmp(path, "web.read.", 9u) == 0) {
         rest = path + 9u;
+    } else if (strncmp(path, "cap.registry.", 13u) == 0) {
+        rest = path + 13u;
     } else {
         return 0;
     }

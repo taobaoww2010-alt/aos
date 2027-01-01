@@ -329,7 +329,10 @@ static void set_paths(int argc, char **argv, char *caps_dir, char *goal_dir, siz
     memcpy(tmp, sd, n + 1);
     while (n > 1 && tmp[n - 1] == '/') tmp[--n] = '\0';
     if (n >= cap - 16u) die("state dir too long");
-    if (n > 4 && strcmp(tmp + n - 4, "/caps") == 0) {
+    /* 包 G6 修复：原比较 tmp+n-4 少退一格（"/caps" 5 字符），导致以 /caps
+     * 结尾的 AOS_CAP_STATE_DIR（文档口径 /var/lib/aos/goal/caps）永远落到
+     * else 分支再补一层 /caps。改为 n-5。 */
+    if (n > 5 && strcmp(tmp + n - 5, "/caps") == 0) {
         snprintf(caps_dir, cap, "%s", tmp);
         snprintf(goal_dir, cap, "%.*s", (int)(n - 4), tmp);
         if (goal_dir[0] == '\0') snprintf(goal_dir, cap, "/");
@@ -870,6 +873,63 @@ static int cmd_discover(const char *goal_dir, const char *caps_dir)
                   net_ok ? "http get only (no tls)" : "aos-net absent");
         entry_add(arr, &n, CAP_MAX_CAPS, "web.read", "content", "aos-net", net_ok,
                   net_ok ? "http html to text" : "aos-net absent");
+    }
+    /* 包 G6：能力热插拔注册表扫描（/var/lib/aos/caps，aos-creg 维护）。
+     * enabled 子目录 available=1；.disabled available=0（可见不可授权）；
+     * 内建 16 项首现优先，注册表同名不可能出现（aos-creg install 已在源头拒绝）。 */
+    {
+        const char *reg = getenv("AOS_CREG_STATE_DIR");
+        char regdir[CAP_PATH_MAX], sub[CAP_PATH_MAX], cj[CAP_PATH_MAX];
+        int pass;
+        if (reg == NULL || reg[0] == '\0') reg = "/var/lib/aos/caps";
+        for (pass = 0; pass < 2; pass++) {
+            DIR *rd;
+            struct dirent *e;
+            if (pass == 0) snprintf(regdir, sizeof(regdir), "%s/caps.d", reg);
+            else snprintf(regdir, sizeof(regdir), "%s/caps.d/.disabled", reg);
+            rd = opendir(regdir);
+            if (rd == NULL) continue;
+            while ((e = readdir(rd)) != NULL) {
+                FILE *cf;
+                char line[CAP_LINE_MAX];
+                char nm[CAP_NAME_MAX], kd[CAP_KIND_MAX], ver[32], deta[CAP_DETAIL_MAX];
+                if (e->d_name[0] == '.') continue;
+                snprintf(sub, sizeof(sub), "%s/%s", regdir, e->d_name);
+                snprintf(cj, sizeof(cj), "%s/cap.json", sub);
+                cf = fopen(cj, "r");
+                if (cf == NULL) {
+                    snprintf(deta, sizeof(deta), "registry entry broken (cap.json missing)");
+                    entry_add(arr, &n, CAP_MAX_CAPS, e->d_name, "exec", "aos-creg", 0, deta);
+                    continue;
+                }
+                if (fgets(line, sizeof(line), cf) == NULL) {
+                    fclose(cf);
+                    snprintf(deta, sizeof(deta), "registry entry broken (cap.json empty)");
+                    entry_add(arr, &n, CAP_MAX_CAPS, e->d_name, "exec", "aos-creg", 0, deta);
+                    continue;
+                }
+                fclose(cf);
+                nm[0] = '\0'; kd[0] = '\0'; ver[0] = '\0'; deta[0] = '\0';
+                if (!json_get_str(line, "name", nm, sizeof(nm)) ||
+                    !json_get_str(line, "kind", kd, sizeof(kd)) ||
+                    !json_get_str(line, "version", ver, sizeof(ver)) ||
+                    strcmp(nm, e->d_name) != 0) {
+                    snprintf(deta, sizeof(deta), "registry entry broken (cap.json invalid)");
+                    entry_add(arr, &n, CAP_MAX_CAPS, e->d_name, "exec", "aos-creg", 0, deta);
+                    continue;
+                }
+                (void)json_get_str(line, "detail", deta, sizeof(deta));
+                {
+                    char full[CAP_DETAIL_MAX];
+                    snprintf(full, sizeof(full), "v%s %s%s", ver,
+                             (pass == 0) ? "" : "[disabled] ",
+                             (deta[0] != '\0') ? deta : "no detail");
+                    entry_add(arr, &n, CAP_MAX_CAPS, nm, kd, "aos-creg",
+                              (pass == 0) ? 1 : 0, full);
+                }
+            }
+            closedir(rd);
+        }
     }
 
     buf[0] = '\0';
