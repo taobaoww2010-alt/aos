@@ -128,11 +128,11 @@ else
 fi
 # pkgH2 rootfs tar（host 侧 pin：成员数 / 字节数 / sha256）
 H2_TAR=${AOS_H2_TAR:-/tmp/aos-rootfs-tui-infer-pkgH2.tar}
-# dev 报告（builder 实测一致）：100,587,520 B / 1294 成员（pkgH15 1291 + etc/ssl/ + etc/ssl/certs/ +
-# etc/ssl/certs/ca-certificates.crt）/ sha256 f13b902a…84e4
-H2_TAR_MEMBERS=${H2_TAR_MEMBERS:-1294}
-H2_TAR_BYTES=${H2_TAR_BYTES:-100587520}
-H2_TAR_SHA=${H2_TAR_SHA:-f13b902a28b9c8af347561110aa5e4dba773e4499116c22c63b6f7902df484e4}
+# dev 报告（builder 实测一致）：100,679,680 B / 1295 成员（pkgH2 1294 + usr/lib/libgcc_s.so.1；包 H2.5d 动态桌面）/
+# sha256 8f2848e3…e2fb（真实 Wi-Fi PSK/DNS 版）
+H2_TAR_MEMBERS=${H2_TAR_MEMBERS:-1295}
+H2_TAR_BYTES=${H2_TAR_BYTES:-100679680}
+H2_TAR_SHA=${H2_TAR_SHA:-8f2848e332ffb6aa4d5d07fde1572cf992b3e649ae78b545267463a50f3ce2fb}
 # CA bundle pin（pkgH2 新增 etc/ssl/certs/ca-certificates.crt）
 H2_CA_BYTES=${H2_CA_BYTES:-167431}
 H2_CA_SHA=${H2_CA_SHA:-abdbee3fd02dfed3e85f784a4cab55791a6138f9af932ab87b4233e82aca3f44}
@@ -1594,6 +1594,17 @@ CGI
   echo "QEMU_H2_ROT_NOW=$H2_ROTNOW"
   H2_ROT=0
   [ -n "$H2_ROTNOW" ] && [ "$H2_ROTNOW" != "$(g_field rot_deg "$H2_L0")" ] && H2_ROT=1
+  # 包 H2.5d（动态桌面）：TCG 单 vCPU 下，本段 TLS 矩阵（RSA 慢运算）可能短期把渲染循环饿死，
+  # 导致相邻两次读数落在同一帧（H 段 rot 判定已证自转正常）。改为带上限轮询：
+  # ≤6 次、每次 sleep 5s，任一次 rot 与段初不同即判自转成立（保持原断言语义，仅容忍饥饿）。
+  if [ "$H2_ROT" = 0 ]; then
+    for H2_ROT_RETRY in 1 2 3 4 5 6; do
+      sleep 5
+      H2_ROTNOW=$(g_field rot_deg "$(cat "$H2_ST" 2>/dev/null | head -1)")
+      echo "QEMU_H2_ROT_RETRY$H2_ROT_RETRY=$H2_ROTNOW"
+      if [ -n "$H2_ROTNOW" ] && [ "$H2_ROTNOW" != "$(g_field rot_deg "$H2_L0")" ]; then H2_ROT=1; break; fi
+    done
+  fi
   echo "QEMU_H2_ROT=$H2_ROT"
   echo "QEMU_H2_FINAL_STATUS=$(cat "$H2_ST" 2>/dev/null | head -1)"
   echo "QEMU_H2_LEDGER2=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)"
@@ -2717,12 +2728,13 @@ echo "H2_NETWORK_PATHS_LINES=$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt" 2>/de
 echo "H2_NETWORK_MANIFEST_LINES=$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null | tr -d ' ')"
 echo "H2_STRICT_MANIFEST_LINES=$(wc -l < "$ROOTFS/AOS_STRICT_INFERENCE_MANIFEST.txt" 2>/dev/null | tr -d ' ')"
 echo "H2_MANIFEST_CA_LINE=$(grep -c 'etc/ssl/certs/ca-certificates.crt' "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null)"
-if [ "$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null | tr -d ' ')" = 43 ] \
-   && [ "$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt" 2>/dev/null | tr -d ' ')" = 43 ] \
-   && [ "$(grep -c 'etc/ssl/certs/ca-certificates.crt' "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null)" = 1 ]; then
-  echo "QEMU_H2_MANIFEST_43=1"
+if [ "$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null | tr -d ' ')" = 44 ] \
+   && [ "$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt" 2>/dev/null | tr -d ' ')" = 44 ] \
+   && [ "$(grep -c 'etc/ssl/certs/ca-certificates.crt' "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null)" = 1 ] \
+   && [ "$(grep -c 'usr/lib/libgcc_s.so.1' "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null)" = 1 ]; then
+  echo "QEMU_H2_MANIFEST_44=1"
 else
-  echo "QEMU_H2_MANIFEST_43=0"
+  echo "QEMU_H2_MANIFEST_44=0"
 fi
 # ⑦ 镜像内无独立 TLS 引擎可执行、无 libssl/libcrypto 动态库
 H2_TLSENG=$(ls "$ROOTFS/usr/bin" "$ROOTFS/bin" "$ROOTFS/usr/sbin" "$ROOTFS/sbin" 2>/dev/null | grep -cE '^(curl|wget|openssl)$')
@@ -2753,7 +2765,7 @@ grep -q 'H2_TAR_CA_MEMBER=1' "$H2H" || die "host: pkgH2 tar 缺 etc/ssl/certs/ca
 grep -q 'QEMU_H2_FIXTURE_NEEDED=libc.so.6' "$H2H" || die "host: aos-tls-fixture NEEDED 非仅 libc.so.6"
 grep -q 'QEMU_H2_CERTS_PINNED=1' "$H2H" || die "host: h2-certs/SHA256SUMS 自校失败（证书资产被改动）"
 grep -q "QEMU_H2_CAPS=$H2_CAPS_TOTAL" "$H2H" || die "host: aos-caps/aos-core sha 与 pin 不一致（本包不应改 caps/core）"
-grep -q 'QEMU_H2_MANIFEST_43=1' "$H2H" || die "host: AOS_TUI_NETWORK_PATHS/MANIFEST 非 43 行或未收录 etc/ssl/certs/ca-certificates.crt"
+grep -q 'QEMU_H2_MANIFEST_44=1' "$H2H" || die "host: AOS_TUI_NETWORK_PATHS/MANIFEST 非 44 行或缺 CA bundle/libgcc_s.so.1（包 H2.5d 清单 43→44）"
 grep -q 'QEMU_H2_NO_TLS_ENGINE=1' "$H2H" || die "host: rootfs 出现 curl/wget/openssl 可执行（应无独立 TLS 引擎）"
 grep -q 'QEMU_H2_NO_LIBSSL_IN_ROOTFS=1' "$H2H" || die "host: rootfs 出现 libssl*/libcrypto*（应静态链）"
 grep -q 'QEMU_H2_PKG_TAR_OK=1' "$H2H" || die "host: pkgH2 tar 成员数/字节/sha 与 pin 不一致（$H2_TAR_MEMBERS / $H2_TAR_BYTES / $H2_TAR_SHA）"

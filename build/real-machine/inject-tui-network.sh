@@ -15,6 +15,8 @@
 #   7) 包 G 严格链图形桌面：aos-desktop + aos-desktop@.service（tty1 由 ASCII TUI
 #      升级为 fbdev 直写 + evdev 键盘桌面；aos-tui@.service 仍安装但不再 enable，
 #      enable aos-desktop@tty1；AOS_TUI_NETWORK_PATHS 38→40 项，严格链清单仍 4 项）。
+#      包 H2.5d（2027-01-01）：aos-desktop 改为动态链接（NEEDED ⊆ glibc 系 + libgcc_s.so.1），
+#      并新增 usr/lib/libgcc_s.so.1（严格链 gcc15.2.0 补建 shared libgcc，见 build-libgcc-shared.sh）。
 #   8) 包 H1 联网阅读「查一下并讲清楚」最小闭环：aos-net（纯 libc，GCC 15.2.0 严格链 ELF，
 #      fetch/read 的能力门卫 + will 账本审计；CJK 字模已内嵌进 aos-desktop 的 atlas.bin）。
 #      AOS_TUI_NETWORK_PATHS 40→41 项（+usr/bin/aos-net），严格链清单仍 4 项不变。
@@ -40,7 +42,8 @@ set -euo pipefail
 
 ROOTFS=${ROOTFS:-/tmp/aos-realmachine-l3-rootfs}
 TUI=${TUI:-/tmp/aos-tui-build/aos-tui}
-DESKTOP_BIN=${DESKTOP_BIN:-/tmp/aos-desktop-build/aos-desktop}   # 包 G：严格链图形桌面（build/real-machine/build-desktop.sh，static-pie）
+DESKTOP_BIN=${DESKTOP_BIN:-/tmp/aos-desktop-build/aos-desktop}   # 包 G：严格链图形桌面（build/real-machine/build-desktop.sh；包 H2.5d 起为动态链接 glibc+libgcc_s）
+LIBGCC_S_BIN=${LIBGCC_S_BIN:-/tmp/libgcc-shared-out/libgcc_s.so.1}   # 包 H2.5d：严格链 gcc15.2.0 补建 shared libgcc（build-libgcc-shared.sh，build/host=prefix1 同源）
 PROBE_WS=/home/ubuntu/aos-l3-probe/ws
 REGDB=${REGDB:-/lib/firmware/regulatory.db}
 FWDIR=${FWDIR:-/tmp/aos-tui-fw}   # 明文 ucode/pnvm（从真机固件解压）
@@ -106,6 +109,7 @@ for f in \
   usr/bin/aos-caps \
   usr/bin/aos-net \
   usr/bin/aos-notify-d \
+  usr/lib/libgcc_s.so.1 \
   usr/lib/systemd/system/aos-notify-d.service \
   etc/aos/opencode-engine.json etc/aos/inference/model-manifest.json etc/aos/net.conf \
   etc/ssl/certs/ca-certificates.crt \
@@ -157,18 +161,28 @@ echo "=== 1/4 注入静态二进制 ==="
 install -m 0755 "$TUI" "$ROOTFS/usr/bin/aos-tui"
 # 包 G：图形桌面（static-pie，fbdev 直写 + evdev 键盘；替代 tty1 的 ASCII TUI）
 install -m 0755 "$DESKTOP_BIN" "$ROOTFS/usr/bin/aos-desktop"
+# 包 H2.5d：严格链 shared libgcc（动态桌面运行时依赖；rootfs 原无 libgcc_s.so.1）
+[ -f "$LIBGCC_S_BIN" ] || die "缺 libgcc_s.so.1 $LIBGCC_S_BIN（先跑 build-libgcc-shared.sh）"
+install -m 0755 "$LIBGCC_S_BIN" "$ROOTFS/usr/lib/libgcc_s.so.1"
 install -m 0755 "$PROBE_WS/target/release/aos-comp-headless" "$ROOTFS/usr/bin/aos-comp-headless"
 install -m 0755 "$PROBE_WS/target/release/aos-agent-chat" "$ROOTFS/usr/bin/aos-agent-chat"
 # 扩展版 aos-tools（含 willget/willpatch，让产品级意志账本可在真机读写/校验）
 install -m 0755 "$AOS_TOOLS_BIN" "$ROOTFS/usr/bin/aos-tools"
 readelf -p .comment "$AOS_TOOLS_BIN" | grep -q "15.2.0" || die "aos-tools 非 GCC 15.2.0 严格链产物"
-for f in aos-tui aos-desktop aos-comp-headless aos-agent-chat; do
+for f in aos-tui aos-comp-headless aos-agent-chat; do
   file "$ROOTFS/usr/bin/$f" | grep -q static || die "$f 非静态件"
 done
-if readelf -d "$DESKTOP_BIN" 2>/dev/null | grep -q NEEDED; then
-  die "aos-desktop 含动态依赖（应为 static-pie，无 libstdc++/libgcc_s）"
-fi
-ok "四个静态件已注入（aos-tui + aos-desktop + headless + chat）"
+# 包 H2.5d：aos-desktop 改为动态链接（NEEDED ⊆ glibc 系 + libgcc_s.so.1；禁 libstdc++）
+NEEDED_DESK=$(readelf -d "$DESKTOP_BIN" 2>/dev/null | grep '(NEEDED)' | sed -E 's/.*\[([^]]+)\].*/\1/' | sort -u || true)
+[ -n "$NEEDED_DESK" ] || die "aos-desktop 无 NEEDED（疑似静态件，与本包动态目标不符）"
+for lib in $NEEDED_DESK; do
+  case "$lib" in
+    libc.so.6|libm.so.6|libdl.so.2|libpthread.so.0|libgcc_s.so.1|ld-linux-x86-64.so.2) ;;
+    libstdc++.so.6) die "aos-desktop NEEDED 含 libstdc++（禁止 C++ 运行时）" ;;
+    *) die "aos-desktop NEEDED 含非白名单库: $lib" ;;
+  esac
+done
+ok "aos-desktop 为动态件（NEEDED: $NEEDED_DESK）+ 三个静态件已注入（aos-tui + headless + chat）"
 
 # 严格链本机推理 ELF（动态依赖仅 glibc 系列；.comment 必须 15.2.0；非静态件但自编）
 file "$STRICT_BIN" | grep -q 'ELF 64-bit' || die "aos-strict-inference 非 ELF64"
@@ -873,6 +887,7 @@ echo "=== 7/7 生成注入清单（相对路径，rootfs 内任意位置可校�
   echo "etc/aos/inference/model-manifest.json"
   echo "etc/aos/net.conf"
   echo "etc/ssl/certs/ca-certificates.crt"
+  echo "usr/lib/libgcc_s.so.1"
   echo "etc/systemd/system/getty@tty1.service.d/override.conf"
   echo "etc/systemd/system/aos-l3-guest.service.d/override.conf"
   echo "etc/wpa_supplicant/wpa_supplicant.conf"
@@ -885,8 +900,9 @@ echo "=== 7/7 生成注入清单（相对路径，rootfs 内任意位置可校�
 } > "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt"
 # 清单项数门卫：原 35 项 + 包 E 2 个 ELF + 1 个 unit + 包 G aos-desktop ELF + unit + 包 H1 aos-net ELF
 # + 包 H1.5 etc/aos/net.conf（配置，位于 model-manifest.json 之后）
-# + 包 H2 etc/ssl/certs/ca-certificates.crt（配置，位于 net.conf 之后）= 43 项（INJECT_FW=NO 时少 4 个固件项）
-EXPECTED_PATHS=43
+# + 包 H2 etc/ssl/certs/ca-certificates.crt（配置，位于 net.conf 之后）
+# + 包 H2.5d usr/lib/libgcc_s.so.1（严格链 shared libgcc，位于 CA 之后）= 44 项（INJECT_FW=NO 时少 4 个固件项）
+EXPECTED_PATHS=44
 [ "$INJECT_FW" = YES ] || EXPECTED_PATHS=$((EXPECTED_PATHS - 4))
 ACTUAL_PATHS=$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt")
 [ "$ACTUAL_PATHS" -eq "$EXPECTED_PATHS" ] || die "AOS_TUI_NETWORK_PATHS 项数不符: got $ACTUAL_PATHS expected $EXPECTED_PATHS"
@@ -914,4 +930,4 @@ fi
 [ -f "$ROOTFS/etc/ssl/certs/ca-certificates.crt" ] && [ -s "$ROOTFS/etc/ssl/certs/ca-certificates.crt" ] || die "CA bundle 未落盘"
 [ "$(sha256sum "$ROOTFS/etc/ssl/certs/ca-certificates.crt" | awk '{print $1}')" = "$CA_EXPECT_SHA" ] || die "CA bundle 落盘 sha 不符"
 grep -q 'OpenSSL 3.5.10' "$ROOTFS/usr/bin/aos-net" || die "aos-net 不含 OpenSSL 3.5.10（不是包 H2 的 https 新件）"
-ok "注入完成（清单为相对路径 43 项；严格链零宿主地址 192.0.2.160；tty1 启用 aos-desktop@tty1；CA bundle + aos-net(TLS/OpenSSL 3.5.10) 已就位）"
+ok "注入完成（清单为相对路径 44 项；严格链零宿主地址 192.0.2.160；tty1 启用 aos-desktop@tty1；CA bundle + aos-net(TLS/OpenSSL 3.5.10) + 动态桌面 libgcc_s 已就位）"

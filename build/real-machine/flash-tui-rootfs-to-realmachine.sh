@@ -257,7 +257,12 @@ IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
 # e0b386d8fe53fd923378b44194d7206ebfba36a826bd55cb23fc484abf6bbfb0（HELP :read https）+ 新增 etc/ssl/certs/ca-certificates.crt 167,431 B
 # abdbee3fd02dfed3e85f784a4cab55791a6138f9af932ab87b4233e82aca3f44 root:root 644；双清单 43 项 + 4 项，成员 1294；
 # aos-core/aos-caps 与 Wi-Fi 两文件 clean 版不动）。
-TAR_SHA=f13b902a28b9c8af347561110aa5e4dba773e4499116c22c63b6f7902df484e4
+# 包 H2.5d tar（pkgH2 增量重打 + 动态桌面）：aos-desktop 5,949,200 B 47f99aee0294f96977e28b93bc7f7236e032e005797d2ea3a4c1334691e1fb17
+# （动态链接 glibc+libgcc_s，NEEDED=libgcc_s.so.1 libm.so.6 libc.so.6 ld-linux）+ 新增 usr/lib/libgcc_s.so.1
+# 1,387,416 B 893df06d4cd4608bea26615f08bef9aa79a13fa62bf628226064802cd3e22483（严格链 gcc15.2.0 补建 shared libgcc，
+# build-libgcc-shared.sh，.comment GCC 15.2.0，NEEDED=libc.so.6）root:root 755；其余同 pkgH2（aos-net b1ed1df2…/aos-tui e0b386d8…/
+# net.conf 1,303 B 38d97f8a…/CA 167,431 B abdbee3fd0… 不变）；双清单 44 项 + 4 项，成员 1295；tar 100,679,680 B。
+TAR_SHA=8f2848e332ffb6aa4d5d07fde1572cf992b3e649ae78b545267463a50f3ce2fb
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new
@@ -426,7 +431,30 @@ grep -aq 'notify.delivery.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 notif
 [ -x "$STAGE/usr/bin/aos-net" ] || die "新 rootfs 缺 aos-net"
 grep -aq 'net.fetch.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 net.fetch.* 白名单"
 grep -aq 'web.read.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 web.read.* 白名单"
-[ "$(wc -l < "$STAGE/AOS_TUI_NETWORK_PATHS.txt")" = 43 ] || die "AOS_TUI_NETWORK_PATHS 非 43 项"
+[ "$(wc -l < "$STAGE/AOS_TUI_NETWORK_PATHS.txt")" = 44 ] || die "AOS_TUI_NETWORK_PATHS 非 44 项"
+# 包 H2.5d 门卫：桌面动态链接 + 严格链 shared libgcc（root:root 755；桌面 NEEDED ⊆ glibc 系+libgcc_s）
+[ -f "$STAGE/usr/lib/libgcc_s.so.1" ] || die "新 rootfs 缺 usr/lib/libgcc_s.so.1"
+[ "$(stat -c '%U:%G %a' "$STAGE/usr/lib/libgcc_s.so.1")" = "root:root 755" ] || die "libgcc_s.so.1 属主/权限非 root:root 755"
+file "$STAGE/usr/bin/aos-desktop" | grep -q "dynamically linked" || die "aos-desktop 非动态链接（包 H2.5d 应为动态件）"
+# 包 H2.5d：NEEDED 白名单。旧栈宿主可能无 readelf（.113 实测无 binutils）→
+# 回退用 staging 自带的动态链接器 `ld-linux --list` 提取依赖库名（同样 fail-closed）。
+DESK_NEED=""
+if command -v readelf >/dev/null 2>&1; then
+  DESK_NEED=$(readelf -d "$STAGE/usr/bin/aos-desktop" 2>/dev/null | grep '(NEEDED)' | sed -E 's/.*\[([^]]+)\].*/\1/' | sort -u || true)
+else
+  LDSO_STAGE=$(ls "$STAGE/lib64/ld-linux-x86-64.so.2" "$STAGE/usr/lib/ld-linux-x86-64.so.2" 2>/dev/null | head -1)
+  [ -n "$LDSO_STAGE" ] || die "staging 缺动态链接器 ld-linux（无法做 NEEDED 门卫）"
+  DESK_NEED=$("$LDSO_STAGE" --list "$STAGE/usr/bin/aos-desktop" 2>/dev/null | sed -n 's/^\([a-zA-Z0-9._+-]*\.so[0-9.]*\) => .*/\1/p' | sort -u || true)
+fi
+[ -n "$DESK_NEED" ] || die "aos-desktop 无 NEEDED（疑似静态件）"
+for lib in $DESK_NEED; do
+  case "$lib" in
+    libc.so.6|libm.so.6|libdl.so.2|libpthread.so.0|libgcc_s.so.1|ld-linux-x86-64.so.2) ;;
+    libstdc++.so.6) die "aos-desktop NEEDED 含 libstdc++（禁止 C++ 运行时）" ;;
+    *) die "aos-desktop NEEDED 含非白名单库: $lib" ;;
+  esac
+done
+grep -qx 'usr/lib/libgcc_s.so.1' "$STAGE/AOS_TUI_NETWORK_PATHS.txt" || die "AOS_TUI_NETWORK_PATHS.txt 缺 usr/lib/libgcc_s.so.1 行"
 # 包 H1.5 门卫：搜索模板配置 etc/aos/net.conf（root:root 644；默认只含注释/空行、无生效行）+ 清单含该行
 [ -f "$STAGE/etc/aos/net.conf" ] || die "新 rootfs 缺 /etc/aos/net.conf"
 [ "$(stat -c '%U:%G %a' "$STAGE/etc/aos/net.conf")" = "root:root 644" ] || die "etc/aos/net.conf 属主/权限非 root:root 644（实际 $(stat -c '%U:%G %a' "$STAGE/etc/aos/net.conf")）"
@@ -448,7 +476,7 @@ grep -q 'OpenSSL 3.5.10' "$STAGE/usr/bin/aos-net" || die "aos-net 不含 OpenSSL
 [ ! -e "$STAGE/usr/bin/curl" ] && [ ! -e "$STAGE/usr/bin/wget" ] && [ ! -e "$STAGE/usr/bin/openssl" ] || die "rootfs 不应含 curl/wget/openssl 可执行"
 [ -z "$(find "$STAGE" \( -name 'libssl*' -o -name 'libcrypto*' \) -print -quit 2>/dev/null)" ] || die "rootfs 不应含动态 libssl/libcrypto 文件"
 [ ! -e "$STAGE/etc/aos-h2" ] && [ ! -e "$STAGE/usr/bin/aos-tls-fixture" ] || die "rootfs 不得含测试件 etc/aos-h2 / aos-tls-fixture"
-# 清单 SHA 自校（网络/TUI 清单 43 项 + 严格链推理清单 4 项）
+# 清单 SHA 自校（网络/TUI 清单 44 项 + 严格链推理清单 4 项）
 ( cd "$STAGE" && su_run sha256sum -c AOS_TUI_NETWORK_MANIFEST.txt ) || die "新 rootfs 清单 SHA 校验失败（AOS_TUI_NETWORK_MANIFEST）"
 ( cd "$STAGE" && su_run sha256sum -c AOS_STRICT_INFERENCE_MANIFEST.txt ) || die "新 rootfs 清单 SHA 校验失败（AOS_STRICT_INFERENCE_MANIFEST）"
 ok "新 rootfs 解包 + 双清单自校通过（含 aos-tui/aos-desktop/aos-net + 固件 + 本机严格链推理）"
