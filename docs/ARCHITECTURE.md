@@ -1,6 +1,6 @@
 # AOS 架构设计文档
 
-> 版本：v1.2（2026-12-28 同步包 H1.5）· 日期：2026-12-24 · 适用分支：`workbuddy/p8-strict-chain-bootstrap-da10b7a7`
+> 版本：v1.3（2027-01-01 同步包 H2「连上真站」与真机 H2 实证）· 日期：2026-12-24 · 适用分支：`workbuddy/p8-strict-chain-bootstrap-da10b7a7`
 > 本文把 2026-12-24 的产品定位澄清与「人」的模型，整理成一张完整的架构蓝图：**定位 → 设计公理 → 分层架构 → 数据与流程 → 授权与安全 → 当前实现对照 → 下一阶段**。
 > 工程进度与证据以 [`PROGRESS-REPORT.md`](../PROGRESS-REPORT.md) 为准；单包规格见 `deliverables/software-company/`；本文 §1 的定位表述为最新口径（`docs/VISION.md` 中旧表述待同步）。
 
@@ -52,7 +52,7 @@
 | 人的部分 | 在 AOS 中对应 | 当前落点（§5 详述） |
 |---|---|---|
 | 骨架与身体 | 操作系统本体：内核、驱动、文件系统、网络、显示、输入、电源 | 自编 Linux 6.18.67 + systemd 255 + glibc + 自建 rootfs |
-| 感官与表达 | 听说读写、看、获取信息：键盘/语音、显示/扬声、文件、网页、图片、视频、传感器 | 键盘（桌面 evdev US ASCII，无 IME）+ 文本/图形显示（包 H1 起桌面 READER 阅读第三视图；包 H1.5 起 CJK 字模 v3 覆盖 GB2312 全 7,445 字）+ HTTP 取数与网页正文提取（`net.fetch`/`web.read`，H1.5 起含 gzip/deflate 解压、GB2312/GBK 转码、`<a href>` 链接提取、确定性 NL→URL `resolve`，可授权/可释放/可审计）+ 温湿度遥测已建；HTTPS/默认搜索引擎/图片/视频/语音待建（§11） |
+| 感官与表达 | 听说读写、看、获取信息：键盘/语音、显示/扬声、文件、网页、图片、视频、传感器 | 键盘（桌面 evdev US ASCII，无 IME）+ 文本/图形显示（包 H1 起桌面 READER 阅读第三视图；包 H1.5 起 CJK 字模 v3 覆盖 GB2312 全 7,445 字）+ HTTP/HTTPS 取数与网页正文提取（`net.fetch`/`web.read`，H1.5 起含 gzip/deflate 解压、GB2312/GBK 转码、`<a href>` 链接提取、确定性 NL→URL `resolve`；包 H2 起 `https://` 走严格链静态 OpenSSL 3.5.10 默认验真，CA 优先级 `--cacert` > `AOS_NET_CAFILE` > 系统 bundle，可授权/可释放/可审计）+ 温湿度遥测已建；默认搜索引擎/图片/视频/语音待建（§11） |
 | 记忆与存储 | 持久层：当前状态、账本、规则、授权、经验 | `/var/lib/aos` 持久目录，p7 跨重启保留 |
 | 知识与成长 | 经验 → 技能草稿 → 批准/失效 → 修正；长期目标自主执行 | `aos-distill` + `aos-goald` + `aos-recipe` |
 | 大脑 | 可插拔的推理单元：推理引擎 + 模型 | `aos-strict-inference`（本机 4096，默认 SmolLM2-360M，可换可停） |
@@ -100,7 +100,7 @@
 
 - **信任根**：256 字节 hex0 可打印文本种子 → live-bootstrap → gcc 15.2.0 静态自举（149 步）→ glibc pass1/pass2 → meson/ninja → systemd 255 → Linux 6.18.67 内核 → 系统服务与 Agent → rootfs 镜像。**不拼装他人预编译二进制**。
 - **产物链**：源码 → 配方 → 产物（严格链 ELF / rootfs tar）→ 运行时（真机 p7 rootfs）。严格链 ELF 统一在构建机 `aos-builder` 用 GCC 15.2.0 + sysroot 编译。
-- **镜像与清单**：rootfs tar 随包重打，双清单自校：rootfs 路径清单 **42 项**（包 H1 起 41 项 = 原 40 项 + `usr/bin/aos-net`；包 H1.5 起 42 项 = 再加 `etc/aos/net.conf`）+ 严格链 4 项；tar SHA 写进写盘脚本门卫。
+- **镜像与清单**：rootfs tar 随包重打，双清单自校：rootfs 路径清单 **43 项**（包 H1 起 41 项 = 原 40 项 + `usr/bin/aos-net`；包 H1.5 起 42 项 = 再加 `etc/aos/net.conf`；包 H2 起 43 项 = 再加 `etc/ssl/certs/ca-certificates.crt`，系统 CA bundle 167,431 B / 112 张 `abdbee3f…3f44` root:root 644）+ 严格链 4 项；tar SHA 写进写盘脚本门卫。
 - **写盘与回退**：`flash-tui-rootfs-to-realmachine.sh` 是高风险授权门，要求旧栈在线（`BootCurrent=0004`）、空间门卫、tar/模型 SHA 校验、解包后属主修正（`/root`、`/root/.ssh`、`/etc/{shadow,passwd,group,gshadow}`）、原子切换 rootfs、只设一次性 `BootNext=0002`（不动 BootOrder/Windows/ESP 内核）、保留上一份 rootfs 备份目录可回滚。
 - **受控演进**：`aos-recipe` 把「改配方 → 生效 → 验证 → 失败回滚」做成事务（§5.4.7）；完整的内核级自举重构仍是长期方向。
 - **固件边界**：Intel AX211 Wi-Fi 固件的 4 件 ucode/pnvm 为用户明确授权的有限例外（`AOS_D4_FIRMWARE_EXCEPTION.txt`）；其余固件为硬件信任根，不宣称 100% 自由固件。
@@ -146,17 +146,18 @@
 #### 5.4.4 `aos-caps` · 能力发现与授权租约（G6）
 - 目录 `<goal-dir>/caps/`：`manifest.jsonl`（能力发现清单）、`leases.jsonl`（当前租约）、`grants.jsonl`（授权/释放追加审计）、`notify-lan.json`（通知通道端点，0600 root）。
 - 子命令：`discover`、`resolve`、`grant`、`grant-auto`、`release`、`status`（输出 `CAP_STATUS caps_dir=… manifest_total=… leases=… grants=…` 等键值行）。
-- 能力清单（包 H1 起 **16 项**、默认可用 14 项）：包 E 的 14 项 + **`net.fetch`**（kind=network，source=`aos-net`，可用性=`/usr/bin/aos-net` 可执行，`AOS_NET_BIN` 可覆盖，detail `http get only (no tls)`）与 **`web.read`**（kind=content，detail `http html to text`）。
+- 能力清单（包 H1 起 **16 项**、默认可用 14 项）：包 E 的 14 项 + **`net.fetch`**（kind=network，source=`aos-net`，可用性=`/usr/bin/aos-net` 可执行，`AOS_NET_BIN` 可覆盖，detail `http get only (no tls)`）与 **`web.read`**（kind=content，detail `http html to text`）。注：包 H2 未改 `aos-caps.c`（manifest 仍 16 项、detail 字符串沿用 H1 文案），实际 `aos-net` 已支持 `https://`，能力名/租约口径不变。
 - 约束：`cap_actors` 默认 **`root,agent,desktop,tui`**（包 H1 由 `root,agent` 扩入 `desktop`/`tui`；`policy.conf` 显式写 `cap_actors=` 仍覆盖，root 隐式保留）、`max_leases`（默认 32）；通道白名单只允许回环/私网；授权与释放都写 `cap.grant.*`/`cap.release.*` 审计行。
 
-#### 5.4.9 `aos-net` · 联网取数与网页正文（G6/G5，包 H1 / H1.5）
-- 严格链纯 libc C 工具（`build/agent-core/aos-net.c`，GCC 15.2.0 + sysroot-p6，`NEEDED` 仅 `libc.so.6`，包 H1.5 起 73,352 B `3671f52a…`），默认 `/usr/bin/aos-net`；**不是常驻服务**，由桌面（`:read`/`:ask`/`:follow`/`:grant`/`:release`）或 `aos-tui`（`:read`/`:ask`）按需 spawn。
-- 子命令 `fetch|read|resolve`；参数 `--state-dir/--core-sock/--url/--query/--search/--actor(默认 desktop)/--rule(默认 web)/--out/--url-out/--links-out/--max-bytes/--timeout(默认 10s)`。
+#### 5.4.9 `aos-net` · 联网取数与网页正文（G6/G5，包 H1 / H1.5 / H2）
+- 严格链 C 工具（`build/agent-core/aos-net.c`，GCC 15.2.0 + sysroot-p6，`NEEDED` 仅 `libc.so.6`；包 H1.5 为 73,352 B `3671f52a…`；**包 H2 起 5,583,632 B `b1ed1df2…efc8`**，静态链接严格链自编 OpenSSL 3.5.10：`libssl.a` `dd28ea7f…20cee` / `libcrypto.a` `80bd07c1…944c3`，pin 见 `build/agent-core/tls-pin.txt`，**不调用外部 TLS 引擎/CLI、无动态 libssl/libcrypto**），默认 `/usr/bin/aos-net`；**不是常驻服务**，由桌面（`:read`/`:ask`/`:follow`/`:grant`/`:release`）或 `aos-tui`（`:read`/`:ask`）按需 spawn。
+- 子命令 `fetch|read|resolve`；参数 `--state-dir/--core-sock/--cacert/--url/--query/--search/--actor(默认 desktop)/--rule(默认 web)/--out/--url-out/--links-out/--max-bytes/--timeout(默认 10s)`。
+- **TLS/https（包 H2）**：默认验真（`SSL_VERIFY_PEER` + 证书链 + 主机名 + 有效期），**无任何 skip-verify 开关**；CA 优先级 `--cacert FILE` > 环境 `AOS_NET_CAFILE` > `/etc/ssl/certs/ca-certificates.crt`（缺文件/无信任链 fail-closed）；IP 字面量用 `X509_VERIFY_PARAM_set1_ip_asc`（IP SAN 校验，错误码 64），DNS 名用 `SSL_set1_host`（+ SNI，错误码 62）；TLS 1.2+。错误分类：`tls-verify-failed detail=verify=<N>`（20 不可信/缺 CA、10 过期、62 DNS 主机名不符、64 IP 字面量不符）、`tls-handshake-failed`（明文端口/握手失败）、`tls-downgrade`（https 请求被 302 到 http 时拒绝；http→https 升级允许）。`NET_READ`/`NET_FETCH`/`NET_ERR` 行尾追加 `scheme=<http|https>`，will 账本审计值同带 `scheme=`；`resolve` 的搜索模板允许 `http://`/`https://`（`tls-unsupported` 臂保留但 https 已受支持）。
 - `resolve --query TEXT [--search TPL]`（包 H1.5）：确定性 NL→URL（URL 编码），模板优先级 `--search` > 环境 `AOS_NET_SEARCH` > `/etc/aos/net.conf` 的 `search_endpoint=`（出厂文件仅注释、无生效行）；成功 `NET_RESOLVE ok=1 url=… ms=…`，`empty-query`/`no-search-endpoint`/`bad-search-endpoint` rc=4。**不联网、不查租约、不写账本**（纯字符串映射）；`--url-out FILE` 写解析后的 URL（无换行）；`read --query` 先 resolve 再 read（stderr 依次 `NET_RESOLVE …` 与 `NET_READ …`）。
-- `read`：先核对租约 `web.read` → `web.read.<host>`（无租约 `NET_DENY reason=no-lease cap=web.read rule=web actor=<actor>` rc=3，fail-closed）→ HTTP/1.0 GET（不发 `Accept-Encoding`）→ **仅 http**（`https://` → `NET_ERR reason=tls-unsupported` rc=4）；不支持 chunked；**gzip/deflate 自包含解压**（包 H1.5：RFC1951 inflate + RFC1952 gzip 多成员/可选头/CRC32/ISIZE + RFC1950 zlib，FDICT 拒；`br` 等 → `unsupported-encoding` rc=4，坏压缩流 → `bad-encoding` rc=4）；**UTF-8 或 GB2312/GBK**（H1.5：码表 `aos-gbk-table.h` 7,445 码位；big5 等 → `unsupported-charset` rc=4）→ HTML 清洗（去 script/style/注释、实体解码、提取 `<title>`）+ `<a href>` 链接提取（H1.5：仅 http、https 丢弃、去重保首、≤64；`--links-out` 每行 `"<idx>\t<url>\n"`）→ stdout `<title>\n\n<body>`；成功 stderr `NET_READ ok=1 status=… bytes=… chars=… truncated=… title_bytes=… ms=… host=… enc=… charset=… bad=… links=…`。
+- `read`：先核对租约 `web.read` → `web.read.<host>`（无租约 `NET_DENY reason=no-lease cap=web.read rule=web actor=<actor>` rc=3，fail-closed）→ HTTP/1.0 GET（不发 `Accept-Encoding`）→ `http://` 走明文、`https://` 走上述 TLS 验真（旧 `tls-unsupported` 臂保留）；不支持 chunked；**gzip/deflate 自包含解压**（包 H1.5：RFC1951 inflate + RFC1952 gzip 多成员/可选头/CRC32/ISIZE + RFC1950 zlib，FDICT 拒；`br` 等 → `unsupported-encoding` rc=4，坏压缩流 → `bad-encoding` rc=4）；**UTF-8 或 GB2312/GBK**（H1.5：码表 `aos-gbk-table.h` 7,445 码位；big5 等 → `unsupported-charset` rc=4）→ HTML 清洗（去 script/style/注释、实体解码、提取 `<title>`）+ `<a href>` 链接提取（H1.5：仅 http、https 丢弃、去重保首、≤64；`--links-out` 每行 `"<idx>\t<url>\n"`）→ stdout `<title>\n\n<body>`；成功 stderr `NET_READ ok=1 status=… bytes=… chars=… truncated=… title_bytes=… ms=… host=… enc=… charset=… bad=… links=…`。
 - `fetch`：返回原始字节（`--out` 或 stdout，`NET_FETCH ok=1 status=… bytes=… truncated=… ms=… enc=…`），受 `net.fetch` → `net.fetch.<host>` 租约约束，同样 fail-closed。
-- 错误 slug：`tls-unsupported`/`unsupported-charset`/`unsupported-encoding`/`unsupported-chunked`/`bad-response`/`bad-url`/`connect-failed`/`timeout`/`redirect-loop`（≤3 跳，跳 https 也报 `tls-unsupported`）；包 H1.5 新增 `bad-encoding`/`unsupported-encoding`（br 等）/`unsupported-charset`（big5 等）/`empty-query`/`no-search-endpoint`/`bad-search-endpoint`；正文上限 1 MiB、超时 10s。
-- 审计：每次成功/失败/拒绝经 `aos-core` 写 will 账本（`net.fetch.ok|err`、`web.read.ok|err`、deny 行；不带 query；`AOS_NET_LEDGER=0` 可关，账本不可用不阻塞）。**包 H1.5 未扩权**：`aos-caps`/`aos-core` 未改，能力仍 16 项，`web.read`/`net.fetch` 归口不变。
+- 错误 slug：`tls-verify-failed`（包 H2 起，`detail=verify=20/10/62/64`）、`tls-handshake-failed`（包 H2 起）、`tls-downgrade`（包 H2 起，https→http 重定向拒绝；http→https 允许）、`tls-unsupported`（H1 旧臂保留）、`unsupported-charset`/`unsupported-encoding`/`unsupported-chunked`/`bad-response`/`bad-url`/`connect-failed`/`timeout`/`redirect-loop`（≤3 跳）；包 H1.5 新增 `bad-encoding`/`unsupported-encoding`（br 等）/`unsupported-charset`（big5 等）/`empty-query`/`no-search-endpoint`/`bad-search-endpoint`；正文上限 1 MiB、超时 10s。
+- 审计：每次成功/失败/拒绝经 `aos-core` 写 will 账本（`net.fetch.ok|err`、`web.read.ok|err`、deny 行；不带 query；`AOS_NET_LEDGER=0` 可关，账本不可用不阻塞）；包 H2 起审计值尾带 `scheme=<http|https>`。**包 H1.5 / H2 均未扩权**：`aos-caps`/`aos-core` 未改，能力仍 16 项，`web.read`/`net.fetch` 归口不变。
 
 #### 5.4.5 `aos-notify-d` · 通知出箱投递
 - `--daemon`，`AOS_CAPS_CORE_SOCKET=/run/aos/aos-core.sock`。
@@ -182,13 +183,13 @@
 - **`aos-desktop`**（严格链 tty1 默认；当前为 G5「NIGHT ATLAS 夜航星图」视觉 + 包 H1 READER + 包 H1.5 字集 v3 与 `:ask/:follow/:find`）：
   - 顶栏：`AOS 2.1.0` + 模型徽标 + 时钟；背景为青色夜光海岸线世界地图（Natural Earth 1:110m land 离线栅格化示意底图，无国界/无地名/不联网）+ 琥珀景深莫比斯环（5,472 粒）+ 极光弧珠链（37 城市光点）；
   - 三视图：`Result`（默认；底部字幕带 + `+N EARLIER - F1 HISTORY`，左侧抽屉 `TAB` 打开）、`Knowledge`（F2；知识/能力大数字与明细）、**`Reader`（包 H1 新增，F3 进入）**——纸面板 68%×72% 居中，标题 26px ACCENT + `HOST <host>  <page>/<pages>`（包 H1.5 起行尾追加 `  LINKS <n>`）+ 18px 正文 + 进度条 amber，`PGUP PGDN PAGE  ESC BACK`，PgUp/PgDn/Home/End 翻页、Esc 回 Result，空文档 `(EMPTY)`；包 H1.5 阅读增强：`:ask <query>`（`aos-net read --query` 确定性 NL→URL 并读）、`:follow <n>`（读 `last.links` 第 n 条并替换当前页；越界 → `FOLLOW FAILED - BAD INDEX`、无链接 → `FOLLOW FAILED - NO LINKS`，当前页不变）、`:find <text>`（`find_page` 页内查找跳页）；页内缺字数计 `reader_missing`；
-  - 底部 `aos>` 输入行：自然语言 + 冒号命令 `:read <http://url>`、`:ask <query>`、`:follow <n>`、`:find <text>`、`:grant web.read`（或 `:grant <rule> <cap>`）、`:release <rule>`、`:help` 等；`:read`/`:ask`/`:follow` 经**单 job 槽异步** spawn `/usr/bin/aos-net read … --actor desktop --rule web --out /run/aos/net/last.out --url-out /run/aos/net/last.url --links-out /run/aos/net/last.links`（stderr→`last.err`；`:ask` 用 `--query`、`:follow` 用 `--url` 且**不预写** `last.url`；`:read` 在 spawn 前把 URL 原文 trim、**无换行**写 `last.url`）；失败 note 如 `READ DENIED - NO LEASE - TYPE :grant web.read` / `READ FAILED - TLS UNSUPPORTED (HTTP ONLY)` / `ASK FAILED - NO SEARCH ENDPOINT` / `FOLLOW FAILED - BAD INDEX`（`failure_note_for(prefix,…)` 按 `READ`/`ASK`/`FOLLOW` 前缀出文案）；`:grant`/`:release` spawn `/usr/bin/aos-caps … --for-rule … --actor desktop`，结果摘要作 note；
+  - 底部 `aos>` 输入行：自然语言 + 冒号命令 `:read <http(s)://url>`、`:ask <query>`、`:follow <n>`、`:find <text>`、`:grant web.read`（或 `:grant <rule> <cap>`）、`:release <rule>`、`:help` 等；`:read`/`:ask`/`:follow` 经**单 job 槽异步** spawn `/usr/bin/aos-net read … --actor desktop --rule web --out /run/aos/net/last.out --url-out /run/aos/net/last.url --links-out /run/aos/net/last.links`（stderr→`last.err`；`:ask` 用 `--query`、`:follow` 用 `--url` 且**不预写** `last.url`；`:read` 在 spawn 前把 URL 原文 trim、**无换行**写 `last.url`）；失败 note（`failure_note_for(prefix,…)` 按 `READ`/`ASK`/`FOLLOW` 前缀出文案）：`READ DENIED - NO LEASE - TYPE :grant web.read`、TLS 类 `READ FAILED - TLS CERT UNTRUSTED`（verify=20）/ `TLS CERT EXPIRED`（10）/ `TLS HOSTNAME MISMATCH`（62 与 64 同文案）/ `TLS VERIFY FAILED`（其它 verify）/ `TLS HANDSHAKE FAILED`（`tls-handshake-failed`）/ `TLS DOWNGRADE BLOCKED`（`tls-downgrade`）、`ASK FAILED - NO SEARCH ENDPOINT`（提示设 `search_endpoint=` 于 `/etc/aos/net.conf`）、`FOLLOW FAILED - BAD INDEX`；`:grant`/`:release` spawn `/usr/bin/aos-caps … --for-rule … --actor desktop`，结果摘要作 note；
   - 键盘：F1–F3 切视图、PgUp/PgDn、Up/Down 历史、Enter 发送、Esc/Backspace；`EVIOCGRAB` 独占；evdev 读取在**独立线程 `aos-input`**（`poll(2)` 10ms 超时 + 排空各 fd → `mpsc::channel`），主循环 `poll_keys` 只 `try_recv` 非阻塞 drain（修 QEMU TCG 慢帧 evdev 缓冲溢出丢键）；
   - 状态文件 `/run/aos/desktop-status.txt`（`view= msgs= input_len= model= state= w= h= nonblack_pct= amber_px= snap= t=` 等，包 H1 起行尾追加 `reader_page= reader_pages= reader_chars= reader_cjk=`，包 H1.5 起再追加 ` reader_links= reader_missing=`，共 27 键）；`SIGUSR1` 写 P6 PPM 快照 `/run/aos/desktop-snap.ppm`；`--dump <out.ppm> [--size WxH] [--rot DEG] [--t SEC]` 离线渲染（`dump_line` 同样带 `reader_links= reader_missing=`）；
-  - 实现：静态 crate `compositor/crates/aos-desktop`（Rust 1.91 static-pie，依赖仅 `aos-ipc` + `libc`；包 H1.5 起 7,242,472 B `81ac26fc…b6f147`）；**字形图集 v3**（包 H1.5 起；`assets/atlas.bin` 4,201,032 B sha `f35879fe…c536f9`；H1 的 v2 为 2,518,647 B `6f39559c…1cab`，magic `AOSFNT02`）：ASCII 95 字形 × {14,18,26,40} 8bpp + **GB2312 全 7,445 字形（符号区 + 一级 + 二级，`range(0xB0,0xF8)`）× {18,26} 4bpp**（Noto Sans CJK SC，SIL OFL 1.1，`assets/atlas-LICENSE.txt`，`build/real-machine/gen-desktop-font-atlas.py` 可重放）；「渲」命中、「體」仍缺（繁体不在 GB2312）；`font.rs` 同 px 跨 face 回退，`canvas.rs` 缺字画空心 tofu 与 `cjk_glyphs` 计数；`reader.rs` 文本清洗/按列贪心折行/分页/`missing`/`find_page`；`display_text`/`ascii_reply` 放开 UTF-8（中文回执不再折叠为 `.`）。
-- **`aos-tui`**（回退）：`:caps`/`:grant`/`:release`/`:notify`/`:mind`/`:approve` 等文本命令 + 包 H1 `:read <http://url>` + 包 H1.5 `:ask <query>`（同步调 `aos-net read --actor tui --rule web`，`:ask` 用 `--query`；成功打印 stdout、失败打印 stderr 首行），同一 IPC；包 H1.5 起 2,527,232 B `01041c84…a02764`。
+  - 实现：静态 crate `compositor/crates/aos-desktop`（Rust 1.91 static-pie，依赖仅 `aos-ipc` + `libc`；包 H1.5 为 7,242,472 B `81ac26fc…b6f147`；**包 H2 起 7,244,480 B `a5ce01bb…c0892`**，仅改 TLS 失败文案与 `:read` HELP 行）；**字形图集 v3**（包 H1.5 起；`assets/atlas.bin` 4,201,032 B sha `f35879fe…c536f9`；H1 的 v2 为 2,518,647 B `6f39559c…1cab`，magic `AOSFNT02`）：ASCII 95 字形 × {14,18,26,40} 8bpp + **GB2312 全 7,445 字形（符号区 + 一级 + 二级，`range(0xB0,0xF8)`）× {18,26} 4bpp**（Noto Sans CJK SC，SIL OFL 1.1，`assets/atlas-LICENSE.txt`，`build/real-machine/gen-desktop-font-atlas.py` 可重放）；「渲」命中、「體」仍缺（繁体不在 GB2312）；`font.rs` 同 px 跨 face 回退，`canvas.rs` 缺字画空心 tofu 与 `cjk_glyphs` 计数；`reader.rs` 文本清洗/按列贪心折行/分页/`missing`/`find_page`；`display_text`/`ascii_reply` 放开 UTF-8（中文回执不再折叠为 `.`）。
+- **`aos-tui`**（回退）：`:caps`/`:grant`/`:release`/`:notify`/`:mind`/`:approve` 等文本命令 + 包 H1 `:read <http(s)://url>` + 包 H1.5 `:ask <query>`（同步调 `aos-net read --actor tui --rule web`，`:ask` 用 `--query`；成功打印 stdout、失败打印 stderr 首行），同一 IPC；包 H1.5 为 2,527,232 B `01041c84…a02764`，**包 H2 起 2,527,296 B `e0b386d8…bbfb0`**（HELP 增 `:read <https://url>` 行）。
 - **`aos-agent-chat`**：自然语言入口与回执（离线仍可执行目标/能力/回滚类命令）。
-- **当前诚实边界**：中文显示覆盖 GB2312 全 7,445 字（包 H1.5 字模 v3；「體」等繁体、GBK 扩展区仍 tofu/不支持）；**无 IME**（桌面键盘仅 US ASCII，中文查询由 CLI `--query` 与 GBK 页面覆盖）；**无 HTTPS/TLS**（`https://` 直接报 `tls-unsupported`，真实站点仍多为 https）；**无默认搜索引擎**（出厂 `/etc/aos/net.conf` 仅注释，开箱 `:ask` 报 `no-search-endpoint`，须配 `search_endpoint=`）；GBK 仅 GB2312 7,445 码位（big5/扩展区/繁体 → `unsupported-charset` 或 U+FFFD）；解压截断时不做 CRC32/adler 校验；链接仅 http、去重保首、≤64、https 丢弃、无内联角标、无历史栈；cookie/POST/表单、JS/CSS/DOM、图片/视频/语音仍不支持；无鼠标指针（键盘驱动）、单显示器、无多窗口、fbdev 32bpp fail-closed。**包 H1 与包 H1.5 均仅 QEMU 7.2 门禁通过（`6980601`，证据 14/14；H1 为 `0ac5b97`、10/10），真机 H1/H1.5 实证均未验证（未做）**——真机 `.102`/`.113` 自 2026-12-25 后离线，未写盘 pkgH1/pkgH15、未真机取数/阅读/拍屏。
+- **当前诚实边界**：中文显示覆盖 GB2312 全 7,445 字（包 H1.5 字模 v3；「體」等繁体、GBK 扩展区仍 tofu/不支持）；**无 IME**（桌面键盘仅 US ASCII，中文查询由 CLI `--query` 与 GBK 页面覆盖）；**HTTPS 已做到「能连真站」的最小闭环（包 H2）**——默认验真、系统 CA bundle（112 张）、失败文案与审计 `scheme=`、`tls-downgrade`；仍无 TLS 会话复用/证书自举报价/企业代理、无默认搜索引擎（出厂 `/etc/aos/net.conf` 仅注释，开箱 `:ask` 报 `no-search-endpoint`，须配 `search_endpoint=`）；GBK 仅 GB2312 7,445 码位（big5/扩展区/繁体 → `unsupported-charset` 或 U+FFFD）；解压截断时不做 CRC32/adler 校验；链接提取在 H2 下仍只收 http 链接、去重保首、≤64、无内联角标、无历史栈；cookie/POST/表单、JS/CSS/DOM、图片/视频/语音仍不支持；无鼠标指针（键盘驱动）、单显示器、无多窗口、fbdev 32bpp fail-closed。**包 H2 真机已实证（2027-01-01，`8ec3f60`，证据 11/11）**：pkgH2 写盘 → 严格链 `.102` 上线 → 系统 CA 访问真实 https 站点（qq/163/ifeng，gzip，`scheme=https`）→ 回环 fixture 契约矩阵（无租约 DENY、verify 20/62/64/10、handshake-failed、缺 CA fail-closed、`--cacert`/`AOS_NET_CAFILE`/默认 CA、RSA/ECDSA、https fetch/read、https resolve 模板）→ TUI `:ask`/`:read` 端到端 → 桌面 2560×1600 快照。真机边界：桌面交互键未驱动（无 `/dev/uinput`，由 QEMU `H2-D` + 128 单测覆盖）；`tls-downgrade` 真机未单测（QEMU 覆盖）；H1/H1.5 的 GBK 页面与桌面 `:follow/:find` 仍未单独在真机复测。**包 H1/H1.5 的独立真机实证仍未做**（真机 H2 轮顺带覆盖其 gzip/链接计数/resolve/TUI `:ask`/`:read` 路径）。
 
 ---
 
@@ -255,18 +256,21 @@
 `/aos/models` 换权重 + `/etc/aos/inference/model-manifest.json` 更新 SHA → `systemctl restart aos-inference` → `--status`/`/health` 自校 → 桌面模型徽标更新。记忆、账本、规则、经验、技能全部不动；停用推理（mask）时其余服务与既有目标照常。
 
 ### F8 「查一下并讲清楚」：`:read` → 租约核对 → 审计 → 呈现（包 H1）
-`aos> :read http://<host>/<path>`（桌面或 `aos-tui`）→ 桌面单 job 槽 spawn `/usr/bin/aos-net read --url … --actor desktop --rule web --out /run/aos/net/last.out`（先把 URL 写入 `/run/aos/net/last.url`）→ `aos-net` 向 `aos-caps` 核对租约 `web.read` → `web.read.<host>`：无租约 → `NET_DENY reason=no-lease …` rc=3 + 账本 deny 行（桌面 note `READ DENIED - NO LEASE - TYPE :grant web.read`，视图不变）；有租约 → HTTP/1.0 GET（仅 http/UTF-8）→ HTML 清洗为文本 → stdout `<title>\n\n<body>` + stderr `NET_READ ok=1 …` + 账本 `web.read.ok` 行（失败 `web.read.err` 行，`NET_ERR reason=<slug>` rc=4）→ 桌面读回 `last.out` 进 `Reader` 视图（分页显示，状态行追加 `reader_page/reader_pages/reader_chars/reader_cjk`）→ 用户 PgUp/PgDn 翻页、Esc 回 Result；`aos> :grant web.read` 走 `aos-caps grant`（`cap.grant.*` 账本行，默认 `cap_actors` 含 `desktop`），`:release web` 走 `aos-caps release`（租约清零 + `cap.release.*` 账本行，再 `:read` 重新被拒，fail-closed）。
+`aos> :read http://<host>/<path>`（桌面或 `aos-tui`）→ 桌面单 job 槽 spawn `/usr/bin/aos-net read --url … --actor desktop --rule web --out /run/aos/net/last.out`（先把 URL 写入 `/run/aos/net/last.url`）→ `aos-net` 向 `aos-caps` 核对租约 `web.read` → `web.read.<host>`：无租约 → `NET_DENY reason=no-lease …` rc=3 + 账本 deny 行（桌面 note `READ DENIED - NO LEASE - TYPE :grant web.read`，视图不变）；有租约 → GET（`http://` 或包 H2 的 `https://`；UTF-8/GB2312/GBK）→ HTML 清洗为文本 → stdout `<title>\n\n<body>` + stderr `NET_READ ok=1 …` + 账本 `web.read.ok` 行（失败 `web.read.err` 行，`NET_ERR reason=<slug>` rc=4）→ 桌面读回 `last.out` 进 `Reader` 视图（分页显示，状态行追加 `reader_page/reader_pages/reader_chars/reader_cjk`）→ 用户 PgUp/PgDn 翻页、Esc 回 Result；`aos> :grant web.read` 走 `aos-caps grant`（`cap.grant.*` 账本行，默认 `cap_actors` 含 `desktop`），`:release web` 走 `aos-caps release`（租约清零 + `cap.release.*` 账本行，再 `:read` 重新被拒，fail-closed）。
 
 ### F9 「查一下 · 接着看」：`:ask` / `:follow` / `:find` 流（包 H1.5）
-`aos> :ask <query>`（桌面或 `aos-tui`；`aos-tui` 直接走 stdout/stderr）→ 桌面单 job 槽 spawn `/usr/bin/aos-net read --query <query> --actor desktop --rule web --out last.out --url-out last.url --links-out last.links`（**不预写** `last.url`）→ `aos-net resolve` 按 `--search` > `AOS_NET_SEARCH` > `/etc/aos/net.conf` 的 `search_endpoint=` 确定性映射为 URL（不联网/不查租约/不写账本；无配置 → `NET_ERR reason=no-search-endpoint` rc=4 → 桌面 note `ASK FAILED - NO SEARCH ENDPOINT`）→ 再走 `read` 全流程（租约 `web.read` → `web.read.<host>` → HTTP GET → gzip/deflate 解压 → UTF-8 或 GB2312/GBK 转码 → HTML 清洗 + `<a href>` 链接提取）→ stderr 依次 `NET_RESOLVE ok=1 url=… ms=…` 与 `NET_READ ok=1 … enc= charset= bad= links=` → 桌面 `finish_job` 读回 `last.out`/`last.links` → `reader_loaded(raw, host, links, font)` 进 `Reader`（host 行 `  LINKS <n>`，状态行 `reader_links= reader_missing=`）→ 用户 `:follow <n>`：桌面读 `last.links` 第 n 行取 URL，spawn `aos-net read --url <url> … --links-out last.links`（`JobKind::Follow`），成功替换当前阅读页；越界 → `FOLLOW FAILED - BAD INDEX`、无链接 → `FOLLOW FAILED - NO LINKS`（当前页不变）；完成判据用新页特征（如 `reader_pages>=2`），不用 `last.url`。`:find <text>` 用 `reader.rs` 的 `find_page` 查找并跳页（找不到页码不变）。真实 https 站点仍 `tls-unsupported`（§11）。
+`aos> :ask <query>`（桌面或 `aos-tui`；`aos-tui` 直接走 stdout/stderr）→ 桌面单 job 槽 spawn `/usr/bin/aos-net read --query <query> --actor desktop --rule web --out last.out --url-out last.url --links-out last.links`（**不预写** `last.url`）→ `aos-net resolve` 按 `--search` > `AOS_NET_SEARCH` > `/etc/aos/net.conf` 的 `search_endpoint=` 确定性映射为 URL（不联网/不查租约/不写账本；无配置 → `NET_ERR reason=no-search-endpoint` rc=4 → 桌面 note `ASK FAILED - NO SEARCH ENDPOINT`）→ 再走 `read` 全流程（租约 `web.read` → `web.read.<host>` → HTTP GET → gzip/deflate 解压 → UTF-8 或 GB2312/GBK 转码 → HTML 清洗 + `<a href>` 链接提取）→ stderr 依次 `NET_RESOLVE ok=1 url=… ms=…` 与 `NET_READ ok=1 … enc= charset= bad= links=` → 桌面 `finish_job` 读回 `last.out`/`last.links` → `reader_loaded(raw, host, links, font)` 进 `Reader`（host 行 `  LINKS <n>`，状态行 `reader_links= reader_missing=`）→ 用户 `:follow <n>`：桌面读 `last.links` 第 n 行取 URL，spawn `aos-net read --url <url> … --links-out last.links`（`JobKind::Follow`），成功替换当前阅读页；越界 → `FOLLOW FAILED - BAD INDEX`、无链接 → `FOLLOW FAILED - NO LINKS`（当前页不变）；完成判据用新页特征（如 `reader_pages>=2`），不用 `last.url`。`:find <text>` 用 `reader.rs` 的 `find_page` 查找并跳页（找不到页码不变）。搜索模板可为 `https://…`（包 H2 起），`read` 走 TLS 验真。
+
+### F10 「连上真站」：`https` 取数流（包 H2）
+`aos> :read https://<host>/<path>` 或 `:ask <query>`（`search_endpoint=https://…`）→ 与 F8/F9 同一 job 槽，`aos-net` 对 `https://` 启用 TLS：先按 `--cacert` > `AOS_NET_CAFILE` > `/etc/ssl/certs/ca-certificates.crt` 选 CA → 建 TLS 1.2+ 会话（DNS 名 `SSL_set1_host`+SNI；IP 字面量 `set1_ip_asc`）→ 默认验真链/主机名/有效期（无 skip-verify、不降级）→ 或成功进入 HTTP/HTML→文本 流程，或失败 `NET_ERR reason=tls-verify-failed detail=verify=<20|10|62|64>` / `tls-handshake-failed` / `tls-downgrade` rc=4 → 桌面按 `failure_note_for` 出 `TLS CERT UNTRUSTED` / `TLS CERT EXPIRED` / `TLS HOSTNAME MISMATCH` / `TLS VERIFY FAILED` / `TLS HANDSHAKE FAILED` / `TLS DOWNGRADE BLOCKED`；`NET_READ/NET_FETCH/NET_ERR` 行尾与 will 账本值均带 `scheme=https`；30x 跟随最多 3 跳，https→http 拒绝（`tls-downgrade`）、http→https 允许。
 
 ---
 
 ## 8. 能力模型、授权与安全边界
 
-- **能力 = 系统原语的可发现封装**：manifest 声明能力名、可用条件；使用时须有租约；不存在「静默用能力」。**当前已入 manifest 的 16 项**（包 H1 起）含联网/内容类的 **`net.fetch`**（HTTP 原始字节）与 **`web.read`**（HTTP 网页正文→文本），均由 `aos-net` 提供、默认可用（`/usr/bin/aos-net` 可执行）；媒体/语音/呈现类能力（`media.*`/`audio.*`/`display.show`）仍待建（§11）。包 H1.5 的 gzip/deflate、GBK 转码、`resolve` 与链接提取均在现有 `web.read`/`net.fetch` 租约内，**未新增能力、未扩权**（manifest 仍 16 项，`aos-caps`/`aos-core` 未改）。
+- **能力 = 系统原语的可发现封装**：manifest 声明能力名、可用条件；使用时须有租约；不存在「静默用能力」。**当前已入 manifest 的 16 项**（包 H1 起）含联网/内容类的 **`net.fetch`**（HTTP(S) 原始字节）与 **`web.read`**（HTTP(S) 网页正文→文本），均由 `aos-net` 提供、默认可用（`/usr/bin/aos-net` 可执行）；媒体/语音/呈现类能力（`media.*`/`audio.*`/`display.show`）仍待建（§11）。包 H1.5 的 gzip/deflate、GBK 转码、`resolve` 与链接提取、包 H2 的 https/TLS 均在现有 `web.read`/`net.fetch` 租约内，**未新增能力、未扩权**（manifest 仍 16 项，`aos-caps`/`aos-core` 未改；真机 `CAP_DISCOVER total=16 available=15`）。
 - **授权**：`cap_actors`（默认 **`root,agent,desktop,tui`**，显式 `policy.conf` 可覆盖）限定可被授权的 actor；`max_leases` 限制并发租约；通道仅回环/私网（`notify-lan.json` 0600 root）。
-- **联网能力边界（包 H1 / H1.5）**：`net.fetch`/`web.read` 只做 HTTP GET 单请求（仅 `http://`、包 H1.5 起支持 gzip/deflate 解压与 GB2312/GBK→UTF-8、≤3 跳重定向、正文 ≤1 MiB、超时 10s）；`https://` → `tls-unsupported`、big5 等 → `unsupported-charset`、`br` 等 → `unsupported-encoding`、坏压缩流 → `bad-encoding` 均 rc=4 fail-closed；`resolve` 为纯确定性 NL→URL，不联网/不查租约/不写账本；`<a href>` 链接提取仅 `read`、仅 http、去重保首、≤64；每次成功/失败/拒绝都在 `will.jsonl` 留痕（`net.fetch.ok|err`、`web.read.ok|err` 与 deny 行，不带 query）。
+- **联网能力边界（包 H1 / H1.5 / H2）**：`net.fetch`/`web.read` 只做 GET 单请求（`http://` 或 `https://`，TLS 1.2+ 默认验真、无 skip-verify；包 H1.5 起支持 gzip/deflate 解压与 GB2312/GBK→UTF-8、≤3 跳重定向、正文 ≤1 MiB、超时 10s；https→http 重定向拒绝 `tls-downgrade`、http→https 允许）；证书失败 `tls-verify-failed detail=verify=<20|10|62|64>`、握手失败 `tls-handshake-failed`、big5 → `unsupported-charset`、`br` → `unsupported-encoding`、坏压缩流 → `bad-encoding` 均 rc=4 fail-closed；CA 优先级 `--cacert` > `AOS_NET_CAFILE` > 系统 bundle（缺文件 fail-closed）；`resolve` 为纯确定性 NL→URL，不联网/不查租约/不写账本（模板允许 http/https）；`<a href>` 链接提取仅 `read`、仅收 http、去重保首、≤64；每次成功/失败/拒绝都在 `will.jsonl` 留痕（`net.fetch.ok|err`、`web.read.ok|err` 与 deny 行，不带 query，值带 `scheme=<http|https>`）。
 - **执行**：`policy.conf` 的 actor + 命令前缀白名单、`max_exec_rules`、`max_rules_per_actor`、`max_exec_per_min`、超时（rlimit + 进程组）、重试上限与死信。
 - **审计**：所有状态变更/触发/授权/投递落哈希链账本 `will.jsonl`；只追加；`WillRollback` 可回到上一 generation。
 - **诚实边界**：`actor` 是 CLI/协议声明的身份，真实权限仍由状态目录属主与服务运行身份决定，不是内核级隔离；`aos-caps` 与 `aos-goald` 共享 `goal` 目录与 core socket；无 SELinux/AppArmor 级隔离。
@@ -277,7 +281,7 @@
 
 | 身体 | 构成 | 状态 |
 |---|---|---|
-| **x86_64 全量身体** | 自编 Linux 6.18.67 + systemd + 全部 L2–L5 服务；真机目标机（华为 MateBook E 2023，2560×1600） | 真机严格链已启动；TUI/推理/目标/能力/配方已真机实证，包 G5c 桌面 2026-12-25 真机实测（2560×1600 快照落证据）；**包 H1 与包 H1.5 仅 QEMU 7.2 门禁 PASS（`0ac5b97` / `6980601`），真机 H1/H1.5 实证均未验证**（真机 `.102/.113` 自 2026-12-25 后离线） |
+| **x86_64 全量身体** | 自编 Linux 6.18.67 + systemd + 全部 L2–L5 服务；真机目标机（华为 MateBook E 2023，2560×1600） | 真机严格链已启动；TUI/推理/目标/能力/配方已真机实证，包 G5c 桌面 2026-12-25 真机实测（2560×1600 快照落证据）；**包 H2 真机 PASS（2027-01-01，`8ec3f60`，证据 11/11）**：真实站点 https 取数、TLS 失败契约、TUI `:ask`/`:read`、桌面 2560×1600 快照；包 H1 / H1.5 仍仅 QEMU 7.2 门禁 PASS（`0ac5b97` / `6980601`），其独立真机实证未做（H2 轮顺带覆盖 gzip/链接计数/resolve/TUI 路径） |
 | **ESP32 / RV32IMC 最小身体** | 同一 `aos_core.c` + `aos_port.h` 薄移植层；`esp32_body.c` + `port_bare.c` + 板级 HAL（`board_qemu_virt.c`/`board_host.c`）；RV32 自建工具链（binutils 2.44 + GCC 15.2.0 + picolibc 1.8.6） | RV32 ELF 经 qemu-system-riscv32 `virt` 门禁 `BODY_RV32_RESULT: OK`；x86 仿真板经 `aos-body-sim` 接入 `/run/aos/body`；**真实 ESP32 硅片烧录与物理传感器未验证** |
 | 手机 / 其他终端 | 远期；同一主体协议与账本格式；不做「同镜像刷所有设备」的虚假承诺 | 未开始 |
 
@@ -287,30 +291,32 @@
 
 ## 10. 目标架构 × 当前实现对照（G1–G8）
 
-| 目标 | 架构要求 | 当前状态（2026-12-28） |
+| 目标 | 架构要求 | 当前状态（2027-01-01） |
 |---|---|---|
 | G1 自主可控 | 全链自举编译发布，Linux 源码可改可发布 | ✅ 自举到 systemd 255 + 6.18.67；严格链 ELF/tar 全自建；真机已启动 |
-| G2 独立存在 | 不依附固定应用/窗口/模型 | 🟡 服务常驻、停 UI/停模型/重启后目标照跑已实证；桌面已成型（G5 夜航星图 + H1 READER + H1.5 字模 v3 与 `:ask/:follow/:find`），但仍是键盘驱动（US ASCII，无 IME）的单屏控制台式体验，并非常态化多模态融合 |
+| G2 独立存在 | 不依附固定应用/窗口/模型 | 🟡 服务常驻、停 UI/停模型/重启后目标照跑已实证；桌面已成型（G5 夜航星图 + H1 READER + H1.5 字模 v3 与 `:ask/:follow/:find` + H2 TLS 失败文案与 https `:read/:ask`），但仍是键盘驱动（US ASCII，无 IME）的单屏控制台式体验，并非常态化多模态融合 |
 | G3 持续记忆 | 身份、状态、目标、历史跨重启跨模型 | ✅ `/var/lib/aos` 持久 + 哈希链账本跨真机重启实证 |
 | G4 知识成长 | 从自身经历获得、验证、积累、修正 | 🟡 账本→经验→技能草稿→审批→失效链路已建（QEMU 门禁）；经历来源仍以系统自身事件为主（H1 的取数/阅读经历已入账本，尚未单独归纳成技能） |
-| G5 自主行动 | 授权内持续感知、决策、执行、验证 | 🟡 `aos-goald` 目标 + 传感器 + 动作 + 策略 + 通知出箱已建；**包 H1 起有可授权的 HTTP 取数/网页正文能力，包 H1.5 起补 gzip/deflate、GB2312/GBK、确定性 NL→URL（`resolve`）与链接提取「接着看」**（`net.fetch`/`web.read`，QEMU 门禁 PASS，真机未验证）；尚缺 HTTPS/TLS、默认搜索引擎、IME、图片/视频/语音与 AI 自主决定「查什么」的编排 |
-| G6 能力可塑 | 按需获得、组合、替换、卸载能力 | 🟡 能力清单（**16 项**，含 `net.fetch`/`web.read`；H1.5 未扩权）/租约/授权/释放已建，默认 actor 含 desktop/tui；仍缺文件、媒体、呈现等系统原语 |
+| G5 自主行动 | 授权内持续感知、决策、执行、验证 | 🟡 `aos-goald` 目标 + 传感器 + 动作 + 策略 + 通知出箱已建；**包 H1 起有可授权的 HTTP 取数/网页正文能力，包 H1.5 起补 gzip/deflate、GB2312/GBK、确定性 NL→URL（`resolve`）与链接提取「接着看」，包 H2 起 https 默认验真并能连真实站点**（`net.fetch`/`web.read`，QEMU 门禁 PASS，**H2 已真机 PASS（2027-01-01）**）；尚缺默认搜索引擎、IME、图片/视频/语音与 AI 自主决定「查什么」的编排 |
+| G6 能力可塑 | 按需获得、组合、替换、卸载能力 | 🟡 能力清单（**16 项**，含 `net.fetch`/`web.read`；H1.5/H2 未扩权）/租约/授权/释放已建，默认 actor 含 desktop/tui；仍缺文件、媒体、呈现等系统原语 |
 | G7 跨终端 | 同一主体适配不同身体 | 🟡 x86 全量身体 + RV32 最小身体门禁通过；真实 ESP32 未验 |
-| G8 受控演进 | 改善自身且可审计可恢复 | 🟡 `aos-recipe` 参数级配方事务 + 账本回滚已建；取数/阅读的每次动作已入哈希链账本（H1.5 的 `resolve` 不写账本，`read`/`fetch` 照常入账）；内核/组件级重编自演进为长期方向 |
+| G8 受控演进 | 改善自身且可审计可恢复 | 🟡 `aos-recipe` 参数级配方事务 + 账本回滚已建；取数/阅读的每次动作已入哈希链账本（H1.5 的 `resolve` 不写账本，`read`/`fetch` 照常入账；H2 起审计值带 `scheme=`）；内核/组件级重编自演进为长期方向 |
 
 ---
 
-## 11. 包 H1 / H1.5 已交付（2026-12-28，commit `0ac5b97` / `6980601`）与后续方向（H1/H1.5 真机实证 / H2）
+## 11. 包 H1 / H1.5 / H2 已交付（2026-12-28 / 2027-01-01，commit `0ac5b97` / `6980601` / `3e424f1`）与后续方向
 
 **包 H1「查一下并讲清楚」最小闭环已交付**（`0ac5b97`）：把「感官与获取信息」第一阶段做成可授权、可审计的最小闭环——`net.fetch`/`web.read` 两个系统级取数能力（`aos-net`，走 `aos-caps` manifest/租约/授权/释放 + `aos-core` 账本）、桌面中文显示（字形图集 v2：GB2312 符号区 + 一级汉字 4,437 字）与 **READER 阅读第三视图**（F3，分页/翻页/Esc）、`:read`/`:grant`/`:release` 命令、`aos-tui :read`、以及 H-D 丢键修复（`aos-input` 独立输入线程）。状态：**单测 113+2 passed、QEMU 7.2 门禁 `STRICT_INF_QEMU_RESULT: OK`（`QEMU_H_*` H-C/H-D 全过，证据 10/10 自校）、pkgH1 tar `c522ae25…`（93,163,520 B，1290 成员，41+4 清单）**；**真机 H1 实证 BLOCKED（未验证）**。详见 [`PROGRESS-REPORT.md`](../PROGRESS-REPORT.md) §4.16。
 
 **包 H1.5「查一下 · 接着看」已交付**（`6980601`）：在 H1 之上把「查一下并讲清楚」推进到「读得懂真实 http 页面、能接着看下一条」——`aos-net` 增自包含 gzip/deflate 解压（RFC1951/1952/1950）、GB2312/GBK→UTF-8（7,445 码位）、确定性 NL→URL `resolve`（模板优先级 `--search` > `AOS_NET_SEARCH` > `/etc/aos/net.conf` 的 `search_endpoint=`，出厂仅注释；不联网/不查租约/不写账本）与 `<a href>` 链接提取（`--links-out`，仅 http/去重保首/≤64）；桌面字形图集升 **v3**（GB2312 全 7,445 字，「渲」命中）、READER 增 `:ask <query>`/`:follow <n>`/`:find <text>` 与状态行 `reader_links=/reader_missing=`（27 键）、host 行 `LINKS <n>`；`aos-tui :ask`；**不扩权**（`aos-caps`/`aos-core` 未改，仍 16 项）。状态：**单测 121+5 passed、QEMU 7.2 门禁 `STRICT_INF_QEMU_RESULT: OK`（`QEMU_H15_*` 全过，证据 14/14 自校）、pkgH15 tar `065823ff…`（94,904,320 B，1291 成员，42+4 清单）**；**真机 H1/H1.5 实证均未验证**（真机 `.102/.113` 离线，未写盘 pkgH15、未真机取数/阅读/拍屏）。详见 [`PROGRESS-REPORT.md`](../PROGRESS-REPORT.md) §4.17。
 
+**包 H2「连上真站」HTTPS 最小闭环已交付**（`3e424f1` 实现 + `62f63fa` QEMU 门禁证据 34/34 + `7c7e75c` 写盘脚本 CA sha 拼写修复 + `8ec3f60` 真机证据 11/11）：`aos-net` 静态链接严格链自编 OpenSSL 3.5.10（`NEEDED` 仍仅 `libc.so.6`）、默认验真（链+主机名+有效期，无 skip-verify）、CA 三级优先级、`verify=20/10/62/64`、`tls-handshake-failed`、`tls-downgrade`、`scheme=` 审计、https resolve 模板；系统 CA bundle 167,431 B/112 张进 rootfs（清单 43 项）；桌面 TLS 失败文案与 NO SEARCH ENDPOINT 指引、TUI HELP `:read https`；**QEMU 7.2 门禁 PASS（`QEMU_H2_*`，最终脚本 `5b6552a9…`，`AOS_QEMU_CPU` 默认 `max,-adx` 避开 TCG ADX/BMI2 RSA 缺陷）**；**真机 PASS（2027-01-01）**：真实站点 qq/163/ifeng https 取数（gzip，`scheme=https`）、回环 fixture 契约矩阵全过、账本 `LEDGER_VERIFY_PASS entries=53`、TUI https `:ask`/`:read`、桌面 2560×1600 快照。诚实边界：真机桌面交互键未驱动（QEMU 覆盖）、`tls-downgrade` 真机未单测（QEMU 覆盖）、H1/H1.5 独立真机实证仍未做。详见 [`PROGRESS-REPORT.md`](../PROGRESS-REPORT.md) §4.18。
+
 仍未交付、按顺序推进：
 
-1. **H1 / H1.5 真机增量实证（最高优先，等真机上线）**：用户冷启动真机 → `.102`/`.113` 恢复 → 增量部署或旧栈写盘 pkgH15（或 pkgH1）→ 局域网 fixture（含 gzip/GBK 页面）→ 桌面 `:grant web.read` → `:read http://<fixture>`（GBK/中文）→ `:ask`（须先配 `search_endpoint=`）→ `:follow 1` / `:find` → `SIGUSR1` 2560×1600 快照 → 证据 `evidence/2026-12-28/…` 并提交。未做前不得写「真机 PASS」。
-2. **H2（中期：联网纵深 + 媒体与多模态）**：
-   - 联网纵深：HTTPS/TLS（自建 TLS 栈，不引第三方引擎作前置）、默认搜索引擎/搜索入口配置（开箱可用 `:ask`）、桌面 IME/中文输入、GBK 扩展区/繁体/big5 等更全字符集、链接内联角标与前进/后退历史栈。
+1. **H1 / H1.5 独立真机实证（剩余）**：H2 真机轮已顺带覆盖 `aos-net` gzip/链接计数/resolve/`TUI :ask/:read` 与桌面出帧；仍缺 GBK 真机页面、桌面 `:grant web.read`→`:read`/`:ask`/`:follow`/`:find` 交互拍屏（桌面只读 evdev 键盘，真机无 `/dev/uinput` 无法无人值守注入）；可在真机接物理键盘或后续增加测试注入通道后补。
+2. **H2.5 / H3（中期：联网纵深 + 媒体与多模态）**：
+   - 联网纵深：默认搜索引擎/搜索入口配置（开箱可用 `:ask`）、桌面 IME/中文输入、GBK 扩展区/繁体/big5 等更全字符集、链接内联角标与前进/后退历史栈、TLS 自举报价/证书信息展示、cookie/会话与 POST。
    - 系统级能力项：`media.image`（图片解码与展示）、`media.video`（视频解码/播放）、`audio.say`/`audio.listen`（TTS/语音输入）、`display.show`——全部可发现、可授权、可释放、可审计。
    - 结果呈现闭环：AI 拿到结果后按形态选择呈现（摘要文字 / 网页原文 / 图片查看 / 视频播放 / 语音回复），桌面新增对应呈现面。
    - 成长闭环接入真实经历：把「取内容 → 处理 → 呈现 → 用户反馈」写进账本，让 `aos-distill` 沉淀经验与技能。
@@ -321,11 +327,11 @@
 ## 12. 非功能约束与质量门
 
 - **fail-closed**：fbdev 只接受 32bpp 且 RGB 三通道 length=8，位域偏移逐字段校验；能力/授权未知即拒；账本白名单外路径拒写。
-- **静态产物**：严格链 ELF 为 static-pie 或仅依赖 glibc（`readelf -d` NEEDED 自检）；Rust 侧依赖仅 `aos-ipc` + `libc`（桌面）。
+- **静态产物**：严格链 ELF 为 static-pie 或仅依赖 glibc（`readelf -d` NEEDED 自检）；Rust 侧依赖仅 `aos-ipc` + `libc`（桌面）；**`aos-net` 自包 H2 起静态链接两件严格链自编 OpenSSL 静态库（`libssl.a`/`libcrypto.a`，`NEEDED` 仍仅 `libc.so.6`，rootfs 无动态 libssl/libcrypto/openssl 可执行）**。
 - **证据**：每包在 `build/real-machine/evidence/YYYY-MM-DD/<pkg>/` 落结果 + `EVIDENCE.SHA256SUMS` 自校；地址脱敏 `192.0.2.x`，凭据不打印。
-- **门禁三层**：单测/构建机单测 → QEMU 7.2 TCG 严格链门禁（`STRICT_INF_QEMU_RESULT: OK`）+ RV32 QEMU 门禁（`BODY_RV32_RESULT: OK`）→ 真机实证；任何一层未过不得写成 PASS。包 H1 即此口径：单测 113+2、QEMU `QEMU_H_*` 全过、**真机 H1 未过（BLOCKED）故只能写「QEMU 门禁 PASS + 真机 H1 BLOCKED」**。包 H1.5 同口径：单测 121+5、QEMU `QEMU_H15_*` 全过、**证据 14/14 自校、真机 H1/H1.5 均未验证，只能写「QEMU 门禁 PASS + 真机未验证」**。
+- **门禁三层**：单测/构建机单测 → QEMU 7.2 TCG 严格链门禁（`STRICT_INF_QEMU_RESULT: OK`）+ RV32 QEMU 门禁（`BODY_RV32_RESULT: OK`）→ 真机实证；任何一层未过不得写成 PASS。包 H1 即此口径：单测 113+2、QEMU `QEMU_H_*` 全过、**真机 H1 未过（BLOCKED）故只能写「QEMU 门禁 PASS + 真机 H1 BLOCKED」**。包 H1.5 同口径：单测 121+5、QEMU `QEMU_H15_*` 全过、**证据 14/14 自校、真机 H1/H1.5 独立实证未做，只能写「QEMU 门禁 PASS + 真机未验证」**。包 H2 口径：单测 desktop 128 / tui 6 / `test-aos-net` 25 项 / `test-aos-caps` PASS、QEMU `QEMU_H2_*` 全过（脚本 `5b6552a9…`、证据 34/34 自校）、**真机 2027-01-01 实测 PASS（`8ec3f60`，证据 11/11 自校）**，边界见 §5.5 与 PROGRESS-REPORT §4.18。
 - **回退**：镜像写盘保留上一份 rootfs 目录；`BootNext` 一次性不改 BootOrder；账本 `WillRollback`；配方 `recipe.prev`。
-- **资源**：真机 p7 余量需过空间门卫；模型单份落盘；推理 RSS≈487MiB。
+- **资源**：真机 p7 余量需过空间门卫（pkgH2 写盘实测可用 143,584K + 回收旧备份 319,860K = 463,444K ≥ 需 450,862K，余量约 12M）；模型单份落盘；推理 RSS≈487MiB。
 
 ---
 
@@ -356,3 +362,4 @@
 - [`CHANGELOG.md`](../CHANGELOG.md)：逐包变更记录
 - 包 H1 落地与证据：`PROGRESS-REPORT.md` §4.16、`build/real-machine/evidence/2026-12-26/pkg-h1-qemu/`（QEMU `QEMU_H_*`，10/10 自校）、`build/agent-core/{aos-net.c,build-net.sh,test-aos-net.sh}`、`compositor/crates/aos-desktop/src/{reader.rs,font.rs,input.rs}`、`compositor/crates/aos-desktop/assets/{atlas.bin,atlas-LICENSE.txt}`
 - 包 H1.5 落地与证据：`PROGRESS-REPORT.md` §4.17、`build/real-machine/evidence/2026-12-28/pkg-h15-qemu/`（QEMU `QEMU_H15_*`，14/14 自校）、`build/agent-core/{aos-net.c,aos-gbk-table.h,gen-gbk-table.py,test-aos-net.sh}`、`build/real-machine/net.conf`、`compositor/crates/aos-desktop/src/{font.rs,reader.rs,state.rs,views.rs,main.rs}`、`compositor/crates/aos-tui/src/main.rs`
+- 包 H2 落地与证据：`PROGRESS-REPORT.md` §4.18、`build/agent-core/{aos-net.c,aos-tls-fixture.c,build-tls-fixture.sh,tls-pin.txt,h2-certs/}`、`build/real-machine/ca-certificates.crt`、`build/real-machine/evidence/2026-12-31/pkg-h2-qemu/`（QEMU `QEMU_H2_*`，34/34 自校）、`build/real-machine/evidence/2027-01-01/real-machine-h2/`（真机实证，11/11 自校）
