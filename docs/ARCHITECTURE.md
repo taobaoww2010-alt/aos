@@ -1,6 +1,6 @@
 # AOS 架构设计文档
 
-> 版本：v1.5（2027-01-01 同步包 G6 能力热插拔——能力注册表运行时全生命周期）· 日期：2026-12-24 · 适用分支：`workbuddy/p8-strict-chain-bootstrap-da10b7a7`
+> 版本：v1.6（2027-01-01 同步包 G4 知识服役回流/泛化——技能激活后的服役归因与 hold:service 状态机）· 日期：2026-12-24 · 适用分支：`workbuddy/p8-strict-chain-bootstrap-da10b7a7`
 > 本文把 2026-12-24 的产品定位澄清与「人」的模型，整理成一张完整的架构蓝图：**定位 → 设计公理 → 分层架构 → 数据与流程 → 授权与安全 → 当前实现对照 → 下一阶段**。
 > 工程进度与证据以 [`PROGRESS-REPORT.md`](../PROGRESS-REPORT.md) 为准；单包规格见 `deliverables/software-company/`；本文 §1 的定位表述为最新口径（`docs/VISION.md` 中旧表述待同步）。
 
@@ -54,7 +54,7 @@
 | 骨架与身体 | 操作系统本体：内核、驱动、文件系统、网络、显示、输入、电源 | 自编 Linux 6.18.67 + systemd 255 + glibc + 自建 rootfs |
 | 感官与表达 | 听说读写、看、获取信息：键盘/语音、显示/扬声、文件、网页、图片、视频、传感器 | 键盘（桌面 evdev US ASCII，无 IME）+ 文本/图形显示（包 H1 起桌面 READER 阅读第三视图；包 H1.5 起 CJK 字模 v3 覆盖 GB2312 全 7,445 字）+ HTTP/HTTPS 取数与网页正文提取（`net.fetch`/`web.read`，H1.5 起含 gzip/deflate 解压、GB2312/GBK 转码、`<a href>` 链接提取、确定性 NL→URL `resolve`；包 H2 起 `https://` 走严格链静态 OpenSSL 3.5.10 默认验真，CA 优先级 `--cacert` > `AOS_NET_CAFILE` > 系统 bundle，可授权/可释放/可审计）+ 温湿度遥测已建；默认搜索引擎/图片/视频/语音待建（§11） |
 | 记忆与存储 | 持久层：当前状态、账本、规则、授权、经验 | `/var/lib/aos` 持久目录，p7 跨重启保留 |
-| 知识与成长 | 经验 → 技能草稿 → 批准/失效 → 修正；长期目标自主执行 | `aos-distill` + `aos-goald` + `aos-recipe` |
+| 知识与成长 | 经验 → 技能草稿 → 批准/失效 → 修正 → **服役回流/泛化**；长期目标自主执行 | `aos-distill` + `aos-goald` + `aos-recipe` |
 | 大脑 | 可插拔的推理单元：推理引擎 + 模型 | `aos-strict-inference`（本机 4096，默认 SmolLM2-360M，可换可停） |
 | 底蕴 | 属于它自己的记忆 + 知识 + 经验 + 技能 + 能力 + 目标 | 账本 / 规则 / 经验 / 技能骨架已就位，内容与量待积累 |
 
@@ -169,6 +169,7 @@
 - 单元：`aos-distill.service`（oneshot，`--state-dir /var/lib/aos --apply`）+ `aos-distill.timer`（`OnBootSec=25s`、`OnUnitActiveSec=15s`）。
 - 读 `will.jsonl` 与 `goal/events.jsonl` → 写 `mind/experiences.jsonl`（serde 字段名，`Verdict::Failed` 等）、`skills-drafts/<name>/SKILL.md`（frontmatter 可被 `parse_skill_md` 读回）、`mind/distill.jsonl` 审计。
 - 四道门：① 证据门（最新证据必须成功/失败归因成立）；② 人工批准门（只认 `APPROVED` 文件，工具永不自我批准；`--approve` 显式重开）；③ 回归验证（Active 后回归失败 → 写 `INVALIDATED`、SKILL.md 置 `retired`，对应经验 `downweighted`/`retired`）；④ 审计（每次批准/失效追加 `distill.jsonl`）。
+- **服役回流（包 G4）**：归因账本 `reason="skill:<name>"` 的 WillPatch（agent-chat DirectSkill 同契约）→ 独立 `skillsvc.<name>` 服役 subject（训练统计零污染）；SKILL.md frontmatter 增 `service_success`/`service_failure`/`tasks`（服役成功按 ts 聚簇 ≥60s 记新任务）/`generalized`（tasks≥2 且服役零失败，门④泛化素材）；服役状态机：最近一次服役失败 → SKILL.md 置 `hold:service`（直达路由自动停用）→ 最近一次服役成功自愈回 active（不需人审）；`service_degraded`/`service_recovered` 审计只记真实迁移。回滚归因接管：`rollback to generation` 行紧跟 skill: 服役且 path 相同时由服役域记账（训练域不记，避免误判训练回归）。
 
 #### 5.4.7 `aos-recipe` · 配方事务（受控演进）
 - 目录 `/var/lib/aos/recipe/`：`recipe.conf`（当前配方）、`recipe.prev`（原子备份）、`body.env`（systemd `EnvironmentFile`，如 `AOS_BODY_PERIOD_MS`）、`recipe.history.jsonl`（audit 行：actor/reason/old/new/result）。
@@ -248,7 +249,7 @@
 `aos-caps discover`（读内建 + `aos-creg` 注册表 `/var/lib/aos/caps`，写 `manifest.jsonl` 与可用性）→ `resolve` → 用户/自然语言发起 `grant`（或 `grant-auto`）→ 写 `leases.jsonl` + `grants.jsonl` + 账本 `cap.grant.<cap>` → 动作执行前核对租约 → 用户说释放 → `release` → 删除租约 + 账本 `cap.release.<cap>`。
 
 ### F5 经验沉淀与技能生命周期（G4）
-`will.jsonl` + `goal/events.jsonl` → `aos-distill --apply`（15s 周期）→ 归因成功/失败 → 写 `mind/experiences.jsonl` 与 `skills-drafts/<name>/SKILL.md` → 门①证据门（hold:attribution 等）→ 门②人工 `APPROVED`（TUI `:approve` / 桌面 `mind` 视图）→ 生效 Active → 若后续回归失败 → `INVALIDATED` + `retired` + 经验降权 → `distill.jsonl` 审计。
+`will.jsonl` + `goal/events.jsonl` → `aos-distill --apply`（15s 周期）→ 归因成功/失败 → 写 `mind/experiences.jsonl` 与 `skills-drafts/<name>/SKILL.md` → 门①证据门（hold:attribution 等）→ 门②人工 `APPROVED`（TUI `:approve` / 桌面 `mind` 视图）→ 生效 Active → 若后续回归失败 → `INVALIDATED` + `retired` + 经验降权 → `distill.jsonl` 审计。**Active 后进入服役回流（包 G4）**：`reason="skill:<name>"` 的 WillPatch 归因到 `skillsvc.<name>` 服役 subject → frontmatter 计数（`service_success/service_failure/tasks/generalized`）→ 最近一次服役失败 → `hold:service`（直达路由停用）→ 再服役成功 → 自愈回 active；agent-chat 消费端经 `AOS_KNOWLEDGE_DIR`（默认 `/var/lib/aos`）读同一知识域。
 
 ### F6 配方受控演进与回滚（G8）
 `aos-recipe apply`（改配方）→ 原子写 `recipe.conf` + 派生 `body.env` → 重启 `aos-body` → 验证 → 失败 → 自动恢复 `recipe.prev` → 写 `recipe.history.jsonl`（rollback）→ 人工可 `rollback` 回退。
@@ -320,8 +321,9 @@
 1. **H1 / H1.5 独立真机实证（剩余）**：H2 真机轮已顺带覆盖 `aos-net` gzip/链接计数/resolve/`TUI :ask/:read` 与桌面出帧；仍缺 GBK 真机页面、桌面 `:grant web.read`→`:read`/`:ask`/`:follow`/`:find` 交互拍屏（桌面只读 evdev 键盘，真机无 `/dev/uinput` 无法无人值守注入）；可在真机接物理键盘或后续增加测试注入通道后补。
 2. **功能冻结（2027-01-01，用户拍板「更激进精简」，不做庞大 Linux）**：原 H2.5 计划项「默认搜索引擎 + 桌面 IME/拼音输入」**不再做**——已实现部分存档于 `wip/pkg-h25-feature-freeze` 分支（`ac7de62`：h25a 默认搜索 cn.bing HTML + `:links`/历史栈、h25b 拼音 IME Unihan 403 音节、h25c Bing RSS 端点），真机回写 pkgH2 基线；cookie/POST、GBK 扩展区/big5、TLS 自举报价、媒体能力等保持不做/未排期。
 3. **主体能力路线（冻结后的主线，按序）**：
-   - **G6 能力热插拔（地基，下一包）**：能力注册表（manifest 运行时注册/注销）、「配方=产物=运行时」一致性的能力安装事务（衔接 `aos-recipe` 回滚）、能力与授权租约/账本联动、与 `aos-distill` 技能沉淀衔接——让系统能力不再只能整包重刷 rootfs 才能增删。
-   - **G4 知识主体深化** → **G5 目标执行器**（其后按序推进）。
+   - **G6 能力热插拔（地基）✅ 已交付（2027-01-01，真机 PASS，见 §5.4.4）**：能力注册表（manifest 运行时注册/注销）、「配方=产物=运行时」一致性的能力安装事务（衔接 `aos-recipe` 回滚）、能力与授权租约/账本联动、与 `aos-distill` 技能沉淀衔接——让系统能力不再只能整包重刷 rootfs 才能增删。
+   - **G4 知识服役回流/泛化 ✅ 已交付（2027-01-01，真机 PASS，见 §5.4.6）**：技能服役归因（`skillsvc.<name>` 独立 subject）、frontmatter 服役/泛化计数、`hold:service` 降级与自愈状态机、agent-chat 知识域错位修正（`AOS_KNOWLEDGE_DIR`）。
+   - **G5 目标执行器（下一包）**（其后按序推进）。
 4. **同时补的债**：凭据轮换（`SECURITY-ROTATION.md`）、物理键盘真人按键二次拍屏、`docs/VISION.md` 旧定位表述同步（待用户确认）。
 
 ---
