@@ -438,7 +438,7 @@ grep -q '  etc/aos/net.conf$' "$STAGE/AOS_TUI_NETWORK_MANIFEST.txt" || die "AOS_
 [ -f "$STAGE/etc/ssl/certs/ca-certificates.crt" ] || die "新 rootfs 缺 /etc/ssl/certs/ca-certificates.crt（系统 CA bundle）"
 [ "$(stat -c '%U:%G %a' "$STAGE/etc/ssl/certs/ca-certificates.crt")" = "root:root 644" ] || die "etc/ssl/certs/ca-certificates.crt 属主/权限非 root:root 644（实际 $(stat -c '%U:%G %a' "$STAGE/etc/ssl/certs/ca-certificates.crt")）"
 [ "$(stat -c %s "$STAGE/etc/ssl/certs/ca-certificates.crt")" = 167431 ] || die "etc/ssl/certs/ca-certificates.crt 大小非 167431 B（实际 $(stat -c %s "$STAGE/etc/ssl/certs/ca-certificates.crt")）"
-[ "$(sha256sum "$STAGE/etc/ssl/certs/ca-certificates.crt" | cut -d' ' -f1)" = "abdbee3fdd02dfed3e85f784a4cab55791a6138f9af932ab87b4233e82aca3f44" ] || die "etc/ssl/certs/ca-certificates.crt sha256 不符（实际 $(sha256sum "$STAGE/etc/ssl/certs/ca-certificates.crt" | cut -d' ' -f1)）"
+[ "$(sha256sum "$STAGE/etc/ssl/certs/ca-certificates.crt" | cut -d' ' -f1)" = "abdbee3fd02dfed3e85f784a4cab55791a6138f9af932ab87b4233e82aca3f44" ] || die "etc/ssl/certs/ca-certificates.crt sha256 不符（实际 $(sha256sum "$STAGE/etc/ssl/certs/ca-certificates.crt" | cut -d' ' -f1)）"
 [ "$(grep -c '^-----BEGIN CERTIFICATE-----$' "$STAGE/etc/ssl/certs/ca-certificates.crt")" = 112 ] || die "etc/ssl/certs/ca-certificates.crt 证书张数非 112"
 grep -qx 'etc/ssl/certs/ca-certificates.crt' "$STAGE/AOS_TUI_NETWORK_PATHS.txt" || die "AOS_TUI_NETWORK_PATHS.txt 缺 etc/ssl/certs/ca-certificates.crt 行"
 grep -q '  etc/ssl/certs/ca-certificates.crt$' "$STAGE/AOS_TUI_NETWORK_MANIFEST.txt" || die "AOS_TUI_NETWORK_MANIFEST.txt 缺 etc/ssl/certs/ca-certificates.crt 行"
