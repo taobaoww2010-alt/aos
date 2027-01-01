@@ -171,6 +171,10 @@ fn distill_inner(mutations: &[WillMutation], state_dir: Option<&Path>) -> Distil
             status: SkillStatus::Draft,
             success: successes,
             failure: failures,
+            service_success: 0,
+            service_failure: 0,
+            tasks: 0,
+            generalized: 0,
             source_generations: generations.clone(),
             pitfalls: pitfalls
                 .get(subject)

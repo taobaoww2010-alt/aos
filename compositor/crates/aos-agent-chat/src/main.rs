@@ -502,9 +502,19 @@ fn will_dir() -> std::path::PathBuf {
         .unwrap_or_else(|| std::path::PathBuf::from(aos_ipc::will::DEFAULT_STATE_DIR))
 }
 
+/// 知识库目录：生产 /var/lib/aos（与 distill/skills-drafts/账本同域；包 G4 修正——
+/// 旧实现读 $XDG_STATE_HOME/aos，在 agent-runtime unit（XDG_STATE_HOME=/var/lib/aos/agent）
+/// 下错位为 /var/lib/aos/agent/aos，导致 distill 沉淀的技能永不可直达消费）。
+/// AOS_KNOWLEDGE_DIR 可覆盖（测试）。
+fn knowledge_dir() -> std::path::PathBuf {
+    std::env::var_os("AOS_KNOWLEDGE_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(aos_ipc::will::DEFAULT_STATE_DIR))
+}
+
 /// 加载知识库；缺 `mind/current.json` 时用意志账本兜底，保证无 LLM 也能答纯查询
 fn load_knowledge() -> aos_ipc::mind::KnowledgeStore {
-    let knowledge = aos_ipc::mind::KnowledgeStore::load(state_dir());
+    let knowledge = aos_ipc::mind::KnowledgeStore::load(knowledge_dir());
     if knowledge.mind.is_some() {
         return knowledge;
     }

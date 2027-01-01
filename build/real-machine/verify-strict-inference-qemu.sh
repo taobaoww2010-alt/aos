@@ -126,13 +126,14 @@ if [ -z "${AOS_H2_CERTS:-}" ]; then
 else
   H2_CERTS=$AOS_H2_CERTS
 fi
-# pkgH2 rootfs tar（host 侧 pin：成员数 / 字节数 / sha256）
-H2_TAR=${AOS_H2_TAR:-/tmp/aos-rootfs-tui-infer-pkgH2.tar}
-# dev 报告（builder 实测一致）：100,679,680 B / 1295 成员（pkgH2 1294 + usr/lib/libgcc_s.so.1；包 H2.5d 动态桌面）/
-# sha256 8f2848e3…e2fb（真实 Wi-Fi PSK/DNS 版）
+# pkgG4 rootfs tar（host 侧 pin：成员数 / 字节数 / sha256）
+H2_TAR=${AOS_H2_TAR:-/tmp/aos-rootfs-tui-infer-pkgG4.tar}
+# dev 报告（builder 实测一致）：100,720,640 B / 1296 成员（清单 45 项不变）/
+# sha256 dcfe6f36…9e3b（包 G4：aos-distill 服役回流 6212de2b… + aos-tui e884ecce… +
+# aos-comp-headless c939e145… + aos-agent-chat 1e28d69b…（knowledge 域修正））
 H2_TAR_MEMBERS=${H2_TAR_MEMBERS:-1296}
 H2_TAR_BYTES=${H2_TAR_BYTES:-100720640}
-H2_TAR_SHA=${H2_TAR_SHA:-1f4aee973477083ca572cf16a07aa0968cf8d4f9a27df94d300967013a9a4757}
+H2_TAR_SHA=${H2_TAR_SHA:-ecc6cfab26565f1682cfe64eb5ddf0597d07ab67b365a1981928b0e5d4080e7f}
 # CA bundle pin（pkgH2 新增 etc/ssl/certs/ca-certificates.crt）
 H2_CA_BYTES=${H2_CA_BYTES:-167431}
 H2_CA_SHA=${H2_CA_SHA:-abdbee3fd02dfed3e85f784a4cab55791a6138f9af932ab87b4233e82aca3f44}
@@ -318,6 +319,49 @@ sleep 30
   echo "QEMU_DISTILL_RETIRED_STATUS=$(sed -n 's/^status: //p' /var/lib/aos/skills-drafts/aos-fix-goal-exec-qemu-fix/SKILL.md 2>/dev/null | head -1)"
   echo "QEMU_DISTILL_AUDIT=$(grep -c '"event":"auto_invalidate","name":"aos-fix-goal-exec-qemu-fix"' /var/lib/aos/mind/distill.jsonl 2>/dev/null || true)"
   echo "QEMU_WILL_VERIFY2=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)"
+  # ===== 包 G4「知识服役回流」：active 技能的直达执行 → reason=skill: 账本回流 → distill 服役归因/泛化/降级 =====
+  # 训练：qemu-g4 规则 exec 失败 → 草稿 → 修复成功 → :approve → active
+  /usr/bin/aos-goald --state-dir /run/goald-b-qemu add --id qemu-g4 --sensor uptime_s --op '>' --threshold 0 --cooldown 0 --action exec --arg 'exit 3' >/dev/null 2>&1
+  /usr/bin/aos-goald --state-dir /run/goald-b-qemu run-once >/dev/null 2>&1
+  /usr/bin/aos-distill --state-dir /var/lib/aos --apply >/dev/null 2>&1
+  /usr/bin/aos-goald --state-dir /run/goald-b-qemu remove qemu-g4 >/dev/null 2>&1
+  /usr/bin/aos-goald --state-dir /run/goald-b-qemu add --id qemu-g4 --sensor uptime_s --op '>' --threshold 0 --cooldown 0 --action exec --arg 'exit 0' >/dev/null 2>&1
+  /usr/bin/aos-goald --state-dir /run/goald-b-qemu run-once >/dev/null 2>&1
+  /usr/bin/aos-goald --state-dir /run/goald-b-qemu run-once >/dev/null 2>&1
+  /usr/bin/aos-goald --state-dir /run/goald-b-qemu run-once >/dev/null 2>&1
+  /usr/bin/aos-goald --state-dir /run/goald-b-qemu run-once >/dev/null 2>&1
+  TUI_G4A=$(/usr/bin/busybox timeout 25 sh -c "printf ':mind\n:approve aos-fix-goal-exec-qemu-g4\n' | XDG_RUNTIME_DIR=/run/aos /usr/bin/aos-tui 2>&1" 2>&1)
+  echo "QEMU_G4_APPROVE=$(printf '%s' "$TUI_G4A" | grep -o 'DISTILL_APPROVE name=aos-fix-goal-exec-qemu-g4 status=active' | head -1)"
+  # 服役 #1：WillPatch 经 core（与 agent-chat DirectSkill 同一 IPC 契约）reason=skill:…
+  # 注：agent-chat 直达消费由 Rust 单测覆盖（controller classify 157 PASS）；QEMU 里
+  # aos-agent-chat 的 SSE 引擎在包 B 前即不可用（既有缺陷，与 G4 无关），故事件端用 aos-tools 同契约直发。
+  G4_SOCK=/run/aos/aos-core.sock
+  echo "QEMU_G4_SVC1_WP=$(/usr/bin/aos-tools willpatch "$G4_SOCK" g4svc1 agent theme.package Nord 'skill:aos-fix-goal-exec-qemu-g4' 2>&1 | cut -c1-80)"
+  sleep 2
+  echo "QEMU_G4_SVC_ROW=$(grep -c '"reason":"skill:aos-fix-goal-exec-qemu-g4"' /var/lib/aos/will.jsonl 2>/dev/null || echo 0)"
+  echo "QEMU_G4_SVC1=$(/usr/bin/aos-distill --state-dir /var/lib/aos 2>&1 | grep '^SKILL name=aos-fix-goal-exec-qemu-g4 ' | cut -c1-240)"
+  # 服役 #2（跨任务聚簇：间隔 >60s 记新任务）→ tasks=2 generalized=1
+  sleep 62
+  echo "QEMU_G4_SVC2_WP=$(/usr/bin/aos-tools willpatch "$G4_SOCK" g4svc2 agent theme.package Dracula 'skill:aos-fix-goal-exec-qemu-g4' 2>&1 | cut -c1-80)"
+  sleep 2
+  echo "QEMU_G4_SVC2=$(/usr/bin/aos-distill --state-dir /var/lib/aos 2>&1 | grep '^SKILL name=aos-fix-goal-exec-qemu-g4 ' | cut -c1-240)"
+  /usr/bin/aos-distill --state-dir /var/lib/aos --apply >/dev/null 2>&1
+  echo "QEMU_G4_FRONT=$(grep -E '^(service_success|service_failure|tasks|generalized):' /var/lib/aos/skills-drafts/aos-fix-goal-exec-qemu-g4/SKILL.md 2>/dev/null | tr '\n' ' ')"
+  echo "QEMU_G4_TRAIN=$(/usr/bin/aos-distill --state-dir /var/lib/aos 2>&1 | grep '^SKILL name=aos-fix-goal-exec-qemu-g4 ' | grep -oE 'success=[0-9]+ failure=1')"
+  # 服役 #3：回滚归因 → 最近一次服役失败 → hold:service + service_degraded 审计；随后成功自愈 → active
+  G4_ROLLGEN=$(/usr/bin/aos-tools willget "$G4_SOCK" 2>/dev/null | grep -oE 'generation=[0-9]+' | head -1 | cut -d= -f2)
+  [ -n "$G4_ROLLGEN" ] || G4_ROLLGEN=$(grep -o '"generation":[0-9]*' /var/lib/aos/will.jsonl 2>/dev/null | tail -1 | cut -d: -f2)
+  echo "QEMU_G4_ROLLGEN=$G4_ROLLGEN"
+  echo "QEMU_G4_SVC3_WP=$(/usr/bin/aos-tools willpatch "$G4_SOCK" g4svc3 agent theme.package Gruvbox 'skill:aos-fix-goal-exec-qemu-g4' 2>&1 | cut -c1-80)"
+  echo "QEMU_G4_ROLL=$(/usr/bin/aos-tools willrollback "$G4_SOCK" g4rb "$G4_ROLLGEN" 2>&1 | cut -c1-80)"
+  sleep 2
+  echo "QEMU_G4_DEGRADED=$(/usr/bin/aos-distill --state-dir /var/lib/aos --apply 2>&1 | grep -o 'SKILL name=aos-fix-goal-exec-qemu-g4 .*' | grep -oE 'status=[a-z:]+' | head -1)$(sed -n 's/^status: //p' /var/lib/aos/skills-drafts/aos-fix-goal-exec-qemu-g4/SKILL.md 2>/dev/null | head -1)"
+  echo "QEMU_G4_DEG_AUDIT=$(grep -c '"event":"service_degraded","name":"aos-fix-goal-exec-qemu-g4"' /var/lib/aos/mind/distill.jsonl 2>/dev/null || true)"
+  echo "QEMU_G4_SVC4_WP=$(/usr/bin/aos-tools willpatch "$G4_SOCK" g4svc4 agent theme.package Nord 'skill:aos-fix-goal-exec-qemu-g4' 2>&1 | cut -c1-80)"
+  sleep 2
+  echo "QEMU_G4_RECOVER=$(/usr/bin/aos-distill --state-dir /var/lib/aos --apply 2>&1 | grep 'SKILL name=aos-fix-goal-exec-qemu-g4' | grep -oE 'status=active' | head -1)$(sed -n 's/^status: //p' /var/lib/aos/skills-drafts/aos-fix-goal-exec-qemu-g4/SKILL.md 2>/dev/null | head -1)"
+  echo "QEMU_G4_REC_AUDIT=$(grep -c '"event":"service_recovered","name":"aos-fix-goal-exec-qemu-g4"' /var/lib/aos/mind/distill.jsonl 2>/dev/null || true)"
+  echo "QEMU_G4_VERIFY=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)"
   # 包 C：ESP32 最小身体（同源固件宿主仿真板 → 遥测桥 → body_temp_c 传感器 → 自然语言目标 → 通知）
   echo "QEMU_BODY_STATE=$(systemctl is-active aos-body.service)"
   echo "QEMU_BODY_ID=$(cat /run/aos/body/body 2>/dev/null || echo none)"
@@ -2134,6 +2178,21 @@ grep -q 'QEMU_DISTILL_REGRESS=SKILL name=aos-fix-goal-exec-qemu-fix subject=goal
 grep -q 'QEMU_DISTILL_INVALIDATED=reason: too_many_failures' "$SERIAL" || die "QEMU 内缺 INVALIDATED 原因"
 grep -q 'QEMU_DISTILL_RETIRED_STATUS=retired' "$SERIAL" || die "QEMU 内失效后 SKILL.md 非 retired"
 grep -qE 'QEMU_DISTILL_AUDIT=[1-9]' "$SERIAL" || die "QEMU 内 mind/distill.jsonl 缺自动失效审计"
+# ===== 包 G4：服役回流/泛化/降级自愈断言 =====
+grep -q 'QEMU_G4_APPROVE=DISTILL_APPROVE name=aos-fix-goal-exec-qemu-g4 status=active' "$SERIAL" || die "QEMU 内 qemu-g4 技能未人审激活"
+grep -qE 'QEMU_G4_SVC1_WP=.*WillApplied\|g4svc1\|1\|' "$SERIAL" || die "QEMU 内第 1 次服役 WillPatch 未提交（WillApplied ok≠1）"
+grep -q 'QEMU_G4_SVC_ROW=1' "$SERIAL" || die "QEMU 内账本缺 reason=skill: 服役回流行"
+grep -q 'QEMU_G4_SVC1=SKILL name=aos-fix-goal-exec-qemu-g4 .* status=active .* svc=1/0 tasks=1' "$SERIAL" || die "QEMU 内服役回流未归因（svc=1/0 tasks=1）"
+grep -qE 'QEMU_G4_SVC2_WP=.*WillApplied\|g4svc2\|1\|' "$SERIAL" || die "QEMU 内第 2 次服役 WillPatch 未提交"
+grep -q 'QEMU_G4_SVC2=SKILL name=aos-fix-goal-exec-qemu-g4 .* svc=2/0 tasks=2 gen=1' "$SERIAL" || die "QEMU 内跨任务泛化未达成（svc=2/0 tasks=2 generalized=1）"
+grep -q 'QEMU_G4_FRONT=service_success: 2 service_failure: 0 tasks: 2 generalized: 1 ' "$SERIAL" || die "QEMU 内 SKILL.md 服役 frontmatter 不符"
+grep -qE 'QEMU_G4_TRAIN=success=[2-3] failure=1' "$SERIAL" || die "QEMU 内训练统计异常（应为 success 2-3 failure=1）"
+grep -qE 'QEMU_G4_ROLL=.*WillApplied\|g4rb\|1\|' "$SERIAL" || die "QEMU 内服役回滚未提交"
+grep -q 'QEMU_G4_DEGRADED=status=hold:servicehold:service' "$SERIAL" || die "QEMU 内服役失败未降级 hold:service"
+grep -qE 'QEMU_G4_DEG_AUDIT=[1-9]' "$SERIAL" || die "QEMU 内缺 service_degraded 审计"
+grep -q 'QEMU_G4_RECOVER=status=activeactive' "$SERIAL" || die "QEMU 内服役自愈未回 active"
+grep -qE 'QEMU_G4_REC_AUDIT=[1-9]' "$SERIAL" || die "QEMU 内缺 service_recovered 审计"
+grep -q 'QEMU_G4_VERIFY=LEDGER_VERIFY_PASS' "$SERIAL" || die "QEMU 内 G4 服役回流后账本校验失败"
 grep -q 'QEMU_WILL_VERIFY2=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内包 B 事件后 will 账本哈希链校验失败"
 # 包 C：ESP32 最小身体（同源仿真板 → 遥测桥 → body_temp_c → 自然语言目标 → [NOTIFY]）
 grep -q 'QEMU_BODY_STATE=active' "$SERIAL" || die "QEMU 内 aos-body.service 非 active"
@@ -2867,7 +2926,7 @@ echo "[7/7] 归档摘要"
   echo "serial=$SERIAL"
   echo "QEMU_SCRIPT_RC=0"
   echo "## 关键串口行"
-  grep -E 'QEMU_H2_|QEMU_H15_|QEMU_H_|QEMU_G_|QEMU_F_|QEMU_D_|QEMU_RB_|QEMU_RECIPE_|QEMU_E_|QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_SVC_HTTP=|QEMU_TRIG_RULE=|QEMU_NOTIFY_LINE=|QEMU_WILL_|QEMU_DISTILL_|QEMU_MIND_SKILL=|QEMU_APPROVE=|QEMU_SKILL_APPROVED=|QEMU_BODY_|QEMU_CHECK_DONE' "$SERIAL" | head -900
+  grep -E 'QEMU_H2_|QEMU_H15_|QEMU_H_|QEMU_G_|QEMU_G4_|QEMU_F_|QEMU_D_|QEMU_RB_|QEMU_RECIPE_|QEMU_E_|QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_SVC_HTTP=|QEMU_TRIG_RULE=|QEMU_NOTIFY_LINE=|QEMU_WILL_|QEMU_DISTILL_|QEMU_MIND_SKILL=|QEMU_APPROVE=|QEMU_SKILL_APPROVED=|QEMU_BODY_|QEMU_CHECK_DONE' "$SERIAL" | head -900
   if [ -f "$RUN/ppm-check.txt" ]; then
     echo "## 桌面 PPM 校验（host）"
     cat "$RUN/ppm-check.txt"

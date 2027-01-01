@@ -400,12 +400,24 @@ pub struct DistilledSkill {
     /// 执行状态：只有 active 可被直达执行
     #[serde(default)]
     pub status: SkillStatus,
-    /// 成功证据计数
+    /// 成功证据计数（训练期修复验证）
     #[serde(default)]
     pub success: u32,
-    /// 失败证据计数
+    /// 失败证据计数（训练期修复验证）
     #[serde(default)]
     pub failure: u32,
+    /// 服役期直达执行成功计数（G4：agent-chat DirectSkill 回流）
+    #[serde(default)]
+    pub service_success: u32,
+    /// 服役期直达执行失败计数（G4）
+    #[serde(default)]
+    pub service_failure: u32,
+    /// 跨任务受益数：服役成功按时间聚簇（>=60s 记新任务）（G4）
+    #[serde(default)]
+    pub tasks: u32,
+    /// 泛化标志：tasks>=2 且服役零失败（G4 门④素材）
+    #[serde(default)]
+    pub generalized: u32,
     /// 可回溯的账本 generation
     #[serde(default)]
     pub source_generations: Vec<u64>,
@@ -797,6 +809,7 @@ pub fn parse_skill_md(path: &Path) -> Option<DistilledSkill> {
     };
     let status = match fields.get("status").map(String::as_str).unwrap_or("draft") {
         "active" => SkillStatus::Active,
+        // hold:service（G4 服役降级）映射 Draft：直达器只认 Active，劣技能自动停用
         _ => SkillStatus::Draft,
     };
     Some(DistilledSkill {
@@ -811,6 +824,10 @@ pub fn parse_skill_md(path: &Path) -> Option<DistilledSkill> {
         status,
         success: parse_u32(fields.get("success")),
         failure: parse_u32(fields.get("failure")),
+        service_success: parse_u32(fields.get("service_success")),
+        service_failure: parse_u32(fields.get("service_failure")),
+        tasks: parse_u32(fields.get("tasks")),
+        generalized: parse_u32(fields.get("generalized")),
         source_generations: parse_list(fields.get("source_generations"))
             .iter()
             .filter_map(|value| value.parse::<u64>().ok())
@@ -908,6 +925,10 @@ mod tests {
             status: SkillStatus::Active,
             success: 7,
             failure: 1,
+            service_success: 4,
+            service_failure: 1,
+            tasks: 3,
+            generalized: 1,
             source_generations: vec![3, 7, 9],
             pitfalls: vec!["目标包不在 themes 目录时会静默回退".into()],
             steps: vec!["WillPatch theme.package".into(), "校验 WillApplied".into()],
@@ -1072,7 +1093,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("aos-mind-skill-{}", std::process::id()));
         let skill_dir = skills_draft_dir(&dir).join("aos-theme-change");
         std::fs::create_dir_all(&skill_dir).unwrap();
-        let body = "---\nname: aos-theme-change\ndescription: 换主题\nrisk: low\nstatus: active\norigin: distilled\nsuccess: 7\nfailure: 1\ntrigger: [换主题, theme]\nsource_generations: [3, 7]\npitfalls: [目标包不存在会回退]\nsteps: [WillPatch, 校验]\n---\n正文\n";
+        let body = "---\nname: aos-theme-change\ndescription: 换主题\nrisk: low\nstatus: active\norigin: distilled\nsuccess: 7\nfailure: 1\nservice_success: 4\nservice_failure: 1\ntasks: 3\ngeneralized: 1\ntrigger: [换主题, theme]\nsource_generations: [3, 7]\npitfalls: [目标包不存在会回退]\nsteps: [WillPatch, 校验]\n---\n正文\n";
         std::fs::write(skill_dir.join("SKILL.md"), body).unwrap();
 
         let store = KnowledgeStore::load(&dir);
@@ -1082,9 +1103,40 @@ mod tests {
         assert_eq!(skill.risk, RiskLevel::Low);
         assert_eq!(skill.status, SkillStatus::Active);
         assert_eq!(skill.success, 7);
+        // G4 服役字段
+        assert_eq!(skill.service_success, 4);
+        assert_eq!(skill.service_failure, 1);
+        assert_eq!(skill.tasks, 3);
+        assert_eq!(skill.generalized, 1);
         assert_eq!(skill.source_generations, vec![3, 7]);
         assert_eq!(skill.trigger, vec!["换主题".to_string(), "theme".to_string()]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parse_skill_md_hold_service_maps_draft() {
+        // G4：hold:service（服役降级）映射 Draft，直达器自动停用
+        let dir = std::env::temp_dir().join(format!("aos-mind-svc-{}", std::process::id()));
+        let skill_dir = skills_draft_dir(&dir).join("aos-degraded");
+        std::fs::create_dir_all(&skill_dir).unwrap();
+        let body = "---\nname: aos-degraded\ndescription: 劣化技能\nrisk: low\nstatus: hold:service\norigin: distilled\nsuccess: 3\nservice_success: 1\nservice_failure: 1\ntasks: 1\ngeneralized: 0\n---\n正文\n";
+        std::fs::write(skill_dir.join("SKILL.md"), body).unwrap();
+        let store = KnowledgeStore::load(&dir);
+        assert_eq!(store.skills.len(), 1);
+        let skill = &store.skills[0];
+        assert_eq!(skill.status, SkillStatus::Draft);
+        assert!(!skill.executable(), "hold:service 不得直达执行");
+        // 旧版 SKILL.md（无服役字段）向后兼容：缺省 0
+        let dir2 = std::env::temp_dir().join(format!("aos-mind-old-{}", std::process::id()));
+        let skill_dir2 = skills_draft_dir(&dir2).join("aos-legacy");
+        std::fs::create_dir_all(&skill_dir2).unwrap();
+        let legacy = "---\nname: aos-legacy\ndescription: 旧版\nrisk: low\nstatus: active\norigin: distilled\nsuccess: 2\n---\n正文\n";
+        std::fs::write(skill_dir2.join("SKILL.md"), legacy).unwrap();
+        let store2 = KnowledgeStore::load(&dir2);
+        assert_eq!(store2.skills[0].service_success, 0);
+        assert_eq!(store2.skills[0].tasks, 0);
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir2);
     }
 
     /// aos-distill（严格链 C 工具）产出的 SKILL.md（status: retired）与 Experience 行

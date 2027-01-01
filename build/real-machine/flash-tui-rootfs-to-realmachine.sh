@@ -265,7 +265,16 @@ IN=${IN:-/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar}
 # 包 G6 tar（pkgH2.5d 增量重打 + 能力热插拔）：+usr/bin/aos-creg（41,136 B 75756357c712280ab60bb98bff1726758c9a05001852213def8c072487a878f1，
 # 严格链纯 libc NEEDED=libc.so.6，GCC 15.2.0）root:root 755；aos-caps 换 discover 注册表扫描版 e29a3f3e…fefc；
 # aos-core 换 cap.registry.* 白名单版 052ed92e…21c0；双清单 45 项 + 4 项，成员 1296；tar 100,720,640 B 1f4aee97…4757。
-TAR_SHA=1f4aee973477083ca572cf16a07aa0968cf8d4f9a27df94d300967013a9a4757
+# 包 G4 tar（pkgG6 增量重打 + 知识服役回流）：aos-distill 换服役归因版 6212de2b…e89b（analyze 归因 reason=skill: 服役
+# subject + SKILL.md service_success/service_failure/tasks/generalized + hold:service 降级自愈）；aos-tui 换 aos-ipc
+# 服役字段版 e884ecce…d253（static-pie）；其余同 pkgG6；双清单 45 项 + 4 项，成员 1296；tar 100,720,640 B 00f96b81…cc30。
+# 包 G4 tar（pkgG6 增量重打 + 知识服役回流）：aos-distill 换服役归因版 6212de2b…e89b（analyze 归因 reason=skill: 服役
+# subject + SKILL.md service_success/service_failure/tasks/generalized + hold:service 降级自愈）；aos-tui 换 aos-ipc
+# 服役字段版 e884ecce…d253；aos-comp-headless c939e145…e14d + aos-agent-chat 1e28d69b…a613（knowledge 域修正——
+# agent-runtime unit 下 XDG_STATE_HOME=/var/lib/aos/agent 使知识库错位 /var/lib/aos/agent/aos，distill 技能永不可
+# 直达消费，改 AOS_KNOWLEDGE_DIR 口径读 /var/lib/aos）；其余同 pkgG6；双清单 45 项 + 4 项，成员 1296；
+# tar 100,720,640 B ecc6cfab…0e7f（wpa conf 与 pkgG6 真值 sha 一致 4afed923…）。
+TAR_SHA=ecc6cfab26565f1682cfe64eb5ddf0597d07ab67b365a1981928b0e5d4080e7f
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new

@@ -345,6 +345,13 @@ struct skill_out {
     char inv_detail[160];
     const char *status;
     const char *gate;
+    /* 服役期（G4）：active 后被 agent-chat DirectSkill 直达执行的回流统计 */
+    int service_success;
+    int service_failure;
+    int tasks;             /* 跨任务受益数：成功事件按 ts 聚簇（间隔 >=60s 记新任务） */
+    int generalized;       /* 门④素材：tasks>=2 且服役零失败 */
+    int service_has_ev;    /* 有服役事件 */
+    int service_last_ok;   /* 最近一次服役事件成败（状态机口径） */
 };
 
 struct ctx {
@@ -361,6 +368,10 @@ struct ctx {
     int n_skills;
     long long entries;
     int skipped;
+    /* G4：最近一次 skill: 服役 WillPatch 的 path 与 subject 名（供回滚归因） */
+    char last_svc_path[220];
+    char last_svc_name[200];
+    int last_svc_valid;
 };
 
 static struct ruleinfo *rule_get(struct ctx *c, const char *id)
@@ -480,15 +491,44 @@ static void analyze(struct ctx *c)
                     if (action_text[0] == '\0') snprintf(action_text, sizeof(action_text), "exec rule %s", id);
                     subject_add_fail(s, (unsigned long long)gen, ts, atoi(exitv), situation, action_text);
                 }
+            } else if (strncmp(reason, "skill:", 6) == 0 && reason[6] != '\0') {
+                /* G4 服役回流：agent-chat DirectSkill 的 WillPatch（reason="skill:<name>"）
+                 * 归因到 skillsvc.<name> 独立 subject（训练期统计不受服役事件污染）；
+                 * 记录 path 供后续 rollback 行归因服役失败 */
+                const char *skname = reason + 6;
+                char svc[200];
+                snprintf(svc, sizeof(svc), "skillsvc.%s", skname);
+                struct subject *s = subject_get(c, svc, 0, NULL);
+                if (s == NULL) continue;
+                subject_add_ev(s, (unsigned long long)gen, ts, 1);
+                snprintf(c->last_svc_path, sizeof(c->last_svc_path), "%s", path);
+                snprintf(c->last_svc_name, sizeof(c->last_svc_name), "%s", svc);
+                c->last_svc_valid = 1;
             } else {
                 /* 普通点分路径：回滚=失败，其余=成功（与 Rust distill 同口径） */
                 struct subject *s = subject_get(c, path, 0, NULL);
                 if (s == NULL) continue;
                 if (strncmp(reason, "rollback to generation", 22) == 0) {
-                    subject_add_ev(s, (unsigned long long)gen, ts, 0);
-                    subject_add_fail(s, (unsigned long long)gen, ts, 0, reason, newv);
+                    /* G4：回滚紧跟在 skill: 服役 WillPatch 之后且 path 相同 → 服役失败归因，
+                     * 且该事件归服役域接管（训练域不再记失败，避免误判训练回归 retired） */
+                    int svc_attributed = 0;
+                    if (c->last_svc_valid && strcmp(c->last_svc_path, path) == 0) {
+                        struct subject *sv = subject_get(c, c->last_svc_name, 0, NULL);
+                        if (sv != NULL && sv->has_ev && sv->last_ok) {
+                            subject_add_ev(sv, (unsigned long long)gen, ts, 0);
+                            subject_add_fail(sv, (unsigned long long)gen, ts, 0, reason, newv);
+                            svc_attributed = 1;
+                        }
+                        c->last_svc_valid = 0;
+                    }
+                    if (!svc_attributed) {
+                        subject_add_ev(s, (unsigned long long)gen, ts, 0);
+                        subject_add_fail(s, (unsigned long long)gen, ts, 0, reason, newv);
+                    }
                 } else {
                     subject_add_ev(s, (unsigned long long)gen, ts, 1);
+                    /* 同 path 出现非回滚后续事件：取消回滚归因窗口 */
+                    c->last_svc_valid = 0;
                 }
             }
         }
@@ -646,6 +686,7 @@ static void build_experiences(struct ctx *c)
 {
     for (int i = 0; i < c->n_subjects; i++) {
         struct subject *s = &c->subjects[i];
+        if (strncmp(s->name, "skillsvc.", 9) == 0) continue; /* G4：服役 subject 不生成经验 */
         struct ruleinfo *r = s->is_exec ? rule_get(c, s->rule_id) : NULL;
         char namebuf[128];
         if (s->is_exec) snprintf(namebuf, sizeof(namebuf), "aos-fix-goal-exec-%s", s->rule_id);
@@ -787,6 +828,7 @@ static void build_skills(struct ctx *c)
 {
     for (int i = 0; i < c->n_subjects; i++) {
         struct subject *s = &c->subjects[i];
+        if (strncmp(s->name, "skillsvc.", 9) == 0) continue; /* G4：服役 subject 由 merge_service 合并 */
         struct ruleinfo *r = s->is_exec ? rule_get(c, s->rule_id) : NULL;
         int make = 0;
         if (s->is_exec) {
@@ -836,6 +878,44 @@ static void build_skills(struct ctx *c)
     }
 }
 
+/* G4：把 skillsvc.* 服役统计合并进对应技能（name 匹配），修正服役状态与泛化标志 */
+static int merge_service(struct ctx *c)
+{
+    int merged = 0;
+    for (int i = 0; i < c->n_subjects; i++) {
+        struct subject *s = &c->subjects[i];
+        if (strncmp(s->name, "skillsvc.", 9) != 0) continue;
+        const char *sname = s->name + 9;
+        for (int j = 0; j < c->n_skills; j++) {
+            struct skill_out *k = &c->skills[j];
+            if (strcmp(k->name, sname) != 0) continue;
+            int ok_n = 0, tasks = 0;
+            long long last_ts = 0;
+            for (int e = 0; e < s->ev_n; e++) {
+                if (!s->ev[e].ok) continue;
+                ok_n++;
+                if (tasks == 0 || s->ev[e].ts_ms - last_ts >= 60000) tasks++;
+                last_ts = s->ev[e].ts_ms;
+            }
+            k->service_success = ok_n;
+            k->service_failure = s->failures;
+            k->tasks = tasks;
+            k->generalized = (tasks >= 2 && s->failures == 0 && ok_n > 0) ? 1 : 0;
+            k->service_has_ev = s->has_ev;
+            k->service_last_ok = s->last_ok;
+            /* 服役状态机（G4）：最近一次服役失败 → hold:service（直达路由停用劣技能）；
+             * 最近一次服役成功 → 自愈回 active；无服役事件保持 active。训练期 retired/审批语义不变 */
+            if (k->approved && !k->will_invalidate && !k->invalidated_file) {
+                if (k->service_has_ev && !k->service_last_ok) k->status = "hold:service";
+                else k->status = "active";
+            }
+            merged++;
+            break;
+        }
+    }
+    return merged;
+}
+
 static void render_skill_md(const struct skill_out *k, struct sbuf *b)
 {
     sb_adds(b, "---\n");
@@ -851,6 +931,11 @@ static void render_skill_md(const struct skill_out *k, struct sbuf *b)
     sb_addf(b, "status: %s\n", k->status);
     sb_addf(b, "success: %d\n", k->successes);
     sb_addf(b, "failure: %d\n", k->failures);
+    /* G4：服役期回流统计（缺省 0，旧 SKILL.md 向后兼容） */
+    sb_addf(b, "service_success: %d\n", k->service_success);
+    sb_addf(b, "service_failure: %d\n", k->service_failure);
+    sb_addf(b, "tasks: %d\n", k->tasks);
+    sb_addf(b, "generalized: %d\n", k->generalized);
     /* trigger 列表 */
     sb_adds(b, "trigger: [");
     if (k->is_exec) {
@@ -1055,7 +1140,7 @@ static int rewrite_status(const char *path, const char *status)
 static int apply_outputs(struct ctx *c)
 {
     char mind_dir[560], path[700];
-    int invalidated_now = 0, active = 0, retired = 0;
+    int invalidated_now = 0, active = 0, retired = 0, held = 0;
     snprintf(mind_dir, sizeof(mind_dir), "%s/mind", c->state_dir);
     if (mkdir_p(mind_dir) != 0) die("cannot create %s", mind_dir);
     snprintf(path, sizeof(path), "%s/experiences.jsonl", mind_dir);
@@ -1087,7 +1172,21 @@ static int apply_outputs(struct ctx *c)
         {
             const char *st = k->status;
             if (file_exists(inv)) st = "retired";
-            else if (file_exists(appr)) st = "active";
+            else if (!k->approved && file_exists(appr)) {
+                /* 运行间隙新批准：重过服役降级判定（G4） */
+                st = (k->service_has_ev && !k->service_last_ok) ? "hold:service" : "active";
+            }
+            /* G4：服役状态迁移审计（仅记录真实迁移，不重复刷） */
+            char oldst[40];
+            if (frontmatter_field(md, "status", oldst, sizeof(oldst)) == 0) {
+                if (strcmp(st, "hold:service") == 0 && strcmp(oldst, "hold:service") != 0) {
+                    append_audit(c->state_dir, "service_degraded", k->name, "reason",
+                                 "last service execution failed");
+                } else if (strcmp(oldst, "hold:service") == 0 && strcmp(st, "active") == 0) {
+                    append_audit(c->state_dir, "service_recovered", k->name, "reason",
+                                 "recovered by service success");
+                }
+            }
             sb_init(&b);
             {
                 struct skill_out tmp = *k;
@@ -1098,10 +1197,11 @@ static int apply_outputs(struct ctx *c)
             sb_free(&b);
             if (strcmp(st, "active") == 0) active++;
             else if (strcmp(st, "retired") == 0) retired++;
+            else if (strcmp(st, "hold:service") == 0) held++;
         }
     }
-    fprintf(stdout, "DISTILL_APPLY state_dir=%s experiences=%d skills=%d active=%d retired=%d invalidated_now=%d\n",
-            c->state_dir, c->n_exps, c->n_skills, active, retired, invalidated_now);
+    fprintf(stdout, "DISTILL_APPLY state_dir=%s experiences=%d skills=%d active=%d retired=%d invalidated_now=%d held=%d\n",
+            c->state_dir, c->n_exps, c->n_skills, active, retired, invalidated_now, held);
     return invalidated_now;
 }
 
@@ -1145,9 +1245,10 @@ static void print_summary(struct ctx *c)
     }
     for (int i = 0; i < c->n_skills; i++) {
         struct skill_out *k = &c->skills[i];
-        fprintf(stdout, "SKILL name=%s subject=%s status=%s risk=low success=%d failure=%d streak=%d gate=%s approved=%d invalidated=%d will_invalidate=%s\n",
+        fprintf(stdout, "SKILL name=%s subject=%s status=%s risk=low success=%d failure=%d streak=%d gate=%s approved=%d invalidated=%d will_invalidate=%s svc=%d/%d tasks=%d gen=%d\n",
                 k->name, k->subject, k->status, k->successes, k->failures, k->streak, k->gate,
-                k->approved, (k->invalidated_file || k->will_invalidate) ? 1 : 0, k->inv_code);
+                k->approved, (k->invalidated_file || k->will_invalidate) ? 1 : 0, k->inv_code,
+                k->service_success, k->service_failure, k->tasks, k->generalized);
     }
 }
 
@@ -1256,6 +1357,7 @@ int main(int argc, char **argv)
     analyze(c);
     build_experiences(c);
     build_skills(c);
+    merge_service(c);
     print_summary(c);
     if (apply) apply_outputs(c);
     sb_free(&c->exps);

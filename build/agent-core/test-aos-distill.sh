@@ -159,4 +159,53 @@ grep -q '^status: retired$' "$W/clean/skills-drafts/aos-theme-package/SKILL.md" 
 grep -q '"event":"invalidate","name":"aos-theme-package","reason":"manual check"' "$W/clean/mind/distill.jsonl" || fail "distill.jsonl 缺手动失效审计"
 ok "高风险拒绝提升 + 人工 --invalidate"
 
+# 7) G4 服役回流：skill: WillPatch 归因服役计数；跨 60s 任务聚簇 → tasks=2 generalized=1
+S=$W/svc
+{
+  row 1 theme.package 'Nord' 'user requested' agent
+  row 2 theme.package 'Dracula' 'user requested' agent
+  row 3 theme.package 'Gruvbox' 'user requested' agent
+  row 10 theme.package 'Nord' 'skill:aos-theme-package' agent
+  row 80 theme.package 'Dracula' 'skill:aos-theme-package' agent
+} > "$S.ledger"
+mkdir -p "$S"
+"$BIN" --state-dir "$S" --ledger "$S.ledger" --apply >/dev/null
+"$BIN" --state-dir "$S" --approve aos-theme-package >/dev/null
+OUT=$("$BIN" --state-dir "$S" --ledger "$S.ledger" --apply)
+echo "$OUT" | grep -q 'SKILL name=aos-theme-package .* status=active .* svc=2/0 tasks=2 gen=1' || fail "服役回流摘要不符: $OUT"
+grep -q '^service_success: 2$' "$S/skills-drafts/aos-theme-package/SKILL.md" || fail "frontmatter 缺 service_success"
+grep -q '^service_failure: 0$' "$S/skills-drafts/aos-theme-package/SKILL.md" || fail "frontmatter 缺 service_failure"
+grep -q '^tasks: 2$' "$S/skills-drafts/aos-theme-package/SKILL.md" || fail "frontmatter 缺 tasks"
+grep -q '^generalized: 1$' "$S/skills-drafts/aos-theme-package/SKILL.md" || fail "泛化标志未置位"
+# 服役回流不得污染训练统计与经验（skillsvc subject 不生成草稿/经验）
+OUT2=$("$BIN" --state-dir "$S" --ledger "$S.ledger")
+echo "$OUT2" | grep -q 'skills=1' || fail "skillsvc subject 产生多余技能: $OUT2"
+echo "$OUT2" | grep -q 'aos-skillsvc' && fail "skillsvc 泄漏为技能名"
+ok "G4 服役回流：归因 2/0 tasks=2 generalized=1，训练统计无污染"
+
+# 8) G4 服役降级/自愈：最近一次服役失败 → hold:service；再成功 → active + service_recovered 审计
+{
+  row 1 theme.package 'Nord' 'user requested' agent
+  row 2 theme.package 'Dracula' 'user requested' agent
+  row 3 theme.package 'Gruvbox' 'user requested' agent
+  row 10 theme.package 'Nord' 'skill:aos-theme-package' agent
+  row 11 theme.package 'Nord' 'rollback to generation 10' agent
+} > "$S.ledger"
+OUT=$("$BIN" --state-dir "$S" --ledger "$S.ledger" --apply)
+echo "$OUT" | grep -q 'SKILL name=aos-theme-package .* status=hold:service .* svc=1/1' || fail "服役降级摘要不符: $OUT"
+echo "$OUT" | grep -q 'DISTILL_APPLY .* held=1' || fail "服役降级 held 计数不符: $OUT"
+grep -q '^status: hold:service$' "$S/skills-drafts/aos-theme-package/SKILL.md" || fail "SKILL.md 非 hold:service"
+grep -q '"event":"service_degraded","name":"aos-theme-package"' "$S/mind/distill.jsonl" || fail "缺 service_degraded 审计"
+# 幂等：hold:service 状态下重跑不重复审计
+N1=$(grep -c 'service_degraded' "$S/mind/distill.jsonl")
+"$BIN" --state-dir "$S" --ledger "$S.ledger" --apply >/dev/null
+N2=$(grep -c 'service_degraded' "$S/mind/distill.jsonl")
+[ "$N1" = "$N2" ] || fail "hold:service 重跑重复审计"
+# 自愈：最近一次服役成功 → 回 active + service_recovered
+row 20 theme.package 'Gruvbox' 'skill:aos-theme-package' agent >> "$S.ledger"
+OUT=$("$BIN" --state-dir "$S" --ledger "$S.ledger" --apply)
+echo "$OUT" | grep -q 'SKILL name=aos-theme-package .* status=active .* svc=2/1' || fail "服役自愈摘要不符: $OUT"
+grep -q '"event":"service_recovered","name":"aos-theme-package"' "$S/mind/distill.jsonl" || fail "缺 service_recovered 审计"
+ok "G4 服役降级 hold:service → 自愈 active（审计去重）"
+
 echo "DISTILL_TEST_RESULT: PASS"
