@@ -1,0 +1,18 @@
+[2J[H+------------------------------------------------------------+
+|  AOS  ::  Boot-to-Agent                                    |
+|  Knowledge belongs to the OS.  Model swaps, state persists.|
++------------------------------------------------------------+
+
+Model: aos-strict/SmolLM2-360M-Instruct-Q3_K_M [ready]
+Type :help for commands.
+
+aos> 夜航星图 HTTPS 测试
+
+夜航星图 HTTPS 测试
+
+HTTPS 哨兵：夜航星图 HTTPS 测试。这条正文来自真机本地回环 TLS fixture（127.0.0.1:18443/18444/18445/18446），用于真机验证 aos-net https 取数：证书链校验、默认系统 CA / --cacert / AOS_NET_CAFILE、ECDSA 与 RSA 叶证、主机名与有效期校验。
+
+Token: NIGHTCHART-HTTPS-OK
+
+TUI :ask 走 search_endpoint=https://aos.test:18443/search?q={q} 时应取回这段中文并进入 READER 文本输出。
+aos> Bye.

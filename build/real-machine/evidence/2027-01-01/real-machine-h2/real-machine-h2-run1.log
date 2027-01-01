@@ -1,0 +1,52 @@
+RM_H2_BEGIN
+RM_H2_CERT_FILES=15
+RM_H2_BODY_CJK=3
+RM_H2_SYS_CAFILE_BYTES=167431
+RM_H2_SYS_CAFILE_PEM=112
+RM_H2_HOSTS=127.0.0.1 localhost aos.test other.test|
+RM_H2_FIX_PORTS_UP=5
+RM_H2_FIX_READY_LINES=4
+RM_H2_DENY_RC=3
+RM_H2_DENY_ERR=NET_DENY reason=no-lease cap=web.read rule=web actor=agent
+RM_H2_DENY=1
+RM_H2_GRANT_READ_RC=0 CAP_GRANT cap=web.read rule=web actor=agent refcount=1 idempotent=0
+RM_H2_GRANT_FETCH_RC=0 CAP_GRANT cap=net.fetch rule=web actor=agent refcount=1 idempotent=0
+RM_H2_READ_RC=0
+RM_H2_READ_LINE=NET_READ ok=1 status=200 bytes=618 chars=321 truncated=0 title_bytes=25 ms=4 host=127.0.0.1 enc=identity charset=utf-8 bad=0 links=0 scheme=https
+RM_H2_READ_BYTES=497
+RM_H2_READ_HTTPS=1
+RM_H2_SYS_CA_DENY_RC=4 CODE=20 LINE=NET_ERR reason=tls-verify-failed detail=verify=20 host=127.0.0.1 ms=9 scheme=https
+RM_H2_SYS_CA_FAILCLOSED=1
+RM_H2_RSA_RC=0 CERT_RSA_OK=1 LINE=NET_READ ok=1 status=200 bytes=618 chars=321 truncated=0 title_bytes=25 ms=6 host=127.0.0.1 enc=identity charset=utf-8 bad=0 links=0 scheme=https
+RM_H2_V20_RC=4 CODE=20 OK=1 LINE=NET_ERR reason=tls-verify-failed detail=verify=20 host=127.0.0.1 ms=3 scheme=https
+RM_H2_V62_RC=4 CODE=62 OK=1 LINE=NET_ERR reason=tls-verify-failed detail=verify=62 host=localhost ms=3 scheme=https
+RM_H2_V64_RC=4 CODE=64 OK=1 LINE=NET_ERR reason=tls-verify-failed detail=verify=64 host=127.0.0.1 ms=4 scheme=https
+RM_H2_V10_RC=4 CODE=10 OK=1 LINE=NET_ERR reason=tls-verify-failed detail=verify=10 host=127.0.0.1 ms=3 scheme=https
+RM_H2_VERIFY_CODES=20,62,10
+RM_H2_DNS_RC=0 CERT_DNS_OK=1 LINE=NET_READ ok=1 status=200 bytes=618 chars=321 truncated=0 title_bytes=25 ms=3 host=aos.test enc=identity charset=utf-8 bad=0 links=0 scheme=https
+RM_H2_HS_RC=4 HS_FAIL=1 LINE=NET_ERR reason=tls-handshake-failed host=127.0.0.1 port=18890 ms=3 scheme=https
+RM_H2_FETCH_HS_RC=4 FETCH_HS_FAIL=1 LINE=NET_ERR reason=tls-handshake-failed host=127.0.0.1 port=18890 ms=3 scheme=https
+RM_H2_FETCH_OK_RC=0 FETCH_HTTPS=1 BYTES=618 LINE=NET_FETCH ok=1 status=200 bytes=618 truncated=0 ms=3 enc=identity scheme=https
+RM_H2_NOCA_RC=4 NO_CA_FAILCLOSED=1 LINE=NET_ERR reason=tls-verify-failed detail=verify=20 host=127.0.0.1 ms=2 scheme=https
+RM_H2_ENVCA_RC=0 ENV_CA_OK=1 LINE=NET_READ ok=1 status=200 bytes=618 chars=321 truncated=0 title_bytes=25 ms=4 host=127.0.0.1 enc=identity charset=utf-8 bad=0 links=0 scheme=https
+RM_H2_RESOLVE_RC=0 RESOLVE_HTTPS=1 OUT=https://aos.test:18443/search?q=atlas
+RM_H2_REAL https://www.qq.com/ rc=0 bytes=3213 chars=1405
+RM_H2_REAL_LINE NET_READ ok=1 status=200 bytes=144432 chars=1405 truncated=0 title_bytes=9 ms=194 host=www.qq.com enc=gzip charset=utf-8 bad=0 links=4 scheme=https
+RM_H2_REAL https://www.163.com/ rc=0 bytes=24816 chars=9938
+RM_H2_REAL_LINE NET_READ ok=1 status=200 bytes=273376 chars=9938 truncated=0 title_bytes=6 ms=106 host=www.163.com enc=gzip charset=utf-8 bad=0 links=10 scheme=https
+RM_H2_REAL https://www.ifeng.com/ rc=0 bytes=18949 chars=7267
+RM_H2_REAL_LINE NET_READ ok=1 status=200 bytes=321237 chars=7267 truncated=0 title_bytes=9 ms=196 host=www.ifeng.com enc=identity charset=utf-8 bad=0 links=11 scheme=https
+RM_H2_REAL_SITES_OK=3
+RM_H2_LEDGER=LEDGER_VERIFY_PASS entries=32
+RM_H2_WILL_OK_SCHEME=13 ERR_VERIFY=7 ERR_HS=4 FETCH_OK_SCHEME=1 FETCH_ERR_HS=1
+RM_H2_DISCOVER_RC=0
+RM_H2_CAPS_DISCOVER=CAP_DISCOVER total=16 available=15
+RM_H2_CORE_SHA=a01ecb57424cdd969dc0a8344fa5013669886841beed742bfb7bbd302cee474d
+RM_H2_CAPS_SHA=9bfe3ff198257e39a8499f107d6231b74b5fd88a4d40f433c1b23c871f4ee2b3
+RM_H2_NET_SHA=b1ed1df2302441c42cd0032312e7b6fd1a94a429f9550380618d9a20d5bdefc8
+RM_H2_TUI_ASK_RC=0 TUI_ASK_HTTPS=1 SENT_CNT=3
+RM_H2_TUI_ASK_LINE=aos> 夜航星图 HTTPS 测试
+RM_H2_TUI_READ_RC=0 TUI_READ_REAL_HTTPS=0
+RM_H2_TUI_READ_LINE=
+RM_H2_SUMMARY FAILS=1
+RM_H2_DONE

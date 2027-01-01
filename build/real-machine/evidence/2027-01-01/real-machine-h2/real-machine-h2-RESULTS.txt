@@ -1,0 +1,140 @@
+AOS 包 H2「连上真站」真机部署与运行实测 — RESULTS（2027-01-01）
+
+目标真机：
+  旧栈    192.168.31.113（AOS 7.2.15-200.fc44.x86_64，aos 用户；BootCurrent=0004）
+  严格链  192.168.31.102（Linux 6.18.67 #2 SMP PREEMPT_DYNAMIC Mon Dec 21 09:16:29 UTC 2026 x86_64）
+          cmdline：initrd=\EFI\aos-strict\initrd-v3.cpio rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs
+  入口    严格链 root SSH（ed25519 公钥，dropbear）；本文件截图/清单与原始日志均随证据提交。
+
+时间线（本机 GMT+8，2027-01-01）：
+  11:11  旧栈 .113 在线（ping 通、22 开）。pkgH2 tar 从构建机取回并复核：
+           tar  /tmp/aos-rootfs-tui-infer-pkgH2.tar  100,587,520 B
+                sha256 f13b902a28b9c8af347561110aa5e4dba773e4499116c22c63b6f7902df484e4
+         上传前备份真机旧入参：rootfs-tui.h15.tar.bak（90,439,680 B）、
+           flash-tui-rootfs-to-realmachine.h15.sh.bak（33,144 B）。
+  11:11  写盘第 1 次（旧栈上执行，AOS_REALMACHINE_FLASH_CONFIRM=YES）：
+           [0/6] 空间门卫 OK（可用 143,592K + 可回收旧 BACKUP 319,860K = 463,452K ≥ 需 450,862K）
+                 SHA 一致、BootCurrent=0004
+           [1/6] 备份当前 rootfs → /boot/aos-strict-rootfs.pre-tui-wifi
+           [2/6] staging 解包完成，但 CA bundle 门卫误报 sha256 不符：
+                 脚本第 441 行期望值多写一个 d（abdbee3fdd02…，应为 abdbee3fd02…）；
+                 实际 sha256 = abdbee3fd02dfed3e85f784a4cab55791a6138f9af932ab87b4233e82aca3f44
+                 即 tar 内 CA bundle 正确、脚本期望常量有 typo。
+                 失败后现状未破坏（ROOT 未切换；仅生成 STAGE 与 BACKUP）。
+                 修脚本：期望值改回 abdbee3fd02…（脚本 sha256 变为
+                 cd8b58bfbf20b78c49f562b7ae38dbc1ede3a7a7f2162144d524582985483df8），
+                 清理残留 /boot/.aos-strict-rootfs.tui-new，补传脚本。
+  11:12  写盘第 2 次（同一命令）：
+           [0/6] 空间门卫 OK（143,584K + 319,860K = 463,444K ≥ 需 450,862K）；SHA 一致；BootCurrent=0004
+           [1/6] 备份完成
+           [2/6] 解包 + 双清单自校通过（AOS_TUI_NETWORK_MANIFEST 43 项、AOS_STRICT_INFERENCE_MANIFEST 4 项；
+                 CA bundle 167,431 B / root:root 644 / 112 张；aos-net 含 OpenSSL 3.5.10 且无动态 libssl/libcrypto；
+                 rootfs 无 curl/wget/openssl 可执行、无 libssl/libcrypto 文件、无测试件）
+           [3/6] 原子切换 rootfs；模型落 /aos/models/SmolLM2-360M-Instruct-Q3_K_M.gguf（234,686,880 B，SHA 通过）
+           [4/6] ESP/BLS 未动：bzImage.efi 22a7f35e69ae5ff9df9c39778feed04839f8bce18a0ce0bb30ed43e544246c97
+                              initrd-v3.cpio 5223bef130f603c74ba3e5c8ee04090f01c970933f37fb7053cf2e455a9780c7
+           [5/6] BootNext=0002（一次性；BootOrder 保持 0004,0001,0003,2001,2002,2003,0000）
+           [6/6] 最终状态核对通过；TUI_FLASH_DONE
+  11:12  旧栈 systemctl reboot → 16 s 后 192.168.31.102 响应 ping；22 端口开放；
+         严格链 root SSH 登录成功（新 rootfs 的 dropbear 主机密钥已变，清理 known_hosts 旧条目后连接）。
+  11:14  真实站点 https 连通性验证通过（系统 CA bundle，Wi-Fi 出网，DNS 192.168.31.1）。
+  11:16  H2 真机校验脚本 run1（/tmp/aosh2/h2-rm-check.sh，sha256 638a73c2…）：
+          唯一 FAIL 来自检查脚本自身判据（TUI :read 成功时输出的是正文文本、不打印 NET_READ 行），
+          改为按正文（腾讯网）+ 字节数断言后重跑。
+  11:17  H2 真机校验脚本 run2：RM_H2_SUMMARY FAILS=0（全部通过）。
+  11:17  SIGUSR1 桌面快照（/run/aos/desktop-snap.ppm）采集并转 PNG。
+
+部署后运行事实（real-machine-h2-facts.txt）：
+  uname：Linux aos-base 6.18.67 #2 SMP PREEMPT_DYNAMIC Mon Dec 21 09:16:29 UTC 2026 x86_64 GNU/Linux
+  cmdline：initrd=\EFI\aos-strict\initrd-v3.cpio rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs
+  systemctl is-active：aos-desktop@tty1=active  aos-inference=active  aos-core=active
+  网络：lo 127.0.0.1/8；wlp0s20f3 192.168.31.102/24；default via 192.168.31.1；nameserver 192.168.31.1
+  二进制 sha256：
+    /usr/bin/aos-net      5,583,632 B  b1ed1df2302441c42cd0032312e7b6fd1a94a429f9550380618d9a20d5bdefc8
+    /usr/bin/aos-desktop  7,244,480 B  a5ce01bba5b156ba61ca54c65bc155047b60751462bacf67b7ed0d4cb12c0892
+    /usr/bin/aos-tui      2,527,296 B  e0b386d8fe53fd923378b44194d7206ebfba36a826bd55cb23fc484abf6bbfb0
+    /usr/bin/aos-core                 a01ecb57424cdd969dc0a8344fa5013669886841beed742bfb7bbd302cee474d（未改）
+    /usr/bin/aos-caps                 9bfe3ff198257e39a8499f107d6231b74b5fd88a4d40f433c1b23c871f4ee2b3（未改）
+    /etc/ssl/certs/ca-certificates.crt 167,431 B  abdbee3fd02dfed3e85f784a4cab55791a6138f9af932ab87b4233e82aca3f44
+  清单自校：busybox sha256sum -c AOS_TUI_NETWORK_MANIFEST.txt → 全部 OK（43 项）
+            busybox sha256sum -c AOS_STRICT_INFERENCE_MANIFEST.txt → 全部 OK（4 项）
+            /AOS_TUI_NETWORK_PATHS.txt 43 行；CA bundle 112 张 PEM
+  /etc/hosts 测试后已删除（ABSENT_RESTORED）；默认 /var/lib/aos/goal 无租约（NO_DEFAULT_LEASES）
+  CAP_DISCOVER total=16 available=15（aos-core/aos-caps 未改，16 项基线不变；available 计数与 QEMU 绑定环境不同）
+
+真站 HTTPS（系统 CA bundle，Wi-Fi 出网；RM_H2_REAL）：
+  https://www.qq.com/    rc=0  NET_READ ok=1 status=200 bytes=144444 chars=1405 enc=gzip      charset=utf-8 links=4  scheme=https
+  https://www.163.com/   rc=0  NET_READ ok=1 status=200 bytes=273376 chars=9938 enc=gzip      charset=utf-8 links=10 scheme=https
+  https://www.ifeng.com/ rc=0  NET_READ ok=1 status=200 bytes=321267 chars=7265 enc=gzip      charset=utf-8 links=11 scheme=https
+  RM_H2_REAL_SITES_OK=3（正文文本文件 3,213 / 24,816 / 18,949 B）
+
+回环 TLS fixture 契约矩阵（/tmp/aosh2 下的 aos-tls-fixture + h2-certs 测试证书，仅 tmpfs，不入 rootfs；
+证书自检 SHA256SUMS，fixture sha256 bdf5880bf5a87a3c122d78b6396d6b892f6e36cad9bbde64b9ae76886d44d540；
+请求状态目录 /run/aos-h2-rm-goal，审计经真实 /run/aos/aos-core.sock）：
+  无租约 https read                      rc=3  NET_DENY reason=no-lease cap=web.read rule=web actor=agent（DENY=1）
+  https + --cacert ca.pem (ECDSA 叶证)    rc=0  NET_READ ok=1 status=200 bytes=618 chars=321 scheme=https；正文含哨兵（READ_HTTPS=1）
+  默认系统 CA 读测试 fixture（不传 --cacert）rc=4 NET_ERR reason=tls-verify-failed detail=verify=20（SYS_CA_FAILCLOSED=1）
+  RSA-2048 叶证 (18446) + ca.pem          rc=0  NET_READ ok=1 scheme=https（CERT_RSA_OK=1）
+  --cacert other-ca.pem                  rc=4  detail=verify=20（V20=1）
+  https://localhost:18444（DNS 名不符）    rc=4  detail=verify=62 host=localhost（V62=1）
+  https://127.0.0.1:18444（IP 字面量不符） rc=4  detail=verify=64 host=127.0.0.1（V64=1）
+  过期叶证 (18445) + ca.pem               rc=4  detail=verify=10（V10=1）
+  https://aos.test:18443（DNS SAN 正例）  rc=0  NET_READ ok=1 scheme=https host=aos.test（CERT_DNS_OK=1）
+  明文端口 18890 + https read             rc=4  NET_ERR reason=tls-handshake-failed（HS_FAIL=1）
+  明文端口 18890 + https fetch            rc=4  NET_ERR reason=tls-handshake-failed（FETCH_HS_FAIL=1）
+  https fetch 18443 + ca.pem              rc=0  NET_FETCH ok=1 status=200 bytes=618 enc=identity scheme=https（FETCH_HTTPS=1）
+  缺 CA 文件（--cacert /run/nonexistent） rc=4  NET_ERR reason=tls-verify-failed（NO_CA_FAILCLOSED=1，fail-closed）
+  AOS_NET_CAFILE=ca.pem（不传 --cacert）   rc=0  NET_READ ok=1 scheme=https（ENV_CA_OK=1）
+  resolve --search https://aos.test:18443/search?q={q} → rc=0，stdout=https://aos.test:18443/search?q=atlas，
+          stderr 含 NET_RESOLVE ok=1 url=https://aos.test:18443/search?q=atlas（RESOLVE_HTTPS=1）
+  VERIFY_CODES=20,62,10（64 单列如上）
+
+账本审计（真实 /var/lib/aos/will.jsonl，哈希链）：
+  LEDGER_VERIFY_PASS entries=53
+  will.jsonl 累计：web.read.ok 含 scheme=https = 22；web.read.err tls-verify-failed = 13；
+                 web.read.err tls-handshake-failed = 5；net.fetch.ok 含 scheme=https = 2；net.fetch.err tls-handshake-failed = 2
+  （含 11:14/11:16/11:17 手工预测试与两轮脚本运行的审计行）
+
+TUI（真机严格链 rootfs，管道模式，XDG_RUNTIME_DIR=/run/aos，AOS_GOALD_STATE_DIR=/run/aos-h2-rm-goal）：
+  :ask atlas（AOS_NET_CAFILE=测试 ca.pem，AOS_NET_SEARCH=https://aos.test:18443/search?q={q}）
+    rc=0；输出含正文哨兵「夜航星图 HTTPS 测试」3 次 + Token: NIGHTCHART-HTTPS-OK（TUI_ASK_HTTPS=1）
+  :read https://www.qq.com/（默认系统 CA，不设 AOS_NET_CAFILE）
+    rc=0；输出正文 3,570 B，首行「aos> 腾讯网」（TUI_READ_REAL_HTTPS=1）
+  原始输出见 real-machine-h2-tui-ask.log / real-machine-h2-tui-read.log
+
+真机桌面（pkgH2 的 aos-desktop，2560×1600 fbdev）：
+  服务 active；/run/aos/desktop-status.txt：
+    view=result msgs=0 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=ready
+    w=2560 h=1600 nonblack_pct=13 amber_px=3754 snap=1 know_exp=7 know_skills=4 caps_total=0
+    caps_avail=0 caps_leases=0 goals=0 ledger=55 rot_deg=326
+  触发 SIGUSR1 → /run/aos/desktop-snap.ppm 12,288,017 B（P6 2560 1600 255）
+    sha256 388c75e938c45fa5435fa1fcc9b92d668d91c36caac33ced329c8d415f7c0644（PPM 原件未入 git）
+  转 PNG：real-machine-h2-snap-2560x1600.png 816,046 B
+    sha256 a14f61649b6e1a9f1d09c8a31ad6130b91bd559b3a623129a61e783e5dfeba05
+  像素统计（本机自定阈值，仅参考）：dim=2560×1600；任意非零像素=100%（背景 05 08 0b）；
+    amber_px=26,296；cyan_px=42,710
+  目视：NIGHT ATLAS 世界地图点阵 + 琥珀莫比斯环 + 城市光点 + 状态栏（顶部 AOS 2.1.0 /
+        aos-strict/SmolLM2-360M-Instruct-Q3_K_M [READY] / 时钟），底部 WHAT DO YOU WANT TO GET DONE? 与 aos> 输入栏；
+        无国界无地名。
+
+诚实边界与观察：
+  1) 写盘脚本的 CA bundle 期望 sha typo 只会在真机/新 rootfs 上暴露（host 单测/QEMU 用临时追加 CA 的副本，
+     未经 flash 脚本门卫）；已修正并随证据提交，flash 脚本 sha256 = cd8b58bfbf20b78c49f562b7ae38dbc1ede3a7a7f2162144d524582985483df8。
+     首轮失败日志保留（flash-run1-fail.log），当时 ROOT 未被切换。
+  2) tls-downgrade（TLS 服务返回 302 Location: http://…）在真机未单独复测（需可回 302 的 TLS 服务；
+     aos-tls-fixture 只回 200）；该路径由 QEMU 门禁（https→http 拒绝、http→https 允许）覆盖。
+  3) 真机对 badssl.com 的真实失败站点观测受网络中间盒干扰，结果不稳定
+     （self-signed/wrong.host → tls-handshake-failed、expired → connect-failed、untrusted-root → verify=19），
+     因此 20/62/64/10 契约码以本地回环 fixture 的确定性结果为准（见上表）。
+  4) 真机桌面交互路径（键盘输入 :grant/:ask/:read）未能在无人值守下驱动：严格链内核无 /dev/uinput，
+     桌面只读 fbcon+evdev 键盘；该交互路径由 QEMU 门禁（H2-D）与 desktop 128 单测覆盖。
+     真机证明了桌面服务 active、2560×1600 正常出帧、快照可取；TUI 管道模式在同机证明 https :ask/:read 端到端。
+  5) 严格链 rootfs 无 readelf，flash 脚本中「aos-net 不得 NEEDED 动态 libssl/libcrypto」门卫在真机上为空过
+     （空输出即通过）；静态链接事实由构建门禁（readelf NEEDED 仅 libc.so.6）+ QEMU 门禁 host 断言覆盖。
+  6) 真机 /etc/hosts 测试后已删除；/tmp/aosh2 位于 tmpfs（重启即清），不入 rootfs；测试租约在 /run 临时状态目录，
+     默认 /var/lib/aos/goal 保持无租约。
+
+结论：包 H2 真机 PASS（在上述边界内）—— pkgH2 写盘门卫与双清单 43+4 通过、严格链上线 .102、Wi-Fi 出网；
+系统 CA bundle 对真实 HTTPS 站点（gzip/identity、正文抽取）生效；--cacert/AOS_NET_CAFILE/默认 CA 三级优先级、
+verify=20/62/64/10、tls-handshake-failed、缺 CA fail-closed、https fetch/read、https resolve 模板与账本 scheme=https
+审计均在真机成立；TUI https :ask/:read 端到端成立；桌面 2560×1600 正常渲染。

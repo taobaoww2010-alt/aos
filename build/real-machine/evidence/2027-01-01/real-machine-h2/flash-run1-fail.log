@@ -1,0 +1,8 @@
+f13b902a28b9c8af347561110aa5e4dba773e4499116c22c63b6f7902df484e4  rootfs-tui.tar
+[0/6] 前置校验
+TUI_FLASH_OK: 空间门卫：可用 143592K + 可回收旧 BACKUP 319860K = 463452K ≥ 需 450862K（备份副本 319864K + 解包 114614K + 余量 16384K）
+TUI_FLASH_OK: SHA 一致（tar+模型）、当前旧栈 0004、rootfs 就位
+[1/6] 备份当前 rootfs → /boot/aos-strict-rootfs.pre-tui-wifi
+TUI_FLASH_OK: 备份完成：/boot/aos-strict-rootfs.pre-tui-wifi
+[2/6] 解包新 rootfs 到 staging
+TUI_FLASH_FAIL: etc/ssl/certs/ca-certificates.crt sha256 不符（实际 abdbee3fd02dfed3e85f784a4cab55791a6138f9af932ab87b4233e82aca3f44）

@@ -1,0 +1,71 @@
+== uname ==
+Linux aos-base 6.18.67 #2 SMP PREEMPT_DYNAMIC Mon Dec 21 09:16:29 UTC 2026 x86_64 GNU/Linux
+== cmdline ==
+initrd=\EFI\aos-strict\initrd-v3.cpio rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs
+
+== uptime ==
+ 03:17:17 up 4 min,  0 users,  load average: 0.52, 0.30, 0.12
+== services ==
+active active active 
+== procs ==
+271 root /run/aos/body
+272 root 5
+275 root 1000
+276 root /run/aos/body
+277 root 22
+284 root /usr/bin/aos-strict-inference
+292 aostest /var/lib/aos
+296 root $APID
+303 root headless
+304 root /usr/bin/aos-agent-chat
+318 root /usr/bin/aos-desktop
+350 root nl80211
+== net ==
+lo 127.0.0.1/8
+wlp0s20f3 192.168.31.102/24
+default via 192.168.31.1 dev wlp0s20f3  src 192.168.31.102  metric 100 
+192.168.31.0/24 dev wlp0s20f3 scope link  src 192.168.31.102  metric 100 
+192.168.31.1 dev wlp0s20f3 scope link  src 192.168.31.102  metric 100 
+nameserver 192.168.31.1
+== bins ==
+b1ed1df2302441c42cd0032312e7b6fd1a94a429f9550380618d9a20d5bdefc8  /usr/bin/aos-net
+a5ce01bba5b156ba61ca54c65bc155047b60751462bacf67b7ed0d4cb12c0892  /usr/bin/aos-desktop
+e0b386d8fe53fd923378b44194d7206ebfba36a826bd55cb23fc484abf6bbfb0  /usr/bin/aos-tui
+a01ecb57424cdd969dc0a8344fa5013669886841beed742bfb7bbd302cee474d  /usr/bin/aos-core
+9bfe3ff198257e39a8499f107d6231b74b5fd88a4d40f433c1b23c871f4ee2b3  /usr/bin/aos-caps
+abdbee3fd02dfed3e85f784a4cab55791a6138f9af932ab87b4233e82aca3f44  /etc/ssl/certs/ca-certificates.crt
+911f52a202d454d9a7801482cd6398ee11634d41e4677c2cc9880a6ed368ccc3  /AOS_TUI_NETWORK_PATHS.txt
+589176a2e91aaf94e8ded670d4af63cbe71d469621fd7c7077e2846ecf4e8eaf  /AOS_TUI_NETWORK_MANIFEST.txt
+518d69dc774ece5227edfb656ccec3000309e43b7a9df63a498c1836b79ed907  /AOS_STRICT_INFERENCE_MANIFEST.txt
+== sizes ==
+-rw-r--r-- root root 167431 /etc/ssl/certs/ca-certificates.crt
+-rwxr-xr-x aostest aostest 7244480 /usr/bin/aos-desktop
+-rwxr-xr-x aostest aostest 5583632 /usr/bin/aos-net
+-rwxr-xr-x aostest aostest 2527296 /usr/bin/aos-tui
+== manifest net ==
+usr/lib/firmware/iwlwifi-ty-a0-gf-a0-89.ucode: OK
+usr/lib/firmware/iwlwifi-so-a0-gf-a0.pnvm: OK
+usr/lib/firmware/iwlwifi-ty-a0-gf-a0.pnvm: OK
+== manifest inf ==
+usr/bin/aos-strict-inference: OK
+usr/lib/systemd/system/aos-inference.service: OK
+etc/aos/opencode-engine.json: OK
+etc/aos/inference/model-manifest.json: OK
+== ca pem count ==
+112
+== paths lines ==
+43
+== hosts ==
+ABSENT_RESTORED
+== tmp clean ==
+discover.log
+dns.log
+dns.out
+envca.log
+envca.out
+aos-tls-fixture body.html certs h2-rm-check.sh www 
+== default goal leases ==
+NO_DEFAULT_LEASES
+== desktop status ==
+DESKTOP_STATUS view=result msgs=0 input_len=0 model=aos-strict/SmolLM2-360M-Instruct-Q3_K_M state=ready w=2560 h=1600 nonblack_pct=13 amber_px=3635 snap=0 know_exp=7 know_skills=4 know_skills_ok=0 caps_total=0 caps_avail=0 caps_leases=0 goals=0 ledger=55 rot_deg=233 t=1798773438 reader_page=0 reader_pages=1 reader_chars=0 reader_cjk=0 reader_links=0 reader_missing=0== caps status ==
+CAP_STATUS caps_dir=/var/lib/aos/goal/caps/caps goal_dir=/var/lib/aos/goal/caps manifest_total=0 manifest_available=0 leases=0 grants=0 notify_lan=off core=/run/aos/aos-core.sock

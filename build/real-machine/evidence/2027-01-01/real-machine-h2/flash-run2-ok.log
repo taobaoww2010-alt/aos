@@ -1,0 +1,105 @@
+[0/6] 前置校验
+TUI_FLASH_OK: 空间门卫：可用 143584K + 可回收旧 BACKUP 319868K = 463452K ≥ 需 450862K（备份副本 319864K + 解包 114614K + 余量 16384K）
+TUI_FLASH_OK: SHA 一致（tar+模型）、当前旧栈 0004、rootfs 就位
+[1/6] 备份当前 rootfs → /boot/aos-strict-rootfs.pre-tui-wifi
+TUI_FLASH_OK: 备份完成：/boot/aos-strict-rootfs.pre-tui-wifi
+[2/6] 解包新 rootfs 到 staging
+usr/bin/aos-tui: 成功
+usr/bin/aos-desktop: 成功
+usr/bin/aos-comp-headless: 成功
+usr/bin/aos-agent-chat: 成功
+usr/bin/aos-net-probe.sh: 成功
+usr/lib/systemd/system/aos-agent-runtime.service: 成功
+usr/lib/systemd/system/aos-tui@.service: 成功
+usr/lib/systemd/system/aos-desktop@.service: 成功
+usr/lib/systemd/system/wpa_supplicant@.service: 成功
+usr/sbin/dropbear: 成功
+usr/lib/systemd/system/dropbear.service: 成功
+usr/bin/aos-tools: 成功
+usr/bin/aos-strict-inference: 成功
+usr/lib/systemd/system/aos-inference.service: 成功
+usr/bin/aos-goald: 成功
+usr/lib/systemd/system/aos-goald.service: 成功
+usr/bin/aos-distill: 成功
+usr/lib/systemd/system/aos-distill.service: 成功
+usr/lib/systemd/system/aos-distill.timer: 成功
+usr/bin/aos-body-sim: 成功
+usr/bin/aos-body-bridge: 成功
+usr/bin/aos-recipe: 成功
+usr/lib/systemd/system/aos-body.service: 成功
+usr/bin/aos-caps: 成功
+usr/bin/aos-net: 成功
+usr/bin/aos-notify-d: 成功
+usr/lib/systemd/system/aos-notify-d.service: 成功
+etc/aos/opencode-engine.json: 成功
+etc/aos/inference/model-manifest.json: 成功
+etc/aos/net.conf: 成功
+etc/ssl/certs/ca-certificates.crt: 成功
+etc/systemd/system/getty@tty1.service.d/override.conf: 成功
+etc/systemd/system/aos-l3-guest.service.d/override.conf: 成功
+etc/wpa_supplicant/wpa_supplicant.conf: 成功
+etc/nsswitch.conf: 成功
+etc/systemd/network/25-wlan.network: 成功
+etc/udev/rules.d/70-aos-wifi.rules: 成功
+usr/lib/firmware/regulatory.db: 成功
+usr/lib/firmware/regulatory.db.p7s: 成功
+usr/lib/firmware/iwlwifi-so-a0-gf-a0-89.ucode: 成功
+usr/lib/firmware/iwlwifi-ty-a0-gf-a0-89.ucode: 成功
+usr/lib/firmware/iwlwifi-so-a0-gf-a0.pnvm: 成功
+usr/lib/firmware/iwlwifi-ty-a0-gf-a0.pnvm: 成功
+usr/bin/aos-strict-inference: 成功
+usr/lib/systemd/system/aos-inference.service: 成功
+etc/aos/opencode-engine.json: 成功
+etc/aos/inference/model-manifest.json: 成功
+TUI_FLASH_OK: 新 rootfs 解包 + 双清单自校通过（含 aos-tui/aos-desktop/aos-net + 固件 + 本机严格链推理）
+[3/6] 原子切换 rootfs + 模型单份落 /aos/models
+TUI_FLASH_OK: rootfs 已切换为 TUI+本机推理版；模型单份已落 /boot/aos-strict-rootfs/aos/models/SmolLM2-360M-Instruct-Q3_K_M.gguf（SHA 校验通过）
+[4/6] 确认系统 unit 未受影响（ESP 内核/initrd/BLS 不动）
+22a7f35e69ae5ff9df9c39778feed04839f8bce18a0ce0bb30ed43e544246c97  /boot/efi/EFI/aos-strict/bzImage.efi
+5223bef130f603c74ba3e5c8ee04090f01c970933f37fb7053cf2e455a9780c7  /boot/efi/EFI/aos-strict/initrd-v3.cpio
+--- BLS ---
+title AOS Strict (nvme0n1p7)
+version 1
+linux /EFI/aos-strict/bzImage.efi
+initrd /EFI/aos-strict/initrd-v3.cpio
+options rw root=/dev/nvme0n1p7 aosroot=aos-strict-rootfs
+[5/6] 设 BootNext=0002（一次性，不改 BootOrder/Windows）
+BootNext: 0002
+BootCurrent: 0004
+Timeout: 0 seconds
+BootOrder: 0004,0001,0003,2001,2002,2003,0000
+Boot0000* AOS Setup	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\BOOT\BOOTX64.EFI57494e444f5753000100000088000000780000004200430044004f0042004a004500430054003d007b00660038003900300036003700630061002d0031003400370064002d0031003100660031002d0062006400390036002d003400630034003900360063003600310030003100620066007d00000036000100000010000000040000007fff0400
+Boot0001* Linpus lite	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\Boot\grubx64.efiRC
+Boot0002* AOS Strict 6.18.67	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\aos-strict\systemd-bootx64.efi
+Boot0003* Windows Boot Manager	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\Microsoft\Boot\bootmgfw.efi57494e444f5753000100000088000000780000004200430044004f0042004a004500430054003d007b00390064006500610038003600320063002d0035006300640064002d0034006500370030002d0061006300630031002d006600330032006200330034003400640034003700390035007d00000036000100000010000000040000007fff0400
+Boot0004* AOS	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\BOOT\BOOTX64.EFI
+Boot2001* EFI USB Device	RC
+Boot2002* EFI DVD/CDROM	RC
+Boot2003* EFI Network	RC
+TUI_FLASH_OK: BootNext=0002
+[6/6] 最终状态
+BootNext: 0002
+BootCurrent: 0004
+BootOrder: 0004,0001,0003,2001,2002,2003,0000
+Boot0002* AOS Strict 6.18.67	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\aos-strict\systemd-bootx64.efi
+Boot0003* Windows Boot Manager	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\Microsoft\Boot\bootmgfw.efi57494e444f5753000100000088000000780000004200430044004f0042004a004500430054003d007b00390064006500610038003600320063002d0035006300640064002d0034006500370030002d0061006300630031002d006600330032006200330034003400640034003700390035007d00000036000100000010000000040000007fff0400
+Boot0004* AOS	HD(1,GPT,9824ac2e-8825-4af2-99a9-67e64ca29f9e,0x800,0x64000)/\EFI\BOOT\BOOTX64.EFI
+--- rootfs ---
+drwxr-xr-x. 16 aos aos 4096  1月 1日 11:12 /boot/aos-strict-rootfs
+drwxr-xr-x. 18 aos aos 4096 12月25日 12:52 /boot/aos-strict-rootfs.pre-tui-wifi
+--- TUI + 桌面 + 推理件 ---
+-rw-r--r--. 1 root root 234686880  1月 1日 11:12 /boot/aos-strict-rootfs/aos/models/SmolLM2-360M-Instruct-Q3_K_M.gguf
+-rw-rw-r--. 1 aos  aos        533 12月31日 11:01 /boot/aos-strict-rootfs/etc/aos/inference/model-manifest.json
+-rw-r--r--. 1 root root      1303 12月31日 11:01 /boot/aos-strict-rootfs/etc/aos/net.conf
+-rw-rw-r--. 1 aos  aos        450 12月31日 11:01 /boot/aos-strict-rootfs/etc/aos/opencode-engine.json
+-rw-r--r--. 1 root root    167431 12月31日 11:01 /boot/aos-strict-rootfs/etc/ssl/certs/ca-certificates.crt
+lrwxrwxrwx. 1 aos  aos         44 12月31日 11:01 /boot/aos-strict-rootfs/etc/systemd/system/multi-user.target.wants/aos-desktop@tty1.service -> /usr/lib/systemd/system/aos-desktop@.service
+-rwxr-xr-x. 1 aos  aos    7244480 12月31日 11:01 /boot/aos-strict-rootfs/usr/bin/aos-desktop
+-rwxr-xr-x. 1 aos  aos    5583632 12月31日 11:01 /boot/aos-strict-rootfs/usr/bin/aos-net
+-rwxr-xr-x. 1 aos  aos    8733168 12月31日 11:01 /boot/aos-strict-rootfs/usr/bin/aos-strict-inference
+-rwxr-xr-x. 1 aos  aos    2527296 12月31日 11:01 /boot/aos-strict-rootfs/usr/bin/aos-tui
+-rw-rw-r--. 1 aos  aos        721 12月31日 11:01 /boot/aos-strict-rootfs/usr/lib/systemd/system/aos-desktop@.service
+-rw-r--r--. 1 aos  aos        667 12月31日 11:01 /boot/aos-strict-rootfs/usr/lib/systemd/system/aos-inference.service
+-rw-rw-r--. 1 aos  aos       1160 12月31日 11:01 /boot/aos-strict-rootfs/usr/lib/systemd/system/aos-tui@.service
+TUI_FLASH_DONE
+回退：重启回旧栈后，sudo rm -rf /boot/aos-strict-rootfs && sudo mv /boot/aos-strict-rootfs.pre-tui-wifi /boot/aos-strict-rootfs && sudo efibootmgr -n 0004（或直接 BootNext 回落）
