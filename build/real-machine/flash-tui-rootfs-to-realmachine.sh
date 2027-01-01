@@ -262,7 +262,10 @@ IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
 # 1,387,416 B 893df06d4cd4608bea26615f08bef9aa79a13fa62bf628226064802cd3e22483（严格链 gcc15.2.0 补建 shared libgcc，
 # build-libgcc-shared.sh，.comment GCC 15.2.0，NEEDED=libc.so.6）root:root 755；其余同 pkgH2（aos-net b1ed1df2…/aos-tui e0b386d8…/
 # net.conf 1,303 B 38d97f8a…/CA 167,431 B abdbee3fd0… 不变）；双清单 44 项 + 4 项，成员 1295；tar 100,679,680 B。
-TAR_SHA=8f2848e332ffb6aa4d5d07fde1572cf992b3e649ae78b545267463a50f3ce2fb
+# 包 G6 tar（pkgH2.5d 增量重打 + 能力热插拔）：+usr/bin/aos-creg（41,136 B 75756357c712280ab60bb98bff1726758c9a05001852213def8c072487a878f1，
+# 严格链纯 libc NEEDED=libc.so.6，GCC 15.2.0）root:root 755；aos-caps 换 discover 注册表扫描版 e29a3f3e…fefc；
+# aos-core 换 cap.registry.* 白名单版 052ed92e…21c0；双清单 45 项 + 4 项，成员 1296；tar 100,720,640 B 1f4aee97…4757。
+TAR_SHA=1f4aee973477083ca572cf16a07aa0968cf8d4f9a27df94d300967013a9a4757
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new
@@ -431,7 +434,20 @@ grep -aq 'notify.delivery.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 notif
 [ -x "$STAGE/usr/bin/aos-net" ] || die "新 rootfs 缺 aos-net"
 grep -aq 'net.fetch.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 net.fetch.* 白名单"
 grep -aq 'web.read.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 web.read.* 白名单"
-[ "$(wc -l < "$STAGE/AOS_TUI_NETWORK_PATHS.txt")" = 44 ] || die "AOS_TUI_NETWORK_PATHS 非 44 项"
+# 包 G6 门卫：能力热插拔注册表（aos-creg 严格链纯 libc NEEDED=libc + core 白名单 cap.registry.*）
+[ -x "$STAGE/usr/bin/aos-creg" ] || die "新 rootfs 缺 aos-creg（包 G6）"
+if command -v readelf >/dev/null 2>&1; then
+  CREG_NEED=$(readelf -d "$STAGE/usr/bin/aos-creg" 2>/dev/null | grep '(NEEDED)' | sed -E 's/.*\[([^]]+)\].*/\1/' | sort -u || true)
+  [ -n "$CREG_NEED" ] || die "aos-creg NEEDED 提取为空"
+  for lib in $CREG_NEED; do
+    case "$lib" in
+      libc.so.6) ;;
+      *) die "aos-creg NEEDED 含非白名单库: $lib（严格链纯 libc）" ;;
+    esac
+  done
+fi
+grep -aq 'cap.registry.' "$STAGE/usr/bin/aos-core" || die "aos-core 缺 cap.registry.* 白名单"
+[ "$(wc -l < "$STAGE/AOS_TUI_NETWORK_PATHS.txt")" = 45 ] || die "AOS_TUI_NETWORK_PATHS 非 45 项"
 # 包 H2.5d 门卫：桌面动态链接 + 严格链 shared libgcc（root:root 755；桌面 NEEDED ⊆ glibc 系+libgcc_s）
 [ -f "$STAGE/usr/lib/libgcc_s.so.1" ] || die "新 rootfs 缺 usr/lib/libgcc_s.so.1"
 [ "$(stat -c '%U:%G %a' "$STAGE/usr/lib/libgcc_s.so.1")" = "root:root 755" ] || die "libgcc_s.so.1 属主/权限非 root:root 755"
@@ -455,6 +471,7 @@ for lib in $DESK_NEED; do
   esac
 done
 grep -qx 'usr/lib/libgcc_s.so.1' "$STAGE/AOS_TUI_NETWORK_PATHS.txt" || die "AOS_TUI_NETWORK_PATHS.txt 缺 usr/lib/libgcc_s.so.1 行"
+grep -qx 'usr/bin/aos-creg' "$STAGE/AOS_TUI_NETWORK_PATHS.txt" || die "AOS_TUI_NETWORK_PATHS.txt 缺 usr/bin/aos-creg 行（包 G6）"
 # 包 H1.5 门卫：搜索模板配置 etc/aos/net.conf（root:root 644；默认只含注释/空行、无生效行）+ 清单含该行
 [ -f "$STAGE/etc/aos/net.conf" ] || die "新 rootfs 缺 /etc/aos/net.conf"
 [ "$(stat -c '%U:%G %a' "$STAGE/etc/aos/net.conf")" = "root:root 644" ] || die "etc/aos/net.conf 属主/权限非 root:root 644（实际 $(stat -c '%U:%G %a' "$STAGE/etc/aos/net.conf")）"

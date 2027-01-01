@@ -32,6 +32,11 @@
 #      AOS_TUI_NETWORK_PATHS 42→43 项（+etc/ssl/certs/ca-certificates.crt，位于 etc/aos/net.conf 之后），
 #      严格链清单仍 4 项不变；不新增单位/服务/可执行路径（aos-tls-fixture / h2-certs 仅测试件，不进 rootfs）。
 #
+#  11) 包 G6「能力热插拔」：aos-creg（能力注册表全生命周期 install/enable/disable/remove/verify，
+#      纯 libc 严格链；状态根 /var/lib/aos/caps，目录即事务单元，rename 原子提交；禁用/卸载自动释放
+#      授权租约 fail-closed；全部变更经 aos-core 写 will 账本 cap.registry.*）。能力包自包含
+#      cap.json + CAPS.sha256 + 产物，配方=产物=运行时三层校验。EXPECTED_PATHS 44→45（+usr/bin/aos-creg）。
+#
 # 0) 注入前裁剪构建残留（/usr/include、/usr/share/{doc,i18n,man,locale}、/usr/lib{64}/**/*.a，
 #    约 43MiB；SLIM_ROOTFS=NO 可跳过，2026-12-23 起默认开启）。
 # 输入是 rootfs 目录（不是真机），全程在构建机，零真机风险。
@@ -65,6 +70,7 @@ BODY_SIM_BIN=${BODY_SIM_BIN:-/tmp/aos-body-out/aos-body-sim}   # ESP32 最小身
 BODY_BRIDGE_BIN=${BODY_BRIDGE_BIN:-/tmp/aos-body-out/aos-body-bridge}   # 身体遥测桥（同上）
 RECIPE_BIN=${RECIPE_BIN:-/tmp/aos-recipe-out/aos-recipe}   # 配方事务应用器/自动回滚（build/agent-core/build-recipe.sh，严格链 GCC 15.2.0）
 CAPS_BIN=${CAPS_BIN:-/tmp/aos-caps-out/aos-caps}   # 包 E：能力发现/授权租约（build/agent-core/build-caps.sh，严格链 GCC 15.2.0）
+CREG_BIN=${CREG_BIN:-/tmp/aos-creg-out/aos-creg}   # 包 G6：能力注册表热插拔（build/agent-core/build-creg.sh，严格链 GCC 15.2.0）
 NOTIFY_D_BIN=${NOTIFY_D_BIN:-/tmp/aos-notify-d-out/aos-notify-d}   # 包 E：通知投递守护（build/agent-core/build-notify-d.sh，严格链 GCC 15.2.0）
 CORE_BIN=${CORE_BIN:-/tmp/aos-core-out/aos-core}   # 可选：严格链 aos-core（build/agent-core/build.sh strict；含 goal.*/cap.*/notify.delivery.*/net.*/web.* 账本白名单）
 NET_BIN=${NET_BIN:-/tmp/aos-net-out/aos-net}   # 包 H1：网页抓取/转文本 aos-net（build/agent-core/build-net.sh，严格链 GCC 15.2.0）
@@ -89,6 +95,7 @@ ok(){ echo "INJECT_OK: $*"; }
 [ -x "$BODY_BRIDGE_BIN" ] || die "缺 aos-body-bridge ${BODY_BRIDGE_BIN}（先跑 build/agent-core/build-body.sh）"
 [ -x "$RECIPE_BIN" ] || die "缺 aos-recipe ${RECIPE_BIN}（先跑 build/agent-core/build-recipe.sh）"
 [ -x "$CAPS_BIN" ] || die "缺 aos-caps ${CAPS_BIN}（先跑 build/agent-core/build-caps.sh）"
+[ -x "$CREG_BIN" ] || die "缺 aos-creg ${CREG_BIN}（先跑 build/agent-core/build-creg.sh）"
 [ -x "$NOTIFY_D_BIN" ] || die "缺 aos-notify-d ${NOTIFY_D_BIN}（先跑 build/agent-core/build-notify-d.sh）"
 [ -x "$NET_BIN" ] || die "缺 aos-net ${NET_BIN}（先跑 build/agent-core/build-net.sh）"
 
@@ -107,6 +114,7 @@ for f in \
   usr/lib/systemd/system/aos-body.service \
   usr/bin/aos-recipe \
   usr/bin/aos-caps \
+  usr/bin/aos-creg \
   usr/bin/aos-net \
   usr/bin/aos-notify-d \
   usr/lib/libgcc_s.so.1 \
@@ -260,7 +268,7 @@ ok "aos-recipe 已注入（sha256=${RECIPE_BIN_SHA:0:16}…）"
 
 # 包 E：能力发现/授权租约（aos-caps）+ 通知投递守护（aos-notify-d）
 # 均为纯 libc、GCC 15.2.0 严格链 ELF；NEEDED 仅 glibc 白名单
-for pair in "CAPS:$CAPS_BIN:aos-caps" "NOTIFY_D:$NOTIFY_D_BIN:aos-notify-d"; do
+for pair in "CAPS:$CAPS_BIN:aos-caps" "NOTIFY_D:$NOTIFY_D_BIN:aos-notify-d" "CREG:$CREG_BIN:aos-creg"; do
   tag=${pair%%:*}; rest=${pair#*:}; bin=${rest%:*}; name=${rest##*:}
   [ -x "$bin" ] || die "缺 $bin"
   file "$bin" | grep -q 'ELF 64-bit' || die "$name 非 ELF64"
@@ -880,6 +888,7 @@ echo "=== 7/7 生成注入清单（相对路径，rootfs 内任意位置可校�
   echo "usr/bin/aos-recipe"
   echo "usr/lib/systemd/system/aos-body.service"
   echo "usr/bin/aos-caps"
+  echo "usr/bin/aos-creg"
   echo "usr/bin/aos-net"
   echo "usr/bin/aos-notify-d"
   echo "usr/lib/systemd/system/aos-notify-d.service"
@@ -902,7 +911,7 @@ echo "=== 7/7 生成注入清单（相对路径，rootfs 内任意位置可校�
 # + 包 H1.5 etc/aos/net.conf（配置，位于 model-manifest.json 之后）
 # + 包 H2 etc/ssl/certs/ca-certificates.crt（配置，位于 net.conf 之后）
 # + 包 H2.5d usr/lib/libgcc_s.so.1（严格链 shared libgcc，位于 CA 之后）= 44 项（INJECT_FW=NO 时少 4 个固件项）
-EXPECTED_PATHS=44
+EXPECTED_PATHS=45
 [ "$INJECT_FW" = YES ] || EXPECTED_PATHS=$((EXPECTED_PATHS - 4))
 ACTUAL_PATHS=$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt")
 [ "$ACTUAL_PATHS" -eq "$EXPECTED_PATHS" ] || die "AOS_TUI_NETWORK_PATHS 项数不符: got $ACTUAL_PATHS expected $EXPECTED_PATHS"
@@ -930,4 +939,4 @@ fi
 [ -f "$ROOTFS/etc/ssl/certs/ca-certificates.crt" ] && [ -s "$ROOTFS/etc/ssl/certs/ca-certificates.crt" ] || die "CA bundle 未落盘"
 [ "$(sha256sum "$ROOTFS/etc/ssl/certs/ca-certificates.crt" | awk '{print $1}')" = "$CA_EXPECT_SHA" ] || die "CA bundle 落盘 sha 不符"
 grep -q 'OpenSSL 3.5.10' "$ROOTFS/usr/bin/aos-net" || die "aos-net 不含 OpenSSL 3.5.10（不是包 H2 的 https 新件）"
-ok "注入完成（清单为相对路径 44 项；严格链零宿主地址 192.0.2.160；tty1 启用 aos-desktop@tty1；CA bundle + aos-net(TLS/OpenSSL 3.5.10) + 动态桌面 libgcc_s 已就位）"
+ok "注入完成（清单为相对路径 45 项（含 aos-creg）；严格链零宿主地址 192.0.2.160；tty1 启用 aos-desktop@tty1；CA bundle + aos-net(TLS/OpenSSL 3.5.10) + 动态桌面 libgcc_s 已就位）"

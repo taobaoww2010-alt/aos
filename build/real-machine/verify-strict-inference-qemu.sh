@@ -130,9 +130,9 @@ fi
 H2_TAR=${AOS_H2_TAR:-/tmp/aos-rootfs-tui-infer-pkgH2.tar}
 # dev 报告（builder 实测一致）：100,679,680 B / 1295 成员（pkgH2 1294 + usr/lib/libgcc_s.so.1；包 H2.5d 动态桌面）/
 # sha256 8f2848e3…e2fb（真实 Wi-Fi PSK/DNS 版）
-H2_TAR_MEMBERS=${H2_TAR_MEMBERS:-1295}
-H2_TAR_BYTES=${H2_TAR_BYTES:-100679680}
-H2_TAR_SHA=${H2_TAR_SHA:-8f2848e332ffb6aa4d5d07fde1572cf992b3e649ae78b545267463a50f3ce2fb}
+H2_TAR_MEMBERS=${H2_TAR_MEMBERS:-1296}
+H2_TAR_BYTES=${H2_TAR_BYTES:-100720640}
+H2_TAR_SHA=${H2_TAR_SHA:-1f4aee973477083ca572cf16a07aa0968cf8d4f9a27df94d300967013a9a4757}
 # CA bundle pin（pkgH2 新增 etc/ssl/certs/ca-certificates.crt）
 H2_CA_BYTES=${H2_CA_BYTES:-167431}
 H2_CA_SHA=${H2_CA_SHA:-abdbee3fd02dfed3e85f784a4cab55791a6138f9af932ab87b4233e82aca3f44}
@@ -140,8 +140,8 @@ H2_CA_CERTS=${H2_CA_CERTS:-112}
 # 能力基线 16 项 / aos-core 与 aos-caps 的 sha（与包 H1/H1.5 pin 一致，本包不应改）
 H2_CAPS_TOTAL=16
 H2_CAPS_AVAIL=14
-H2_CORE_SHA_PIN=a01ecb57424cdd969dc0a8344fa5013669886841beed742bfb7bbd302cee474d
-H2_CAPS_SHA_PIN=9bfe3ff198257e39a8499f107d6231b74b5fd88a4d40f433c1b23c871f4ee2b3
+H2_CORE_SHA_PIN=052ed92e1fcfd9e82eb1ee656f07e81077215fb9e9652adeb9bcb4f4535921c0
+H2_CAPS_SHA_PIN=e29a3f3e66d9d111317e34302e6b35a0a828a477a62c433a5f8c2c8124bbfefc
 # guest 回环 TLS fixture 端口 / 正文哨兵
 H2_PORT_OK=18443
 H2_PORT_WRONGHOST=18444
@@ -227,6 +227,19 @@ sudo -n sh -c "cat '$H2_CERTS/ca.pem' >> '$QROOT/etc/ssl/certs/ca-certificates.c
 # 供「DNS 主机名校验」路径使用（IP 字面量走 IP SAN 校验，OpenSSL 报 verify=64；
 # 主机名不匹配才报 verify=62；DNS 正例 aos.test）。
 printf '127.0.0.1 localhost\n127.0.0.1 aos.test\n127.0.0.1 other.test\n' | sudo -n tee -a "$QROOT/etc/hosts" >/dev/null
+# ===== 包 G6：现场生成 demo.echo 能力包（cap.json + CAPS.sha256 + bin/demo-echo，ustar）注入 QROOT =====
+# 只进 QEMU 临时副本；aos-creg 端到端 install→discover→grant→disable 释租→enable→remove 用。
+G6_DEMO="$QROOT/root/demo.echo-cap.tar"
+sudo -n rm -rf "$RUN/g6-bundle"; mkdir -p "$RUN/g6-bundle/bin"
+cat > "$RUN/g6-bundle/cap.json" <<'G6JSON'
+{"name":"demo.echo","kind":"exec","version":"1.0","detail":"qemu g6 loopback echo probe","bin":"bin/demo-echo"}
+G6JSON
+printf '#!/bin/sh\necho G6_DEMO_ECHO_OK\n' > "$RUN/g6-bundle/bin/demo-echo"
+chmod 0755 "$RUN/g6-bundle/bin/demo-echo"
+( cd "$RUN/g6-bundle" && sha256sum cap.json bin/demo-echo > CAPS.sha256 )
+( cd "$RUN/g6-bundle" && tar --format=ustar -cf "$G6_DEMO" cap.json CAPS.sha256 bin )
+sudo -n chmod 0644 "$G6_DEMO"
+echo "G6_QROOT_BUNDLE=$(sudo -n wc -c < "$G6_DEMO")"
 H2_QHOSTS=$(sudo -n cat "$QROOT/etc/hosts" | tr '\n' '|')
 echo "H2_QROOT_HOSTS=$H2_QHOSTS"
 H2_QCAB=$(sudo -n stat -c %s "$QROOT/etc/ssl/certs/ca-certificates.crt")
@@ -1610,6 +1623,55 @@ CGI
   echo "QEMU_H2_LEDGER2=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)"
   kill "$H2_FIX1" "$H2_FIX2" "$H2_FIX3" "$H2_FIX4" 2>/dev/null || true
   echo "QEMU_H2_CHECK_DONE"
+  # ===== 包 G6「能力热插拔」：aos-creg install→list→discover→grant→disable 释租→enable→remove + 账本 =====
+  # 注册表默认 /var/lib/aos/caps（与真机同径）；goal 状态走独立 /run/aos-g6-goal（不污染其它段）；
+  # 账本经 core sock 写 cap.registry.*；demo 包由 [2/7] 注入 /root/demo.echo-cap.tar。
+  G6_GOAL=/run/aos-g6-goal
+  G6_REG=/var/lib/aos/caps
+  G6_TAR=/root/demo.echo-cap.tar
+  mkdir -p "$G6_GOAL"
+  echo "QEMU_G6_CREG_PRESENT=$([ -x /usr/bin/aos-creg ] && echo 1 || echo 0)"
+  echo "QEMU_G6_BUNDLE_BYTES=$(wc -c < "$G6_TAR" 2>/dev/null | tr -d ' ')"
+  # ① install（校验和 + 逐字节清单 + ustar 安全门禁全过才落位）
+  /usr/bin/aos-creg --state-dir "$G6_REG" --goal-dir "$G6_GOAL" --core-sock "$H_CORE" install "$G6_TAR" --reason qemu-g6 > /run/aos-g6-install.log 2>&1
+  echo "QEMU_G6_INSTALL_RC=$?"
+  echo "QEMU_G6_INSTALL=$(grep -m1 'CREG_INSTALL_OK' /run/aos-g6-install.log | cut -c1-160)"
+  echo "QEMU_G6_INSTALL_ERR=$(grep -m1 'CREG_INSTALL_FAIL\|CREG_ERR' /run/aos-g6-install.log | cut -c1-160)"
+  # ② list enabled
+  G6_LIST=$(/usr/bin/aos-creg --state-dir "$G6_REG" --goal-dir "$G6_GOAL" --core-sock "$H_CORE" list 2>&1)
+  echo "QEMU_G6_LIST=$(printf '%s' "$G6_LIST" | grep -m1 'state=enabled name=demo.echo' | cut -c1-160)"
+  # ③ discover 注册表扫描（内建 16 项 + demo.echo = 17）
+  G6_DIS=$(/usr/bin/aos-caps --state-dir "$G6_GOAL" --core-sock "$H_CORE" discover 2>&1)
+  echo "QEMU_G6_DISCOVER_TOTAL=$(printf '%s' "$G6_DIS" | grep -m1 'CAP_DISCOVER' | cut -c1-120)"
+  echo "QEMU_G6_DISCOVER_DEMO=$(grep -m1 'demo.echo' "$G6_GOAL/caps/manifest.jsonl" 2>/dev/null | cut -c1-200)"
+  # ④ 授权 demo.echo（走 discover manifest；租约落 /run/aos-g6-goal）
+  /usr/bin/aos-caps --state-dir "$G6_GOAL" --core-sock "$H_CORE" grant --for-rule demo --cap demo.echo --actor agent --reason qemu-g6 > /run/aos-g6-grant.log 2>&1
+  echo "QEMU_G6_GRANT_RC=$?"
+  echo "QEMU_G6_GRANT=$(grep -m1 'CAP_GRANT cap=demo.echo' /run/aos-g6-grant.log | cut -c1-160)"
+  # ⑤ disable → 自动释放租约（fail-closed：released>=1）+ manifest available=0
+  /usr/bin/aos-creg --state-dir "$G6_REG" --goal-dir "$G6_GOAL" --core-sock "$H_CORE" disable demo.echo --reason qemu-g6 > /run/aos-g6-disable.log 2>&1
+  echo "QEMU_G6_DISABLE_RC=$?"
+  echo "QEMU_G6_DISABLE=$(grep -m1 'CREG_DISABLE_OK' /run/aos-g6-disable.log | cut -c1-160)"
+  G6_DIS2=$(/usr/bin/aos-caps --state-dir "$G6_GOAL" --core-sock "$H_CORE" discover 2>&1)
+  echo "QEMU_G6_DIS2_TOTAL=$(printf '%s' "$G6_DIS2" | grep -m1 'CAP_DISCOVER' | cut -c1-120)"
+  echo "QEMU_G6_DIS2_DEMO=$(grep -m1 'demo.echo' "$G6_GOAL/caps/manifest.jsonl" 2>/dev/null | cut -c1-200)"
+  G6_LEASES=$(/usr/bin/aos-caps --state-dir "$G6_GOAL" --core-sock "$H_CORE" status 2>&1 | grep -m1 'CAP_STATUS' | cut -c1-160)
+  echo "QEMU_G6_STATUS_AFTER_DISABLE=$G6_LEASES"
+  # ⑥ enable 复活 + remove 清场（released 反映残余租约）
+  /usr/bin/aos-creg --state-dir "$G6_REG" --goal-dir "$G6_GOAL" --core-sock "$H_CORE" enable demo.echo --reason qemu-g6 > /run/aos-g6-enable.log 2>&1
+  echo "QEMU_G6_ENABLE_RC=$?"
+  echo "QEMU_G6_ENABLE=$(grep -m1 'CREG_ENABLE_OK' /run/aos-g6-enable.log | cut -c1-160)"
+  /usr/bin/aos-creg --state-dir "$G6_REG" --goal-dir "$G6_GOAL" --core-sock "$H_CORE" remove demo.echo --reason qemu-g6 > /run/aos-g6-remove.log 2>&1
+  echo "QEMU_G6_REMOVE_RC=$?"
+  echo "QEMU_G6_REMOVE=$(grep -m1 'CREG_REMOVE_OK' /run/aos-g6-remove.log | cut -c1-160)"
+  # ⑦ 覆盖重装（同名 v1.0 再装一次 → 旧状态备份后新包生效，rc=0）
+  /usr/bin/aos-creg --state-dir "$G6_REG" --goal-dir "$G6_GOAL" --core-sock "$H_CORE" install "$G6_TAR" --reason qemu-g6-reinstall > /run/aos-g6-reinstall.log 2>&1
+  echo "QEMU_G6_REINSTALL_RC=$?"
+  echo "QEMU_G6_REINSTALL=$(grep -m1 'CREG_INSTALL_OK' /run/aos-g6-reinstall.log | cut -c1-160)"
+  G6_LEDGER=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)
+  echo "QEMU_G6_LEDGER=$G6_LEDGER"
+  echo "QEMU_G6_REGISTRY_LINES=$(grep -c 'cap.registry.' /var/lib/aos/will.jsonl 2>/dev/null || true)"
+  echo "QEMU_G6_CHECK_DONE"
   kill "$H_HTTPD_C" "$H_HTTPD_D" 2>/dev/null || true
   echo "QEMU_CHECK_DONE"
 } >/dev/console 2>&1
@@ -2505,8 +2567,8 @@ grep -q 'QEMU_H15_READQ_NOEND=1' "$SERIAL" || die "QEMU 内 read --query 无 end
 # H15-C ⑦ 能力基线 / 二进制 sha 不变 / 账本
 grep -q 'QEMU_H15_DISCOVER_RC=0' "$SERIAL" || die "QEMU 内 H15 aos-caps discover 失败"
 grep -q 'QEMU_H15_CAPS_DISCOVER=CAP_DISCOVER total=16 available=14' "$SERIAL" || die "QEMU 内 H15 能力基线非 16/14（aos-caps/aos-core 未改）"
-grep -q 'QEMU_H15_CORE_SHA=a01ecb57424cdd969dc0a8344fa5013669886841beed742bfb7bbd302cee474d' "$SERIAL" || die "QEMU 内 aos-core sha 与包 H1 不一致（本包不应改 core）"
-grep -q 'QEMU_H15_CAPS_SHA=9bfe3ff198257e39a8499f107d6231b74b5fd88a4d40f433c1b23c871f4ee2b3' "$SERIAL" || die "QEMU 内 aos-caps sha 与包 H1 不一致（本包不应改 caps）"
+grep -q 'QEMU_H15_CORE_SHA=052ed92e1fcfd9e82eb1ee656f07e81077215fb9e9652adeb9bcb4f4535921c0' "$SERIAL" || die "QEMU 内 aos-core sha 与包 G6 pin 不一致（cap.registry.* 白名单版）"
+grep -q 'QEMU_H15_CAPS_SHA=e29a3f3e66d9d111317e34302e6b35a0a828a477a62c433a5f8c2c8124bbfefc' "$SERIAL" || die "QEMU 内 aos-caps sha 与包 G6 pin 不一致（discover 注册表扫描版）"
 grep -q 'QEMU_H15_LEDGER=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内 H15-C 后 will 账本哈希链校验失败"
 awk -F= '/^QEMU_H15_CLI_WILL_OK_DELTA=/{if ($2+0 >= 5) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内 H15-C 新增 web.read.ok 账本行 < 5"
 awk -F= '/^QEMU_H15_WILL_OK_DELTA=/{if ($2+0 >= 3) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内 H15 全段新增 web.read.ok 账本行 < 3"
@@ -2623,7 +2685,7 @@ awk -F= '/^QEMU_H2_WILL_FETCH_ERR_HS=/{if ($2+0 >= 1) ok=1} END{exit !ok}' "$SER
 grep -q 'QEMU_H2_LEDGER_SCHEME=1' "$SERIAL" || die "QEMU 内账本断言失败（哈希链 PASS + web.read.ok/net.fetch.ok 含 scheme=https + web.read.err/net.fetch.err 含 tls-* 原因）"
 grep -q 'QEMU_H2_DISCOVER_RC=0' "$SERIAL" || die "QEMU 内 H2 aos-caps discover 失败"
 grep -q 'QEMU_H2_CAPS_DISCOVER=CAP_DISCOVER total=16 available=14' "$SERIAL" || die "QEMU 内 H2 能力基线非 16/14"
-grep -q "QEMU_H2_CORE_SHA=$H2_CORE_SHA_PIN" "$SERIAL" || die "QEMU 内 aos-core sha 与 H1.5 pin 不一致（本包不应改 core）"
+grep -q "QEMU_H2_CORE_SHA=$H2_CORE_SHA_PIN" "$SERIAL" || die "QEMU 内 aos-core sha 与包 G6 pin 不一致（cap.registry.* 白名单版）"
 grep -q "QEMU_H2_CAPS_SHA=$H2_CAPS_SHA_PIN" "$SERIAL" || die "QEMU 内 aos-caps sha 与 H1.5 pin 不一致（本包不应改 caps）"
 grep -q 'QEMU_H2_CLI_DONE' "$SERIAL" || die "QEMU 内缺 QEMU_H2_CLI_DONE"
 # H2-D 桌面 https :ask（默认 goal /var/lib/aos/goal；H1.5-D 之后同一会话）
@@ -2642,6 +2704,28 @@ grep -q 'QEMU_H2_ROT=1' "$SERIAL" || die "QEMU 内 rot_deg 在 H2 段未变化�
 grep -q 'QEMU_H2_FINAL_STATUS=DESKTOP_STATUS ' "$SERIAL" || die "QEMU 内缺 H2 收尾桌面状态行"
 grep -q 'QEMU_H2_LEDGER2=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内 H2 结束后 will 账本哈希链校验失败"
 grep -q 'QEMU_H2_CHECK_DONE' "$SERIAL" || die "QEMU 内缺 QEMU_H2_CHECK_DONE"
+# ===== 包 G6 host 断言：能力热插拔全生命周期（QEMU 内实测）=====
+grep -q 'QEMU_G6_CHECK_DONE' "$SERIAL" || die "QEMU 内缺 QEMU_G6_CHECK_DONE（G6 段未跑到）"
+grep -q 'QEMU_G6_CREG_PRESENT=1' "$SERIAL" || die "QEMU 内 /usr/bin/aos-creg 缺失或不可执行"
+grep -q 'QEMU_G6_INSTALL_RC=0' "$SERIAL" || die "QEMU 内 aos-creg install demo.echo 失败"
+grep -q 'QEMU_G6_INSTALL=CREG_INSTALL_OK name=demo.echo version=1.0 kind=exec ' "$SERIAL" || die "QEMU 内 CREG_INSTALL_OK 行不符（sha/文件数断言缺失）"
+grep -q 'QEMU_G6_LIST=CREG_LIST state=enabled name=demo.echo version=1.0 kind=exec' "$SERIAL" || die "QEMU 内 aos-creg list 未显示 enabled demo.echo"
+grep -q 'QEMU_G6_DISCOVER_TOTAL=CAP_DISCOVER total=17 available=15' "$SERIAL" || die "QEMU 内 discover 未含注册表项（应为 16 内建 + demo.echo）"
+grep -q 'QEMU_G6_DISCOVER_DEMO=.*"source":"aos-creg".*"available":1' "$SERIAL" || die "QEMU 内 discover manifest 未含 demo.echo（available=1 / source=aos-creg）"
+grep -q 'QEMU_G6_GRANT_RC=0' "$SERIAL" || die "QEMU 内 grant demo.echo 失败（discover manifest 授权路径断）"
+grep -q 'QEMU_G6_GRANT=CAP_GRANT cap=demo.echo rule=demo actor=agent' "$SERIAL" || die "QEMU 内 CAP_GRANT demo.echo 行不符"
+grep -q 'QEMU_G6_DISABLE_RC=0' "$SERIAL" || die "QEMU 内 disable demo.echo 失败"
+grep -q 'QEMU_G6_DISABLE=CREG_DISABLE_OK name=demo.echo released=1' "$SERIAL" || die "QEMU 内 disable 未自动释放租约（released=1）"
+grep -q 'QEMU_G6_DIS2_DEMO=.*"source":"aos-creg".*"available":0' "$SERIAL" || die "QEMU 内 disable 后 manifest 未转 available=0（可见不可授权）"
+grep -q 'QEMU_G6_DIS2_TOTAL=CAP_DISCOVER total=17 available=14' "$SERIAL" || die "QEMU 内 disable 后 discover available 未降为 16"
+grep -q 'QEMU_G6_STATUS_AFTER_DISABLE=.*leases=0 ' "$SERIAL" || die "QEMU 内 disable 后租约未清零（fail-closed 失败）"
+grep -q 'QEMU_G6_ENABLE_RC=0' "$SERIAL" || die "QEMU 内 enable demo.echo 失败"
+grep -q 'QEMU_G6_ENABLE=CREG_ENABLE_OK name=demo.echo' "$SERIAL" || die "QEMU 内 CREG_ENABLE_OK 行不符"
+grep -q 'QEMU_G6_REMOVE_RC=0' "$SERIAL" || die "QEMU 内 remove demo.echo 失败"
+grep -q 'QEMU_G6_REMOVE=CREG_REMOVE_OK name=demo.echo' "$SERIAL" || die "QEMU 内 CREG_REMOVE_OK 行不符"
+grep -q 'QEMU_G6_REINSTALL_RC=0' "$SERIAL" || die "QEMU 内覆盖重装 demo.echo 失败（旧状态备份+新包生效路径断）"
+grep -q 'QEMU_G6_LEDGER=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内 G6 全程后 will 账本哈希链校验失败"
+grep -qE 'QEMU_G6_REGISTRY_LINES=[0-9]+' "$SERIAL" || die "QEMU 内缺 cap.registry.* 账本行计数"
 # H2-D 截图断言：desktop-h2-https.ppm（P6、宽高==QEMU_G_GEOM、非黑≥1%、含 amber、与 desktop-0/1 有差异）
 grep -q 'QEMU_H2_PPM_HTTPS=1' "$RUN/ppm-check.txt" || die "desktop-h2-https.ppm 非合法 P6 或宽高与 QEMU_G_GEOM 不符"
 grep -q 'QEMU_H2_PPM_HTTPS_NONBLACK_OK=1' "$RUN/ppm-check.txt" || die "desktop-h2-https.ppm 非黑像素 <1%"
@@ -2728,13 +2812,14 @@ echo "H2_NETWORK_PATHS_LINES=$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt" 2>/de
 echo "H2_NETWORK_MANIFEST_LINES=$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null | tr -d ' ')"
 echo "H2_STRICT_MANIFEST_LINES=$(wc -l < "$ROOTFS/AOS_STRICT_INFERENCE_MANIFEST.txt" 2>/dev/null | tr -d ' ')"
 echo "H2_MANIFEST_CA_LINE=$(grep -c 'etc/ssl/certs/ca-certificates.crt' "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null)"
-if [ "$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null | tr -d ' ')" = 44 ] \
-   && [ "$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt" 2>/dev/null | tr -d ' ')" = 44 ] \
+if [ "$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null | tr -d ' ')" = 45 ] \
+   && [ "$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt" 2>/dev/null | tr -d ' ')" = 45 ] \
    && [ "$(grep -c 'etc/ssl/certs/ca-certificates.crt' "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null)" = 1 ] \
-   && [ "$(grep -c 'usr/lib/libgcc_s.so.1' "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null)" = 1 ]; then
-  echo "QEMU_H2_MANIFEST_44=1"
+   && [ "$(grep -c 'usr/lib/libgcc_s.so.1' "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null)" = 1 ] \
+   && [ "$(grep -c 'usr/bin/aos-creg' "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null)" = 1 ]; then
+  echo "QEMU_H2_MANIFEST_45=1"
 else
-  echo "QEMU_H2_MANIFEST_44=0"
+  echo "QEMU_H2_MANIFEST_45=0"
 fi
 # ⑦ 镜像内无独立 TLS 引擎可执行、无 libssl/libcrypto 动态库
 H2_TLSENG=$(ls "$ROOTFS/usr/bin" "$ROOTFS/bin" "$ROOTFS/usr/sbin" "$ROOTFS/sbin" 2>/dev/null | grep -cE '^(curl|wget|openssl)$')
@@ -2765,7 +2850,7 @@ grep -q 'H2_TAR_CA_MEMBER=1' "$H2H" || die "host: pkgH2 tar 缺 etc/ssl/certs/ca
 grep -q 'QEMU_H2_FIXTURE_NEEDED=libc.so.6' "$H2H" || die "host: aos-tls-fixture NEEDED 非仅 libc.so.6"
 grep -q 'QEMU_H2_CERTS_PINNED=1' "$H2H" || die "host: h2-certs/SHA256SUMS 自校失败（证书资产被改动）"
 grep -q "QEMU_H2_CAPS=$H2_CAPS_TOTAL" "$H2H" || die "host: aos-caps/aos-core sha 与 pin 不一致（本包不应改 caps/core）"
-grep -q 'QEMU_H2_MANIFEST_44=1' "$H2H" || die "host: AOS_TUI_NETWORK_PATHS/MANIFEST 非 44 行或缺 CA bundle/libgcc_s.so.1（包 H2.5d 清单 43→44）"
+grep -q 'QEMU_H2_MANIFEST_45=1' "$H2H" || die "host: AOS_TUI_NETWORK_PATHS/MANIFEST 非 45 行或缺 CA bundle/libgcc_s.so.1/aos-creg（包 G6 清单 44→45）"
 grep -q 'QEMU_H2_NO_TLS_ENGINE=1' "$H2H" || die "host: rootfs 出现 curl/wget/openssl 可执行（应无独立 TLS 引擎）"
 grep -q 'QEMU_H2_NO_LIBSSL_IN_ROOTFS=1' "$H2H" || die "host: rootfs 出现 libssl*/libcrypto*（应静态链）"
 grep -q 'QEMU_H2_PKG_TAR_OK=1' "$H2H" || die "host: pkgH2 tar 成员数/字节/sha 与 pin 不一致（$H2_TAR_MEMBERS / $H2_TAR_BYTES / $H2_TAR_SHA）"

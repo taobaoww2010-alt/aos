@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 在构建机用 cross2 严格链工具链编译 aos-creg（GCC 15.2.0 + sysroot-p6，纯 libc）。
-# 用法：bash build/agent-core/build-creg.sh [OUT_DIR] [SRC_DIR]
+# 包 G6：能力热插拔注册表工具。用法：bash build/agent-core/build-creg.sh [OUT_DIR] [SRC_DIR]
 set -euo pipefail
 LAB=/glibc-lab
 SYSROOT=$LAB/sysroot-p6
