@@ -1,6 +1,6 @@
 # AOS 架构设计文档
 
-> 版本：v1.4（2027-01-01 同步包 H2.5d 桌面动态链接与功能冻结决定）· 日期：2026-12-24 · 适用分支：`workbuddy/p8-strict-chain-bootstrap-da10b7a7`
+> 版本：v1.5（2027-01-01 同步包 G6 能力热插拔——能力注册表运行时全生命周期）· 日期：2026-12-24 · 适用分支：`workbuddy/p8-strict-chain-bootstrap-da10b7a7`
 > 本文把 2026-12-24 的产品定位澄清与「人」的模型，整理成一张完整的架构蓝图：**定位 → 设计公理 → 分层架构 → 数据与流程 → 授权与安全 → 当前实现对照 → 下一阶段**。
 > 工程进度与证据以 [`PROGRESS-REPORT.md`](../PROGRESS-REPORT.md) 为准；单包规格见 `deliverables/software-company/`；本文 §1 的定位表述为最新口径（`docs/VISION.md` 中旧表述待同步）。
 
@@ -144,6 +144,7 @@
 - 每次增加/移除/触发都经 `aos-core` socket 记入 will 账本（`goal.rule.*`、`goal.event.*`）。
 
 #### 5.4.4 `aos-caps` · 能力发现与授权租约（G6）
+- **能力注册表（包 G6，`aos-creg`）**：`/var/lib/aos/caps/caps.d/` 下能力包目录（`cap.json` + `CAPS.sha256` + 产物，目录即事务单元）；`aos-creg install/enable/disable/remove/verify` 运行时全生命周期（disable/remove 自动释放租约；install ustar 解包 fail-closed；verify 配方=产物=运行时三层）；状态变更走账本 `cap.registry.*`；`discover` 扫描注册表——enabled→available=1、disabled→available=0（可见不可授权）、损坏条目→available=0+原因，内建 16 项首现优先。诚实边界：`cap.grant.*` 租约事件不进账本；exec 能力安装不自动放行 goald policy（需显式追加 exec_prefix）。
 - 目录 `<goal-dir>/caps/`：`manifest.jsonl`（能力发现清单）、`leases.jsonl`（当前租约）、`grants.jsonl`（授权/释放追加审计）、`notify-lan.json`（通知通道端点，0600 root）。
 - 子命令：`discover`、`resolve`、`grant`、`grant-auto`、`release`、`status`（输出 `CAP_STATUS caps_dir=… manifest_total=… leases=… grants=…` 等键值行）。
 - 能力清单（包 H1 起 **16 项**、默认可用 14 项）：包 E 的 14 项 + **`net.fetch`**（kind=network，source=`aos-net`，可用性=`/usr/bin/aos-net` 可执行，`AOS_NET_BIN` 可覆盖，detail `http get only (no tls)`）与 **`web.read`**（kind=content，detail `http html to text`）。注：包 H2 未改 `aos-caps.c`（manifest 仍 16 项、detail 字符串沿用 H1 文案），实际 `aos-net` 已支持 `https://`，能力名/租约口径不变。
@@ -244,7 +245,7 @@
 自然语言「阳台温度超过 35℃ 就提醒我」→ `aos-agent-chat` 解析 `body_temp_c > 35`（持续/冷却可选）→ `aos-goald add`（写 `rules.jsonl` + 账本 `goal.rule.<id>`）→ 每 5s 读 `body_temp_c`（过期读不到即不触发）→ 条件成立且去抖通过 → 动作 `notify`（追加 `notify.jsonl` + 账本 `goal.event.<id>`）→ `aos-notify-d` 出箱投递（`delivery_id` 幂等、2xx 才算、3 次死信）→ `delivery.jsonl` + 账本 `notify.delivery.<id>`。关窗口、停推理、重启后规则仍在，不重问大模型。
 
 ### F4 能力发现 → 授权 → 使用 → 释放（G6）
-`aos-caps discover`（读 `manifest.jsonl` 与可用性）→ `resolve` → 用户/自然语言发起 `grant`（或 `grant-auto`）→ 写 `leases.jsonl` + `grants.jsonl` + 账本 `cap.grant.<cap>` → 动作执行前核对租约 → 用户说释放 → `release` → 删除租约 + 账本 `cap.release.<cap>`。
+`aos-caps discover`（读内建 + `aos-creg` 注册表 `/var/lib/aos/caps`，写 `manifest.jsonl` 与可用性）→ `resolve` → 用户/自然语言发起 `grant`（或 `grant-auto`）→ 写 `leases.jsonl` + `grants.jsonl` + 账本 `cap.grant.<cap>` → 动作执行前核对租约 → 用户说释放 → `release` → 删除租约 + 账本 `cap.release.<cap>`。
 
 ### F5 经验沉淀与技能生命周期（G4）
 `will.jsonl` + `goal/events.jsonl` → `aos-distill --apply`（15s 周期）→ 归因成功/失败 → 写 `mind/experiences.jsonl` 与 `skills-drafts/<name>/SKILL.md` → 门①证据门（hold:attribution 等）→ 门②人工 `APPROVED`（TUI `:approve` / 桌面 `mind` 视图）→ 生效 Active → 若后续回归失败 → `INVALIDATED` + `retired` + 经验降权 → `distill.jsonl` 审计。
