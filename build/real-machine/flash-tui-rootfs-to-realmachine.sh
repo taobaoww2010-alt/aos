@@ -225,7 +225,7 @@
 set -euo pipefail
 [ "${AOS_REALMACHINE_FLASH_CONFIRM:-}" = YES ] || { echo "REFUSE: need AOS_REALMACHINE_FLASH_CONFIRM=YES" >&2; exit 1; }
 
-IN=/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar
+IN=${IN:-/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar}
 # 2026-12-24 包 G5c slim 版（= pkgG5b tar 替换 etc/wpa_supplicant/wpa_supplicant.conf 为 clean 133 B
 # （wpa PSK 引号修复，解析 len=11）+ 更新 AOS_TUI_NETWORK_MANIFEST.txt 第 31 行 sha；
 # pkgG5b = pkgG5 tar 增量替换 Wi-Fi 两文件 + 清单对应两行 + 规范 root/.ssh 属主；
