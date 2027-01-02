@@ -290,7 +290,7 @@ IN=${IN:-/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar}
 # aos-agent-runtime.service 保持 8c966a60…342 不变；双清单 46/46 + 4/4 自校 OK
 #（AOS_STRICT_INFERENCE_MANIFEST.txt 4 项不含 aos-plan，未变）；成员 1297 / 100,853,760 B
 # 现场实测不变（ELF +4,608 B 由 ustar 10240 B 阻塞因子尾部填充吸收）；tar sha ca2ff324…be99。
-TAR_SHA=ca2ff324c6a028625f4413cb1fbdec59e150dd80e46719f510c63110e5cdbe99
+TAR_SHA=c20de0a7b2e680f51fd40e871ec34408c02c4486074fc184b00630369507013d
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new
