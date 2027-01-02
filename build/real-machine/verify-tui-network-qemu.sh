@@ -6,6 +6,24 @@
 # QEMU 用 aos-tui@ttyS0（串口），无头环境从 serial.log 自动断言 TUI banner + 提示符；
 # 真机部署用 aos-tui@tty1（framebuffer console），同一二进制、同一 unit 模板。
 # 交互输入链路（键盘→AgentPrompt→AgentReply）由 build-tui.sh 的本地 IPC 快验覆盖。
+#
+# 【LEGACY / DEPRECATED，2027-01-02 收官评审标注】本脚本自 acab494(2026-12-23) 后未维护，
+# 不再作为上线门禁使用，仅保留作历史证据检索（evidence/2026-12-21/tui-network-qemu/）。
+# 根因留档：[2/6]:44 仅 `cp -a $ROOTFS $QROOT`、全脚本不拷 /aos/models，导致
+# aos-inference.service 的 startup_self_check() 模型 SHA fail-closed 退出、Restart=always 无限重启，
+# 127.0.0.1:4096 永不监听、agent-chat SSE 独立线程重连退避——属门禁/环境缺陷，非协议不匹配；
+# 本脚本 [6/6] 42 条断言无一检查 4096 或 aos-inference.service。
+# 覆盖交接：模型/SSE/4096/推理服务/--status//config/health/桌面/G/H/H1.5/H2/G5/G6 全套断言
+#   由 build/real-machine/verify-strict-inference-qemu.sh [1/7]-[7/7]（QEMU 7.2 TCG -cpu max,-adx、
+#   -m 1024、900M/860M、BOOT_TIMEOUT=240、QEMU_CHECK_DONE、STRICT_INF_QEMU_RESULT: OK）独家覆盖；
+#   :22 监听与真实 SSH 握手由 verify-dropbear-e2e-qemu.sh 覆盖；
+#   Wi-Fi/udev/探针/console_loglevel/日志分流/双清单静态门卫由
+#   flash-tui-rootfs-to-realmachine.sh 写盘门卫与既有真机证据覆盖。
+# 不得写「strict-inf 完全覆盖 legacy」：strict-inf 对 wifi/wlan/wpa_/printk/netstat/
+#   70-aos-wifi.rules/aos-net-probe.sh/25-wlan.network/nsswitch.conf/console_loglevel/SSH_LISTEN_OK
+#   命中数均为 0，上述项由 flash 写盘门卫与既有真机证据委托覆盖。
+# 本脚本的 700M/640M、6.2 TCG、-m 768、BOOT_TIMEOUT=100 等参数不再与现行门禁对齐，
+# 请勿据本脚本结果排查 C5 QEMU 失败或推导真机状态；勿修改其 pins/清单/tar 口径。
 set -euo pipefail
 
 D3=${AOS_D3_WORK:-/home/ubuntu/aos-bootstrap/live-bootstrap/target/glibc-lab/work/p8-formal-d3-ovmf-20261218-1005}

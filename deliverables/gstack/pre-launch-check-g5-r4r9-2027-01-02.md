@@ -56,7 +56,7 @@
 | 5 | 🟡 | 安全 | `aos-plan.c:302-319 / 857-891` | plan 文件 tmp+rename 无锁/无完整性复核，可并发 run 或直改（S1b 已实证路径存在） | `fcntl(F_SETLK)` 锁 + 读侧严格复核；**seal 完整性行拆出单独评审** | 安全卫士 |
 | 6 | 🟡 | 安全 | `aos-plan.c:531-544 / 668-697` | R2 reserved 未含 `net./web./skillsvc.`；R3 用 `strstr` 子串匹配；R1 执行前只是 danger 黑名单 | 保留 reserved 文案后追加 allowlist{`net.fetch.`,`web.read.`}；R3 精确前缀映射租约；R1 抽无副作用 `target_check_rc` 且**保持 step fail 而非 die** | 安全卫士 |
 | 7 | 🟡 | 门禁 | `verify-strict-inference-qemu.sh:2281 / :138`、`flash:287` | 任何 C 改动都改 ELF sha，级联 3 处硬编码 pin + tar；C1–C4 中间态门禁必然失败属预期 | C5 一次性重 pin + 重打 tar + 跑唯一一次 QEMU，提交说明写明中间态 | 安全卫士 / 质量门神 |
-| 8 | 🟢 | 环境 | `verify-tui-network-qemu.sh` | legacy 门禁不拷 `/aos/models` + QEMU 参数未对齐，SSE 4096 未监听 | 单独成笔「环境/门禁修」或标注退役；C5 QEMU 失败不得往此方向排查 | 排障手 |
+| 8 | 🟢 | 环境 | `verify-tui-network-qemu.sh` | legacy 门禁不拷 `/aos/models` + QEMU 参数未对齐，SSE 4096 未监听 | **已标注退役（2027-01-02 收官评审，docs-only，见执行状态段）**：脚本头加退役注释、执行行未改；模型/SSE/4096/推理服务由 strict-inf 独家覆盖，其余断言由 `verify-dropbear-e2e-qemu.sh` 与 flash 写盘门卫/既有真机证据委托覆盖（不得写「完全覆盖」）；C5 QEMU 失败不得往此方向排查 | 排障手 |
 
 **明确不修 / 单独评审**：R5 seal 完整性行（存量 plan 迁移 + S1b 语义冲突）、R4 generation 严格单调与 will.jsonl 尾行复核、R2 是否放宽重新允许 `plan.*`、Rust 侧 `AOS_PLAN_BIN`/`AOS_PLAN_STATE_DIR`、`run_tool` 的 `access(X_OK)` TOCTOU 严格化、`Pitfall` 路由优先级。
 
@@ -148,6 +148,7 @@ C6 收官后，主理人组建 `gstack-g5-finale` 对本报告第 61 行「明�
 - 门禁/验收矩阵 v4（质量门神）分支 A：A1 范围自校（`git diff --cached --name-only` 恰好 4 个 `.md`，`git diff --exit-code -- build/ compositor/ VERSION`）、A2 零产物变化正向证明（pins / 18 组 / `PLAN_TEST_ALL_PASS:525` / 脚本 sha `11c8bde4…31f7`、`aos-plan.c` `3d3ce40b…dc22c`、`test-aos-plan.sh` `4b69475c…610616`）、A3 文档内部一致性（4 文件均出现两个 env 名 + `--state-dir 未过 path_charset_ok`；**不得出现本轮新增的** QEMU/真机/单测 PASS 声明）、A4 提交卫生。
 - 纪律：「先阶段提交、全部提交完成后才统一真机同步」在本分支自动满足——**同步次数 = 0**（无换版件、同步对象集合为空），不是「跳过一次待补」；`build/real-machine/evidence/2027-01-02/real-machine-g5-c6/` 仍是最后且唯一一次真机同步记录。
 - 分支 B（R4 `will.jsonl` 尾行复核专门设计材料 + C1'–C5' + S'）为**下一轮候选，本轮不实施、不得写 PASS**；准入门四项（威胁模型判据、harness 假 core 递增 gen 的有意口径变更、guest/host 落点与预算、级联清单与唯一一次 QEMU/真机同步承诺）缺一不可。
-- `PROGRESS-REPORT.md:410/:433` 的「C6 未做 / 真机仍 T02 加固版」状态漂移由质量门神登记（矩阵 v4 §8），**不在本笔 4 文件范围内夹带**，另笔收口。
+- `PROGRESS-REPORT.md:410/:433` 的「C6 未做 / 真机仍 T02 加固版」状态漂移由质量门神登记（矩阵 v4 §8），**不在 4 文件 commit `0814957` 内夹带**，已由**另笔 `docs(legacy-gate)` 独立提交**收口（同时修 `:433` 的「SSE 待修」「legacy 属环境/门禁修」两处措辞）。
+- 该另笔同时完成 **legacy `verify-tui-network-qemu.sh` 标注退役**（脚本头退役注释块、执行行未改）、`PROGRESS-REPORT.md` §7 新增 `0h9`、`docs/ARCHITECTURE.md` **v1.10 → v1.11** 与 §5.4.10 退役条目、README 边界段与 CHANGELOG 顶部条目同步；仍为纯文档/注释行、零产物变化，不触发 K/QEMU/真机/cargo/18 组。
 
 > 本报告由软件工坊 AI 协作生成，关键决策请由工程负责人复核。
