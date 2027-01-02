@@ -279,7 +279,12 @@ IN=${IN:-/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar}
 # GCC 15.2.0）；aos-core 换 plan.* 白名单版 72fe2dc3…5f04；aos-agent-chat 换 extract_plan 版
 # 3af4c57e…d400（static-pie）；aos-desktop 换 plan 视图行版 928e3f1c…3b6d（动态 NEEDED 白名单）；
 # 双清单 46 项 + 4 项（+usr/bin/aos-plan），成员 1297；tar 100,853,760 B 5b90e426…9829。
-TAR_SHA=5b90e42667def5ded50b9c51f00d2c4d722e3c1cac2841b2136ff40af88af829
+# 包 G5 加固 T02 tar（文件级增量换 2 件、重算清单后重打）：aos-plan 换 R1/R2/R3+R8 加固版
+# 918f3b19…2ee0（40,632 B，严格链纯 libc NEEDED=libc.so.6 / GCC 15.2.0）；
+# aos-agent-runtime.service 换 8c966a60…342（Type=simple 下 `wait $CPID $APID` 只跟踪 MainPID=sh，
+# 单子进程死 unit 仍 active 且 Restart 不触发；改 sh 主动 kill -0 监控，任一退出即 exit 1 整对重启）。
+# 双清单 46/46 + 4/4 自校 OK，成员 1297 / 100,853,760 B 不变；tar sha 479323db…dd6a。
+TAR_SHA=479323db0ce1cfa84d99dd2f309b50d670c46189dd7d2be9c75b8f07aacadd6a
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new
