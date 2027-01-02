@@ -126,14 +126,15 @@ if [ -z "${AOS_H2_CERTS:-}" ]; then
 else
   H2_CERTS=$AOS_H2_CERTS
 fi
-# pkgG4 rootfs tar（host 侧 pin：成员数 / 字节数 / sha256）
-H2_TAR=${AOS_H2_TAR:-/tmp/aos-rootfs-tui-infer-pkgG4.tar}
-# dev 报告（builder 实测一致）：100,720,640 B / 1296 成员（清单 45 项不变）/
-# sha256 dcfe6f36…9e3b（包 G4：aos-distill 服役回流 6212de2b… + aos-tui e884ecce… +
-# aos-comp-headless c939e145… + aos-agent-chat 1e28d69b…（knowledge 域修正））
-H2_TAR_MEMBERS=${H2_TAR_MEMBERS:-1296}
-H2_TAR_BYTES=${H2_TAR_BYTES:-100720640}
-H2_TAR_SHA=${H2_TAR_SHA:-ecc6cfab26565f1682cfe64eb5ddf0597d07ab67b365a1981928b0e5d4080e7f}
+# pkgG5 rootfs tar（host 侧 pin：成员数 / 字节数 / sha256）
+H2_TAR=${AOS_H2_TAR:-/tmp/aos-rootfs-tui-infer-pkgG5.tar}
+# dev 报告（builder 实测一致）：100,853,760 B / 1297 成员（清单 45→46 项 + usr/bin/aos-plan）/
+# sha256 5b90e426…9829（包 G5：aos-plan 2c6ffc41… + aos-core 72fe2dc3…（plan.* 白名单）+
+# aos-agent-chat 3af4c57e…（extract_plan）+ aos-desktop 928e3f1c…（plan 视图行）；
+# 双清单 46/46 + 4/4 自校 OK）
+H2_TAR_MEMBERS=${H2_TAR_MEMBERS:-1297}
+H2_TAR_BYTES=${H2_TAR_BYTES:-100853760}
+H2_TAR_SHA=${H2_TAR_SHA:-5b90e42667def5ded50b9c51f00d2c4d722e3c1cac2841b2136ff40af88af829}
 # CA bundle pin（pkgH2 新增 etc/ssl/certs/ca-certificates.crt）
 H2_CA_BYTES=${H2_CA_BYTES:-167431}
 H2_CA_SHA=${H2_CA_SHA:-abdbee3fd02dfed3e85f784a4cab55791a6138f9af932ab87b4233e82aca3f44}
@@ -141,7 +142,7 @@ H2_CA_CERTS=${H2_CA_CERTS:-112}
 # 能力基线 16 项 / aos-core 与 aos-caps 的 sha（与包 H1/H1.5 pin 一致，本包不应改）
 H2_CAPS_TOTAL=16
 H2_CAPS_AVAIL=14
-H2_CORE_SHA_PIN=052ed92e1fcfd9e82eb1ee656f07e81077215fb9e9652adeb9bcb4f4535921c0
+H2_CORE_SHA_PIN=72fe2dc311089beb7b6f23a7fca8c4326a007d1d7711bf68207903e3af1c5f04
 H2_CAPS_SHA_PIN=e29a3f3e66d9d111317e34302e6b35a0a828a477a62c433a5f8c2c8124bbfefc
 # guest 回环 TLS fixture 端口 / 正文哨兵
 H2_PORT_OK=18443
@@ -362,6 +363,38 @@ sleep 30
   echo "QEMU_G4_RECOVER=$(/usr/bin/aos-distill --state-dir /var/lib/aos --apply 2>&1 | grep 'SKILL name=aos-fix-goal-exec-qemu-g4' | grep -oE 'status=active' | head -1)$(sed -n 's/^status: //p' /var/lib/aos/skills-drafts/aos-fix-goal-exec-qemu-g4/SKILL.md 2>/dev/null | head -1)"
   echo "QEMU_G4_REC_AUDIT=$(grep -c '"event":"service_recovered","name":"aos-fix-goal-exec-qemu-g4"' /var/lib/aos/mind/distill.jsonl 2>/dev/null || true)"
   echo "QEMU_G4_VERIFY=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)"
+  # ===== 包 G5「目标执行器」：aos-plan 多步计划全链（生成→逐步执行→验证→失败/回滚→账本回流）=====
+  # 注：自然语言多步解析（extract_plan）与桌面 plan 视图行由 Rust 单测覆盖；QEMU 内 agent-chat SSE
+  # 引擎既有故障（包 B 前即不可用，G4 已记录），故本段直接驱动 aos-plan CLI 与同契约账本。
+  P=/usr/bin/aos-plan
+  G5SD=/var/lib/aos
+  # (a) 2 步正例：notify（verify=file-exists）+ goal-rule（verify=goal-present）
+  echo "QEMU_G5_NEW=$($P --state-dir "$G5SD" new --id g5ok --title g5-ok \
+    --step-kind notify --step-target 'G5 plan step 1' --step-verify 'file-exists:/var/lib/aos/will.jsonl' \
+    --step-kind goal-rule --step-target '--sensor uptime_s --op > --threshold 0 --cooldown 60 --action log --id g5rule' --step-verify 'goal-present:g5rule' 2>&1 | tail -1)"
+  echo "QEMU_G5_RUN=$($P --state-dir "$G5SD" run g5ok 2>&1 | tr '\n' ' ')"
+  echo "QEMU_G5_STATUS=$($P --state-dir "$G5SD" status g5ok 2>&1 | tr '\n' ' ')"
+  echo "QEMU_G5_NOTIFY=$(grep -c '"sensor":"plan"' /var/lib/aos/goal/notify.jsonl 2>/dev/null || echo 0)"
+  echo "QEMU_G5_RULE=$(/usr/bin/aos-goald --state-dir /var/lib/aos/goal list 2>&1 | grep -c 'id=g5rule')"
+  # (b) 负例：verify 失败 → retry 耗尽 → failed → rollback（notify 不可回滚，诚实边界）
+  $P --state-dir "$G5SD" new --id g5bad --title g5-bad \
+    --step-kind notify --step-target 'bad step' --step-verify 'file-exists:/no/such/g5' --step-retry 1 \
+    --step-kind notify --step-target 'tail' >/dev/null 2>&1
+  echo "QEMU_G5_BAD_RUN=$($P --state-dir "$G5SD" run g5bad 2>&1 | tr '\n' ' ')"
+  echo "QEMU_G5_BAD_STATUS=$($P --state-dir "$G5SD" status g5bad 2>&1 | grep -o 'status=[a-z-]*' | head -1)"
+  echo "QEMU_G5_ROLLBACK=$($P --state-dir "$G5SD" rollback g5bad 2>&1 | tr '\n' ' ')"
+  # (c) G4 复用：skill-direct 步写 reason=skill:<真实技能名> 的 WillPatch（同 DirectSkill 归因契约）
+  mkdir -p /var/lib/aos/skills-drafts/g5skill
+  printf -- '---\nname: g5skill\nstatus: active\nwill_path: plan.g5svc.probe\n---\n' > /var/lib/aos/skills-drafts/g5skill/SKILL.md
+  $P --state-dir "$G5SD" new --id g5svc --title g5-svc \
+    --step-kind skill-direct --step-target g5skill \
+    --step-kind notify --step-target 'svc done' >/dev/null 2>&1
+  echo "QEMU_G5_SVC_RUN=$($P --state-dir "$G5SD" run g5svc 2>&1 | tr '\n' ' ')"
+  echo "QEMU_G5_SVC_ROW=$(grep -c '"reason":"skill:g5skill"' /var/lib/aos/will.jsonl 2>/dev/null || echo 0)"
+  # (d) 账本 plan.* 前缀 + 全链校验 + list
+  echo "QEMU_G5_LEDGER_ROWS=$(grep -c '"path":"plan\.' /var/lib/aos/will.jsonl 2>/dev/null || echo 0)"
+  echo "QEMU_G5_LIST=$($P --state-dir "$G5SD" list 2>&1 | tr '\n' ' ')"
+  echo "QEMU_G5_VERIFY=$(/usr/bin/aos-tools ledger-verify /var/lib/aos 2>&1 | tail -1)"
   # 包 C：ESP32 最小身体（同源固件宿主仿真板 → 遥测桥 → body_temp_c 传感器 → 自然语言目标 → 通知）
   echo "QEMU_BODY_STATE=$(systemctl is-active aos-body.service)"
   echo "QEMU_BODY_ID=$(cat /run/aos/body/body 2>/dev/null || echo none)"
@@ -2193,6 +2226,21 @@ grep -qE 'QEMU_G4_DEG_AUDIT=[1-9]' "$SERIAL" || die "QEMU 内缺 service_degrade
 grep -q 'QEMU_G4_RECOVER=status=activeactive' "$SERIAL" || die "QEMU 内服役自愈未回 active"
 grep -qE 'QEMU_G4_REC_AUDIT=[1-9]' "$SERIAL" || die "QEMU 内缺 service_recovered 审计"
 grep -q 'QEMU_G4_VERIFY=LEDGER_VERIFY_PASS' "$SERIAL" || die "QEMU 内 G4 服役回流后账本校验失败"
+# ===== 包 G5 host 侧断言（aos-plan 多步计划全链）=====
+grep -q 'QEMU_G5_NEW=PLAN_NEW id=g5ok steps=2' "$SERIAL" || die "QEMU 内 aos-plan 未生成 2 步计划"
+grep -q 'QEMU_G5_RUN=.*PLAN_RUN id=g5ok status=done' "$SERIAL" || die "QEMU 内多步计划未逐步执行成功"
+grep -qE 'QEMU_G5_STATUS=PLAN_STATUS id=g5ok .*status=done steps=2' "$SERIAL" || die "QEMU 内计划状态非 done"
+grep -qE 'QEMU_G5_NOTIFY=[1-9]' "$SERIAL" || die "QEMU 内 notify 步未写 goal/notify.jsonl"
+grep -q 'QEMU_G5_RULE=1' "$SERIAL" || die "QEMU 内 goal-rule 步未落 aos-goald 规则（verify=goal-present）"
+grep -q 'QEMU_G5_BAD_RUN=.*PLAN_RUN id=g5bad status=failed' "$SERIAL" || die "QEMU 内 verify 失败未按 retry 耗尽→failed"
+grep -q 'QEMU_G5_BAD_STATUS=status=failed' "$SERIAL" || die "QEMU 内负例计划状态非 failed"
+grep -q 'QEMU_G5_ROLLBACK=.*PLAN_ROLLBACK id=g5bad status=rolled-back' "$SERIAL" || die "QEMU 内失败计划未回滚"
+grep -q 'notify not reversible' "$SERIAL" || die "QEMU 内 notify 不可回滚边界未体现"
+grep -q 'QEMU_G5_SVC_RUN=.*PLAN_RUN id=g5svc status=done' "$SERIAL" || die "QEMU 内 skill-direct 步未执行"
+grep -qE 'QEMU_G5_SVC_ROW=[1-9]' "$SERIAL" || die "QEMU 内缺 reason=skill:g5skill 服役回流账本行（G4 同契约）"
+grep -qE 'QEMU_G5_LEDGER_ROWS=[1-9]' "$SERIAL" || die "QEMU 内缺 plan.* 账本行"
+grep -qE 'QEMU_G5_LIST=.*PLAN_LIST count=[3-9]' "$SERIAL" || die "QEMU 内 plan 列表未列全计划"
+grep -q 'QEMU_G5_VERIFY=LEDGER_VERIFY_PASS' "$SERIAL" || die "QEMU 内 G5 计划执行后账本校验失败"
 grep -q 'QEMU_WILL_VERIFY2=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内包 B 事件后 will 账本哈希链校验失败"
 # 包 C：ESP32 最小身体（同源仿真板 → 遥测桥 → body_temp_c → 自然语言目标 → [NOTIFY]）
 grep -q 'QEMU_BODY_STATE=active' "$SERIAL" || die "QEMU 内 aos-body.service 非 active"
@@ -2626,7 +2674,7 @@ grep -q 'QEMU_H15_READQ_NOEND=1' "$SERIAL" || die "QEMU 内 read --query 无 end
 # H15-C ⑦ 能力基线 / 二进制 sha 不变 / 账本
 grep -q 'QEMU_H15_DISCOVER_RC=0' "$SERIAL" || die "QEMU 内 H15 aos-caps discover 失败"
 grep -q 'QEMU_H15_CAPS_DISCOVER=CAP_DISCOVER total=16 available=14' "$SERIAL" || die "QEMU 内 H15 能力基线非 16/14（aos-caps/aos-core 未改）"
-grep -q 'QEMU_H15_CORE_SHA=052ed92e1fcfd9e82eb1ee656f07e81077215fb9e9652adeb9bcb4f4535921c0' "$SERIAL" || die "QEMU 内 aos-core sha 与包 G6 pin 不一致（cap.registry.* 白名单版）"
+grep -q "QEMU_H15_CORE_SHA=$H2_CORE_SHA_PIN" "$SERIAL" || die "QEMU 内 aos-core sha 与包 G5 pin 不一致（cap.registry.* + plan.* 白名单版）"
 grep -q 'QEMU_H15_CAPS_SHA=e29a3f3e66d9d111317e34302e6b35a0a828a477a62c433a5f8c2c8124bbfefc' "$SERIAL" || die "QEMU 内 aos-caps sha 与包 G6 pin 不一致（discover 注册表扫描版）"
 grep -q 'QEMU_H15_LEDGER=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内 H15-C 后 will 账本哈希链校验失败"
 awk -F= '/^QEMU_H15_CLI_WILL_OK_DELTA=/{if ($2+0 >= 5) ok=1} END{exit !ok}' "$SERIAL" || die "QEMU 内 H15-C 新增 web.read.ok 账本行 < 5"
@@ -2926,7 +2974,7 @@ echo "[7/7] 归档摘要"
   echo "serial=$SERIAL"
   echo "QEMU_SCRIPT_RC=0"
   echo "## 关键串口行"
-  grep -E 'QEMU_H2_|QEMU_H15_|QEMU_H_|QEMU_G_|QEMU_G4_|QEMU_F_|QEMU_D_|QEMU_RB_|QEMU_RECIPE_|QEMU_E_|QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_SVC_HTTP=|QEMU_TRIG_RULE=|QEMU_NOTIFY_LINE=|QEMU_WILL_|QEMU_DISTILL_|QEMU_MIND_SKILL=|QEMU_APPROVE=|QEMU_SKILL_APPROVED=|QEMU_BODY_|QEMU_CHECK_DONE' "$SERIAL" | head -900
+  grep -E 'QEMU_H2_|QEMU_H15_|QEMU_H_|QEMU_G_|QEMU_G4_|QEMU_G5_|QEMU_F_|QEMU_D_|QEMU_RB_|QEMU_RECIPE_|QEMU_E_|QEMU_INF_STATE|QEMU_LISTEN_|MODEL_SHA_OK|BINARY_SHA_OK|READY=1|MODEL=|LISTEN=|LLAMA_COMMIT=|QEMU_CONFIG=|QEMU_HEALTH=|QEMU_GOALD_|QEMU_NL_GOAL_|QEMU_SVC_HTTP=|QEMU_TRIG_RULE=|QEMU_NOTIFY_LINE=|QEMU_WILL_|QEMU_DISTILL_|QEMU_MIND_SKILL=|QEMU_APPROVE=|QEMU_SKILL_APPROVED=|QEMU_BODY_|QEMU_CHECK_DONE' "$SERIAL" | head -900
   if [ -f "$RUN/ppm-check.txt" ]; then
     echo "## 桌面 PPM 校验（host）"
     cat "$RUN/ppm-check.txt"

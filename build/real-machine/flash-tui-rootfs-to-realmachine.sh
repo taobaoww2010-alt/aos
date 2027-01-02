@@ -274,7 +274,12 @@ IN=${IN:-/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar}
 # agent-runtime unit 下 XDG_STATE_HOME=/var/lib/aos/agent 使知识库错位 /var/lib/aos/agent/aos，distill 技能永不可
 # 直达消费，改 AOS_KNOWLEDGE_DIR 口径读 /var/lib/aos）；其余同 pkgG6；双清单 45 项 + 4 项，成员 1296；
 # tar 100,720,640 B ecc6cfab…0e7f（wpa conf 与 pkgG6 真值 sha 一致 4afed923…）。
-TAR_SHA=ecc6cfab26565f1682cfe64eb5ddf0597d07ab67b365a1981928b0e5d4080e7f
+# 包 G5「目标执行器」tar（pkgG4 增量重打 + 多步计划）：+usr/bin/aos-plan（40,528 B
+# 2c6ffc41f0b0a2f6858e4aac480f2fbd5d4a9e6a46d32a238aee9405aae94977，严格链纯 libc NEEDED=libc.so.6，
+# GCC 15.2.0）；aos-core 换 plan.* 白名单版 72fe2dc3…5f04；aos-agent-chat 换 extract_plan 版
+# 3af4c57e…d400（static-pie）；aos-desktop 换 plan 视图行版 928e3f1c…3b6d（动态 NEEDED 白名单）；
+# 双清单 46 项 + 4 项（+usr/bin/aos-plan），成员 1297；tar 100,853,760 B 5b90e426…9829。
+TAR_SHA=5b90e42667def5ded50b9c51f00d2c4d722e3c1cac2841b2136ff40af88af829
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new

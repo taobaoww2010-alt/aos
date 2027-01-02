@@ -128,6 +128,7 @@ def h():
     while True:
         c, _ = s.accept()
         data = c.recv(4096).decode(errors="replace")
+        print("CORE_REQ " + data.strip(), flush=True)
         reqid = data.split("\t")[1] if "\t" in data else "x"
         c.sendall(f"Event|WillApplied|{reqid}|1|42|\n".encode())
         c.close()
@@ -148,6 +149,8 @@ OUT7=$("$PLAN" --state-dir "$SD" run p7b 2>&1 || true)
 echo "$OUT7" | grep -q 'PLAN_RUN id=p7b status=done' || fail "p7b 未 done（租约+账本应过）: $OUT7"
 echo "$OUT7" | grep -q 'PLAN_WILL path=net.fetch.site gen=42' || fail "WillPatch 未达账本: $OUT7"
 "$PLAN" --state-dir "$SD" status p7b | grep -q 'PLAN_STEP n=1 kind=skill-direct state=ok' || fail "skill-direct 未执行"
+# G4 归因契约：reason 必须是 skill:<真实技能名>（distill 记到 skillsvc.<name>，非假名 <plan-exec>）
+grep -qE 'CORE_REQ WillPatch.*skill:net-skill' "$W/core.out" || fail "G4 服役归因 reason 未带真实技能名: $(cat "$W/core.out" 2>/dev/null)"
 kill "$COREPID" 2>/dev/null || true
 ok "skill-direct：net.fetch 有租约+账本应答 → WillPatch 执行 ok"
 

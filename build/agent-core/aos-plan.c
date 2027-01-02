@@ -541,8 +541,12 @@ static int step_exec_once(const struct plan *pl, const struct step *s, char *det
             snprintf(detail, dcap, "%s", deny);
             return -1;
         }
+        /* G4 服役归因零改动复用：reason 必须是 "skill:<真实技能名>"，
+         * distill 才会归因到 skillsvc.<name> 并计入服役/泛化，而非假的 <plan-exec> */
+        char reason[PLAN_TARGET_LEN + 16];
+        snprintf(reason, sizeof(reason), "skill:%s", s->target);
         blocked = 0;
-        ledger_note(s->kind, will_path, "run", "skill:<plan-exec>", &blocked);
+        ledger_note(s->kind, will_path, "run", reason, &blocked);
         if (blocked) { snprintf(detail, dcap, "ledger-unavailable"); return -1; }
         return 0;
     }
