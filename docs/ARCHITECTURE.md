@@ -1,6 +1,6 @@
 # AOS 架构设计文档
 
-> 版本：v1.9（2027-01-02 同步包 G5 加固 C1–C5——安全审计剩余项 R4–R7/R9 五个阶段提交、18 组 `PLAN_TEST_ALL_PASS`、打包链统一重 pin、唯一一次 QEMU 门禁；真机统一同步 C6 待做；v1.8 为加固 T02，v1.7 为包 G5 目标执行器）· 日期：2026-12-24 · 适用分支：`workbuddy/p8-strict-chain-bootstrap-da10b7a7`
+> 版本：v1.10（2027-01-02 同步包 G5 加固 C6 统一真机同步 ✅ PASS——五阶段提交 `898a066`/`5811f6e`/`2390b48`/`fc9e16a`/`4061172` 统一推送后唯一一次文件级增量替换（`/usr/bin/aos-plan` → `9dca31f8…c02f5b` 45,360 B），46/46+4/4 清单自校、unit 双进程动态实证、R1/R2/R3 与 G5 全链复测、自然语言 E2E `p6f319669 done`（count/entries/notify/plan 行四增量）、2560×1600 桌面快照与证据 4 文件自校；真机未逐阶段部署；v1.9 为 C1–C5 分阶段提交与唯一一次 QEMU 门禁，v1.8 为加固 T02，v1.7 为包 G5 目标执行器）· 日期：2026-12-24 · 适用分支：`workbuddy/p8-strict-chain-bootstrap-da10b7a7`
 > 本文把 2026-12-24 的产品定位澄清与「人」的模型，整理成一张完整的架构蓝图：**定位 → 设计公理 → 分层架构 → 数据与流程 → 授权与安全 → 当前实现对照 → 下一阶段**。
 > 工程进度与证据以 [`PROGRESS-REPORT.md`](../PROGRESS-REPORT.md) 为准；单包规格见 `deliverables/software-company/`；本文 §1 的定位表述为最新口径（`docs/VISION.md` 中旧表述待同步）。
 
