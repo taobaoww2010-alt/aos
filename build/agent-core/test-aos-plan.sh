@@ -387,4 +387,35 @@ ok "C2/R6：retry 不重复副作用/WillPatch；done 与 step 级记账每轮�
 kill "$C2PID" 2>/dev/null || true
 export AOS_PLAN_CORE_SOCKET="$SOCK"   # 恢复 :141 口径
 
+# ===== C3 新增断言（R5 锁：并发 run / 坏 plan 不被 list 采纳 / 无残留）=====
+# S10) 坏 plan 文件不被 list 采纳
+printf 'garbage\n' > "$SD/plan/c3bad.plan"
+OUT_C3L=$("$PLAN" --state-dir "$SD" list 2>&1)
+echo "$OUT_C3L" | grep -q 'PLAN_ITEM id=c3bad' && fail "C3/R5: 坏 plan 文件被 list 采纳" || true
+echo "$OUT_C3L" | grep -q 'PLAN_LIST count=' || fail "C3/R5: list 无输出"
+
+# S11) 两个并发 run：恰 1 个 PLAN_RUN done + 1 条 PLAN_ERR plan s5e: locked
+"$PLAN" --state-dir "$SD" new --id s5e --title c3-lock \
+  --step-kind notify --step-target c3-first \
+  --step-verify "file-exists:$SD/c3-marker" --step-retry 2 \
+  --step-kind notify --step-target c3-second >/dev/null
+( sleep 0.6; touch "$SD/c3-marker" ) & MKPID=$!
+"$PLAN" --state-dir "$SD" run s5e > "$W/c3-run1.log" 2>&1 & R1=$!
+sleep 0.2
+"$PLAN" --state-dir "$SD" run s5e > "$W/c3-run2.log" 2>&1 & R2=$!
+wait "$R1" || true
+wait "$R2" || true
+wait "$MKPID" || true
+C3ALL=$(cat "$W/c3-run1.log" "$W/c3-run2.log")
+N_DONE=$(echo "$C3ALL" | grep -c 'PLAN_RUN id=s5e status=done' || true)
+[ "$N_DONE" = 1 ] || fail "C3/R5: 并发 run 未恰好 1 个 done（=$N_DONE）: $C3ALL"
+N_LOCK=$(echo "$C3ALL" | grep -c 'PLAN_ERR plan s5e: locked' || true)
+[ "$N_LOCK" = 1 ] || fail "C3/R5: 并发 run 未恰好 1 条 locked（=$N_LOCK）: $C3ALL"
+N_FIRST=$(grep -c '"message":"c3-first"' "$SD/goal/notify.jsonl" || true)
+[ "$N_FIRST" = 1 ] || fail "C3/R5: 并发 run 产生重复 notify 副作用（=$N_FIRST）"
+LEFT=$(ls "$SD/plan" | grep -E '\.(tmp|lock)$' || true)
+[ -z "$LEFT" ] || fail "C3/R5: plan 目录有 .tmp/.lock 残留: $LEFT"
+rm -f "$SD/plan/c3bad.plan"
+ok "C3/R5：并发 run 恰 1 done + 1 locked；坏文件不被 list 采纳；无残留"
+
 echo "PLAN_TEST_ALL_PASS"

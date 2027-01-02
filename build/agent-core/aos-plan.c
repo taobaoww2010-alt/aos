@@ -89,6 +89,8 @@ static char g_core_socket[256] = PLAN_DEFAULT_CORE;
 static char g_goald_bin[256]   = PLAN_DEFAULT_GOALD;
 static char g_recipe_bin[256]  = PLAN_DEFAULT_RECIPE;
 static long g_generation = 0;
+static int  g_lock_fd = -1;
+static char g_lock_path[560];
 
 static int fopen_guard_plan(const char *id, struct plan *pl); /* list 用容错版（坏文件跳过） */
 
@@ -398,6 +400,36 @@ static void plan_file(char *out, size_t cap, const char *id)
 static void goal_dir(char *out, size_t cap)
 {
     snprintf(out, cap, "%s/goal", g_state_dir);
+}
+
+/* ---------- R5：plan 运行锁（fcntl 记录锁，独立 inode） ---------- */
+
+static void plan_unlock(void)
+{
+    /* 进程即将退出，先摘目录项再释放锁；此窗口内主流程已无写操作。
+     * 保持 .lock 文件不残留，避免污染 plan 目录与清单口径。 */
+    if (g_lock_path[0] != '\0') { unlink(g_lock_path); g_lock_path[0] = '\0'; }
+    if (g_lock_fd >= 0) { close(g_lock_fd); g_lock_fd = -1; }
+}
+
+static int plan_lock(const char *id)
+{
+    char path[512];
+    struct flock fl;
+
+    if (plan_id_check(id) != 0) die("bad plan id");
+    plan_file(path, sizeof(path), id);
+    snprintf(g_lock_path, sizeof(g_lock_path), "%s.lock", path);
+    g_lock_fd = open(g_lock_path, O_CREAT | O_RDWR, 0600);
+    if (g_lock_fd < 0) die("lock %s: %s", g_lock_path, strerror(errno));
+    memset(&fl, 0, sizeof(fl));
+    fl.l_type = F_WRLCK;
+    fl.l_whence = SEEK_SET;
+    fl.l_start = 0;
+    fl.l_len = 0;
+    if (fcntl(g_lock_fd, F_SETLK, &fl) != 0) die("plan %s: locked", id);
+    atexit(plan_unlock);
+    return g_lock_fd;
 }
 
 /* ---------- plan 文件读写（严格 tab 格式） ---------- */
@@ -963,6 +995,7 @@ static int cmd_run(int argc, char **argv)
     int failed_any = 0, aborted = 0;
 
     if (argc < 1) die("run: missing plan id");
+    plan_lock(argv[0]);
     plan_read(argv[0], &pl);
     /* armed 首跑；running 断点续跑；failed 修复后可重跑（已 ok 步自动跳过）。
        done/cancelled/rolled-back 终态不可重跑。 */
@@ -1082,6 +1115,7 @@ static int cmd_cancel(int argc, char **argv)
     struct plan pl;
     char ppath[PLAN_ID_LEN + 16];
     if (argc < 1) die("cancel: missing plan id");
+    plan_lock(argv[0]);
     plan_read(argv[0], &pl);
     if (strcmp(pl.status, "armed") != 0 && strcmp(pl.status, "failed") != 0)
         die("plan %s status=%s not cancellable (armed/failed only)", pl.id, pl.status);
@@ -1103,6 +1137,7 @@ static int cmd_rollback(int argc, char **argv)
     int rolled = 0, skipped = 0;
 
     if (argc < 1) die("rollback: missing plan id");
+    plan_lock(argv[0]);
     plan_read(argv[0], &pl);
     if (strcmp(pl.status, "failed") != 0 && strcmp(pl.status, "done") != 0)
         die("plan %s status=%s not rollback-able (failed/done only)", pl.id, pl.status);
