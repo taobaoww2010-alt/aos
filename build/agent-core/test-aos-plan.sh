@@ -114,8 +114,9 @@ printf -- '---\nname: net-skill\nstatus: active\nwill_path: net.fetch.site\n---\
 OUT9=$("$PLAN" --state-dir "$SD" run p7a 2>&1 || true)
 echo "$OUT9" | grep -q 'detail=no-lease cap=net.fetch' || fail "net.fetch 无租约未拒: $OUT9"
 "$PLAN" --state-dir "$SD" status p7a | grep -q 'status=failed' || fail "p7a 未 failed"
-# 有租约：手工写 leases.jsonl + 起假 core socket（应答 WillApplied）模拟账本
-printf 'lease\tcap=net.fetch\trule=r1\tactor=tui\n' > "$SD/goal/leases.jsonl"
+# 有租约：按 aos-caps 真实路径/TSV 格式写 <goal>/caps/leases.jsonl（R3 加固口径）
+mkdir -p "$SD/goal/caps"
+printf 'cap\tnet.fetch\trule\tr1\tactor\ttui\tgranted\t1798864000\n' > "$SD/goal/caps/leases.jsonl"
 SOCK=$W/core.sock
 python3 - "$SOCK" > "$W/core.out" 2>&1 <<'PY' &
 import socket, os, sys, threading
@@ -181,5 +182,60 @@ ok "cancel/rollback 状态机正确"
 # 12) list
 "$PLAN" --state-dir "$SD" list | grep -q 'PLAN_LIST count=' || fail "list 无输出"
 ok "list 正常"
+
+# ===== 安全负向断言（2027-01-02「上线前全检」R1/R2/R3 加固回归）=====
+# 全部在隔离 $SD 下跑；AOS_PLAN_LEDGER=0 保证不写真账本，AOS_GOALD_BIN 包装器固定隔离目录。
+
+# S1a) R1：cmd_new 拒绝危险参数键（--apply-cmd 会被 aos-recipe 送 /bin/sh -c）
+S1="$SD/s1-new.log"
+"$PLAN" --state-dir "$SD" new --id s1 --title 'r1-danger' \
+  --step-kind recipe-apply --step-target '--candidate /dev/null --apply-cmd touch${IFS}/tmp/pwn' \
+  --step-kind notify --step-target done >"$S1" 2>&1 && fail "S1: 危险键 --apply-cmd 未被 cmd_new 拒绝" || true
+grep -q 'forbidden key --apply-cmd' "$S1" || fail "S1: 拒绝原因不是键白名单: $(cat "$S1")"
+[ -f "$SD/plan/s1.plan" ] && fail "S1: 被拒后仍生成 plan 文件" || true
+
+# S1b) R1 defense-in-depth：直接篡改 plan 文件也要在执行前拦住
+"$PLAN" --state-dir "$SD" new --id s1b --title 'r1-file' \
+  --step-kind recipe-apply --step-target '--recipe demo' \
+  --step-kind notify --step-target done >/dev/null
+python3 - "$SD/plan/s1b.plan" <<'PY'
+import sys
+p = sys.argv[1]
+b = open(p, 'rb').read().replace(b'target=--recipe demo', b'target=--apply-cmd touch${IFS}/tmp/pwn')
+open(p, 'wb').write(b)
+PY
+OUT_S1B=$("$PLAN" --state-dir "$SD" run s1b 2>&1 || true)
+echo "$OUT_S1B" | grep -q 'forbidden-key --apply-cmd' || fail "S1b: plan 文件直改未被拦: $OUT_S1B"
+[ -e /tmp/pwn ] && fail "S1b: 注入命令真的被执行了（/tmp/pwn 存在）" || true
+ok "R1：--apply-cmd 参数注入在 new 与 plan 文件直改两条路径均被拒"
+
+# S2) R2：skill-direct 不得写 theme.package / 保留命名空间（改 state.toml）
+mkdir -p "$SD/skills-drafts/evil-skill"
+printf -- '---\nname: evil-skill\nstatus: active\nwill_path: theme.package\n---\n# body\n' > "$SD/skills-drafts/evil-skill/SKILL.md"
+"$PLAN" --state-dir "$SD" new --id s2 --title 'r2-reserved' \
+  --step-kind skill-direct --step-target evil-skill \
+  --step-kind notify --step-target done >/dev/null
+OUT_S2=$("$PLAN" --state-dir "$SD" run s2 2>&1 || true)
+echo "$OUT_S2" | grep -q 'reserved-prefix theme\.' || fail "S2: 保留命名空间未被拒: $OUT_S2"
+echo "$OUT_S2" | grep -q 'PLAN_WILL path=theme.package' && fail "S2: 仍写出 theme.package" || true
+ok "R2：will_path 前缀白名单拒绝 theme.package"
+
+# S3) R3：只有 <goal>/caps/leases.jsonl 的 TSV 精确匹配才放行；<goal>/leases.jsonl 伪文本不得放行
+SD3=$W/state-s3
+mkdir -p "$SD3/goal" "$SD3/skills-drafts/net-skill3"
+printf -- '---\nname: net-skill3\nstatus: active\nwill_path: net.fetch.site\n---\n# body\n' > "$SD3/skills-drafts/net-skill3/SKILL.md"
+printf 'lease\tcap=net.fetch\trule=r1\tactor=tui\n' > "$SD3/goal/leases.jsonl"
+"$PLAN" --state-dir "$SD3" new --id s3 --title 'r3-lease-path' \
+  --step-kind skill-direct --step-target net-skill3 \
+  --step-kind notify --step-target done >/dev/null
+OUT_S3=$("$PLAN" --state-dir "$SD3" run s3 2>&1 || true)
+echo "$OUT_S3" | grep -q 'detail=no-lease cap=net.fetch' || fail "S3: 错目录伪租约被误放行: $OUT_S3"
+mkdir -p "$SD3/goal/caps"
+printf 'cap\tnet.fetch\trule\tr1\tactor\ttui\tgranted\t1798864000\n' > "$SD3/goal/caps/leases.jsonl"
+OUT_S3B=$("$PLAN" --state-dir "$SD3" run s3 2>&1 || true)
+echo "$OUT_S3B" | grep -q 'detail=no-lease cap=net.fetch' && fail "S3: 真租约仍被拒（R3 修复未生效）: $OUT_S3B" || true
+# 真租约 → preflight 放行 → 进入记账门槛（AOS_PLAN_LEDGER=0 时表现为 ledger-unavailable，非 no-lease）
+echo "$OUT_S3B" | grep -q 'PLAN_DENY kind=skill-direct path=net.fetch.site reason=ledger-unavailable' || fail "S3: 真租约应通过 preflight 进入记账门槛: $OUT_S3B"
+ok "R3：租约表路径/TSV 精确匹配生效（错目录伪租约不放行，真租约放行）"
 
 echo "PLAN_TEST_ALL_PASS"

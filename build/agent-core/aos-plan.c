@@ -3,14 +3,15 @@
  *
  * 数据（<state-dir> 默认 /var/lib/aos）：
  *   plan/<id>.plan   计划文件（tab 分隔严格格式；字段禁 tab/换行/'|'，fail-closed）
- *   goal/            复用 aos-goald 状态目录（rules.jsonl / notify.jsonl / leases.jsonl）
+ *   goal/            复用 aos-goald 状态目录（rules.jsonl / notify.jsonl / caps/leases.jsonl）
  *   skills-drafts/   复用 aos-distill 技能目录（frontmatter status/will_path）
  *
  * 步骤 kind（首批 4 种）：
  *   goal-rule     fork/exec aos-goald add <target...>；target 必须含 --id <ID>（回滚依赖）
  *   skill-direct  读 skills-drafts/<name>/SKILL.md，status=active 才执行；
- *                 WillPatch path=<will_path> reason="skill:<plan-exec>"（G4 服役归因可归因）；
- *                 will_path 提及 net.fetch/web.read 须有活租约（leases.jsonl）；记账成功才算执行
+ *                 WillPatch path=<will_path> reason="skill:<真实技能名>"（G4 服役归因零改动复用）；
+ *                 will_path 拒保留命名空间（theme./cap./goal./plan./notify. 等），
+ *                 提及 net.fetch/web.read 须有活租约（goal/caps/leases.jsonl）；记账成功才算执行
  *   recipe-apply  fork/exec aos-recipe apply <target...>
  *   notify        追加 goal/notify.jsonl（发出去即不可回滚）
  *
@@ -18,8 +19,13 @@
  *   none | file-exists:<path> | goal-present:<rule-id> | recipe-get:<substr>
  *
  * 账本（aos-core WillPatch；AOS_PLAN_LEDGER=0 关闭）：
- *   plan.create.<id> / /plan/<id>/step<n>（ok|fail） / /plan/<id>（done|failed|cancelled|rolled=）
+ *   plan.<id>.create / plan.<id>.step<n>（ok|fail） / plan.<id>.done|cancel|rollback
  *   fail-closed：skill-direct 执行必须记账成功（无账本不执行）；其余 kind 账本不可用仅 WARN 不阻塞。
+ *
+ * 加固（2027-01-02「上线前全检」安全审计 R1/R2/R3）：
+ *   R1 --step-target 的参数键白名单 + 危险键拒（--apply-cmd 等会被 aos-recipe 送 /bin/sh -c），
+ *      plan 文件直改路径在执行前再查一次；R2 will_path 前缀白名单（不得写 state.toml/保留命名空间）；
+ *      R3 lease_present 改读 <goal>/caps/leases.jsonl 并按 TSV 精确匹配 cap 字段。
  *
  * 诚实边界：回滚覆盖 goal-rule（goald remove）/ recipe-apply（aos-recipe rollback）；
  *   skill-direct 的账本级回滚由人工 aos-tools willrollback 做（本工具只标记+审计）；notify 不可回滚。
@@ -98,14 +104,16 @@ static void die(const char *fmt, ...)
     exit(2);
 }
 
-/* 字段值禁空白与 '|'（plan 行内安全） */
+/* 字段值禁控制字符与 '|'（plan 行内安全；R8：ESC/0x01-0x1f 也禁，避免桌面 view_line 注入） */
 static void field_check(const char *what, const char *s)
 {
     if (s == NULL || s[0] == '\0') die("%s: empty", what);
     if (strlen(s) > 255)           die("%s: too long", what);
-    for (const char *p = s; *p; p++)
-        if (*p == '\t' || *p == '\n' || *p == '\r' || *p == '|')
-            die("%s: forbidden char (tab/nl/pipe)", what);
+    for (const char *p = s; *p; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (c < 0x20 || c == 0x7f || c == '|')
+            die("%s: forbidden char (control/pipe)", what);
+    }
 }
 
 static const char *optval(int argc, char **argv, const char *opt, const char *dflt)
@@ -274,6 +282,9 @@ static int run_tool(const char *bin, const char *argline)
     return -1;
 }
 
+/* R1 加固（定义在 cmd_new 前，step_exec_once 需要前向声明） */
+static const char *target_danger_key(const char *target);
+
 /* ---------- 状态目录 ---------- */
 
 static void plan_file(char *out, size_t cap, const char *id)
@@ -389,17 +400,29 @@ static int goal_rule_present(const char *needle)
     return found;
 }
 
+/* R3 加固：真租约表是 aos-caps 的 <goal>/caps/leases.jsonl，不是 <goal>/leases.jsonl。
+ * 格式（aos-caps.c:1031）：cap\t<name>\trule\t<id>\tactor\t<actor>\tgranted\t<ts>
+ * 必须按 tab 精确匹配 cap 字段；旧 strstr(line,cap) 弱匹配会被任意行误授权。 */
 static int lease_present(const char *cap)
 {
     char dir[384], path[512], line[PLAN_LINE_LEN + 1];
+    char *fields[8];
     FILE *f;
     int found = 0;
     goal_dir(dir, sizeof(dir));
-    snprintf(path, sizeof(path), "%s/leases.jsonl", dir);
+    snprintf(path, sizeof(path), "%s/caps/leases.jsonl", dir);
     f = fopen(path, "r");
     if (f == NULL) return 0;
     while (fgets(line, sizeof(line), f) != NULL) {
-        if (strstr(line, cap) != NULL && strstr(line, "released") == NULL) { found = 1; break; }
+        int n = 0;
+        for (char *p = strtok(line, "\t\r\n"); p != NULL && n < 8; p = strtok(NULL, "\t\r\n"))
+            fields[n++] = p;
+        if (n == 8 && strcmp(fields[0], "cap") == 0 && strcmp(fields[1], cap) == 0 &&
+            strcmp(fields[2], "rule") == 0 && strcmp(fields[4], "actor") == 0 &&
+            strcmp(fields[6], "granted") == 0) {
+            found = 1;
+            break;
+        }
     }
     fclose(f);
     return found;
@@ -501,6 +524,19 @@ static int skill_direct_preflight(const char *name, char *will_path, size_t wcap
             return -1;
         }
     }
+    /* R2 加固：账本保留命名空间不得由技能直达改写。
+     * theme.package 会被 aos_core.c:652 单独放行并写 state.toml；
+     * cap./goal./plan./notify./recipe. 等可伪造能力授予、规则、网络结果、计划终态，
+     * 且 reason 仍是 skill:<name>，会污染 G4 服役归因与回滚归因窗口。 */
+    static const char *reserved[] = {
+        "theme.", "cap.", "goal.", "plan.", "notify.", "recipe.", "state.", "will.", "mind."
+    };
+    for (size_t j = 0; j < sizeof(reserved) / sizeof(reserved[0]); j++) {
+        if (strncmp(will_path, reserved[j], strlen(reserved[j])) == 0) {
+            snprintf(deny, dcap, "bad-will-path reserved-prefix %s", reserved[j]);
+            return -1;
+        }
+    }
     if (strstr(will_path, "net.fetch") != NULL) {
         if (!lease_present("net.fetch")) { snprintf(deny, dcap, "no-lease cap=net.fetch"); return -1; }
     } else if (strstr(will_path, "web.read") != NULL) {
@@ -527,6 +563,9 @@ static int step_exec_once(const struct plan *pl, const struct step *s, char *det
     (void)pl;
     if (strcmp(s->kind, "goal-rule") == 0) {
         char argline[PLAN_TARGET_LEN + 16];
+        /* R1 defense-in-depth：plan 文件可被本地改写，执行前再查一次危险键 */
+        const char *d = target_danger_key(s->target);
+        if (d != NULL) { snprintf(detail, dcap, "forbidden-key %s", d); return -1; }
         if (strstr(s->target, "--id") == NULL) {
             snprintf(detail, dcap, "goal-rule target missing --id");
             return -1;
@@ -552,6 +591,9 @@ static int step_exec_once(const struct plan *pl, const struct step *s, char *det
     }
     if (strcmp(s->kind, "recipe-apply") == 0) {
         char argline[PLAN_TARGET_LEN + 16];
+        /* R1 defense-in-depth：--apply-cmd 会被 aos-recipe 送 /bin/sh -c，plan 文件直改同样要拦 */
+        const char *d = target_danger_key(s->target);
+        if (d != NULL) { snprintf(detail, dcap, "forbidden-key %s", d); return -1; }
         snprintf(argline, sizeof(argline), "apply %s", s->target);
         int rc = run_tool(g_recipe_bin, argline);
         if (rc != 0) { snprintf(detail, dcap, "recipe rc=%d", rc); return -1; }
@@ -618,6 +660,42 @@ static int step_run(struct plan *pl, int idx)
 
 /* ---------- 子命令 ---------- */
 
+/* ---------- R1 加固：step target 参数键白名单 ---------- */
+
+/* 下游 aos-recipe.c:295 把 --apply-cmd 送 execl("/bin/sh","sh","-c",cmd)，
+ * --candidate 可指向任意文件（/dev/null 空文本即可过 recipe_parse_text）。
+ * 这些键绝不允许从 --step-target 透传；${IFS} 等绕空格分词的手法由键名本身拦住。 */
+static const char *target_danger_key(const char *target)
+{
+    static const char *danger[] = {
+        "--apply-cmd", "--verify-cmd", "--rollback-cmd", "--candidate",
+        "--cmd", "--exec", "--shell", "--state-dir"
+    };
+    for (size_t j = 0; j < sizeof(danger) / sizeof(danger[0]); j++)
+        if (strstr(target, danger[j]) != NULL) return danger[j];
+    return NULL;
+}
+
+/* cmd_new 参数键白名单：凡以 -- 开头的 token 必须在允许集合内。 */
+static void step_target_check(const char *kind, const char *target)
+{
+    static const char *allowed[] = {
+        "--sensor", "--op", "--threshold", "--action", "--id", "--for", "--cooldown",
+        "--priority", "--arg", "--recipe", "--value", "--message"
+    };
+    char buf[PLAN_TARGET_LEN];
+    const char *d = target_danger_key(target);
+    if (d != NULL) die("step target: forbidden key %s (kind=%s)", d, kind);
+    snprintf(buf, sizeof(buf), "%s", target);
+    for (char *p = strtok(buf, " \t"); p != NULL; p = strtok(NULL, " \t")) {
+        if (strncmp(p, "--", 2) != 0) continue;
+        int ok = 0;
+        for (size_t j = 0; j < sizeof(allowed) / sizeof(allowed[0]); j++)
+            if (strcmp(p, allowed[j]) == 0) ok = 1;
+        if (!ok) die("step target: unknown key %s (kind=%s)", p, kind);
+    }
+}
+
 static int cmd_new(int argc, char **argv)
 {
     struct plan pl;
@@ -674,6 +752,7 @@ static int cmd_new(int argc, char **argv)
     }
     for (int i = 0; i < pl.nsteps; i++) {
         if (pl.steps[i].target[0] == '\0') die("step %d: missing --step-target", pl.steps[i].n);
+        step_target_check(pl.steps[i].kind, pl.steps[i].target);
         if (strcmp(pl.steps[i].kind, "goal-rule") == 0 && strstr(pl.steps[i].target, "--id") == NULL)
             die("step %d: goal-rule target must contain --id (rollback needs it)", pl.steps[i].n);
     }
