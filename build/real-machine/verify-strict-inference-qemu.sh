@@ -129,13 +129,18 @@ fi
 # pkgG5 rootfs tar（host 侧 pin：成员数 / 字节数 / sha256）
 H2_TAR=${AOS_H2_TAR:-/tmp/aos-rootfs-tui-infer-pkgG5.tar}
 # dev 报告（builder 实测一致）：100,853,760 B / 1297 成员（清单 45→46 项 + usr/bin/aos-plan）/
-# sha256 479323db…dd6a（包 G5 加固 T02：aos-plan 918f3b19…2ee0（R1/R2/R3+R8）+ unit
-# 8c966a60…342（wait 双进程缺陷修复）；其余同 pkgG5：aos-core 72fe2dc3…（plan.* 白名单）+
+# sha256 ca2ff324…be99（C5：包 G5 加固 C1–C4 累计最终版 aos-plan 9dca31f8…c02f5b
+# （R4/R9a/R1/R2/R3 + R6 + R5 锁/读侧复核 + R7 env 字符集/R9b popen→fork/execv）+
+# unit 8c966a60…342（wait 双进程缺陷修复）；其余同 pkgG5：aos-core 72fe2dc3…（plan.* 白名单）+
 # aos-agent-chat 3af4c57e…（extract_plan）+ aos-desktop 928e3f1c…（plan 视图行）；
-# 双清单 46/46 + 4/4 自校 OK，字节/成员数不变仅 sha 变）
+# 双清单 46/46 + 4/4 自校 OK）。
+# 勘误：ELF 40,632→45,360 B（+4,728 B，512 块对齐后 +4,608 B）确实改变了文件头长度，
+# 但 ustar 默认 10240 B 阻塞因子的尾部填充吸收了这 4,608 B，故重打后现场实测
+# 字节数 100,853,760 / 成员数 1297 仍不变（不是「必然不变」，是本次实测不变）；
+# :2990 QEMU_H2_PKG_TAR_OK 的 H2_TB 仍与 H2_TAR_BYTES 比对，此值已按新 tar 实测复核。
 H2_TAR_MEMBERS=${H2_TAR_MEMBERS:-1297}
 H2_TAR_BYTES=${H2_TAR_BYTES:-100853760}
-H2_TAR_SHA=${H2_TAR_SHA:-479323db0ce1cfa84d99dd2f309b50d670c46189dd7d2be9c75b8f07aacadd6a}
+H2_TAR_SHA=${H2_TAR_SHA:-ca2ff324c6a028625f4413cb1fbdec59e150dd80e46719f510c63110e5cdbe99}
 # CA bundle pin（pkgH2 新增 etc/ssl/certs/ca-certificates.crt）
 H2_CA_BYTES=${H2_CA_BYTES:-167431}
 H2_CA_SHA=${H2_CA_SHA:-abdbee3fd02dfed3e85f784a4cab55791a6138f9af932ab87b4233e82aca3f44}
@@ -431,6 +436,28 @@ sleep 30
   echo "QEMU_G5H_R2=$($P --state-dir "$G5SD" run g5hr2 2>&1 | grep -o 'reserved-prefix theme\.' | head -1)"
   echo "QEMU_G5H_R2_STATUS=$($P --state-dir "$G5SD" status g5hr2 2>&1 | grep -o 'status=[a-z-]*' | head -1)"
   echo "QEMU_G5H_PWN=$(test -e /tmp/g5h-pwn && echo 1 || echo 0)"
+  # ===== C5：C1–C4 累计最终版的新增 QEMU_G5H_* 负向实证（本轮唯一一次 QEMU 门禁）=====
+  # 接线四条硬约束：die() 输出 stderr ⇒ 全部带 2>&1；env 一律行内赋值、禁 export 残留
+  #（aos-qemu-inf-check.sh 是一次性脚本，后面还有 20+ 次 $P 调用，残留会级联打挂
+  #  :2266-2290 一整串 host 断言）；负面标记 /tmp/g5h-env-pwn 与 R1 的 /tmp/g5h-pwn 区分；
+  #  落点在所有 QEMU_G5_*/G5H_* 基线 emit 之后，不改 QEMU_G5_LIST/LEDGER_ROWS/VERIFY 预算。
+  # (e) C4/R7：坏 AOS_RECIPE_BIN 字符集 → main() die，且 shell 注入不得执行（用 list，不新增 plan 文件）
+  echo "QEMU_G5H_ENV_CHARSET=$(AOS_RECIPE_BIN='/usr/bin/aos-recipe; touch /tmp/g5h-env-pwn' $P --state-dir "$G5SD" list 2>&1 | grep -o 'env override: bad path charset' | head -1)"
+  echo "QEMU_G5H_ENV_PWN=$(test -e /tmp/g5h-env-pwn && echo 1 || echo 0)"
+  # (f) C4/S7j：AOS_PLAN_LEDGER=0 必须完全忽略非法 AOS_PLAN_CORE_SOCKET（优先级语义），
+  # 空串哨兵豁免 ⇒ skill-direct 步落 PLAN_DENY … reason=no-ledger，而非 PLAN_ERR/env die。
+  # g5skill（net.fetch.g5svc）目录仍在，:409 租约已删 ⇒ run 时重建 8 字段 TSV、用完即删。
+  printf 'cap\tnet.fetch\trule\tg5svc\tactor\ttui\tgranted\t1798864000\n' > "$G5SD/goal/caps/leases.jsonl"
+  $P --state-dir "$G5SD" new --id s7j --title s7j \
+    --step-kind skill-direct --step-target g5skill \
+    --step-kind notify --step-target 's7j done' >/dev/null 2>&1
+  S7J=$(AOS_PLAN_LEDGER=0 AOS_PLAN_CORE_SOCKET='/tmp/evil;bad' $P --state-dir "$G5SD" run s7j 2>&1 || true)
+  echo "QEMU_G5H_ENV_PRIO=$(printf '%s' "$S7J" | grep -o 'PLAN_DENY kind=skill-direct .*reason=no-ledger' | head -1)"
+  echo "QEMU_G5H_ENV_PRIO_ERR=$(printf '%s' "$S7J" | grep -q 'PLAN_ERR env override: bad path charset' && echo 1 || echo 0)"
+  rm -f "$G5SD/goal/caps/leases.jsonl"
+  echo "QEMU_G5H_PRIO_CLEAN=$([ -e "$G5SD/goal/caps/leases.jsonl" ] && echo 0 || echo 1)"
+  # (g) C2/R6：verify 失败只轮询验证不重复执行 ⇒ 'bad step' 通知恰好 1 行（无重复副作用）
+  echo "QEMU_G5H_R6_DUP=$(grep -c '"message":"bad step"' /var/lib/aos/goal/notify.jsonl 2>/dev/null || true)"
   # 包 C：ESP32 最小身体（同源固件宿主仿真板 → 遥测桥 → body_temp_c 传感器 → 自然语言目标 → 通知）
   echo "QEMU_BODY_STATE=$(systemctl is-active aos-body.service)"
   echo "QEMU_BODY_ID=$(cat /run/aos/body/body 2>/dev/null || echo none)"
@@ -2278,7 +2305,7 @@ grep -qE 'QEMU_G5_LEDGER_ROWS=[1-9]' "$SERIAL" || die "QEMU 内缺 plan.* 账本
 grep -qE 'QEMU_G5_LIST=.*PLAN_LIST count=[3-9]' "$SERIAL" || die "QEMU 内 plan 列表未列全计划"
 grep -q 'QEMU_G5_VERIFY=LEDGER_VERIFY_PASS' "$SERIAL" || die "QEMU 内 G5 计划执行后账本校验失败"
 # ===== 包 G5 加固 T02 host 侧断言（被测基线自证 + R1/R2 负向实测）=====
-grep -q 'QEMU_G5H_PLAN_SHA=918f3b19a6b036fe4e2f9b81dace779dfe5bb9b9f0520011a81cdc0aaae82ee0' "$SERIAL" || die "QEMU 内 aos-plan 非加固版 918f3b19…2ee0（仍是上线版 2c6ffc41…）"
+grep -q 'QEMU_G5H_PLAN_SHA=9dca31f8a90e5ef028cdf8b981070b17b2be9066b6b322ef1cb74f424ac02f5b' "$SERIAL" || die "QEMU 内 aos-plan 非 C1–C4 累计最终版 9dca31f8…c02f5b（仍是 T02 加固版 918f3b19…2ee0）"
 grep -q 'QEMU_G5H_UNIT_SHA=8c966a60724430f6a05fa8462e5c4e428b2524abfb3f0534c4b600ea005fb342' "$SERIAL" || die "QEMU 内 aos-agent-runtime.service 非修复版 8c966a60…342"
 grep -q 'QEMU_G5H_UNIT_MONITOR=1' "$SERIAL" || die "QEMU 内 unit ExecStart 缺 sh 主动 kill -0 监控（wait 双进程缺陷未修）"
 grep -q 'QEMU_G5H_UNIT_WAIT=0' "$SERIAL" || die "QEMU 内 unit ExecStart 仍含 wait \$CPID \$APID"
@@ -2288,6 +2315,13 @@ grep -q 'QEMU_G5H_R2=reserved-prefix theme\.' "$SERIAL" || die "QEMU 内 R2 保�
 grep -q 'QEMU_G5H_R2_STATUS=status=failed' "$SERIAL" || die "QEMU 内 R2 计划未按 onfail=abort 落 failed"
 grep -q 'QEMU_G5H_PWN=0' "$SERIAL" || die "QEMU 内 R1 注入命令真的被执行（/tmp/g5h-pwn 存在）"
 grep -q 'QEMU_G5H_LEASE_CLEAN=1' "$SERIAL" || die "QEMU 内 G5 skill-direct 临时租约未清理（会污染后续段）"
+# ===== C5：C1–C4 累计最终版新增 host 断言（R7 字符集 / LEDGER=0 优先级 / R6 幂等）=====
+grep -q 'QEMU_G5H_ENV_CHARSET=env override: bad path charset' "$SERIAL" || die "QEMU 内 C4/R7 坏 AOS_RECIPE_BIN 字符集未被 die 拒绝"
+grep -q 'QEMU_G5H_ENV_PWN=0' "$SERIAL" || die "QEMU 内 C4 注入命令真的被执行（/tmp/g5h-env-pwn 存在）"
+grep -qE 'QEMU_G5H_ENV_PRIO=.*reason=no-ledger' "$SERIAL" || die "QEMU 内 C4/S7j 未落 no-ledger deny（LEDGER=0 优先级或空串哨兵语义被破坏）"
+grep -q 'QEMU_G5H_ENV_PRIO_ERR=0' "$SERIAL" || die "QEMU 内 C4/S7j 误对非法 CORE_SOCKET 触发 env die（优先级语义被改）"
+grep -q 'QEMU_G5H_PRIO_CLEAN=1' "$SERIAL" || die "QEMU 内 S7j 临时租约未清理（会污染后续段）"
+grep -q 'QEMU_G5H_R6_DUP=1' "$SERIAL" || die "QEMU 内 C2/R6 verify 失败后 notify 步被重复执行（幂等回归）"
 grep -q 'QEMU_WILL_VERIFY2=LEDGER_VERIFY_PASS entries=' "$SERIAL" || die "QEMU 内包 B 事件后 will 账本哈希链校验失败"
 # 包 C：ESP32 最小身体（同源仿真板 → 遥测桥 → body_temp_c → 自然语言目标 → [NOTIFY]）
 grep -q 'QEMU_BODY_STATE=active' "$SERIAL" || die "QEMU 内 aos-body.service 非 active"

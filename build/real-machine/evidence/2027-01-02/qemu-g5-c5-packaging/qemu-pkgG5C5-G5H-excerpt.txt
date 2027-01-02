@@ -1,0 +1,33 @@
+QEMU_NOTIFY_WAIT=2
+QEMU_NOTIFY_LINE=[NOTIFY] id=goal-uptime-gt-0 uptime_s=94>0 action=notify t=1798870304 msg=. 0 .
+QEMU_WILL_VERIFY2=LEDGER_VERIFY_PASS entries=19
+QEMU_G5_NEW=PLAN_NEW id=g5ok steps=2
+QEMU_G5_RUN=PLAN_WILL path=plan.g5ok.step1 gen=36 PLAN_STEP n=1 state=ok attempts=1 PLAN_WILL path=plan.g5ok.step2 gen=38 PLAN_STEP n=2 state=ok attempts=1 PLAN_WILL path=plan.g5ok.done gen=39 PLAN_RUN id=g5ok status=done 
+QEMU_G5_STATUS=PLAN_STATUS id=g5ok title=g5-ok status=done steps=2 PLAN_STEP n=1 kind=notify state=ok ts=1798870383 verify=file-exists:/var/lib/aos/will.jsonl onfail=abort PLAN_STEP n=2 kind=goal-rule state=ok ts=1798870383 verify=goal-present:g5rule onfail=abort 
+QEMU_G5_NOTIFY=1
+QEMU_G5_RULE=1
+QEMU_G5_BAD_RUN=PLAN_WILL path=plan.g5bad.step1 gen=42 PLAN_STEP n=1 state=ok attempts=1 PLAN_WILL path=plan.g5bad.step2 gen=43 PLAN_STEP n=2 state=fail detail=verify-failed verify=file-exists:/no/such/g5 PLAN_WILL path=plan.g5bad.done gen=44 PLAN_RUN id=g5bad status=failed 
+QEMU_G5_BAD_STATUS=status=failed
+QEMU_G5_ROLLBACK=PLAN_ROLLBACK_STEP n=1 action=none (notify not reversible) PLAN_WILL path=plan.g5bad.rollback gen=45 PLAN_ROLLBACK id=g5bad status=rolled-back rolled=0 skipped=1 
+QEMU_G5_SVC_RUN=PLAN_WILL path=net.fetch.g5svc gen=47 PLAN_WILL path=plan.g5svc.step1 gen=48 PLAN_STEP n=1 state=ok attempts=1 PLAN_WILL path=plan.g5svc.step2 gen=49 PLAN_STEP n=2 state=ok attempts=1 PLAN_WILL path=plan.g5svc.done gen=50 PLAN_RUN id=g5svc status=done 
+QEMU_G5_SVC_ROW=1
+QEMU_G5H_LEASE_CLEAN=1
+QEMU_G5_LEDGER_ROWS=13
+QEMU_G5_LIST=PLAN_ITEM id=g5svc status=done steps=2 title=g5-svc PLAN_ITEM id=g5ok status=done steps=2 title=g5-ok PLAN_ITEM id=g5bad status=rolled-back steps=3 title=g5-bad PLAN_LIST count=3 
+QEMU_G5_VERIFY=LEDGER_VERIFY_PASS entries=50
+QEMU_G5H_PLAN_SHA=9dca31f8a90e5ef028cdf8b981070b17b2be9066b6b322ef1cb74f424ac02f5b
+QEMU_G5H_UNIT_SHA=8c966a60724430f6a05fa8462e5c4e428b2524abfb3f0534c4b600ea005fb342
+QEMU_G5H_UNIT_MONITOR=1
+QEMU_G5H_UNIT_WAIT=0
+QEMU_G5H_R1=forbidden key --apply-cmd
+QEMU_G5H_R1_PLAN=0
+QEMU_G5H_R2=reserved-prefix theme.
+QEMU_G5H_R2_STATUS=status=failed
+QEMU_G5H_PWN=0
+QEMU_G5H_ENV_CHARSET=env override: bad path charset
+QEMU_G5H_ENV_PWN=0
+QEMU_G5H_ENV_PRIO=PLAN_DENY kind=skill-direct path=net.fetch.g5svc reason=no-ledger
+QEMU_G5H_ENV_PRIO_ERR=0
+QEMU_G5H_PRIO_CLEAN=1
+QEMU_G5H_R6_DUP=1
+QEMU_CHECK_DONE

@@ -284,7 +284,13 @@ IN=${IN:-/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar}
 # aos-agent-runtime.service 换 8c966a60…342（Type=simple 下 `wait $CPID $APID` 只跟踪 MainPID=sh，
 # 单子进程死 unit 仍 active 且 Restart 不触发；改 sh 主动 kill -0 监控，任一退出即 exit 1 整对重启）。
 # 双清单 46/46 + 4/4 自校 OK，成员 1297 / 100,853,760 B 不变；tar sha 479323db…dd6a。
-TAR_SHA=479323db0ce1cfa84d99dd2f309b50d670c46189dd7d2be9c75b8f07aacadd6a
+# C5：包 G5 加固 C1–C4 累计最终版 tar（1 件文件级增量替换 + 清单回算后重打）：
+# usr/bin/aos-plan → 9dca31f8…c02f5b（45,360 B，严格链纯 libc NEEDED=libc.so.6 / GCC 15.2.0；
+# R4/R9a/R1/R2/R3 + R6 retry 幂等 + R5 plan 运行锁与读侧复核 + R7 env 字符集/R9b popen→fork/execv）；
+# aos-agent-runtime.service 保持 8c966a60…342 不变；双清单 46/46 + 4/4 自校 OK
+#（AOS_STRICT_INFERENCE_MANIFEST.txt 4 项不含 aos-plan，未变）；成员 1297 / 100,853,760 B
+# 现场实测不变（ELF +4,608 B 由 ustar 10240 B 阻塞因子尾部填充吸收）；tar sha ca2ff324…be99。
+TAR_SHA=ca2ff324c6a028625f4413cb1fbdec59e150dd80e46719f510c63110e5cdbe99
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new
