@@ -60,6 +60,16 @@
 
 **明确不修 / 单独评审**：R5 seal 完整性行（存量 plan 迁移 + S1b 语义冲突）、R4 generation 严格单调与 will.jsonl 尾行复核、R2 是否放宽重新允许 `plan.*`、Rust 侧 `AOS_PLAN_BIN`/`AOS_PLAN_STATE_DIR`、`run_tool` 的 `access(X_OK)` TOCTOU 严格化、`Pitfall` 路由优先级。
 
+**收官评审裁定（2027-01-02，三位成员对齐；基线 `d23174a`）**：6 项产品件代码改动 **全部 No-Go / 待前置材料，不得写 PASS**；**唯一 Go 是「Rust 侧两 env 的纯文档边界补齐」**（不动 `main.rs`）。逐项理由：
+1. **R5 seal**（🟡/实施回归 🔴，No-Go）：`aos-creg.c:228-338` 已有纯 C SHA-256 原语、实现成本低于初估，但 seal 必须可选（真机存量 `.plan` 无 seal 为历史区间估算，`S1b:197-210` 与 `C1/R1 S6:309-323` 直接改写文件字节后必须走到 `forbidden-key --apply-cmd`/`--unknown-key` 的 step-fail 状态机，`fopen_guard_plan()` 须继续把无 seal 计入 `PLAN_LIST count`）⇒ 删行即旁路；无 keyed MAC、能直改 `<state>/plan/` 者已 root 等价。前置：存量清单与迁移策略、seal 缺失 fail-open/fail-closed 裁定、哈希原语与密钥来源、不破 S1b/S6 的负例设计。
+2. **R4 generation 严格单调 + `will.jsonl` 尾行复核**（🟡/实施回归 🔴，No-Go 打包）：`g_generation` 是进程内静态、每次 CLI 归零；`aos-plan.c` 有 7 个 `ledger_note()` 文件级调用点，一次 2 步 skill-direct `run` 实际 4 次，假 core 固定 `|1|42|` ⇒ 加 `gen > g_generation` 后**从同一次 run 的第二次记账起** `will_note` 返 -1：`will_note()` 先 `send()`(:308) 再 `recv`+应答校验(:320-335)，故 WillPatch 已发到假 core、`CORE_REQ …` 已记录，`S8 N_WP=1` / `S9 N_DONE=1` 等字面行数/失败原因断言**不必然变红**；真实变化是 `PLAN_WILL_WARN … rc=-1` 取代 `PLAN_WILL … gen=42`（对 skill-direct 是 `PLAN_DENY … reason=ledger-unavailable`），`g_generation` 不再更新，`ok` 文案「done 与 step 级记账每轮恰好 1 行」从「成功记账 1 行」退化为「发出 1 行但多数被判失败」——污染的是记账成功/行数断言的**语义**与 `PLAN_WILL` 输出契约，非断言必然变红；`aos_core.c:389-392` 取 max(行数, 行内 generation) + C6 `RESULTS:106` `292→295` 证明真账本天然全局单调 ⇒ 收益极窄、成本是全套 K。尾行复核所需 harness 真账本写入器、缺文件策略、与 reqid 的相关性判据均缺。**此项中的「尾行复核」是唯一有实质安全增益方向（C4 诚实边界允许 `AOS_PLAN_CORE_SOCKET=/tmp/rogue.sock`），列后续 P1 优先评审**，需专门设计材料后重开 C1'–C5' 式阶段提交。
+3. **R2 放宽 `plan.*`**（🟢/若放宽 🟠，No-Go 不得放宽）：技能可写 `plan.<id>.done` 且带 `reason=skill:<name>` ⇒ 伪造 G4 服役归因、抬高门④ `generalized`；C6 E2E 与 QEMU `QEMU_G5_LEDGER_ROWS` 的 `plan.*` 增量判据失去确定性（假绿）；`aos-caps.c` 全文 0 处 `plan.` ⇒ 放宽须新造 cap 或免租约（＝无能力授予即可写保留命名空间）；并推翻 C1 `898a066` 的冻结口径。
+4. **Rust 侧 `AOS_PLAN_BIN`/`AOS_PLAN_STATE_DIR`**（🟡 文档缺口 / 🔴 代码实施回归）：**文档半 Go**（本笔落地），代码半 No-Go。`main.rs:753-761` 的 `plan_state_dir()`/`plan_bin()` 无字符集校验，`run_plan():763-779` 直接 `Command::new`；C 侧 `--state-dir`（`aos-plan.c` `main()` `optval` → `snprintf` 进 `g_state_dir[384]`）**不在 C4 `path_charset_ok()` 的四个 raw `getenv` 范围内**。改 `main.rs` ⇒ 重编 `usr/bin/aos-agent-chat`（46 项清单内）⇒ 全套 K + cargo 四 crate 294 PASS（agent-chat 全 crate 64：`bridge` 7 / `controller` 38 / `engine` 2 / `learn` 3 / `main` 14 / `settings` 0；无 crate 反向依赖但发布门禁口径仍须跑全套），与「本轮未改 Rust」纪律冲突。
+5. **`run_tool`/`verify_run` `access(X_OK)` TOCTOU**（🟡 理论，置信度 5/10 / 🟠 实施回归，No-Go）：`run_tool():381`→`:396`、`verify_run():648`→`:663` 两处同型须同改；理论链为管理员把 `AOS_GOALD_BIN` 指到 `/tmp` 下非 root 自有可执行文件后在 `access`/`execv` 间替换（本轮未跑 PoC、标为理论，不作已复现漏洞上报）。严格化 `open(O_PATH|O_CLOEXEC)` + `fexecve`/`execveat` 与 harness 的 shebang 包装器（`wrap_bin()`/`$GS`/`recipe-c4.sh`）存在已知失败路径，威胁 18 组中至少 5 组；且 `execv` 失败 `_exit(127)` 已 fail-closed、能替换路径者已 root 等价。
+6. **`Pitfall` 路由优先级**（🟢 设计既定安全门 / 🟠 实施回归，No-Go 不得换序）：`controller.rs:920` 3) `match_pitfall` → `:938` 3b) `extract_plan` 是有意设计（`:935-937` 注释），换序把「已知坑 → 警告并引用账本证据、先确认再执行」的人审门降级；`mind.rs:27 MATCH_THRESHOLD=0.25` 同供 `match_skill`/`match_pitfall`，调阈值波及 294 PASS 中 `aos-ipc` 62 与 agent-chat 64；E2E 纯 notify 话术、四增量判据与快照 `NOTIFY` 判据须重定稿。
+
+**级联代价 K（任一 C/Rust 产品件改动）**：ELF sha → 46/46 + 4/4 清单回算 → `tar --format=ustar` 重打并实测字节/成员/sha（C5「不变」是 10240 B 阻塞因子填充吸收的本次实测、非必然）→ 3 处 pin（`verify:143 H2_TAR_SHA` / `verify:2308 QEMU_G5H_PLAN_SHA` / `flash:293 TAR_SHA`）与 `H2_TAR_BYTES`/`H2_TAR_MEMBERS` 复核 → 唯一一次全量 QEMU（10 既有 + 6 项 C5 新增 `QEMU_G5H_*` + 14 条 `QEMU_G5_*`）→ 唯一一次统一真机同步。Rust 改动额外 cargo/294 PASS 与新 `aos-agent-chat` ELF。**故本轮不夹带任何产品件改动**：零产物变化 ⇒ 不重打 tar / 不重 pin / 不跑 QEMU / 不跑 cargo / 不跑 18 组 / 无真机同步对象（同步次数 0，不是「跳过待补」）。
+
 ---
 
 ## ✅ 行动清单
@@ -129,5 +139,15 @@
 - C5 唯一一次 QEMU 门禁 `STRICT_INF_QEMU_RESULT: OK`，6 项新 `QEMU_G5H_*` 全符合；tar `ca2ff324…be99`（100,853,760 B / 1297 成员实测不变），4 处 pin 一致。
 - **C6 统一真机同步 ✅ PASS**：2 件文件级增量替换、46/46+4/4、unit 双进程动态实证、R1/R2/R3 与 G5 全链复测、自然语言 E2E `p6f319669 done` 四增量判据全满足、负例 fail-closed、`LEDGER_VERIFY_PASS`、2560×1600 桌面快照与证据 4 文件自校 3/3。详见 `build/real-machine/evidence/2027-01-02/real-machine-g5-c6/`。
 - 「明确不修 / 单独评审」清单与全部诚实边界仍然有效（见上节）。
+
+## ✅ 收官评审裁定（2027-01-02，三成员对齐；本节为纯文档收尾依据）
+
+C6 收官后，主理人组建 `gstack-g5-finale` 对本报告第 61 行「明确不修 / 单独评审」6 项 + 第 8 行 legacy 门禁做收口评审；三份只读结论逐条对齐，**6 项产品件代码改动全部 No-Go / 待前置材料，不得写 PASS**；**唯一 Go 是「Rust 侧 `AOS_PLAN_BIN`/`AOS_PLAN_STATE_DIR` 的纯文档边界补齐」**（`main.rs` 逐字不动）。逐项裁定、级联代价 K、后续 P1 优先评审方向（`will.jsonl` 尾行复核）与「零产物变化 ⇒ 不重打 tar / 不重 pin / 不跑 QEMU / 不跑 cargo / 不跑 18 组 / 无真机同步对象」的论证见上文「收官评审裁定」段。
+
+- 本笔为 **`docs` 类 1 个独立 commit**，范围恰好 4 个 `.md`：`README.md`、`docs/ARCHITECTURE.md`、`CHANGELOG.md`、本报告；显式 `git add`，不带入 5 个既有 untracked（3 个 `.miora` + 2 个 H2.5 文档）。
+- 门禁/验收矩阵 v4（质量门神）分支 A：A1 范围自校（`git diff --cached --name-only` 恰好 4 个 `.md`，`git diff --exit-code -- build/ compositor/ VERSION`）、A2 零产物变化正向证明（pins / 18 组 / `PLAN_TEST_ALL_PASS:525` / 脚本 sha `11c8bde4…31f7`、`aos-plan.c` `3d3ce40b…dc22c`、`test-aos-plan.sh` `4b69475c…610616`）、A3 文档内部一致性（4 文件均出现两个 env 名 + `--state-dir 未过 path_charset_ok`；**不得出现本轮新增的** QEMU/真机/单测 PASS 声明）、A4 提交卫生。
+- 纪律：「先阶段提交、全部提交完成后才统一真机同步」在本分支自动满足——**同步次数 = 0**（无换版件、同步对象集合为空），不是「跳过一次待补」；`build/real-machine/evidence/2027-01-02/real-machine-g5-c6/` 仍是最后且唯一一次真机同步记录。
+- 分支 B（R4 `will.jsonl` 尾行复核专门设计材料 + C1'–C5' + S'）为**下一轮候选，本轮不实施、不得写 PASS**；准入门四项（威胁模型判据、harness 假 core 递增 gen 的有意口径变更、guest/host 落点与预算、级联清单与唯一一次 QEMU/真机同步承诺）缺一不可。
+- `PROGRESS-REPORT.md:410/:433` 的「C6 未做 / 真机仍 T02 加固版」状态漂移由质量门神登记（矩阵 v4 §8），**不在本笔 4 文件范围内夹带**，另笔收口。
 
 > 本报告由软件工坊 AI 协作生成，关键决策请由工程负责人复核。
