@@ -1397,7 +1397,7 @@ pub fn render(ui: &mut UiState, font: &FontSet) -> Canvas {
     };
     world::draw_background(&mut c, ui.anim_t, panel_rect);
 
-    // 1) 极光弧知识粒子流（地图之上、环之下）+ 3D 莫比斯粒子环与节点 + 到达瞬间微光。
+    // 1) 3D 莫比斯粒子环与节点 + 极光弧知识粒子流（地图之上、环之上）+ 到达瞬间微光。
     //    抽屉收起时取消避让矩形（(0,0,0,0) → 不避让），光弧可穿过任意区域飞向环上节点。
     let field = streams::Field {
         w: ui.w,
@@ -1413,8 +1413,8 @@ pub fn render(ui: &mut UiState, font: &FontSet) -> Canvas {
         anim_t: ui.anim_t,
         panel: panel_rect.unwrap_or((0, 0, 0, 0)),
     };
-    streams::draw_streams(&mut c, &field);
     mobius::draw_ring(&mut c, l.ring_cx, l.ring_cy, l.ring_r, yaw, &nodes);
+    streams::draw_streams(&mut c, &field);
     streams::draw_arrivals(&mut c, &field);
 
     // 2) 抽屉（G5：仅 panel_open 时绘制；收起时 Result/Knowledge 面板内容全部不画）

@@ -7,7 +7,7 @@
 //! - 画法（主角 = 海岸线）：
 //!   * 海岸线：海岸格 = 陆地格且上下左右 4 邻域有海洋/越界（约 6224 格，一次性 `OnceLock` 预计算）。
 //!     每格取格心像素，基色 (82..96, 158..176, 186..204)（钢青偏亮、R<G<B），按格 hash 在 0.86..1.0
-//!     抖动并随 `anim_t` ±10% 慢呼吸（周期 ≈9s）。1280 档画 2×2 + 左上 1px 提亮，2560 档 3×3 + 1px
+//!     抖动并随 `anim_t` ±10% 慢呼吸（周期 ≈9s，相位按经纬度线性成空间相干行波）。1280 档画 2×2 + 提亮，2560 档 3×3
 //!     提亮，并在半径 2（大屏 3）画方形 halo（blend 低 alpha）做夜光发光感；**全是点/小方块，无线段**。
 //!   * 内陆底纹：沿用点阵网格（[`dot_pitch`]），但压暗到 r=20..30 / g=r+11..19 / b=g+12..21，
 //!     只作安静的陆地剪影，让海岸线当主角。
@@ -180,8 +180,8 @@ pub fn draw_background(c: &mut Canvas, anim_t: f64, avoid: Option<(i32, i32, i32
             let hv = hash01(s1);
             let h2 = hash01(s1 ^ 0x51ed_2701);
             let h3 = hash01(s1 ^ 0x0bad_c0de);
-            let phase = hash01(s1 ^ 0x9e37_79b9) * TAU;
-            // 极轻微呼吸（0.90..1.0，周期 ~13s）
+            let phase = TAU * (gx as f32 / nx as f32 + 0.35 * gy as f32 / ny as f32);
+            // 极轻微呼吸（0.90..1.0，周期 ~13s），空间相干的行波
             let breathe = 0.90 + 0.10 * (0.5 + 0.5 * (t * 0.48 + phase).sin());
             // 压暗的内陆底纹：r 20..30、g = r+11..19、b = g+12..21（始终 R<G<B，远暗于海岸线）
             let r = 20.0 + 10.0 * hv;
@@ -231,7 +231,7 @@ pub fn draw_background(c: &mut Canvas, anim_t: f64, avoid: Option<(i32, i32, i32
         let hv = hash01(s1);
         let h2 = hash01(s1 ^ 0x51ed_2701);
         let h3 = hash01(s1 ^ 0x0bad_c0de);
-        let phase = hash01(s1 ^ 0x9e37_79b9) * TAU;
+        let phase = TAU * (cx as f32 / mw + 0.45 * cy as f32 / mh);
         let jitter = 0.86 + 0.14 * hv;
         // ±10% 慢呼吸，周期约 9s
         let breathe = 1.0 + 0.10 * (t * TAU / period + phase).sin();

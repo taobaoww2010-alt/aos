@@ -3,7 +3,7 @@
 //! Surface (ring radius R = 1, half-width `a = A_RATIO`):
 //!   P(u,v) = ((1 + a·v·cos(u/2))·cos u, (1 + a·v·cos(u/2))·sin u, a·v·sin(u/2)),  u∈[0,2π), v∈[-1,1]
 //! Then: rotate about Z by yaw (animated, `OMEGA` rad/s; equivalent to u → u + yaw), tilt about X by
-//! `TILT_DEG` (≈62°, looking down on the ring), perspective project from camera on +z at `CAM_D`
+//! `TILT_DEG` (≈65°, looking down on the ring), perspective project from camera on +z at `CAM_D`
 //! (scale = CAM_D / (CAM_D − z)).
 //!
 //! Rendering is **pure point-cloud** (no ribbons / ribs / edge polylines): `PARTICLE_COUNT` =
@@ -11,11 +11,11 @@
 //! `N_EDGE` extra particles concentrated at the band edges v ≈ ±1 to outline the twisted ribbon.
 //! G5「NIGHT ATLAS」景深：全环琥珀色（最远侧也从暖暗琥珀 [22,16,10] 起，经 [94,58,24] → [178,106,38]
 //! → [240,150,52] 到最近端 [255,206,130]），远侧仍可辨认整条莫比斯带；带边粒子（`|v| ≥ 0.82`
-//! 或 `N_EDGE` 追加粒子）画得比同级更大并向 ACCENT_STRONG 提亮 30%，用更亮的粒子串勾勒扭转边缘。
+//! 或 `N_EDGE` 追加粒子）画得比同级更大并向 ACCENT_STRONG 提亮 18%，用更亮的粒子串勾勒扭转边缘。
 //! Every particle is a dot (`Canvas::put` / `blend` / tiny `fill_rect`): far = 1px warm dust (edge:
 //! ≥2px), mid = 2px point with a faint neighbour, near = 3×3 core + soft halo (edge near: 3×3 + plus
 //! arms + wider halo). Flicker is a deterministic sin modulation of hash phase + yaw. Two passes (far
-//! dust, then near sparks) so dim dots never overpaint bright cores; nothing is allocated per frame.
+//! dust thinned 1/3 + ±1px jitter, then near sparks) so dim dots never overpaint bright cores; no allocation.
 //! Knowledge/capability nodes sit on top of the particles as brighter stars (capability amber,
 //! knowledge cyan; 3–5px core + glow rings). Colors come only from the DECK tokens in `theme.rs`.
 
@@ -24,11 +24,11 @@ use crate::theme::{self, Rgb};
 
 pub const TAU: f32 = std::f32::consts::TAU;
 /// 绕 X 轴俯视倾角（度）
-pub const TILT_DEG: f32 = 62.0;
+pub const TILT_DEG: f32 = 65.0;
 /// 绕 Z 轴自转角速度（rad/s）
 pub const OMEGA: f32 = 0.25;
 /// 带半宽 / 环半径
-pub const A_RATIO: f32 = 0.15;
+pub const A_RATIO: f32 = 0.105;
 /// 相机距离（环半径单位，位于 +z）
 pub const CAM_D: f32 = 3.6;
 /// 沿 u 的粒子宫格步数
@@ -269,7 +269,7 @@ pub const EDGE_ABS_V: f32 = 0.82;
 fn draw_particle(c: &mut Canvas, x: i32, y: i32, t: f32, flick: f32, edge: bool) {
     let mut col = particle_color(t, flick);
     if edge {
-        col = lerp_rgb(col, theme::ACCENT_STRONG, 0.30);
+        col = lerp_rgb(col, theme::ACCENT_STRONG, 0.18);
     }
     // 档位：0 = 远侧、1 = 中段、2 = 近侧；edge 整体 +1 档
     let mut level = if t < 0.32 {
@@ -436,8 +436,17 @@ pub fn draw_ring(c: &mut Canvas, cx: f32, cy: f32, r_px: f32, yaw: f32, nodes: &
             if (p.t >= 0.5) != want_near {
                 continue;
             }
-            let x = (cx + p.sx * r_px).round() as i32;
-            let y = (cy + p.sy * r_px).round() as i32;
+            if !want_near && idx % 3 != 0 {
+                continue; // 远侧确定性抽稀：远带退为稀疏暖尘，与近带拉开景深
+            }
+            let (_, pv) = particle_uv(idx);
+            if want_near && idx % 4 == 3 && pv.abs() < EDGE_ABS_V {
+                continue; // 近侧带面内部稀疏化，保留定义扭转轮廓的带边粒子
+            }
+            let jx = (rand01((idx as u32).wrapping_mul(13).wrapping_add(0x51ed)) * 3.0).floor() as i32 - 1;
+            let jy = (rand01((idx as u32).wrapping_mul(17).wrapping_add(0xc0de)) * 3.0).floor() as i32 - 1;
+            let x = (cx + p.sx * r_px).round() as i32 + jx;
+            let y = (cy + p.sy * r_px).round() as i32 + jy;
             if x < -4 || y < -4 || x > w_i || y > h_i {
                 continue;
             }

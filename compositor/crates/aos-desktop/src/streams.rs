@@ -4,9 +4,9 @@
 //!   [`draw_streams`] 开头先在每个枢纽画一颗 2×2（大屏 3×3）的「城市光点」（青白微光 + 1px 白青亮心、
 //!   随 `anim_t` 呼吸，k = 0.62 + 0.30·sin），让海岸线上有 city lights，光弧从这些点起飞。
 //! - 每条流 = 一串**粒子**（一眼可见的亮彗尾极光弧，仍然全是点/小方块、无连续线段）：
-//!   亮头 = 5×5 亮芯 + 四臂（到 7×7 十字）+ 中心 hot→FG 0.75 + 外圈 r=4 方形 halo（大屏 7×7 + 四臂 + r=6 halo）；
-//!   后方 [`TAIL_BEADS`]（=32）颗沿路径渐小渐隐的尾珠，亮度 `k = 1.0 - 0.80·tt^1.25`（近头 1.0 → 中段 ≈0.66
-//!   → 尾端 0.20）；沿二次 Bézier 弧线飞行，珠间距 ≈ [`BEAD_PX_FRAC`]×短边（1280×800 ≈ 8px、尾长 ≈ 256px；
+//!   亮头 = 7×7 亮芯 + 四臂（到 9×9 十字）+ 中心 hot→FG 0.90 + 外圈 r=5 halo（大屏同为 7×7 + r=6 halo）；
+//!   后方 [`TAIL_BEADS`]（=32）颗沿路径渐小渐隐的尾珠，`tail_k()` 后再 1.6 次幂压缩（近头 1.0 → 中段 ≈0.52
+//!   → 尾端 ≈0.076，有效可见尾长 ≈140px）；沿二次 Bézier 弧线飞行，珠间距 ≈ [`BEAD_PX_FRAC`]×短边（1280 档 ≈ 8px、几何尾长 ≈256px；
 //!   2560×1600 ≈ 16px、≈ 512px；1024×768 ≈ 7.7px），尺寸梯度：1280 档尾珠 i≤12 3×3、i≤22 2×2、其余 2px/1px；
 //!   2560 档 i≤12 4×4、i≤22 3×3、其余 2×2。**没有任何连续线段**（相邻珠中心间距始终 > 5px、块间留空）。
 //! - 起点 = 枢纽按 [`world::project_lonlat`] 的屏幕坐标；终点 = 环上某节点随自转 `yaw` 当前的屏幕投影
@@ -302,8 +302,8 @@ fn curve_of(f: &Field, hub: &Hub, tgt: &Target) -> Curve {
     // 弧线始终是简单弧（无自交/无尖点），短流（枢纽邻近目标节点）也不会打结或让尾珠挤成一团。
     let (dx, dy) = (f.ring_cx - mid.0, f.ring_cy - mid.1);
     let dn = (dx * dx + dy * dy).sqrt().max(1e-3);
-    let bend = (0.24 * dist).min(0.16 * h);
-    let lift = 0.07 * dist.min(0.5 * h);
+    let bend = (0.34 * dist).min(0.22 * h);
+    let lift = 0.13 * dist.min(0.5 * h);
     let m = (
         clx(mid.0 + dx / dn * bend),
         cly(mid.1 + dy / dn * bend - lift),
@@ -502,12 +502,12 @@ pub fn draw_streams(c: &mut Canvas, f: &Field) {
             let yi = y.round() as i32;
             if i == 0 {
                 // 亮头（G5 返工放大增亮）：
-                //   1280/1024 档：5×5 亮芯 + 四臂（7×7 十字）+ 中心 hot→FG 0.75 + r=4 方形 halo；
-                //   2560 档：7×7 亮芯 + 四臂（9×9 十字）+ 中心 hot→FG 0.75 + r=6 方形 halo。
+                //   1280/1024 档：7×7 亮芯 + 四臂（9×9 十字）+ 中心 hot→FG 0.90 + r=5 方形 halo；
+                //   2560 档：仍为 7×7 亮芯 + 四臂 + r=6 方形 halo（大屏密度已足够）。
                 // 全部由 put/fill_rect/blend 组成，没有任何连续线段。
-                let core_hot = lerp_rgb(col, theme::FG, 0.75);
-                let arm_col = lerp_rgb(col, theme::FG, 0.42);
-                let halo_col = lerp_rgb(theme::BG, col, 0.62);
+                let core_hot = lerp_rgb(col, theme::FG, 0.90);
+                let arm_col = lerp_rgb(col, theme::FG, 0.55);
+                let halo_col = lerp_rgb(theme::BG, col, 0.78);
                 if big {
                     c.fill_rect(xi - 3, yi - 3, 7, 7, col);
                     let mid = lerp_rgb(col, theme::FG, 0.30);
@@ -520,18 +520,21 @@ pub fn draw_streams(c: &mut Canvas, f: &Field) {
                     c.put(xi, yi, core_hot);
                     halo_ring(c, xi, yi, 6, halo_col, 114, 150);
                 } else {
-                    c.fill_rect(xi - 2, yi - 2, 5, 5, col);
+                    c.fill_rect(xi - 3, yi - 3, 7, 7, col);
                     let mid = lerp_rgb(col, theme::FG, 0.38);
-                    c.fill_rect(xi - 1, yi - 1, 3, 3, mid);
-                    for (dx, dy) in [(-3, 0), (3, 0), (0, -3), (0, 3)] {
+                    c.fill_rect(xi - 2, yi - 2, 5, 5, mid);
+                    let inner = lerp_rgb(col, theme::FG, 0.62);
+                    c.fill_rect(xi - 1, yi - 1, 3, 3, inner);
+                    for (dx, dy) in [(-4, 0), (4, 0), (0, -4), (0, 4)] {
                         c.put(xi + dx, yi + dy, arm_col);
                     }
                     c.put(xi, yi, core_hot);
-                    halo_ring(c, xi, yi, 4, halo_col, 112, 148);
+                    halo_ring(c, xi, yi, 5, halo_col, 120, 160);
                 }
             } else {
-                // 尾珠：亮度 k = 1.0 - 0.80·tt^1.25（近头 1.0 → 中段 ≈0.66 → 尾端 0.20），不两下就融进背景
-                let k = tail_k(i);
+                // 尾珠：tail_k 后再做 1.6 次幂压缩（近头 1.0 → 中段 ≈0.52 → 尾端 ≈0.076），
+                // 让有效可见尾长从 ~256px 收到 ~140px，弧线读作「亮头 + 短彗尾」而非满屏点线。
+                let k = tail_k(i).powf(1.6);
                 let c1 = lerp_rgb(theme::BG, col, k);
                 let c2 = lerp_rgb(theme::BG, col, k * 0.85);
                 if big {
