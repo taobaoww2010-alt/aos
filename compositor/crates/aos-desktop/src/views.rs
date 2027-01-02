@@ -1115,13 +1115,16 @@ fn draw_bottom_band(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &UiState) {
         }
         y += lh;
     }
-    // 暗幕与字形边缘的低 alpha 混合偶然可能凑出恰好等于 PANEL 实底的像素；
-    // 抽屉未展开时整屏不应出现面板实底，故在字幕带限定区域内做单像素微扰（视觉不变）。
+    // 暗幕与字形边缘的低 alpha 混合偶然可能凑出恰好等于 PANEL 实底 / BORDER 边框的像素；
+    // 抽屉未展开时整屏不应出现面板实底或抽屉边框，故在字幕带限定区域内做单像素微扰（视觉不变）。
     for yy in (y0 - fade).max(0)..bottom {
         for xx in x..x_end {
             let idx = (yy as usize * c.w + xx as usize) * 3;
-            if [c.px[idx], c.px[idx + 1], c.px[idx + 2]] == theme::PANEL {
+            let p = [c.px[idx], c.px[idx + 1], c.px[idx + 2]];
+            if p == theme::PANEL {
                 c.px[idx] = theme::PANEL[0].saturating_sub(2);
+            } else if p == theme::BORDER {
+                c.px[idx] = theme::BORDER[0].saturating_add(1);
             }
         }
     }

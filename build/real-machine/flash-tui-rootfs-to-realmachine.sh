@@ -295,8 +295,13 @@ IN=${IN:-/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar}
 # 契约层/chrome/单测口径不动。文件级增量换 2 件（usr/bin/aos-desktop + 清单）后重打：
 # 新 ELF aad02f06…7faf / 5,985,976 B；双清单 46/46 + 4/4 自校 OK；成员 1297 不变，
 # 字节数因新 ELF 更小跨过 10240 B 阻塞因子降为 100,843,520 B（现场实测，不作假定）；
-# tar sha 18ee56a8…523b。上方 ca2ff324…be99 / 928e3f1c… 等均为历史轮次沿革，非当前 pin。
-TAR_SHA=18ee56a8807568d94f0f31cb9d2d2e86578cb99b48eb965921678060fd25523b
+# 虹彩夜航 v4（本轮）：按用户反馈改底色（深空黑 → 深石墨灰）、地图（钢青蓝 → 暖灰白）、
+# 中间星环（琥珀/青 → 五彩斑斓的白：近白主体 + 稀疏虹彩彩点）。theme.rs 色板层级相对
+# BG 的明暗关系不变，信号色 ACCENT/SUCCESS 契约层冻结。文件级增量换 2 件后重打：
+# 新 ELF c645a445…45ac / 5,985,688 B；双清单 46/46 + 4/4 自校 OK；成员 1297 / 100,843,520 B
+# 现场实测不变（v4 ELF 比 v3 小 288 B，仍在同一 ustar 10240 B 阻塞因子内）；
+# tar sha e1269668…aa36。上方 18ee56a8…523b / ca2ff324…be99 等均为历史轮次沿革，非当前 pin。
+TAR_SHA=e12696688cee3145ce0a7a1b5d15e7e4bdd2b817314d58e56f74428963ccaa36
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new

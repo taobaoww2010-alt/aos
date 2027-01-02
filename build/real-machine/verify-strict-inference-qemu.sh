@@ -128,19 +128,19 @@ else
 fi
 # pkgG5 rootfs tar（host 侧 pin：成员数 / 字节数 / sha256）
 H2_TAR=${AOS_H2_TAR:-/tmp/aos-rootfs-tui-infer-pkgG5.tar}
-# dev 报告（builder 实测一致）：100,853,760 B / 1297 成员（清单 45→46 项 + usr/bin/aos-plan）/
-# sha256 18ee56a8…523b（C5：包 G5 加固 C1–C4 累计最终版 aos-plan 9dca31f8…c02f5b
+# host 侧 pin 现场实测（虹彩夜航 v4）：1297 成员 / 100,843,520 B / sha256 e1269668…aa36。
+# 历史沿革（均为过往轮次，非当前 pin）：pkgG5 加固 C1–C4 累计最终版 aos-plan 9dca31f8…c02f5b
 # （R4/R9a/R1/R2/R3 + R6 + R5 锁/读侧复核 + R7 env 字符集/R9b popen→fork/execv）+
-# unit 8c966a60…342（wait 双进程缺陷修复）；其余同 pkgG5：aos-core 72fe2dc3…（plan.* 白名单）+
-# aos-agent-chat 3af4c57e…（extract_plan）+ aos-desktop aad02f06…7faf（夜航知识星环 v3）；
-# 双清单 46/46 + 4/4 自校 OK）。
-# 勘误：ELF 40,632→45,360 B（+4,728 B，512 块对齐后 +4,608 B）确实改变了文件头长度，
-# 但 ustar 默认 10240 B 阻塞因子的尾部填充吸收了这 4,608 B，故重打后现场实测
-# 字节数随 ELF 变小跨过 10240 B 阻塞因子降为 100,843,520 / 成员数 1297 不变（现场实测，不是假定）；
+# unit 8c966a60…342（wait 双进程缺陷修复）；aos-core 72fe2dc3…、aos-agent-chat 3af4c57e…；
+# 上一轮夜航知识星环 v3 的 aos-desktop aad02f06…7faf → 本轮虹彩夜航 v4 为 c645a445…45ac
+# / 5,985,688 B（底色提亮 / 地图暖灰白 / 五彩斑斓的白星环），双清单 46/46 + 4/4 自校 OK。
+# 勘误：早期 ELF 40,632→45,360 B（+4,728 B，512 块对齐后 +4,608 B）由 ustar 10240 B 阻塞
+# 因子的尾部填充吸收；v3 轮新 ELF 变小跨过阻塞因子，字节数降为 100,843,520，本轮 v4 新 ELF
+# 再小 288 B 仍落在同一阻塞因子内，故成员数与字节数不变，仅 sha 现场重算（不是假定）。
 # :2990 QEMU_H2_PKG_TAR_OK 的 H2_TB 仍与 H2_TAR_BYTES 比对，此值已按新 tar 实测复核。
 H2_TAR_MEMBERS=${H2_TAR_MEMBERS:-1297}
 H2_TAR_BYTES=${H2_TAR_BYTES:-100843520}
-H2_TAR_SHA=${H2_TAR_SHA:-18ee56a8807568d94f0f31cb9d2d2e86578cb99b48eb965921678060fd25523b}
+H2_TAR_SHA=${H2_TAR_SHA:-e12696688cee3145ce0a7a1b5d15e7e4bdd2b817314d58e56f74428963ccaa36}
 # CA bundle pin（pkgH2 新增 etc/ssl/certs/ca-certificates.crt）
 H2_CA_BYTES=${H2_CA_BYTES:-167431}
 H2_CA_SHA=${H2_CA_SHA:-abdbee3fd02dfed3e85f784a4cab55791a6138f9af932ab87b4233e82aca3f44}

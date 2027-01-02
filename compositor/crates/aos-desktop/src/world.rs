@@ -6,12 +6,12 @@
 //! - 投影：经度 -180..180 铺满画面宽度，纬度约 +84..-58 铺满画面高度（装饰性底图，可有轻微纵向拉伸）。
 //! - 画法（主角 = 海岸线）：
 //!   * 海岸线：海岸格 = 陆地格且上下左右 4 邻域有海洋/越界（约 6224 格，一次性 `OnceLock` 预计算）。
-//!     每格取格心像素，基色 (82..96, 158..176, 186..204)（钢青偏亮、R<G<B），按格 hash 在 0.86..1.0
+//!     每格取格心像素，基色 (152..184, 144..176, 136..168)（暖灰白 / 米白，严格 R>G>B，非蓝），按格 hash 在 0.86..1.0
 //!     抖动并随 `anim_t` ±10% 慢呼吸（周期 ≈9s，相位按经纬度线性成空间相干行波）。1280 档画 2×2 + 提亮，2560 档 3×3
-//!     提亮，并在半径 2（大屏 3）画方形 halo（blend 低 alpha）做夜光发光感；**全是点/小方块，无线段**。
-//!   * 内陆底纹：沿用点阵网格（[`dot_pitch`]），但压暗到 r=20..30 / g=r+11..19 / b=g+12..21，
+//!     提亮，并在半径 2（大屏 3）画方形 halo（blend 低 alpha）做柔光发光感；**全是点/小方块，无线段**。
+//!   * 内陆底纹：沿用点阵网格（[`dot_pitch`]），但压暗到 r=44..58 / g=r-2..6 / b=g-2..7，
 //!     只作安静的陆地剪影，让海岸线当主角。
-//! - 整体 0 amber 像素（海岸最亮约 (110,186,212) 蓝青系，远离 amber (255,160,40) 判定 ±24），
+//! - 整体 0 amber 像素（海岸最亮约 (220,209,198) 暖白系，R 远低于 amber (255,160,40) 判定 ±24 下界 231），
 //!   不污染门禁 `amber_px` 口径。
 //! - 面板/抽屉矩形附近挖空（由调用方传入 `avoid`），保证面板文字清晰。
 
@@ -111,16 +111,20 @@ fn near_avoid(avoid: Option<(i32, i32, i32, i32)>, cx: i32, cy: i32) -> bool {
     }
 }
 
-/// 装饰层绝不产生恰好等于 `theme::PANEL` 的像素（抽屉未展开时「无面板实底」的判据）。
-/// 单像素微扰 1 级，不改变视觉、不改变 0 amber / R<G<B 口径。
+/// 装饰层绝不产生恰好等于 `theme::PANEL` / `theme::BORDER` 的像素
+/// （抽屉未展开时「无面板实底 / 无抽屉边框」的判据）。
+/// 单像素微扰 1 级，不改变视觉、不改变 0 amber / R>G>B 口径。
 #[inline]
 fn no_panel_color(c: &mut Canvas, x: i32, y: i32) {
     if !c.in_bounds(x, y) {
         return;
     }
     let i = (y as usize * c.w + x as usize) * 3;
-    if [c.px[i], c.px[i + 1], c.px[i + 2]] == crate::theme::PANEL {
+    let p = [c.px[i], c.px[i + 1], c.px[i + 2]];
+    if p == crate::theme::PANEL {
         c.px[i] = crate::theme::PANEL[0].saturating_add(1);
+    } else if p == crate::theme::BORDER {
+        c.px[i] = crate::theme::BORDER[0].saturating_add(1);
     }
 }
 
@@ -198,10 +202,10 @@ pub fn draw_background(c: &mut Canvas, anim_t: f64, avoid: Option<(i32, i32, i32
             let phase = TAU * (gx as f32 / nx as f32 + 0.35 * gy as f32 / ny as f32);
             // 极轻微呼吸（0.90..1.0，周期 ~13s），空间相干的行波
             let breathe = 0.90 + 0.10 * (0.5 + 0.5 * (t * 0.48 + phase).sin());
-            // 压暗的内陆底纹：r 20..30、g = r+11..19、b = g+12..21（始终 R<G<B，远暗于海岸线）
-            let r = 20.0 + 10.0 * hv;
-            let g = r + 11.0 + 8.0 * h2;
-            let b = g + 12.0 + 9.0 * h3;
+            // 压暗的内陆底纹：r 44..58、g = r-2..6、b = g-2..7（严格 R>G>B 暖灰，远暗于海岸线）
+            let r = 44.0 + 14.0 * hv;
+            let g = r - 2.0 - 4.0 * h2;
+            let b = g - 2.0 - 5.0 * h3;
             let col: Rgb = [
                 (r * breathe).round().clamp(0.0, 255.0) as u8,
                 (g * breathe).round().clamp(0.0, 255.0) as u8,
@@ -251,21 +255,21 @@ pub fn draw_background(c: &mut Canvas, anim_t: f64, avoid: Option<(i32, i32, i32
         // ±10% 慢呼吸，周期约 9s
         let breathe = 1.0 + 0.10 * (t * TAU / period + phase).sin();
         let k = jitter * breathe;
-        // 基色 (82..96, 158..176, 186..204)，逐通道递增保证 R<G<B
-        let br = 82.0 + 14.0 * hv;
-        let bgc = 158.0 + 18.0 * h2;
-        let bbc = 186.0 + 18.0 * h3;
+        // 基色 (152..184, 144..176, 136..168)，逐通道严格递减保证 R>G>B（暖灰白，非蓝）
+        let br = 168.0 + 16.0 * hv;
+        let bgc = br - 8.0 - 8.0 * h2;
+        let bbc = bgc - 8.0 - 8.0 * h3;
         let col: Rgb = [
             (br * k).round().clamp(0.0, 255.0) as u8,
             (bgc * k).round().clamp(0.0, 255.0) as u8,
             (bbc * k).round().clamp(0.0, 255.0) as u8,
         ];
-        // 左上 1px 提亮到约 (110,186,212)（同样随呼吸轻微起伏）
+        // 左上 1px 提亮到约 (200,190,180) 暖白高光（同样随呼吸轻微起伏）
         let kb = breathe;
         let hot: Rgb = [
-            (110.0 * kb).round().clamp(0.0, 255.0) as u8,
-            (186.0 * kb).round().clamp(0.0, 255.0) as u8,
-            (212.0 * kb).round().clamp(0.0, 255.0) as u8,
+            (200.0 * kb).round().clamp(0.0, 255.0) as u8,
+            (190.0 * kb).round().clamp(0.0, 255.0) as u8,
+            (180.0 * kb).round().clamp(0.0, 255.0) as u8,
         ];
         // 方形 halo（半径 2；大屏 3），低 alpha 的 blend 发光
         let hr: i32 = if big { 3 } else { 2 };
@@ -382,12 +386,13 @@ mod tests {
         // 0 amber 像素
         let amber = count_px(&a, &is_amber);
         assert_eq!(amber, 0, "夜光海岸线背景不应产生 amber 像素");
-        // 全部像素：R<G<B（钢青/蓝灰系），且从不过亮（< 230），远离 FG / amber
+        // 全部像素：R>=G>=B（暖灰白 / 米白系，绝不偏蓝），且从不过亮（远离 FG / amber）
         for p in a.px.chunks_exact(3) {
             if [p[0], p[1], p[2]] != theme::BG {
-                assert!(p[0] < p[1] && p[1] < p[2], "背景点应 R<G<B: {p:?}");
+                assert!(p[0] >= p[1] && p[1] >= p[2], "背景点应 R>=G>=B（非蓝）: {p:?}");
+                assert!(p[0] > p[2], "背景点不得偏蓝（B 须低于 R）: {p:?}");
             }
-            assert!(p[0] <= 125 && p[1] <= 215 && p[2] <= 240, "背景点不应过亮: {p:?}");
+            assert!(p[0] <= 225 && p[1] <= 215 && p[2] <= 205, "背景点不应过亮: {p:?}");
         }
         // 海岸线像素（亮：g ≥ 120）明显亮于内陆底纹像素（暗：g < 100）
         let bg = theme::BG;
@@ -406,8 +411,8 @@ mod tests {
                 coast_bright += 1;
                 coast_max_g = coast_max_g.max(c[1]);
                 coast_sum += c[0] as u64 + c[1] as u64 + c[2] as u64;
-            } else if c[0] <= 32 && c[1] < 70 && c[2] <= 74 {
-                // 内陆底纹（r 20..30 / g=r+11..19 / b=g+12..21，含轻微呼吸后 b ≤ ~70）
+            } else if c[0] <= 70 && c[1] < 70 && c[2] <= 70 {
+                // 内陆底纹（暖灰 r 40..58 / g 36..56 / b 32..54，含轻微呼吸后的柔光 halo）
                 inland_dim += 1;
                 inland_max_b = inland_max_b.max(c[2]);
                 inland_sum += c[0] as u64 + c[1] as u64 + c[2] as u64;

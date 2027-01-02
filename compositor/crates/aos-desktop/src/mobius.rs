@@ -217,11 +217,11 @@ fn lerp_rgb(a: Rgb, b: Rgb, t: f32) -> Rgb {
 
 /// G5 全环琥珀景深色标（近度 t → 颜色）：远侧也不是黑洞，而是暖暗琥珀，逐段向最近端提亮
 const RIB_STOPS: [(f32, Rgb); 5] = [
-    (0.00, [22, 16, 10]),
-    (0.30, [94, 58, 24]),
-    (0.55, [178, 106, 38]),
-    (0.80, [240, 150, 52]),
-    (1.00, [255, 206, 130]),
+    (0.00, [62, 58, 54]),
+    (0.30, [128, 96, 62]),
+    (0.55, [190, 136, 76]),
+    (0.80, [248, 158, 54]),
+    (1.00, [255, 214, 158]),
 ];
 
 /// 粒子基色：全段琥珀景深（分段线性 lerp：远侧仍可读，近侧接近 ACCENT_STRONG）
@@ -552,11 +552,11 @@ mod tests {
     #[test]
     fn g5_depth_palette_lights_whole_ring_and_edge_particles_stand_out() {
         // 全环琥珀景深色标：5 个分段点精确命中，亮度沿近度单调上升（远侧不再黑）
-        assert_eq!(rib_color(0.00), [22, 16, 10]);
-        assert_eq!(rib_color(0.30), [94, 58, 24]);
-        assert_eq!(rib_color(0.55), [178, 106, 38]);
-        assert_eq!(rib_color(0.80), [240, 150, 52]);
-        assert_eq!(rib_color(1.00), [255, 206, 130]);
+        assert_eq!(rib_color(0.00), [62, 58, 54]);
+        assert_eq!(rib_color(0.30), [128, 96, 62]);
+        assert_eq!(rib_color(0.55), [190, 136, 76]);
+        assert_eq!(rib_color(0.80), [248, 158, 54]);
+        assert_eq!(rib_color(1.00), [255, 214, 158]);
         let lum = |c: Rgb| c[0] as i32 + c[1] as i32 + c[2] as i32;
         let bg_lum = lum(theme::BG);
         let mut prev = 0;

@@ -5,7 +5,7 @@
 //!
 //! 本模块只负责**装饰层视觉**，不承载任何运行时状态数据、事件计数、消息来源或交互：
 //! - `draw_atlas`  静态层：经纬网 + Natural Earth 1:110m 真实陆地边界点阵（复用
-//!   [`world::coast_cells`]，青色三档）+ 240 点离散琥珀星尘 Bézier 弧。
+//!   [`world::coast_cells`]，暖灰白三档）+ 240 点离散虹彩星尘 Bézier 弧。
 //! - `draw_nebula` 动态层：离散莫比斯粒子星云（无带线、无连续轮廓），粒子数由
 //!   `mobius::node_count` 的**存量规模**派生，而非运行时计数。
 //! - `draw_ingest` 取流层：5 个 Region 预置接入点锚点 + 离散散点沿二次 Bézier 汇入星环，
@@ -28,6 +28,40 @@ const TAU: f32 = std::f32::consts::TAU;
 /// 这是**编译期构型常量**，不是上屏数据、不是运行时计数；颗粒数在此基线上叠加
 /// `mobius::node_count` 的存量规模，保持「稳态隐喻 + 存量规模」语义。
 const BASE_K: usize = 12;
+
+/// 「五彩斑斓的白」：以近白为绝对主体，按确定性 hash 稀疏点缀高饱和虹彩色，
+/// 形成欧泊 / 珠光质感。彩点均远离 `theme::ACCENT` 的 ±24 容差，不污染 amber_px 口径。
+const IRID_WHITE: Rgb = [246, 247, 250];
+const IRID_SOFT: Rgb = [198, 204, 214];
+const IRID_PRISM: [Rgb; 8] = [
+    [255, 120, 190], // 玫红
+    [110, 245, 230], // 薄荷青
+    [255, 205, 100], // 蜜金
+    [180, 140, 255], // 紫罗兰
+    [150, 250, 150], // 嫩绿
+    [255, 140, 110], // 珊瑚
+    [110, 190, 255], // 天蓝
+    [255, 230, 120], // 亮黄
+];
+
+/// 虹彩着色：`h ∈ [0,1)` 决定白 / 柔白 / 彩点，`seed` 决定彩点色相（不引入外部熵）。
+#[inline]
+fn iridescent(h: f32, seed: u32) -> Rgb {
+    if h < 0.22 {
+        let idx = (hash01(seed) * IRID_PRISM.len() as f32) as usize;
+        IRID_PRISM[idx.min(IRID_PRISM.len() - 1)]
+    } else if h < 0.34 {
+        IRID_SOFT
+    } else {
+        IRID_WHITE
+    }
+}
+
+/// 彩点在白主体之外的稀疏占比（用于 alpha 提亮，视觉上「白里透彩」）。
+#[inline]
+fn is_prism(h: f32) -> bool {
+    h < 0.22
+}
 
 /// 与 world.rs / streams.rs 同款确定性 hash。
 #[inline]
@@ -59,9 +93,9 @@ fn in_avoid(avoid: Option<(i32, i32, i32, i32)>, x: i32, y: i32) -> bool {
     }
 }
 
-/// 装饰层 alpha 混合：绝不产生恰好等于 `theme::PANEL` 的像素。
+/// 装饰层 alpha 混合：绝不产生恰好等于 `theme::PANEL` / `theme::BORDER` 的像素。
 ///
-/// 抽屉未展开时整屏不应出现「面板实底」色（单测以此判定抽屉确实没画）。
+/// 抽屉未展开时整屏不应出现「面板实底」色或「抽屉边框」色（单测以此判定抽屉确实没画）。
 /// 低 alpha 混合偶然可能撞上该色值，单像素微扰 1 级即可消除偶合，
 /// 且不改变视觉、不引入任何状态数据。
 #[inline]
@@ -71,8 +105,11 @@ fn blend_v3(c: &mut Canvas, x: i32, y: i32, col: Rgb, a: u8) {
     }
     c.blend(x, y, col, a);
     let i = (y as usize * c.w + x as usize) * 3;
-    if [c.px[i], c.px[i + 1], c.px[i + 2]] == theme::PANEL {
+    let p = [c.px[i], c.px[i + 1], c.px[i + 2]];
+    if p == theme::PANEL {
         c.px[i] = theme::PANEL[0].saturating_add(1);
+    } else if p == theme::BORDER {
+        c.px[i] = theme::BORDER[0].saturating_add(1);
     }
 }
 
@@ -108,13 +145,13 @@ fn stardust_bez(t: f32) -> (f32, f32) {
     }
 }
 
-/// 静态层：真实陆地边界点阵 + 经纬网 + 离散琥珀星尘弧。
+/// 静态层：真实陆地边界点阵 + 经纬网 + 离散虹彩星尘弧。
 ///
 /// - 底图直接复用 [`world::draw_background`]：Natural Earth 1:110m land 海岸格点阵，
-///   钢青 R<G<B、0 amber、无国界无地名，随 `anim_t` 空间相干呼吸并遵守 `avoid` 挖空。
+///   暖灰白 R>G>B、0 amber、无国界无地名，随 `anim_t` 空间相干呼吸并遵守 `avoid` 挖空。
 ///   与原型 MAP 同源（原型亦为 Natural Earth 110m 真实陆地边界点阵），故不另造数据。
 /// - 经纬网：经度 -180..180 / 30°、纬度 -60..90 / 30°；0° 线用 BORDER、其余用 GRID。
-/// - 星尘弧：240 点 LCG 确定性散点，止于设计坐标 x=1960；琥珀 `ACCENT`，无连续线。
+/// - 星尘弧：240 点 LCG 确定性散点，止于设计坐标 x=1960；虹彩白，无连续线。
 pub fn draw_atlas(c: &mut Canvas, anim_t: f64, avoid: Option<(i32, i32, i32, i32)>) {
     let w = c.w as f32;
     let h = c.h as f32;
@@ -156,7 +193,7 @@ pub fn draw_atlas(c: &mut Canvas, anim_t: f64, avoid: Option<(i32, i32, i32, i32
         }
     }
 
-    // ===== 2) 离散琥珀星尘弧（无连续线，止于 x=1960 设计坐标） =====
+    // ===== 2) 离散虹彩星尘弧（无连续线，止于 x=1960 设计坐标） =====
     let mut sd = 20_270_103u32;
     for _ in 0..240 {
         let tt = lcg(&mut sd) * 0.96;
@@ -169,12 +206,13 @@ pub fn draw_atlas(c: &mut Canvas, anim_t: f64, avoid: Option<(i32, i32, i32, i32
         let x = ((p.0 + jx) * sx).round() as i32;
         let y = ((p.1 + jy) * sy).round() as i32;
         let a = (255.0
-            * (0.16 + 0.50 * (0.5 + 0.5 * (tt * std::f32::consts::PI).sin()) * lcg(&mut sd)))
+            * (0.20 + 0.58 * (0.5 + 0.5 * (tt * std::f32::consts::PI).sin()) * lcg(&mut sd)))
             .round()
             .clamp(0.0, 255.0) as u8;
         let sz = if lcg(&mut sd) < 0.35 { 3 } else { 2 };
         let sz = ((sz as f32 * s).round().max(1.0)) as i32;
-        dot(c, avoid, x, y, sz, theme::ACCENT, a);
+        let col = iridescent(hash01(sd ^ 0x51ed_2701), sd);
+        dot(c, avoid, x, y, sz, col, a);
     }
 }
 
@@ -238,8 +276,8 @@ pub fn draw_nebula(c: &mut Canvas, anim_t: f64, yaw: f32, nodes_n: usize) {
         let g = (h2 + h3 + h4 - 1.5) / 1.5;
         let v = g * ww * 1.15 + (h5 - 0.5) * ww * 0.18;
         let drift = if h6 < 0.20 { (h7 - 0.5) * 110.0 * s } else { 0.0 };
-        let cold = h8 < 0.12;
-        let warm = h8 > 0.72;
+        // 虹彩白主体：22% 稀疏彩点、12% 柔白、其余近白
+        let soft = h8 >= 0.22 && h8 < 0.34;
         let spd = 0.006 + 0.012 * h9;
         let sz = if h10 < 0.10 {
             5
@@ -258,25 +296,25 @@ pub fn draw_nebula(c: &mut Canvas, anim_t: f64, yaw: f32, nodes_n: usize) {
         let vv = v + (t * 0.6 + ph).sin() * amp;
         let (qx, qy, qz) = project_nebula(u, vv, drift, cx, cy, r, yaw_total);
         let depth = ((qz + max_z) / (2.0 * max_z)).clamp(0.0, 1.0);
-        let mut alpha = 0.38 + 0.58 * depth;
+        let mut alpha = 0.55 + 0.45 * depth;
+        if is_prism(h8) {
+            alpha = (alpha * 1.20 + 0.10).min(1.0);
+        }
         let du = (((u - head_u + 3.0 * std::f32::consts::PI) % TAU) - std::f32::consts::PI).abs();
         let face = (u / 2.0).cos();
         let is_front = (face * 0.78 + (depth - 0.5) * 0.55) > 0.0;
-        let mut col = if cold {
-            theme::MUTED
-        } else if is_front {
-            if warm { theme::ACCENT_STRONG } else { theme::ACCENT }
-        } else {
-            theme::SUCCESS
-        };
+        if is_front {
+            alpha += 0.06;
+        }
+        let mut col = iridescent(h8, seed);
         let mut boost = 0.0f32;
         if du < 0.28 {
             boost = (1.0 - du / 0.28) * 0.30;
-            if boost > 0.14 && !cold {
-                col = theme::ACCENT_STRONG;
+            if boost > 0.14 && soft {
+                col = IRID_WHITE;
             }
         }
-        if cold {
+        if soft {
             alpha *= 0.48;
         }
         arr.push((
@@ -371,7 +409,11 @@ pub fn draw_ingest(c: &mut Canvas, anim_t: f64, yaw: f32, nodes_n: usize) {
             let sz = ((if hash01(seed ^ 0xc0de) < 0.32 { 4 } else { 2 }) as f32 * s)
                 .round()
                 .max(1.0) as i32;
-            let col = if u > 0.68 { theme::ACCENT_STRONG } else { theme::ACCENT };
+            let col = if u > 0.68 {
+                IRID_WHITE
+            } else {
+                iridescent(hash01(seed ^ 0x7a11_c0de), seed)
+            };
             for dy in 0..sz {
                 for dx in 0..sz {
                     blend_v3(c, bx.round() as i32 + dx, by.round() as i32 + dy, col, a);
@@ -384,14 +426,14 @@ pub fn draw_ingest(c: &mut Canvas, anim_t: f64, yaw: f32, nodes_n: usize) {
     let core = (4.0 * s).round().max(2.0) as i32;
     let arm = (7.0 * s).round().max(2.0) as i32;
     let gap = (4.0 * s).round().max(1.0) as i32;
-    for &(lon, lat) in &REGION_ANCHORS {
+    for (j, &(lon, lat)) in REGION_ANCHORS.iter().enumerate() {
         let ax = ((lon + 180.0) / 360.0 * w).round() as i32;
         let ay = ((84.0 - lat) / 142.0 * h).round() as i32;
-        c.fill_rect(ax - core / 2, ay - core / 2, core, core, theme::ACCENT_STRONG);
+        c.fill_rect(ax - core / 2, ay - core / 2, core, core, IRID_PRISM[j % IRID_PRISM.len()]);
         let tick = (1.0 * s).round().max(1.0) as i32;
-        c.fill_rect(ax - gap - arm, ay, arm, tick, theme::ACCENT);
-        c.fill_rect(ax + gap, ay, arm, tick, theme::ACCENT);
-        c.fill_rect(ax, ay - gap - arm, tick, arm, theme::ACCENT);
-        c.fill_rect(ax, ay + gap, tick, arm, theme::ACCENT);
+        c.fill_rect(ax - gap - arm, ay, arm, tick, IRID_SOFT);
+        c.fill_rect(ax + gap, ay, arm, tick, IRID_SOFT);
+        c.fill_rect(ax, ay - gap - arm, tick, arm, IRID_SOFT);
+        c.fill_rect(ax, ay + gap, tick, arm, IRID_SOFT);
     }
 }
