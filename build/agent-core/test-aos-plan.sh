@@ -1,0 +1,182 @@
+#!/usr/bin/env bash
+# aos-plan 功能测试（在 Linux 构建机运行；PLAN_BIN 指向严格链编译产物，GOALD_BIN 可选真 goald）。
+# 覆盖：new 严格校验（未知 kind/单步拒绝/tab 字段拒/goal-rule 缺 --id 拒）、run file-exists、
+#       goal-present + 真 goald 联动、verify fail→retry→abort 剩余 skipped、onfail=continue、
+#       skill-direct frontmatter 门槛（非 active 拒/无账本拒）、断点续跑、cancel/rollback、账本关闭 WARN 不阻塞。
+set -euo pipefail
+PLAN_BIN=${PLAN_BIN:-/tmp/aos-plan-out/aos-plan}
+GOALD_BIN=${GOALD_BIN:-/tmp/aos-goald-out/aos-goald}
+W=$(mktemp -d /tmp/aos-plan-test-XXXXXX)
+SD=$W/state
+trap 'rm -rf "$W"' EXIT
+fail(){ echo "PLAN_TEST_FAIL: $*" >&2; echo "--- plan dir ---"; ls -la "$SD/plan" 2>/dev/null || true; for f in "$SD"/plan/*.plan; do [ -f "$f" ] && cat "$f"; done; echo "--- core.out ---"; cat "$W/core.out" 2>/dev/null || true; exit 1; }
+ok(){ echo "PLAN_TEST_OK: $*"; }
+
+# 严格链 ELF 无法直接运行时用 sysroot 加载器包装（探测须用 add——list 不触发新版 glibc 符号）
+wrap_bin(){ # $1=bin路径 输出包装后路径
+  local B=$1
+  if "$B" --state-dir "$W/probe-wrap" add --sensor uptime_s --op ">" --threshold 0 --action log --id probe1 >/dev/null 2>&1; then echo "$B"; return; fi
+  local SYSLD=/glibc-lab/sysroot-p6/lib64/ld-linux-x86-64.so.2
+  [ -x "$SYSLD" ] || fail "严格链 ELF 无法直接运行且缺 sysroot 加载器"
+  local W2=$W/wrap-$(basename "$B")
+  { echo '#!/bin/sh'; echo "exec $SYSLD --library-path /glibc-lab/sysroot-p6/lib64:/glibc-lab/sysroot-p6/usr/lib $B \"\$@\""; } > "$W2"
+  chmod +x "$W2"
+  echo "$W2"
+}
+PLAN=$(wrap_bin "$PLAN_BIN")
+[ -x "$GOALD_BIN" ] && GOALD=$(wrap_bin "$GOALD_BIN") || GOALD=""
+export AOS_PLAN_LEDGER=0          # 单测无 aos-core；skill-direct 应拒（fail-closed）
+if [ -n "$GOALD" ]; then
+  # aos-plan 通过 AOS_GOALD_BIN 调 goald；包装固定 --state-dir 到测试 goal 目录
+  GS=$W/goald-sd
+  { echo '#!/bin/sh'; echo "exec $GOALD --state-dir $SD/goal \"\$@\""; } > "$GS"
+  chmod +x "$GS"
+  export AOS_GOALD_BIN="$GS"
+fi
+
+# 1) new：未知 kind 拒
+"$PLAN" --state-dir "$SD" new --id p1 --title t --step-kind bad-kind --step-target x >/dev/null 2>&1 && fail "未知 kind 未拒" || true
+# 2) new：单步拒绝（≥2 步）
+"$PLAN" --state-dir "$SD" new --id p1 --title t --step-kind notify --step-target hi >/dev/null 2>&1 && fail "单步未拒" || true
+# 3) new：goal-rule 缺 --id 拒
+"$PLAN" --state-dir "$SD" new --id p1 --title t \
+  --step-kind notify --step-target hi \
+  --step-kind goal-rule --step-target "--sensor uptime_s --op > --threshold 0 --action log" >/dev/null 2>&1 && fail "goal-rule 缺 --id 未拒" || true
+# 4) new：字段含 tab 拒
+"$PLAN" --state-dir "$SD" new --id p1 --title "$(printf 'a\tb')" --step-kind notify --step-target hi --step-kind notify --step-target ho >/dev/null 2>&1 && fail "title 含 tab 未拒" || true
+ok "new 严格校验（未知 kind / 单步 / goal-rule 缺 --id / tab 字段 全拒）"
+
+# 5) new 正常 + run：notify + goal-rule 两步全过
+mkdir -p "$SD/goal"
+touch "$SD/marker-a" "$SD/marker-b"
+"$PLAN" --state-dir "$SD" new --id p2 --title demo \
+  --step-kind notify --step-target "plan says hello" \
+  --step-verify "file-exists:$SD/marker-a" \
+  --step-kind goal-rule --step-target "--sensor uptime_s --op > --threshold 0 --cooldown 60 --action log --id planrule-b --message plan-b" \
+  --step-verify "goal-present:planrule-b" >/dev/null
+"$PLAN" --state-dir "$SD" status p2 | grep -q 'PLAN_STATUS id=p2 .*status=armed steps=2' || fail "p2 armed 状态不对"
+"$PLAN" --state-dir "$SD" run p2 | grep -q 'PLAN_RUN id=p2 status=done' || fail "p2 未 done"
+"$PLAN" --state-dir "$SD" status p2 | grep -q 'PLAN_STATUS id=p2 .*status=done' || fail "p2 status 未 done"
+"$PLAN" --state-dir "$SD" status p2 | grep -q 'PLAN_STEP n=1 kind=notify state=ok' || fail "step1 未 ok"
+"$PLAN" --state-dir "$SD" status p2 | grep -q 'PLAN_STEP n=2 kind=goal-rule state=ok' || fail "step2 未 ok"
+[ -n "$GOALD" ] && { grep -q 'planrule-b' "$SD/goal/rules.jsonl" || fail "rules.jsonl 缺 planrule-b"; }
+grep -q '"message":"plan says hello"' "$SD/goal/notify.jsonl" || fail "notify.jsonl 非 JSONL 格式或缺消息"
+grep -q '"sensor":"plan"' "$SD/goal/notify.jsonl" || fail "notify.jsonl 缺 sensor=plan"
+ok "run 全过：notify(JSONL)+goal-rule(真 goald)+verify file-exists/goal-present"
+
+# 6) verify fail → retry 耗尽 → fail；onfail=abort 剩余 skipped（run 对 failed 计划 exit 1，先收输出再断言）
+"$PLAN" --state-dir "$SD" new --id p3 --title f \
+  --step-kind notify --step-target a1 \
+  --step-verify "file-exists:$SD/no-such-file" --step-retry 2 \
+  --step-kind notify --step-target a2 >/dev/null
+OUT3=$("$PLAN" --state-dir "$SD" run p3 2>/dev/null || true)
+echo "$OUT3" | grep -q 'PLAN_RUN id=p3 status=failed' || fail "p3 未 failed: $OUT3"
+"$PLAN" --state-dir "$SD" status p3 |  grep -q 'PLAN_STEP n=1 kind=notify state=fail' || fail "p3 step1 未 fail"
+"$PLAN" --state-dir "$SD" status p3 |  grep -q 'PLAN_STEP n=2 kind=notify state=skipped' || fail "p3 step2 未 skipped"
+ok "verify fail→retry 耗尽→abort 剩余 skipped→plan failed"
+
+# 7) onfail=continue
+"$PLAN" --state-dir "$SD" new --id p4 --title c \
+  --step-kind notify --step-target b1 \
+  --step-verify "file-exists:$SD/no-such-file" --step-onfail continue \
+  --step-kind notify --step-target b2 \
+  --step-verify "file-exists:$SD/marker-a" >/dev/null
+OUT4=$("$PLAN" --state-dir "$SD" run p4 2>/dev/null || true)
+echo "$OUT4" | grep -q 'PLAN_RUN id=p4 status=failed' || fail "p4 未 failed(有 fail 步)"
+"$PLAN" --state-dir "$SD" status p4 |  grep -q 'PLAN_STEP n=1 kind=notify state=fail' || fail "p4 step1 未 fail"
+"$PLAN" --state-dir "$SD" status p4 | grep -q 'PLAN_STEP n=2 kind=notify state=ok' || fail "p4 step2 未继续执行"
+ok "onfail=continue：失败步不阻塞后续"
+
+# 8) skill-direct：非 active 拒 / active+无账本拒（fail-closed）
+mkdir -p "$SD/skills-drafts/draft-skill"
+printf -- '---\nname: draft-skill\nstatus: draft\nwill_path: /goal/x\n---\n# body\n' > "$SD/skills-drafts/draft-skill/SKILL.md"
+mkdir -p "$SD/skills-drafts/live-skill"
+printf -- '---\nname: live-skill\nstatus: active\nwill_path: /goal/live-path\n---\n# body\n' > "$SD/skills-drafts/live-skill/SKILL.md"
+"$PLAN" --state-dir "$SD" new --id p5 --title s \
+  --step-kind skill-direct --step-target draft-skill \
+  --step-kind notify --step-target tail >/dev/null
+OUT5=$("$PLAN" --state-dir "$SD" run p5 2>&1 || true)
+echo "$OUT5" | grep -q 'PLAN_STEP n=1 state=fail detail=skill-not-active' || fail "非 active 技能未拒"
+"$PLAN" --state-dir "$SD" new --id p6 --title s2 \
+  --step-kind skill-direct --step-target live-skill \
+  --step-kind notify --step-target tail2 >/dev/null
+OUT=$("$PLAN" --state-dir "$SD" run p6 2>&1) || true
+echo "$OUT" | grep -q 'PLAN_DENY kind=skill-direct reason=no-ledger' || echo "$OUT" | grep -q 'reason=no-ledger' || fail "无账本 skill-direct 未拒: $OUT"
+echo "$OUT" | grep -q 'PLAN_RUN id=p6 status=failed' || fail "p6 未 failed"
+ok "skill-direct：非 active 拒；active+无账本拒（fail-closed）"
+
+# 9) skill-direct：net.fetch 无租约拒（p7a）；有租约+真账本模拟器 → 执行（p7b）
+mkdir -p "$SD/goal" "$SD/skills-drafts/net-skill"
+printf -- '---\nname: net-skill\nstatus: active\nwill_path: /net.fetch.site\n---\n# body\n' > "$SD/skills-drafts/net-skill/SKILL.md"
+"$PLAN" --state-dir "$SD" new --id p7a --title s3a \
+  --step-kind skill-direct --step-target net-skill \
+  --step-kind notify --step-target tail3 >/dev/null
+OUT9=$("$PLAN" --state-dir "$SD" run p7a 2>&1 || true)
+echo "$OUT9" | grep -q 'detail=no-lease cap=net.fetch' || fail "net.fetch 无租约未拒: $OUT9"
+"$PLAN" --state-dir "$SD" status p7a | grep -q 'status=failed' || fail "p7a 未 failed"
+# 有租约：手工写 leases.jsonl + 起假 core socket（应答 WillApplied）模拟账本
+printf 'lease\tcap=net.fetch\trule=r1\tactor=tui\n' > "$SD/goal/leases.jsonl"
+SOCK=$W/core.sock
+python3 - "$SOCK" > "$W/core.out" 2>&1 <<'PY' &
+import socket, os, sys, threading
+p = sys.argv[1]
+try: os.unlink(p)
+except FileNotFoundError: pass
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.bind(p); s.listen(8)
+def h():
+    while True:
+        c, _ = s.accept()
+        data = c.recv(4096).decode(errors="replace")
+        reqid = data.split("\t")[1] if "\t" in data else "x"
+        c.sendall(f"Event|WillApplied|{reqid}|1|42|\n".encode())
+        c.close()
+threading.Thread(target=h, daemon=True).start()
+import time
+time.sleep(120)
+PY
+COREPID=$!
+export AOS_PLAN_CORE_SOCKET="$SOCK"
+unset AOS_PLAN_LEDGER
+# 等 python 模拟器 bind 就绪（后台解释器启动有延迟）
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -S "$SOCK" ] && break; sleep 0.3; done
+[ -S "$SOCK" ] || fail "core 模拟器 socket 未创建（core.out: $(cat "$W/core.out" 2>/dev/null || true)）"
+"$PLAN" --state-dir "$SD" new --id p7b --title s3b \
+  --step-kind skill-direct --step-target net-skill \
+  --step-kind notify --step-target tail3 >/dev/null
+OUT7=$("$PLAN" --state-dir "$SD" run p7b 2>&1 || true)
+echo "$OUT7" | grep -q 'PLAN_RUN id=p7b status=done' || fail "p7b 未 done（租约+账本应过）: $OUT7"
+echo "$OUT7" | grep -q 'PLAN_WILL path=/net.fetch.site gen=42' || fail "WillPatch 未达账本: $OUT7"
+"$PLAN" --state-dir "$SD" status p7b | grep -q 'PLAN_STEP n=1 kind=skill-direct state=ok' || fail "skill-direct 未执行"
+kill "$COREPID" 2>/dev/null || true
+ok "skill-direct：net.fetch 有租约+账本应答 → WillPatch 执行 ok"
+
+# 10) 断点续跑：p8 第一步 ok，第二步 fail；重跑只跑第二步
+"$PLAN" --state-dir "$SD" new --id p8 --title r \
+  --step-kind notify --step-target c1 \
+  --step-kind notify --step-target c2 \
+  --step-verify "file-exists:$SD/no-such-file2" --step-onfail continue >/dev/null
+"$PLAN" --state-dir "$SD" run p8 >/dev/null 2>&1 || true
+"$PLAN" --state-dir "$SD" status p8 | grep -q 'PLAN_STEP n=1 kind=notify state=ok' || fail "p8 step1 未 ok"
+touch "$SD/no-such-file2"
+"$PLAN" --state-dir "$SD" run p8 | grep -q 'PLAN_RUN id=p8 status=done' || fail "p8 续跑未 done"
+"$PLAN" --state-dir "$SD" status p8 | grep -c 'state=ok' | grep -q '^2$' || fail "p8 续跑后 ok 步数≠2"
+ok "断点续跑：step1 跳过（已 ok）只补跑 step2"
+
+# 11) cancel / rollback
+"$PLAN" --state-dir "$SD" new --id p9 --title x \
+  --step-kind notify --step-target d1 --step-kind notify --step-target d2 >/dev/null
+"$PLAN" --state-dir "$SD" cancel p9 | grep -q 'PLAN_CANCEL id=p9 status=cancelled' || fail "cancel 未生效"
+"$PLAN" --state-dir "$SD" run p9 >/dev/null 2>&1 && fail "cancelled 仍可 run" || true
+"$PLAN" --state-dir "$SD" rollback p9 >/dev/null 2>&1 && fail "cancelled 仍可 rollback" || true
+[ -n "$GOALD" ] && {
+  "$PLAN" --state-dir "$SD" rollback p2 | grep -q 'PLAN_ROLLBACK id=p2 status=rolled-back rolled=1' || fail "p2 rollback 未回滚 goal-rule"
+  grep -q 'planrule-b' "$SD/goal/rules.jsonl" && fail "rollback 后 rules.jsonl 仍含 planrule-b" || true
+}
+ok "cancel/rollback 状态机正确"
+
+# 12) list
+"$PLAN" --state-dir "$SD" list | grep -q 'PLAN_LIST count=' || fail "list 无输出"
+ok "list 正常"
+
+echo "PLAN_TEST_ALL_PASS"
