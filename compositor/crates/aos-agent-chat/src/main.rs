@@ -569,6 +569,15 @@ fn offline_reply(
             // 能力/授权是本地 aos-caps 操作，离线同样可执行（包 F）
             lines.push(execute_cap(command));
         }
+        controller::Route::PlanRun {
+            id,
+            title,
+            steps,
+            reply,
+        } => {
+            // G5 多步计划是本地 aos-plan 操作，离线（引擎不可用）同样可执行
+            lines.push(execute_plan(&id, &title, &steps, &reply));
+        }
         _ => {
             lines.push("（离线状态下无法推理新问题；配置与知识仍可查询。）".to_string());
         }
@@ -740,6 +749,74 @@ fn execute_cap(command: controller::CapCommand) -> String {
     }
 }
 
+/// G5 计划状态目录（aos-plan 的 `--state-dir`；默认 /var/lib/aos，可覆盖）
+fn plan_state_dir() -> String {
+    std::env::var("AOS_PLAN_STATE_DIR").unwrap_or_else(|_| "/var/lib/aos".to_string())
+}
+
+/// aos-plan 二进制路径（可用 AOS_PLAN_BIN 覆盖，测试/门禁用）
+fn plan_bin() -> String {
+    std::env::var("AOS_PLAN_BIN").unwrap_or_else(|_| "/usr/bin/aos-plan".to_string())
+}
+
+/// 执行 aos-plan 子命令（纯本地进程，不经过 LLM / 网络）
+fn run_plan(args: &[&str]) -> std::result::Result<String, String> {
+    let bin = plan_bin();
+    let output = std::process::Command::new(&bin)
+        .arg("--state-dir")
+        .arg(plan_state_dir())
+        .args(args)
+        .output()
+        .map_err(|error| format!("无法执行 {bin}：{error}"))?;
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if output.status.success() {
+        Ok(stdout)
+    } else {
+        // cmd_run 对 failed 计划返回 1，但诊断全在 stdout；两者都带回，不吞证据
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        Err(format!("{stderr}\n{stdout}").trim().to_string())
+    }
+}
+
+/// 把确定性解析出的多步计划落到 aos-plan（new → run），返回带 ASCII 结果行的回执。
+///
+/// 回执既给用户确认，也作为 QEMU/真机门禁的审计证据；失败不包装成成功。
+fn execute_plan(
+    id: &str,
+    title: &str,
+    steps: &[controller::PlanStep],
+    reply: &str,
+) -> String {
+    let mut args: Vec<String> = vec![
+        "new".into(),
+        "--id".into(),
+        id.into(),
+        "--title".into(),
+        title.into(),
+    ];
+    for step in steps {
+        args.extend([
+            "--step-kind".into(),
+            step.kind.into(),
+            "--step-target".into(),
+            step.target.clone(),
+            "--step-verify".into(),
+            step.verify.clone(),
+        ]);
+    }
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mut out = vec![reply.to_string()];
+    if let Err(error) = run_plan(&refs) {
+        out.push(format!("PLAN_NEW_FAILED: {error}"));
+        return out.join("\n");
+    }
+    match run_plan(&["run", id]) {
+        Ok(result) => out.push(result),
+        Err(error) => out.push(format!("PLAN_RUN_FAILED: {error}")),
+    }
+    out.join("\n")
+}
+
 /// 知识直达分支的落地：只发 IPC 回复 / WillPatch，完全不触碰引擎
 fn handle_direct(
     route: controller::Route,
@@ -850,6 +927,20 @@ fn handle_direct(
             copilot.mode = "idle".into();
             copilot.task.clear();
             copilot.detail = "能力/授权（未调用模型）".into();
+            copilot.report(ipc);
+        }
+        controller::Route::PlanRun {
+            id,
+            title,
+            steps,
+            reply,
+        } => {
+            info!(%id, steps = steps.len(), "知识直达：多步计划（aos-plan）");
+            let text = execute_plan(&id, &title, &steps, &reply);
+            send(ipc, &Request::AgentReply { text });
+            copilot.mode = "idle".into();
+            copilot.task.clear();
+            copilot.detail = format!("多步计划 {} 步（未调用模型）", steps.len());
             copilot.report(ipc);
         }
         // 非直达路由不会走到这里

@@ -833,6 +833,7 @@ fn run_desktop(font: &FontSet) -> i32 {
             ui.data.skills = fresh.skills;
             ui.data.skills_approved = fresh.skills_approved;
             ui.data.ledger_rows = fresh.ledger_rows;
+            ui.data.plans = fresh.plans;
             // notify.jsonl 新增条目 → 作为 Aos 结果追加（游标 + 去重，基线不重放）
             let notified = ui.sync_notifications();
             if notified || state::data_fingerprint(&ui.data) != before {

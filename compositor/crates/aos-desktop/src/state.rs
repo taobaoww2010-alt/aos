@@ -173,6 +173,8 @@ pub struct Data {
     pub skills_approved: usize,
     /// `<state>/will.jsonl` 非空行数（长期目标/记忆流水）
     pub ledger_rows: usize,
+    /// G5 多步计划摘要（`<state>/plan/*.plan`；由 `aos_ipc::mind` 解析，缺目录为空）
+    pub plans: Vec<aos_ipc::mind::PlanSummary>,
 }
 
 impl Data {
@@ -445,6 +447,7 @@ pub fn load_data(goal_dir: &Path, state_dir: &Path) -> Data {
         skills,
         skills_approved,
         ledger_rows: load_ledger_rows(state_dir),
+        plans: aos_ipc::mind::load_plan_summaries(state_dir),
     }
 }
 
@@ -489,6 +492,16 @@ pub fn data_fingerprint(d: &Data) -> u64 {
     mix(d.manifest_total as u64);
     mix(d.manifest_available as u64);
     mix(d.ledger_rows as u64);
+    // G5 计划推进（状态/步数变化）必须触发重绘
+    mix(d.plans.len() as u64);
+    for p in &d.plans {
+        for b in p.id.bytes().chain(p.status.bytes()) {
+            mix(b as u64);
+        }
+        mix(p.steps_ok as u64);
+        mix(p.steps_fail as u64);
+        mix(p.steps_total as u64);
+    }
     h
 }
 
@@ -1487,6 +1500,49 @@ mod tests {
         assert_eq!(d.notifications.len(), 1);
         assert_eq!(d.ledger_rows, 3, "will.jsonl 只数非空行");
         assert_eq!(d.knowledge_total(), 7, "KNOWLEDGE = experiences + skills");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// G5 契约：桌面 `load_data` 读 `<state>/plan/*.plan`（与 aos-plan 同格式），
+    /// fingerprint 随计划状态推进变化以触发重绘；坏文件/缺目录 fail-closed 不污染。
+    #[test]
+    fn load_data_reads_plan_summaries_and_fingerprint_tracks_progress() {
+        let base = std::env::temp_dir().join(format!("aos-desktop-plan-test-{}", std::process::id()));
+        let goal = base.join("goal");
+        let state = base.join("state");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&goal).unwrap();
+        std::fs::create_dir_all(state.join("plan")).unwrap();
+        let plan = state.join("plan/p1.plan");
+        let body = concat!(
+            "plan\tp1\ttitle=演示\tcreated=1735689600\tstatus=running\n",
+            "step\t1\tkind=goal-rule\ttarget=--sensor uptime_s --id pr1\tverify=goal-present:pr1\tretry=0\tonfail=abort\tstate=ok\tts=1\n",
+            "step\t2\tkind=notify\ttarget=收工\tverify=none\tretry=0\tonfail=abort\tstate=pending\tts=0\n",
+        );
+        std::fs::write(&plan, body).unwrap();
+        let d = load_data(&goal, &state);
+        assert_eq!(d.plans.len(), 1);
+        assert_eq!(d.plans[0].id, "p1");
+        assert_eq!(d.plans[0].status, "running");
+        assert_eq!((d.plans[0].steps_total, d.plans[0].steps_ok, d.plans[0].steps_fail), (2, 1, 0));
+        assert_eq!(d.plans[0].view_line(), "PLAN p1 running 1/2");
+        let before = data_fingerprint(&d);
+        // 状态推进：第二步 ok + 计划 done → fingerprint 必须变化（触发重绘）
+        std::fs::write(
+            &plan,
+            body.replace("state=pending", "state=ok").replace("status=running", "status=done"),
+        )
+        .unwrap();
+        let d2 = load_data(&goal, &state);
+        assert_eq!(d2.plans[0].view_line(), "PLAN p1 done 2/2");
+        assert_ne!(data_fingerprint(&d2), before, "计划推进必须触发重绘");
+        // 坏文件不污染
+        std::fs::write(state.join("plan/broken.plan"), "step\t1\tstate=ok\n").unwrap();
+        assert_eq!(load_data(&goal, &state).plans.len(), 1);
+        // 缺 plan 目录 → 空
+        let empty = base.join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        assert!(load_data(&goal, &empty).plans.is_empty());
         let _ = std::fs::remove_dir_all(&base);
     }
 

@@ -48,9 +48,29 @@ pub enum CapCommand {
     Release { rule: String, reply: String },
 }
 
+/// G5 多步计划的一个步骤（与 `aos-plan` 的 `kind` 一一对应）。
+///
+/// `target` 是传给 `aos-plan new --step-target` 的字串，禁止 tab/换行/`|`
+///（与严格链 plan 文件的 fail-closed 字符集合一致）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlanStep {
+    /// goal-rule | skill-direct | recipe-apply | notify
+    pub kind: &'static str,
+    pub target: String,
+    /// verify 谓词：none | file-exists:<path> | goal-present:<id> | recipe-status:<want>
+    pub verify: String,
+}
+
 /// 一条输入的处理路由
 #[derive(Debug, Clone, PartialEq)]
 pub enum Route {
+    /// G5 多步计划：由调用方驱动 aos-plan（new → run），不调用模型
+    PlanRun {
+        id: String,
+        title: String,
+        steps: Vec<PlanStep>,
+        reply: String,
+    },
     /// 纯知识查询：直接回复，不调用模型
     DirectAnswer { reply: String },
     /// 命中已沉淀的问答知识（`learn::context_block`）：直接带回，不调用模型
@@ -628,6 +648,172 @@ pub fn extract_cap(prompt: &str) -> Option<CapCommand> {
     None
 }
 
+/// G5 连接词：切分「先…然后…再…最后…」序列。长词在前，避免子串抢占。
+const PLAN_JOINERS: &[&str] = &["然后", "接着", "随后", "最后", "之后", "先", "再"];
+
+/// G5 动词 → `aos-plan` 的 step kind（首批四类，一一对应）。
+const PLAN_VERBS: &[(&[&str], &str)] = &[
+    (&["设规则", "加规则", "设置规则", "建规则", "添加规则"], "goal-rule"),
+    (&["执行技能", "用技能", "跑技能", "调用技能", "运行技能"], "skill-direct"),
+    (&["改配方", "应用配方", "执行配方", "套用配方"], "recipe-apply"),
+    (&["提醒我", "通知我", "发通知", "提醒", "通知"], "notify"),
+];
+
+/// plan 字段清洗：禁 tab/nl/`|`/控制字符，去掉首尾空白与中文标点，限长（C 侧 ≤255 字节）。
+fn plan_clean(text: &str, cap: usize) -> String {
+    let cleaned: String = text
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r' | '|') && !c.is_control())
+        .take(cap)
+        .collect();
+    cleaned
+        .trim_matches(|c: char| {
+            c.is_whitespace() || matches!(c, '，' | '、' | '；' | ';' | ',' | '。' | '：')
+        })
+        .to_string()
+}
+
+/// 按连接词把话术切成段（保留出现顺序）；返回空表示不是多步话术。
+fn plan_segments(text: &str) -> Vec<String> {
+    let mut marks: Vec<(usize, &str)> = Vec::new();
+    for word in PLAN_JOINERS {
+        let mut off = 0usize;
+        while off < text.len() {
+            let Some(rel) = text[off..].find(word) else { break };
+            let pos = off + rel;
+            if !marks.iter().any(|(p, w)| pos >= *p && pos < *p + w.len()) {
+                marks.push((pos, word));
+            }
+            off = pos + word.len();
+        }
+    }
+    marks.sort_by_key(|(pos, _)| *pos);
+    let mut segments = Vec::new();
+    for (i, (pos, word)) in marks.iter().enumerate() {
+        let start = pos + word.len();
+        let end = marks.get(i + 1).map(|(p, _)| *p).unwrap_or(text.len());
+        if start < end {
+            segments.push(plan_clean(&text[start..end], 96));
+        }
+    }
+    segments
+}
+
+/// 从段里取 ASCII 动作参数（保留 `>`/`<`/`=`/空格，供 goal-rule 的 `--op` 等使用）。
+fn plan_ascii_args(segment: &str) -> String {
+    let start = segment.find("--").unwrap_or(segment.len());
+    segment[start..]
+        .chars()
+        .filter(|c| c.is_ascii() && !matches!(c, '\t' | '\n' | '\r' | '|'))
+        .take(200)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+/// 段 → 一步。必须恰好命中一类已知动词；目标缺失/歧义一律 None（fail-closed）。
+fn plan_step(segment: &str) -> Option<PlanStep> {
+    let matched: Vec<&str> = PLAN_VERBS
+        .iter()
+        .filter(|(words, _)| words.iter().any(|word| segment.contains(word)))
+        .map(|(_, kind)| *kind)
+        .collect();
+    if matched.len() != 1 {
+        return None;
+    }
+    let kind = matched[0];
+    let tokens = ascii_tokens(segment);
+    let (target, verify) = match kind {
+        "goal-rule" => {
+            let args = plan_ascii_args(segment);
+            if !args.contains("--id") || !args.contains("--sensor") {
+                return None;
+            }
+            let rule = tokens
+                .iter()
+                .find(|t| t.starts_with("--"))
+                .and_then(|_| {
+                    // `--id <name>` 的下一个 token 即规则 id
+                    tokens.windows(2).find(|w| w[0].as_str() == "--id").map(|w| w[1].clone())
+                })
+                .unwrap_or_default();
+            (args, if rule.is_empty() { "none".to_string() } else { format!("goal-present:{rule}") })
+        }
+        "skill-direct" => {
+            let name = tokens.iter().find(|t| !t.starts_with("--"))?.clone();
+            (name, "none".to_string())
+        }
+        "recipe-apply" => {
+            let args = plan_ascii_args(segment);
+            if args.is_empty() {
+                (tokens.first()?.clone(), "none".to_string())
+            } else {
+                (args, "none".to_string())
+            }
+        }
+        "notify" => {
+            let mut message = segment.to_string();
+            for (words, _) in PLAN_VERBS {
+                for word in *words {
+                    if let Some(pos) = message.find(word) {
+                        message = message[pos + word.len()..].to_string();
+                        break;
+                    }
+                }
+            }
+            let message = plan_clean(&message, 60);
+            if message.is_empty() {
+                return None;
+            }
+            (message, "none".to_string())
+        }
+        _ => return None,
+    };
+    let target = plan_clean(&target, 200);
+    if target.is_empty() {
+        return None;
+    }
+    Some(PlanStep { kind, target, verify })
+}
+
+/// 确定性短 id（FNV-1a 低 32 位）；同一话术 → 同一计划 id，便于门禁复现与幂等。
+fn plan_id(prompt: &str) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in prompt.as_bytes() {
+        hash ^= *byte as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("p{:08x}", (hash & 0xffff_ffff) as u32)
+}
+
+/// G5 多步计划解析：确定性中文语序枚举，非 LLM 理解（设计 §2.3）。
+///
+/// 2..=4 步、每段恰好一类已知动词、目标可解析时才返回 `Route::PlanRun`；
+/// 其余（单步 / >4 步 / 未知动词 / 歧义 / 目标不明）一律 `None`，继续后续路由。
+pub fn extract_plan(prompt: &str) -> Option<Route> {
+    let text = prompt.trim();
+    let segments = plan_segments(text);
+    // 首段之前还必须有引导词「先」：避免把「然后…再…」当计划
+    if segments.len() < 2 || segments.len() > 4 || !text.starts_with('先') {
+        return None;
+    }
+    let mut steps = Vec::new();
+    for segment in &segments {
+        steps.push(plan_step(segment)?);
+    }
+    let id = plan_id(text);
+    let title = plan_clean(text, 60);
+    if title.is_empty() {
+        return None;
+    }
+    let kinds = steps.iter().map(|s| s.kind).collect::<Vec<_>>().join(" → ");
+    let reply = format!(
+        "已生成多步计划「{title}」（{id}）：{} 步（{kinds}）；交由 aos-plan 逐项执行并验证，未调用模型。",
+        steps.len()
+    );
+    Some(Route::PlanRun { id, title, steps, reply })
+}
+
 /// 组装给 LLM 的相关切片（不放全量）
 fn build_context(knowledge: &KnowledgeStore) -> String {
     let mut block = String::new();
@@ -744,6 +930,13 @@ pub fn classify_with_known(
                 generations, pitfall.situation
             ),
         };
+    }
+
+    // 3b) G5 多步计划（确定性解析）：放在直达/已知坑之后、单步提取器之前，
+    //     避免「先设规则…再提醒我」被 extract_goal/extract_cap 拆成单步；
+    //     ≥2 步才命中，单步话术不抢原有路由（见 extract_plan 单测）。
+    if let Some(route) = extract_plan(prompt) {
+        return route;
     }
 
     // 4) 能力/授权（包 F）：查看/授权/释放走 aos-caps（不调用模型）。
@@ -1434,5 +1627,115 @@ mod tests {
                 "「{prompt}」不应误入长期目标路由: {route:?}"
             );
         }
+    }
+
+    // ===== G5 多步计划（extract_plan）=====
+
+    const RULE_ARGS: &str = "--sensor uptime_s --op > --threshold 0 --action log --id pr1";
+
+    #[test]
+    fn plan_route_parses_two_steps_with_verify() {
+        let prompt = format!("先设规则 {RULE_ARGS}，然后提醒我 全部完成");
+        let route = extract_plan(&prompt).expect("两步计划应解析");
+        let Route::PlanRun { id, title, steps, reply } = route else {
+            panic!("应为 PlanRun，实际 {route:?}");
+        };
+        assert!(id.starts_with('p') && id.len() <= 23, "账本合法 id: {id}");
+        assert!(title.contains("先设规则"));
+        assert_eq!(steps.len(), 2);
+        assert_eq!(steps[0].kind, "goal-rule");
+        assert!(steps[0].target.contains("--sensor") && steps[0].target.contains("--id pr1"));
+        assert_eq!(steps[0].verify, "goal-present:pr1");
+        assert_eq!(steps[1].kind, "notify");
+        assert_eq!(steps[1].target, "全部完成");
+        assert_eq!(steps[1].verify, "none");
+        assert!(reply.contains("2 步") && reply.contains("未调用模型"));
+        assert!(route_direct(&Route::PlanRun { id, title, steps, reply }));
+    }
+
+    #[test]
+    fn plan_route_enumerates_four_kinds_and_max_four_steps() {
+        let prompt = format!(
+            "先设规则 {RULE_ARGS}，然后执行技能 net-skill，再改配方 --recipe demo，最后提醒我 收工"
+        );
+        let Route::PlanRun { steps, .. } = extract_plan(&prompt).expect("四步计划应解析") else {
+            panic!("应为 PlanRun");
+        };
+        assert_eq!(
+            steps.iter().map(|s| s.kind).collect::<Vec<_>>(),
+            ["goal-rule", "skill-direct", "recipe-apply", "notify"]
+        );
+        assert_eq!(steps[1].target, "net-skill");
+        assert_eq!(steps[2].target, "--recipe demo");
+        assert_eq!(steps[3].target, "收工");
+
+        // >4 步：fail-closed，回退 LLM
+        let five = format!(
+            "先设规则 {RULE_ARGS}，然后执行技能 net-skill，再改配方 --recipe demo，接着提醒我 甲，最后提醒我 乙"
+        );
+        assert!(extract_plan(&five).is_none(), ">4 步不得生成计划");
+        // 回退后由后续单步提取器接管（本例 --sensor/--threshold 命中 extract_goal→Goal），
+        // 关键保证是不生成计划；不强求落到 LLM 兜底。
+        assert!(
+            !matches!(
+                classify_with_known(&five, &KnowledgeStore::empty(), None),
+                Route::PlanRun { .. }
+            ),
+            ">4 步话术不得进入 PlanRun"
+        );
+    }
+
+    #[test]
+    fn plan_parse_is_fail_closed_on_ambiguous_or_unknown_verbs() {
+        let cases: Vec<String> = vec![
+            "先设规则 无参数，然后提醒我 完成".to_string(), // goal-rule 缺 --sensor/--id
+            "先打开应用 相机，然后关掉 蓝牙".to_string(),   // 未知动词
+            format!("先设规则 {RULE_ARGS} 并提醒我 注意，然后执行技能 sk1"), // 一段两类动词
+            "然后提醒我 一，再提醒我 二".to_string(),       // 无引导词「先」
+            "只提醒我 一次".to_string(),                     // 单步
+            format!("先设规则 {RULE_ARGS}"),                 // 单段
+        ];
+        for prompt in &cases {
+            assert!(
+                extract_plan(prompt).is_none(),
+                "歧义/未知/单步话术不得生成计划：{prompt}"
+            );
+        }
+        // 缺参数不抢 LLM 兜底
+        let route = classify_with_known(
+            "先设规则 无参数，然后提醒我 完成",
+            &KnowledgeStore::empty(),
+            None,
+        );
+        assert!(matches!(route, Route::Llm { .. }), "应回退 LLM: {route:?}");
+    }
+
+    #[test]
+    fn plan_parse_does_not_hijack_direct_skill_or_goal_routes() {
+        let knowledge = KnowledgeStore::from_parts(Some(mind()), vec![], vec![skill(SkillStatus::Active)]);
+        // 单步直达：仍是 DirectSkill
+        let route = classify_with_known("帮我换主题成 Tokyo Night", &knowledge, None);
+        assert!(matches!(route, Route::DirectSkill { .. }), "直达不应被抢: {route:?}");
+        // 单步长期目标：仍是 Goal（含「提醒」意图词）
+        let route = classify_with_known("磁盘剩余少于 200MB 提醒我", &knowledge, None);
+        assert!(!matches!(route, Route::PlanRun { .. }), "单步不得入 PlanRun: {route:?}");
+    }
+
+    #[test]
+    fn plan_id_is_deterministic_and_sanitised() {
+        let prompt = format!("先设规则 {RULE_ARGS}，然后提醒我 完成");
+        let a = extract_plan(&prompt).unwrap();
+        let b = extract_plan(&prompt).unwrap();
+        assert_eq!(a, b, "同一话术必须得到同一计划");
+        let dirty = format!("先设规则 {RULE_ARGS}，然后提醒我 带|竖线\n与\t制表符");
+        let Route::PlanRun { title, steps, .. } = extract_plan(&dirty).expect("清洗后仍可解析") else {
+            panic!("应为 PlanRun");
+        };
+        assert!(!title.contains('|') && !title.contains('\n') && !title.contains('\t'));
+        assert!(steps.iter().all(|s| !s.target.contains('|')));
+    }
+
+    fn route_direct(route: &Route) -> bool {
+        route.is_direct() && !requires_engine(route)
     }
 }

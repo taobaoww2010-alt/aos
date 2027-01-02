@@ -622,6 +622,7 @@ fn is_all_empty(d: &Data) -> bool {
         && d.leases.is_empty()
         && d.rules.is_empty()
         && d.ledger_rows == 0
+        && d.plans.is_empty()
 }
 
 /// 知识能力下半区列表：`SKILLS`（name + active/draft/retired）+ `CAPABILITIES`
@@ -671,6 +672,25 @@ fn build_knowledge_lines(l: &Layout, d: &Data) -> Vec<RLine> {
             );
             rl.right = Some((word.to_string(), col));
             out.push(rl);
+        }
+    }
+    // G5 多步计划：一行一个计划，格式 `PLAN <id> <status> <ok>/<total>`（设计 §2.4）
+    out.push(RLine::blank(l.faces.small));
+    out.push(RLine::simple(
+        l.faces.small,
+        format!("PLANS  ({})", d.plans.len()),
+        theme::ACCENT,
+    ));
+    if d.plans.is_empty() {
+        out.push(RLine::simple(l.faces.small, "  :: none", theme::MUTED));
+    } else {
+        for plan in &d.plans {
+            let color = match plan.status.as_str() {
+                "done" => theme::SUCCESS,
+                "failed" | "rolled-back" => theme::WARNING,
+                _ => theme::FG,
+            };
+            out.push(RLine::simple(l.faces.small, plan.view_line(), color));
         }
     }
     out
@@ -1567,6 +1587,7 @@ pub fn demo_data() -> Data {
         skills,
         skills_approved,
         ledger_rows: 42,
+        plans: vec![],
     }
 }
 
@@ -2899,7 +2920,49 @@ mod tests {
         only_caps.manifest_available = 1;
         let lines = build_knowledge_lines(&l, &only_caps);
         let none_rows = lines.iter().filter(|ln| ln.text == "  :: none").count();
-        assert_eq!(none_rows, 1, "SKILLS 空应显示 :: none");
+        assert_eq!(none_rows, 2, "SKILLS 与 PLANS 空应各显示一次 :: none");
+    }
+
+    /// G5 契约：桌面知识视图的 plan 行为 `PLAN <id> <status> <ok>/<total>`，
+    /// 且状态色与账本终态一致；不打印原始 TSV/JSON。
+    #[test]
+    fn knowledge_lines_render_plan_view_lines() {
+        use aos_ipc::mind::PlanSummary;
+        let font = font();
+        let l = compute_layout(1024, 768, font);
+        let mut d = Data::default();
+        d.plans = vec![
+            PlanSummary {
+                id: "p1234".into(),
+                title: "部署".into(),
+                status: "done".into(),
+                steps_total: 3,
+                steps_ok: 3,
+                steps_fail: 0,
+            },
+            PlanSummary {
+                id: "p9999".into(),
+                title: "失败".into(),
+                status: "failed".into(),
+                steps_total: 2,
+                steps_ok: 1,
+                steps_fail: 1,
+            },
+        ];
+        let lines = build_knowledge_lines(&l, &d);
+        assert!(lines.iter().any(|ln| ln.text == "PLANS  (2)"));
+        let done = lines
+            .iter()
+            .find(|ln| ln.text == "PLAN p1234 done 3/3")
+            .expect("done 计划行应存在");
+        assert_eq!(done.color, theme::SUCCESS);
+        let failed = lines
+            .iter()
+            .find(|ln| ln.text == "PLAN p9999 failed 1/2")
+            .expect("failed 计划行应存在");
+        assert_eq!(failed.color, theme::WARNING);
+        assert!(lines.iter().all(|ln| !ln.text.contains('\t') && !ln.text.contains('{')));
+        assert!(!is_all_empty(&d), "有计划时不应判空");
     }
 
     /// 某矩形内精确等于 `col` 的像素数（READER 配色断言用）
