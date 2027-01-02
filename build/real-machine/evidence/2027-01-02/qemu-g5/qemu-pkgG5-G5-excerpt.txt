@@ -1,0 +1,13 @@
+QEMU_G5_NEW=PLAN_NEW id=g5ok steps=2
+QEMU_G5_RUN=PLAN_WILL path=plan.g5ok.step1 gen=36 PLAN_STEP n=1 state=ok attempts=1 PLAN_WILL path=plan.g5ok.step2 gen=38 PLAN_STEP n=2 state=ok attempts=1 PLAN_WILL path=plan.g5ok.done gen=39 PLAN_RUN id=g5ok status=done 
+QEMU_G5_STATUS=PLAN_STATUS id=g5ok title=g5-ok status=done steps=2 PLAN_STEP n=1 kind=notify state=ok ts=1798862647 verify=file-exists:/var/lib/aos/will.jsonl onfail=abort PLAN_STEP n=2 kind=goal-rule state=ok ts=1798862648 verify=goal-present:g5rule onfail=abort 
+QEMU_G5_NOTIFY=1
+QEMU_G5_RULE=1
+QEMU_G5_BAD_RUN=PLAN_WILL path=plan.g5bad.step1 gen=41 PLAN_STEP n=1 state=ok attempts=1 PLAN_WILL path=plan.g5bad.step2 gen=42 PLAN_STEP n=2 state=fail detail=verify-failed verify=file-exists:/no/such/g5 PLAN_WILL path=plan.g5bad.done gen=43 PLAN_RUN id=g5bad status=failed 
+QEMU_G5_BAD_STATUS=status=failed
+QEMU_G5_ROLLBACK=PLAN_ROLLBACK_STEP n=1 action=none (notify not reversible) PLAN_WILL path=plan.g5bad.rollback gen=44 PLAN_ROLLBACK id=g5bad status=rolled-back rolled=0 skipped=1 
+QEMU_G5_SVC_RUN=PLAN_WILL path=plan.g5svc.probe gen=46 PLAN_WILL path=plan.g5svc.step1 gen=47 PLAN_STEP n=1 state=ok attempts=1 PLAN_WILL path=plan.g5svc.step2 gen=48 PLAN_STEP n=2 state=ok attempts=1 PLAN_WILL path=plan.g5svc.done gen=49 PLAN_RUN id=g5svc status=done 
+QEMU_G5_SVC_ROW=1
+QEMU_G5_LEDGER_ROWS=14
+QEMU_G5_LIST=PLAN_ITEM id=g5svc status=done steps=2 title=g5-svc PLAN_ITEM id=g5bad status=rolled-back steps=3 title=g5-bad PLAN_ITEM id=g5ok status=done steps=2 title=g5-ok PLAN_LIST count=3 
+QEMU_G5_VERIFY=LEDGER_VERIFY_PASS entries=49

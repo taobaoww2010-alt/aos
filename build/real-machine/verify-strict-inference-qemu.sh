@@ -378,6 +378,7 @@ sleep 30
   echo "QEMU_G5_RULE=$(/usr/bin/aos-goald --state-dir /var/lib/aos/goal list 2>&1 | grep -c 'id=g5rule')"
   # (b) 负例：verify 失败 → retry 耗尽 → failed → rollback（notify 不可回滚，诚实边界）
   $P --state-dir "$G5SD" new --id g5bad --title g5-bad \
+    --step-kind notify --step-target 'bad step 1 ok' \
     --step-kind notify --step-target 'bad step' --step-verify 'file-exists:/no/such/g5' --step-retry 1 \
     --step-kind notify --step-target 'tail' >/dev/null 2>&1
   echo "QEMU_G5_BAD_RUN=$($P --state-dir "$G5SD" run g5bad 2>&1 | tr '\n' ' ')"
@@ -2919,14 +2920,15 @@ echo "H2_NETWORK_PATHS_LINES=$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt" 2>/de
 echo "H2_NETWORK_MANIFEST_LINES=$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null | tr -d ' ')"
 echo "H2_STRICT_MANIFEST_LINES=$(wc -l < "$ROOTFS/AOS_STRICT_INFERENCE_MANIFEST.txt" 2>/dev/null | tr -d ' ')"
 echo "H2_MANIFEST_CA_LINE=$(grep -c 'etc/ssl/certs/ca-certificates.crt' "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null)"
-if [ "$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null | tr -d ' ')" = 45 ] \
-   && [ "$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt" 2>/dev/null | tr -d ' ')" = 45 ] \
+if [ "$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null | tr -d ' ')" = 46 ] \
+   && [ "$(wc -l < "$ROOTFS/AOS_TUI_NETWORK_PATHS.txt" 2>/dev/null | tr -d ' ')" = 46 ] \
    && [ "$(grep -c 'etc/ssl/certs/ca-certificates.crt' "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null)" = 1 ] \
    && [ "$(grep -c 'usr/lib/libgcc_s.so.1' "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null)" = 1 ] \
-   && [ "$(grep -c 'usr/bin/aos-creg' "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null)" = 1 ]; then
-  echo "QEMU_H2_MANIFEST_45=1"
+   && [ "$(grep -c 'usr/bin/aos-creg' "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null)" = 1 ] \
+   && [ "$(grep -c 'usr/bin/aos-plan' "$ROOTFS/AOS_TUI_NETWORK_MANIFEST.txt" 2>/dev/null)" = 1 ]; then
+  echo "QEMU_H2_MANIFEST_46=1"
 else
-  echo "QEMU_H2_MANIFEST_45=0"
+  echo "QEMU_H2_MANIFEST_46=0"
 fi
 # ⑦ 镜像内无独立 TLS 引擎可执行、无 libssl/libcrypto 动态库
 H2_TLSENG=$(ls "$ROOTFS/usr/bin" "$ROOTFS/bin" "$ROOTFS/usr/sbin" "$ROOTFS/sbin" 2>/dev/null | grep -cE '^(curl|wget|openssl)$')
@@ -2957,7 +2959,7 @@ grep -q 'H2_TAR_CA_MEMBER=1' "$H2H" || die "host: pkgH2 tar 缺 etc/ssl/certs/ca
 grep -q 'QEMU_H2_FIXTURE_NEEDED=libc.so.6' "$H2H" || die "host: aos-tls-fixture NEEDED 非仅 libc.so.6"
 grep -q 'QEMU_H2_CERTS_PINNED=1' "$H2H" || die "host: h2-certs/SHA256SUMS 自校失败（证书资产被改动）"
 grep -q "QEMU_H2_CAPS=$H2_CAPS_TOTAL" "$H2H" || die "host: aos-caps/aos-core sha 与 pin 不一致（本包不应改 caps/core）"
-grep -q 'QEMU_H2_MANIFEST_45=1' "$H2H" || die "host: AOS_TUI_NETWORK_PATHS/MANIFEST 非 45 行或缺 CA bundle/libgcc_s.so.1/aos-creg（包 G6 清单 44→45）"
+grep -q 'QEMU_H2_MANIFEST_46=1' "$H2H" || die "host: AOS_TUI_NETWORK_PATHS/MANIFEST 非 46 行或缺 CA bundle/libgcc_s.so.1/aos-creg/aos-plan（包 G5 清单 45→46）"
 grep -q 'QEMU_H2_NO_TLS_ENGINE=1' "$H2H" || die "host: rootfs 出现 curl/wget/openssl 可执行（应无独立 TLS 引擎）"
 grep -q 'QEMU_H2_NO_LIBSSL_IN_ROOTFS=1' "$H2H" || die "host: rootfs 出现 libssl*/libcrypto*（应静态链）"
 grep -q 'QEMU_H2_PKG_TAR_OK=1' "$H2H" || die "host: pkgH2 tar 成员数/字节/sha 与 pin 不一致（$H2_TAR_MEMBERS / $H2_TAR_BYTES / $H2_TAR_SHA）"
