@@ -525,6 +525,102 @@ pub fn subject_keywords(subject: &str) -> &'static [&'static str] {
     }
 }
 
+/// 计划目录（相对状态目录）；`aos-plan` 写 `<state>/plan/<id>.plan`
+pub const PLAN_DIR: &str = "plan";
+
+/// G5 计划摘要：`aos-plan` 的 tab 格式 plan 文件在 Rust 侧的数据契约。
+/// 桌面 `plan` 视图行 = `PLAN <id> <status> <ok>/<total>`。
+///
+/// serde 全 default 向后兼容：旧基线没有 plan 目录/文件时反序列化为空摘要不报错。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanSummary {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub steps_total: u32,
+    #[serde(default)]
+    pub steps_ok: u32,
+    #[serde(default)]
+    pub steps_fail: u32,
+}
+
+impl PlanSummary {
+    /// chat 桌面 plan 视图行（设计 §2.4）
+    pub fn view_line(&self) -> String {
+        format!(
+            "PLAN {} {} {}/{}",
+            self.id, self.status, self.steps_ok, self.steps_total
+        )
+    }
+
+    /// 终态：done / failed / rolled-back / cancelled
+    pub fn is_terminal(&self) -> bool {
+        matches!(
+            self.status.as_str(),
+            "done" | "failed" | "rolled-back" | "cancelled"
+        )
+    }
+}
+
+/// 解析单个 `aos-plan` plan 文件（严格 tab 格式）。
+/// 坏行跳过；缺合法头行返回 `None`（fail-closed：不把半个文件当摘要）。
+pub fn parse_plan_file(path: &Path) -> Option<PlanSummary> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let mut out: Option<PlanSummary> = None;
+    for line in text.lines() {
+        let fields: Vec<&str> = line.split('\t').collect();
+        match fields.first().copied() {
+            Some("plan") if fields.len() >= 5 => {
+                let title = fields[2].strip_prefix("title=")?;
+                let status = fields[4].strip_prefix("status=")?;
+                out = Some(PlanSummary {
+                    id: fields[1].to_string(),
+                    title: title.to_string(),
+                    status: status.to_string(),
+                    ..Default::default()
+                });
+            }
+            Some("step") => {
+                if let Some(summary) = out.as_mut() {
+                    summary.steps_total += 1;
+                    if let Some(state) = fields.iter().find_map(|t| t.strip_prefix("state=")) {
+                        match state {
+                            "ok" => summary.steps_ok += 1,
+                            "fail" => summary.steps_fail += 1,
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out.filter(|s| !s.id.is_empty() && !s.status.is_empty())
+}
+
+/// 扫描 `<state>/plan/*.plan`；缺目录返回空（旧基线无计划目录时保持兼容）。
+pub fn load_plan_summaries(state_dir: impl AsRef<Path>) -> Vec<PlanSummary> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(state_dir.as_ref().join(PLAN_DIR)) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("plan") {
+            continue;
+        }
+        if let Some(summary) = parse_plan_file(&path) {
+            out.push(summary);
+        }
+    }
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    out
+}
+
 /// 知识库：心智模型 + 经验 + 自沉淀 skill
 #[derive(Debug, Clone, Default)]
 pub struct KnowledgeStore {
@@ -1310,6 +1406,57 @@ mod tests {
             !dir.join("mind/current.json.tmp").exists(),
             "临时文件必须被 rename 掉"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 包 G5 契约：`aos-plan` 的 tab 格式 plan 文件应能读回为 PlanSummary，
+    /// 且桌面视图行/终态判定/JSON 缺省字段向后兼容成立。
+    #[test]
+    fn parses_aos_plan_file() {
+        let dir = std::env::temp_dir().join(format!("aos-mind-plan-{}", std::process::id()));
+        let plan_dir = dir.join(PLAN_DIR);
+        std::fs::create_dir_all(&plan_dir).unwrap();
+        // 与 build/agent-core/aos-plan.c plan_write() 完全同格式
+        let body = concat!(
+            "plan\tp42\ttitle=演示计划\tcreated=1735689600\tstatus=failed\n",
+            "step\t1\tkind=goal-rule\ttarget=--sensor uptime_s --op > --threshold 0 --action log --id pr1\tverify=goal-present:pr1\tretry=0\tonfail=abort\tstate=ok\tts=1735689601\n",
+            "step\t2\tkind=notify\ttarget=完成\tverify=none\tretry=0\tonfail=abort\tstate=fail\tts=1735689602\n",
+            "step\t3\tkind=notify\ttarget=收尾\tverify=none\tretry=0\tonfail=abort\tstate=skipped\tts=0\n",
+        );
+        let file = plan_dir.join("p42.plan");
+        std::fs::write(&file, body).unwrap();
+
+        let summary = parse_plan_file(&file).expect("plan 文件应可解析");
+        assert_eq!(summary.id, "p42");
+        assert_eq!(summary.title, "演示计划");
+        assert_eq!(summary.status, "failed");
+        assert_eq!(summary.steps_total, 3);
+        assert_eq!(summary.steps_ok, 1);
+        assert_eq!(summary.steps_fail, 1, "skipped 不得计入 fail");
+        assert_eq!(summary.view_line(), "PLAN p42 failed 1/3");
+        assert!(summary.is_terminal());
+
+        let loaded = load_plan_summaries(&dir);
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0], summary);
+
+        // 缺头行/坏目录 fail-closed
+        std::fs::write(plan_dir.join("broken.plan"), "step\t1\tstate=ok\n").unwrap();
+        assert!(parse_plan_file(&plan_dir.join("broken.plan")).is_none());
+        assert_eq!(load_plan_summaries(&dir).len(), 1, "坏文件不得污染摘要列表");
+        std::fs::write(plan_dir.join("ignored.txt"), "junk").unwrap();
+        assert_eq!(load_plan_summaries(&dir).len(), 1, "非 .plan 文件应忽略");
+
+        // serde 全 default：旧基线空对象不报错
+        let empty: PlanSummary = serde_json::from_str("{}").unwrap();
+        assert_eq!(empty, PlanSummary::default());
+        let partial: PlanSummary = serde_json::from_str(r#"{"id":"p1","status":"done"}"#).unwrap();
+        assert_eq!(partial.id, "p1");
+        assert_eq!(partial.steps_total, 0);
+        assert_eq!(partial.view_line(), "PLAN p1 done 0/0");
+
+        let empty_dir = std::env::temp_dir().join(format!("aos-mind-noplan-{}", std::process::id()));
+        assert!(load_plan_summaries(&empty_dir).is_empty(), "缺 plan 目录返回空");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
