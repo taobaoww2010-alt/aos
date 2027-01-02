@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstddef>
 #include <condition_variable>
 #include <deque>
 #include <exception>
@@ -97,6 +98,19 @@ bool write_file_atomic(const std::string &path, const std::string &content) {
     }
   }
   return std::rename(tmp.c_str(), path.c_str()) == 0;
+}
+
+/// 按 UTF-8 字符边界截断到不超过 max_bytes 字节（绝不切出半个多字节字符）
+std::string truncate_utf8(const std::string &text, size_t max_bytes) {
+  if (text.size() <= max_bytes) {
+    return text;
+  }
+  size_t cut = max_bytes;
+  while (cut > 0 &&
+         (static_cast<unsigned char>(text[cut]) & 0xC0u) == 0x80u) {
+    --cut;
+  }
+  return text.substr(0, cut);
 }
 
 }  // namespace
@@ -229,6 +243,12 @@ class LlamaContext {
       return {false, "llama_model_load_from_file failed: " + gguf_path};
     }
     vocab_ = llama_model_get_vocab(model_);
+    {
+      char desc[256] = {0};
+      llama_model_desc(model_, desc, sizeof(desc));
+      const std::string probe = to_lower(std::string(desc) + " " + gguf_path);
+      qwen3_ = probe.find("qwen3") != std::string::npos;
+    }
     const int train_ctx = llama_model_n_ctx_train(model_);
     ctx_size_ = std::min(ctx_size, train_ctx > 0 ? train_ctx : ctx_size);
     n_threads_ = std::max(1, n_threads);
@@ -263,29 +283,85 @@ class LlamaContext {
   int ctx_size() const { return ctx_size_; }
   int threads() const { return n_threads_; }
 
-  /// 使用 GGUF 内置 chat template（SmolLM2 ChatML）；失败时退回手写 ChatML
+  /// 默认系统提示（agent-chat 未给 system 时使用；也是 --quality-gate 的口径）
+  static const char *default_system_prompt() {
+    return "You are AOS, a concise assistant. For arithmetic, compute the sum "
+           "exactly and give the number only. For code or text, answer briefly "
+           "and directly.";
+  }
+
+  /// 提示词 token 数（与 generate 同一 tokenize 口径：add_special=false, parse_special=true）
+  int count_tokens(const std::string &text) const {
+    if (text.empty() || vocab_ == nullptr) {
+      return 0;
+    }
+    const int32_t count = llama_tokenize(vocab_, text.c_str(),
+                                         static_cast<int32_t>(text.size()), nullptr, 0,
+                                         false, true);
+    if (count == std::numeric_limits<int32_t>::min()) {
+      return std::numeric_limits<int32_t>::max();
+    }
+    return count > 0 ? count : -count;
+  }
+
+  /// ChatML 提示词：system（独立消息）+ 多轮历史 + 本轮 user + assistant 起始标记。
+  ///
+  /// Qwen3 系模型追加空的思考块 prefill（` thinking\n\n</think>\n\n`）关闭思考模式，
+  /// 只输出正式回答；其它模型（SmolLM2 等）不追加。
+  std::string build_prompt(const std::string &system,
+                           const std::vector<ChatMessage> &history,
+                           const std::string &question) const {
+    const std::string sys = system.empty() ? std::string(default_system_prompt()) : system;
+    std::string out;
+    out.reserve(256 + sys.size() + question.size());
+    out += "<|im_start|>system\n";
+    out += sys;
+    out += "<|im_end|>\n";
+    for (const auto &m : history) {
+      if ((m.role != "user" && m.role != "assistant") || m.content.empty()) {
+        continue;
+      }
+      out += "<|im_start|>";
+      out += m.role;
+      out += "\n";
+      out += m.content;
+      out += "<|im_end|>\n";
+    }
+    out += "<|im_start|>user\n";
+    out += question;
+    out += "<|im_end|>\n<|im_start|>assistant\n";
+    if (qwen3_) {
+      out += " thinking\n\n</think>\n\n";
+    }
+    return out;
+  }
+
+  /// 单轮快捷构造（默认 system、无历史）
   std::string build_prompt(const std::string &question) const {
-    const llama_chat_message messages[] = {
-        {"system", "You are AOS, a concise assistant. For arithmetic, compute "
-                   "the sum exactly and give the number only. For code or text, "
-                   "answer briefly and directly."},
-        {"user", question.c_str()},
-    };
-    const int len = llama_chat_apply_template(nullptr, messages, 2, true, nullptr, 0);
-    if (len > 0) {
-      std::string out(static_cast<size_t>(len), '\0');
-      const int written = llama_chat_apply_template(
-          nullptr, messages, 2, true, &out[0], static_cast<int32_t>(out.size()));
-      if (written > 0) {
-        out.resize(static_cast<size_t>(written));
-        return out;
+    return build_prompt("", {}, question);
+  }
+
+  /// 在 `max_prompt_tokens` 预算内构造提示词：先丢最旧的历史消息，再按 UTF-8
+  /// 边界缩短当前问题（system 不动）。保证 assistant 起始标记与 Qwen3 思考块
+  /// prefill 永远保留——旧实现在 generate 里从尾部截 token 会把它们切掉。
+  std::string build_prompt_within_budget(const std::string &system,
+                                         std::vector<ChatMessage> history,
+                                         const std::string &question,
+                                         int max_prompt_tokens) const {
+    std::string prompt = build_prompt(system, history, question);
+    while (!history.empty() && count_tokens(prompt) > max_prompt_tokens) {
+      history.erase(history.begin());
+      prompt = build_prompt(system, history, question);
+    }
+    if (count_tokens(prompt) > max_prompt_tokens) {
+      std::string trimmed = question;
+      while (!trimmed.empty() && count_tokens(prompt) > max_prompt_tokens) {
+        const size_t keep = trimmed.size() > 64 ? trimmed.size() * 3 / 4 : 0;
+        trimmed = truncate_utf8(trimmed, keep);
+        prompt = build_prompt(system, history, trimmed);
       }
     }
-    return "<|im_start|>system\nYou are AOS, a precise and concise assistant. "
-           "For arithmetic, reply with only the numeric result.<|im_end|>\n"
-           "<|im_start|>user\n" +
-           question +
-           "<|im_end|>\n<|im_start|>assistant\n";
+    return prompt;
   }
 
   GenerationResult generate(const std::string &prompt, int max_tokens,
@@ -317,7 +393,10 @@ class LlamaContext {
       throw std::runtime_error("llama_tokenize(prompt) write failed");
     }
     if (n_tok > max_prompt) {
-      tokens.resize(static_cast<size_t>(max_prompt));
+      // 不静默截断（旧实现会切掉末尾 assistant 起始标记/思考块 prefill）；
+      // build_prompt_within_budget 负责把提示词压进预算，这里只做 fail-closed 兜底。
+      throw std::runtime_error("prompt exceeds context budget: " + std::to_string(n_tok) +
+                               " > " + std::to_string(max_prompt));
     }
     result.prompt_tokens = static_cast<int>(tokens.size());
 
@@ -429,6 +508,7 @@ class LlamaContext {
   llama_context *ctx_ = nullptr;
   llama_sampler *sampler_ = nullptr;
   bool initialized_backend_ = false;
+  bool qwen3_ = false;
   int ctx_size_ = 2048;
   int n_threads_ = 8;
   std::mutex mu_;
@@ -511,6 +591,32 @@ class SessionStore {
       it->second.cost = 0.0;
       save_atomic_locked();
     }
+  }
+
+  /// 会话历史快照（副本，不持锁调用生成）
+  std::vector<ChatMessage> messages(const std::string &id) const {
+    std::lock_guard<std::mutex> lock(mu_);
+    auto it = sessions_.find(id);
+    return it == sessions_.end() ? std::vector<ChatMessage>() : it->second.messages;
+  }
+
+  /// 追加一轮 user/assistant（保留最近 16 条 = 8 轮），并原子落盘
+  void append_turn(const std::string &id, const std::string &user_text,
+                   const std::string &assistant_text) {
+    std::lock_guard<std::mutex> lock(mu_);
+    auto it = sessions_.find(id);
+    if (it == sessions_.end()) {
+      return;
+    }
+    auto &messages = it->second.messages;
+    messages.push_back({"user", user_text});
+    messages.push_back({"assistant", assistant_text});
+    constexpr size_t kMaxMessages = 16;
+    if (messages.size() > kMaxMessages) {
+      messages.erase(messages.begin(),
+                     messages.begin() + static_cast<std::ptrdiff_t>(messages.size() - kMaxMessages));
+    }
+    save_atomic_locked();
   }
 
   std::shared_ptr<AbortFlag> new_abort_flag(const std::string &id) {
@@ -679,8 +785,8 @@ class InferenceWorker {
                   const OpenCodeProtocol &proto, int max_tokens)
       : store_(store), llama_(llama), sse_(sse), proto_(proto), max_tokens_(max_tokens) {}
 
-  void run(const std::string &sid, const std::string &prompt,
-           std::shared_ptr<AbortFlag> abort_flag) {
+  void run(const std::string &sid, const std::string &system,
+           const std::string &prompt, std::shared_ptr<AbortFlag> abort_flag) {
     const int64_t t_start = now_ms();
     const std::string msg_id = new_id("msg");
     const std::string part_id = new_id("prt");
@@ -693,8 +799,12 @@ class InferenceWorker {
 
     GenerationResult gen;
     try {
+      // 提示词在预算内构造：system 独立消息 + 该会话历史 + 本轮 user；超预算先丢最旧历史
+      const int max_prompt = std::max(1, llama_.ctx_size() - max_tokens_ - 8);
+      const std::vector<ChatMessage> history = store_.messages(sid);
+      const std::string built = llama_.build_prompt_within_budget(system, history, prompt, max_prompt);
       gen = llama_.generate(
-          llama_.build_prompt(prompt), max_tokens_,
+          built, max_tokens_,
           [this, &sid, &part_id](const std::string &piece) {
             sse_.broadcast(OpenCodeProtocol::message_part_delta(sid, part_id, piece));
           },
@@ -719,6 +829,8 @@ class InferenceWorker {
       store_.set_status(sid, "idle");
       return;
     }
+    // 把本轮 user/assistant 记进会话历史（下一轮带上下文），再广播结果
+    store_.append_turn(sid, prompt, text);
     const int64_t t_end = std::max(now_ms(), t_start + 1);
     // 4. part() 三条件硬满足 -> AgentReply
     sse_.broadcast(OpenCodeProtocol::message_part_updated(sid, part_id, msg_id, text,
@@ -985,9 +1097,14 @@ class StrictInferenceDaemon {
                    }
                  }
                }
+               // system：agent-chat 把身份/机器状态/知识切片放在独立 system 字段（上限 8KB）
+               std::string system;
+               if (body.contains("system") && body["system"].is_string()) {
+                 system = truncate_utf8(body.value("system", std::string()), 8192);
+               }
                auto flag = store.new_abort_flag(sid);
-               std::thread([&worker, sid, prompt, flag]() {
-                 worker.run(sid, prompt, flag);
+               std::thread([&worker, sid, system, prompt, flag]() {
+                 worker.run(sid, system, prompt, flag);
                }).detach();
                // engine.rs 15s 总超时：此处必须无阻塞立即回 202
                json_response(res, 202,

@@ -364,8 +364,8 @@ echo "=== 2/4 注入 systemd unit ==="
 cat > "$ROOTFS/usr/lib/systemd/system/aos-agent-runtime.service" <<'UNIT'
 [Unit]
 Description=AOS Agent runtime (headless IPC gateway + chat backend)
-After=network.target aos-inference.service
-Wants=aos-inference.service
+After=network.target aos-inference.service aos-core.service
+Wants=aos-inference.service aos-core.service
 Before=aos-tui@tty1.service
 
 [Service]
@@ -373,11 +373,17 @@ Type=simple
 Environment=XDG_RUNTIME_DIR=/run/aos
 Environment=XDG_STATE_HOME=/var/lib/aos/agent
 Environment=XDG_CONFIG_HOME=/etc/aos
-Environment=AOS_WILL_DIR=/var/lib/aos/will
+# 权威账本只有一本：aos-core 写 /var/lib/aos/{will.jsonl,state.toml}（v2 哈希链）。
+# 旧配置 AOS_WILL_DIR=/var/lib/aos/will 是影子空目录：headless 投影 generation=0/theme=""，
+# agent-chat 的 WillPatch 也写到影子目录，永远到不了 aos-core → 换主题/回滚全不生效。
+# 现改为与 core 同目录只读兜底，并显式声明 core socket（WillPatch/WillRollback 经它落账）。
+Environment=AOS_WILL_DIR=/var/lib/aos
+Environment=AOS_KNOWLEDGE_DIR=/var/lib/aos
+Environment=AOS_CORE_SOCKET=/run/aos/aos-core.sock
 Environment=AOS_OPENCODE_URL=http://127.0.0.1:4096
 # 日志写文件，不占 framebuffer console（真机屏幕要与 TUI 交互，不能被日志刷屏）
 Environment=RUST_LOG=warn
-ExecStartPre=/usr/bin/mkdir -p /run/aos /var/lib/aos/agent /var/lib/aos/will /var/log/aos
+ExecStartPre=/usr/bin/mkdir -p /run/aos /var/lib/aos/agent /var/log/aos
 # 先起 headless 网关，再起 chat；输出重定向到日志文件而非 /dev/console。
 # 缺陷修复（2027-01-02 上线前全检）：`wait $CPID $APID` 带多个 pid 时等全部、只返最后一个 rc，
 # Type=simple 只跟踪 MainPID=sh → 单个子进程死掉 unit 仍 active 且 Restart 不触发。

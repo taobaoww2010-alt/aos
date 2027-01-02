@@ -117,11 +117,16 @@ impl Engine {
         &self,
         session: &str,
         model: Option<&(String, String)>,
+        system: Option<&str>,
         text: &str,
     ) -> Result<()> {
         let mut body = json!({
             "parts": [{ "type": "text", "text": text }],
         });
+        // 系统提示与用户文本分离：推理服务把它放进独立的 system 消息，用户文本保持原文
+        if let Some(system) = system.filter(|value| !value.trim().is_empty()) {
+            body["system"] = json!(system);
+        }
         if let Some((provider, id)) = model {
             body["model"] = json!({ "providerID": provider, "modelID": id });
         }

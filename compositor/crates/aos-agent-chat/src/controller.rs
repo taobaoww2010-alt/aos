@@ -12,7 +12,7 @@
 //! 5. 长期目标（「磁盘剩余少于 200MB 提醒我」）→ 解析成 `aos-goald` 规则并直达写入；
 //! 6. 其余（歧义/新情况/需推理）→ 交给 LLM，只带相关切片。
 
-use aos_ipc::mind::{DistilledSkill, KnowledgeStore, MindQuery};
+use aos_ipc::mind::{DistilledSkill, KnowledgeStore, MindQuery, RiskLevel, SkillStatus};
 
 /// 长期目标（主动监测）指令：一句话让 OS 主体自己盯，执行器在 `main.rs`
 ///（调 `/usr/bin/aos-goald --state-dir /var/lib/aos/goal ...`），不经过 LLM。
@@ -111,6 +111,8 @@ pub fn requires_engine(route: &Route) -> bool {
 
 /// 纯查询关键词 → 心智字段名
 fn query_field(prompt: &str) -> Option<&'static str> {
+    let lowered = prompt.to_lowercase();
+    // 1) 配置 / 身份 / 账本类纯查询：任何措辞都优先直达
     const RULES: &[(&[&str], &str)] = &[
         (&["什么主题", "当前主题", "主题是什么", "用的是哪个主题", "theme"], "theme"),
         (&["什么语言", "当前语言", "语言是什么", "locale"], "locale"),
@@ -120,8 +122,45 @@ fn query_field(prompt: &str) -> Option<&'static str> {
         (&["显示模式", "分辨率", "display"], "display"),
         (&["机器状态", "系统状态", "当前状态", "status"], "status"),
     ];
-    let lowered = prompt.to_lowercase();
     for (keywords, field) in RULES {
+        if keywords.iter().any(|keyword| lowered.contains(keyword)) {
+            return Some(field);
+        }
+    }
+    // 2) 运行态查询（内存/磁盘/负载/运行时间/主机/内核/模型/服务/能力/目标/计划/经验）。
+    //    只在「像在做查询」时接管：带目标/授权/回滚/配置变更话术的句子必须继续走各自
+    //    路由（如「磁盘剩余少于 200MB 提醒我」→ Goal、「先设规则 … --sensor uptime_s」
+    //    → PlanRun、「查看能力」→ Capability、「换成 X」→ DirectSkill）。
+    const NON_QUERY: &[&str] = &[
+        "提醒", "通知", "目标", "规则", "监测", "监控", "守护", "授权", "许可", "允许",
+        "授予", "释放", "撤销", "回收", "回滚", "恢复到", "回退", "先设", "换成", "改成",
+        "改为", "设为", "设置为", "设置",
+    ];
+    if NON_QUERY.iter().any(|word| prompt.contains(word)) {
+        return None;
+    }
+    const SYSTEM_RULES: &[(&[&str], &str)] = &[
+        (&["内存", "memory"], "memory"),
+        (&["磁盘", "硬盘", "根分区", "disk"], "disk"),
+        (&["负载", "loadavg"], "load"),
+        (&["运行了多久", "运行多久", "运行时间", "开机多久", "开机时长", "uptime"], "uptime"),
+        (&["主机名", "hostname"], "hostname"),
+        (&["内核", "kernel"], "kernel"),
+        (&["什么模型", "哪个模型", "用的模型", "模型是", "model"], "model"),
+        (&["哪些服务", "服务状态", "运行的服务", "services"], "services"),
+        (
+            &[
+                "你有什么能力", "你能做什么", "你能干什么", "你会什么", "有什么能力",
+                "能力清单", "capabilities",
+            ],
+            "caps",
+        ),
+        // 目标列表仍由 extract_goal 走 aos-goald（真实规则清单，信息更全）；这里只留计数场景
+        (&["几个目标", "多少条目标", "goal 数量"], "goals"),
+        (&["哪些计划", "计划列表", "plans"], "plans"),
+        (&["哪些经验", "学到了什么", "经验", "experiences"], "experiences"),
+    ];
+    for (keywords, field) in SYSTEM_RULES {
         if keywords.iter().any(|keyword| lowered.contains(keyword)) {
             return Some(field);
         }
@@ -142,13 +181,52 @@ fn answer_field(knowledge: &KnowledgeStore, field: &str) -> Option<String> {
         if facts.is_empty() {
             return None;
         }
-        return Some(format!("当前机器状态：{}", facts.join("，")));
+        let mut reply = format!("当前机器状态：{}", facts.join("，"));
+        if mind.system.observed() {
+            reply.push_str(&format!("\n{}", mind.system_summary()));
+        }
+        return Some(reply);
     }
     let slice = knowledge.query(&MindQuery::Field(field.to_string()));
-    slice
-        .facts
-        .first()
-        .map(|fact| format!("当前 {fact}（generation {}）", slice.generation))
+    let Some(fact) = slice.facts.first() else {
+        return None;
+    };
+    // 运行态字段给一句人话（标签 + 值），配置字段保持原有口径
+    let label = match field {
+        "memory" => "内存",
+        "disk" => "磁盘",
+        "load" => "负载",
+        "uptime" | "uptime_s" => "已运行",
+        "hostname" => "主机名",
+        "kernel" => "内核",
+        "model" => "当前模型",
+        "services" => "运行中的服务",
+        "goals" => "长期目标",
+        "plans" => "计划",
+        "skills_active" => "已激活技能",
+        "skills_draft" => "草稿技能",
+        "experiences" => "沉淀经验",
+        "caps" => "能力",
+        _ => "",
+    };
+    if !label.is_empty() {
+        let unit = match field {
+            "goals" | "plans" | "experiences" => " 条",
+            "skills_active" | "skills_draft" => " 个",
+            _ => "",
+        };
+        // 人话标签已经点明字段，去掉 “字段名=” 前缀避免重复
+        let prefix = format!("{field}=");
+        let value = fact.strip_prefix(prefix.as_str()).unwrap_or(fact);
+        return Some(format!(
+            "{label}：{value}{unit}（generation {}）",
+            slice.generation
+        ));
+    }
+    if field == "system" {
+        return Some(format!("{fact}（generation {}）", slice.generation));
+    }
+    Some(format!("当前 {fact}（generation {}）", slice.generation))
 }
 
 /// 从「换成 X / 切换主题为 X」里解析目标值
@@ -827,6 +905,9 @@ fn build_context(knowledge: &KnowledgeStore) -> String {
         if !facts.is_empty() {
             block.push_str(&format!("[这台机器] {}\n", facts.join(", ")));
         }
+        if mind.system.observed() {
+            block.push_str(&format!("[系统状态] {}\n", mind.system_summary()));
+        }
     }
     if !knowledge.skills.is_empty() {
         block.push_str("[可用做法]\n");
@@ -866,6 +947,68 @@ fn known_reply(block: &str) -> Option<String> {
         return None;
     }
     Some(format!("根据已沉淀的知识：\n{}", items.join("\n")))
+}
+
+/// 内置能力直达：mind 的低风险可写能力本身就是可执行技能来源。
+///
+/// 背景：全新系统里 `skills-drafts` 还没有沉淀出 theme 技能时，用户说
+/// 「换成 Tokyo Night」会掉进 LLM 兜底——小模型只会闲聊，系统状态纹丝不动。
+/// 能力表（`MindCapability`）已经声明了 `theme.set → theme.package`，这里只做
+/// 意图映射，不硬编码写路径，也不绕过门③：
+/// - 只认明确主题话术（含「主题 / theme」，或整句以「换成 / 换为 / 切换…」开头）；
+/// - 仓库里若有同主题但非 active 的 skill（草稿 / 退役），仍按原门禁交给 LLM 澄清。
+fn builtin_theme_direct(prompt: &str, knowledge: &KnowledgeStore) -> Option<Route> {
+    let lowered = prompt.to_lowercase();
+    let explicit = lowered.contains("主题") || lowered.contains("theme");
+    let imperative = ["换成", "换为", "切换成", "切换到", "切换为"]
+        .iter()
+        .any(|verb| prompt.starts_with(verb));
+    if !explicit && !imperative {
+        return None;
+    }
+    let new_value = extract_value(prompt)?;
+    let mind = knowledge.mind.as_ref()?;
+    let capability = mind
+        .capabilities
+        .iter()
+        .find(|cap| cap.name == "theme.set" && cap.risk == RiskLevel::Low)?;
+    let will_path = capability.will_path?;
+    let blocked = knowledge
+        .skills
+        .iter()
+        .any(|skill| !skill.executable() && knowledge.will_path_for_skill(skill) == Some(will_path));
+    if blocked {
+        return None;
+    }
+    let skill = DistilledSkill {
+        name: "theme.set".into(),
+        description: "内置能力：切换主题包（theme.package）".into(),
+        trigger: vec!["主题".into(), "theme".into()],
+        risk: RiskLevel::Low,
+        origin: "builtin".into(),
+        status: SkillStatus::Active,
+        success: 0,
+        failure: 0,
+        service_success: 0,
+        service_failure: 0,
+        tasks: 0,
+        generalized: 0,
+        source_generations: vec![],
+        pitfalls: vec![],
+        steps: vec![format!("WillPatch {}", will_path.as_str())],
+    };
+    let reply = format!(
+        "已按内置能力「{}」直接执行：{} → {}（未调用模型）",
+        skill.name,
+        will_path.as_str(),
+        new_value
+    );
+    Some(Route::DirectSkill {
+        skill,
+        will_path: will_path.as_str().to_string(),
+        new_value,
+        reply,
+    })
 }
 
 /// 分类一条输入（生产入口：会读本地知识库的问答沉淀）
@@ -914,6 +1057,11 @@ pub fn classify_with_known(
                 };
             }
         }
+    }
+
+    // 2b) 内置能力直达：还没有沉淀出对应 skill 时，能力表本身就是技能来源
+    if let Some(route) = builtin_theme_direct(prompt, knowledge) {
+        return route;
     }
 
     // 3) 已知坑：警告并引用账本证据
@@ -1001,6 +1149,7 @@ mod tests {
                 risk: RiskLevel::Low,
                 origin: "skill".into(),
             }],
+            system: Default::default(),
             observed_at: "2026-12-09T00:00:00Z".into(),
             generation: 5,
         }
@@ -1101,6 +1250,53 @@ mod tests {
             }
             other => panic!("应为 DirectSkill，实际 {other:?}"),
         }
+    }
+
+    #[test]
+    fn builtin_theme_capability_direct_executes_without_distilled_skill() {
+        // 全新机器：skills-drafts 为空，但 mind 已声明 theme.set 能力
+        let knowledge = KnowledgeStore::from_parts(Some(mind()), vec![], vec![]);
+        for prompt in [
+            "换成 Tokyo Night",
+            "帮我换主题成 Tokyo Night。",
+            "主题改成 Nord",
+        ] {
+            match classify_with_known(prompt, &knowledge, None) {
+                Route::DirectSkill {
+                    skill,
+                    will_path,
+                    new_value,
+                    ..
+                } => {
+                    assert_eq!(skill.name, "theme.set");
+                    assert_eq!(will_path, "theme.package");
+                    let expect = if prompt.contains("改成") { "Nord" } else { "Tokyo Night" };
+                    assert_eq!(new_value, expect);
+                }
+                other => panic!("「{prompt}」应走内置能力直达，实际 {other:?}"),
+            }
+        }
+        // 无主题意图的“改成”不得被抢（亮度/铃声音量等留给各自路由或 LLM）
+        assert!(!matches!(
+            classify_with_known("把亮度改成 80", &knowledge, None),
+            Route::DirectSkill { .. }
+        ));
+        // 缺目标值不直达
+        assert!(!matches!(
+            classify_with_known("换主题", &knowledge, None),
+            Route::DirectSkill { .. }
+        ));
+    }
+
+    #[test]
+    fn builtin_theme_does_not_bypass_draft_skill_gate() {
+        let knowledge =
+            KnowledgeStore::from_parts(Some(mind()), vec![], vec![skill(SkillStatus::Draft)]);
+        let route = classify_with_known("换成 Tokyo Night", &knowledge, None);
+        assert!(
+            !matches!(route, Route::DirectSkill { .. }),
+            "草稿技能存在时内置能力不得绕过门③: {route:?}"
+        );
     }
 
     #[test]
@@ -1737,5 +1933,101 @@ mod tests {
 
     fn route_direct(route: &Route) -> bool {
         route.is_direct() && !requires_engine(route)
+    }
+
+    #[test]
+    fn system_metrics_queries_answer_from_real_snapshot() {
+        let mut m = mind();
+        m.system = aos_ipc::mind::SystemView {
+            hostname: "aos-base".into(),
+            kernel: "6.18.67".into(),
+            uptime_s: 3725,
+            load1: "0.42".into(),
+            cpus: 12,
+            mem_total_mb: 7600,
+            mem_avail_mb: 5000,
+            disk_total_mb: 973,
+            disk_avail_mb: 150,
+            disk_used_pct: 85,
+            procs: 42,
+            model: "aos-strict/Qwen3-0.6B-Q4_K_M".into(),
+            services: vec!["aos-comp-headless".into(), "aos-agent-chat".into()],
+            goals: 3,
+            plans: 17,
+            skills_active: 6,
+            skills_draft: 1,
+            experiences: 60,
+            caps_total: 17,
+            caps_avail: 16,
+        };
+        let knowledge = KnowledgeStore::from_parts(Some(m), vec![], vec![]);
+        for (prompt, needle) in [
+            ("内存还剩多少", "可用 5000 MB / 共 7600 MB"),
+            ("磁盘还剩多少空间", "已用 85%"),
+            ("系统负载怎么样", "12 核，1 分钟负载 0.42"),
+            ("运行多久了", "1 小时 2 分"),
+            ("主机名是什么", "aos-base"),
+            ("内核是什么版本", "6.18.67"),
+            ("用的什么模型", "Qwen3-0.6B-Q4_K_M"),
+            ("有哪些服务在运行", "aos-comp-headless、aos-agent-chat"),
+            ("你有什么能力", "17 项能力，16 项可用"),
+        ] {
+            match classify_with_known(prompt, &knowledge, None) {
+                Route::DirectAnswer { reply } => {
+                    assert!(reply.contains(needle), "{prompt} 回复缺 {needle}: {reply}");
+                    assert!(!reply.contains('='), "{prompt} 回复不应带原始字段名: {reply}")
+                }
+                other => panic!("「{prompt}」应为 DirectAnswer，实际 {other:?}"),
+            }
+        }
+        // 机器状态同时带出运行态汇总
+        match classify_with_known("机器状态怎么样", &knowledge, None) {
+            Route::DirectAnswer { reply } => {
+                assert!(reply.contains("theme=Nord"));
+                assert!(reply.contains("主机 aos-base"), "status 应含运行态: {reply}");
+            }
+            other => panic!("应为 DirectAnswer，实际 {other:?}"),
+        }
+        // 长期目标话术不能被运行态查询抢走（仍走 Goal → aos-goald）
+        assert!(
+            matches!(
+                classify_with_known("磁盘剩余少于 200MB 提醒我", &knowledge, None),
+                Route::Goal { .. }
+            ),
+            "磁盘告警仍是长期目标"
+        );
+        assert!(
+            matches!(
+                classify_with_known("有哪些监测规则", &knowledge, None),
+                Route::Goal { .. }
+            ),
+            "目标列表仍走 aos-goald"
+        );
+        // 能力清单仍走 Capability（不是 caps 计数）
+        assert!(matches!(
+            classify_with_known("查看能力", &knowledge, None),
+            Route::Capability { .. }
+        ));
+    }
+
+    #[test]
+    fn llm_context_carries_system_summary_when_observed() {
+        let mut m = mind();
+        m.system = aos_ipc::mind::SystemView {
+            hostname: "aos-base".into(),
+            kernel: "6.18.67".into(),
+            uptime_s: 3725,
+            load1: "0.42".into(),
+            cpus: 12,
+            mem_total_mb: 7600,
+            mem_avail_mb: 5000,
+            model: "aos-strict/Qwen3-0.6B-Q4_K_M".into(),
+            ..Default::default()
+        };
+        let knowledge = KnowledgeStore::from_parts(Some(m), vec![], vec![]);
+        let ctx = build_context(&knowledge);
+        assert!(ctx.contains("[这台机器] theme=Nord"), "ctx: {ctx}");
+        assert!(ctx.contains("[系统状态] 主机 aos-base"), "ctx: {ctx}");
+        assert!(ctx.contains("Qwen3-0.6B-Q4_K_M"), "ctx: {ctx}");
     }
 }

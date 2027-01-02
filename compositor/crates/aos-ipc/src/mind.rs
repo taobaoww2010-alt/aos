@@ -77,6 +77,153 @@ pub struct ConfigView {
     pub immutable_base: String,
 }
 
+/// 机器运行态视图：由 `aos-comp-headless` 从 `/proc`、`statvfs` 与运行目录
+/// 只读采集的真实数据。全部字段带 `serde(default)`，旧快照缺该块时反序列化
+/// 得到默认值（「未观测」），不破坏向后兼容。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SystemView {
+    /// 主机名（`/proc/sys/kernel/hostname`）
+    #[serde(default)]
+    pub hostname: String,
+    /// 内核版本（`/proc/sys/kernel/osrelease`）
+    #[serde(default)]
+    pub kernel: String,
+    /// 开机时长秒（`/proc/uptime`）
+    #[serde(default)]
+    pub uptime_s: u64,
+    /// 1 分钟平均负载（`/proc/loadavg` 首字段，保留原字符串避免浮点误差）
+    #[serde(default)]
+    pub load1: String,
+    /// 逻辑 CPU 数（`/proc/cpuinfo` 的 processor 行数）
+    #[serde(default)]
+    pub cpus: u32,
+    /// 物理内存总量 MiB（`/proc/meminfo` MemTotal）
+    #[serde(default)]
+    pub mem_total_mb: u64,
+    /// 可用内存 MiB（`MemAvailable`，缺失时回退 `MemFree`）
+    #[serde(default)]
+    pub mem_avail_mb: u64,
+    /// 根文件系统总量 MiB（`statvfs("/")`）
+    #[serde(default)]
+    pub disk_total_mb: u64,
+    /// 根文件系统可用 MiB（非特权可用块 `f_bavail`，与 `aos-goald` 的
+    /// `disk_free_mb` 同口径）
+    #[serde(default)]
+    pub disk_avail_mb: u64,
+    /// 根文件系统已用百分比（0..=100）
+    #[serde(default)]
+    pub disk_used_pct: u8,
+    /// 当前进程数（`/proc` 下数字目录数）
+    #[serde(default)]
+    pub procs: u32,
+    /// 当前推理模型（`/etc/aos/opencode-engine.json` 的 `model`）
+    #[serde(default)]
+    pub model: String,
+    /// 正在运行的 AOS 常驻件（按 `/proc/*/cmdline` 识别）
+    #[serde(default)]
+    pub services: Vec<String>,
+    /// 长期目标规则数（`<state>/goal/rules.jsonl` 行数）
+    #[serde(default)]
+    pub goals: u32,
+    /// 多步计划文件数（`<state>/plan/*.plan`）
+    #[serde(default)]
+    pub plans: u32,
+    /// 已激活技能数
+    #[serde(default)]
+    pub skills_active: u32,
+    /// 草稿技能数
+    #[serde(default)]
+    pub skills_draft: u32,
+    /// 经验条数（`<state>/mind/experiences.jsonl`）
+    #[serde(default)]
+    pub experiences: u32,
+    /// 能力清单总条目数（`<state>/goal/caps/manifest.jsonl`）
+    #[serde(default)]
+    pub caps_total: u32,
+    /// 能力清单可用条目数
+    #[serde(default)]
+    pub caps_avail: u32,
+}
+
+impl SystemView {
+    /// 是否已采集到真实运行态（旧快照 / 默认值为 false）
+    pub fn observed(&self) -> bool {
+        !self.hostname.is_empty()
+            || self.uptime_s > 0
+            || self.mem_total_mb > 0
+            || self.disk_total_mb > 0
+    }
+
+    /// 内存一句话：`可用 1234 MB / 共 3800 MB（已用 67%）`
+    pub fn format_memory(&self) -> Option<String> {
+        if self.mem_total_mb == 0 {
+            return None;
+        }
+        let used = 100u64.saturating_sub(self.mem_avail_mb.saturating_mul(100) / self.mem_total_mb);
+        Some(format!(
+            "可用 {} MB / 共 {} MB（已用 {}%）",
+            self.mem_avail_mb, self.mem_total_mb, used
+        ))
+    }
+
+    /// 磁盘一句话：`可用 150 MB / 共 973 MB（已用 85%）`
+    pub fn format_disk(&self) -> Option<String> {
+        if self.disk_total_mb == 0 {
+            return None;
+        }
+        Some(format!(
+            "可用 {} MB / 共 {} MB（已用 {}%）",
+            self.disk_avail_mb, self.disk_total_mb, self.disk_used_pct
+        ))
+    }
+
+    /// 负载一句话：`12 核，1 分钟负载 0.42`
+    pub fn format_load(&self) -> Option<String> {
+        if self.load1.is_empty() && self.cpus == 0 {
+            return None;
+        }
+        match (self.cpus, self.load1.is_empty()) {
+            (cpus, false) if cpus > 0 => Some(format!("{cpus} 核，1 分钟负载 {}", self.load1)),
+            (cpus, true) if cpus > 0 => Some(format!("{cpus} 核")),
+            (_, false) => Some(format!("1 分钟负载 {}", self.load1)),
+            _ => None,
+        }
+    }
+
+    /// 运行时长一句话：`11 小时 32 分`
+    pub fn format_uptime(&self) -> Option<String> {
+        if self.uptime_s == 0 && self.hostname.is_empty() {
+            return None;
+        }
+        Some(human_duration(self.uptime_s))
+    }
+
+    /// 服务列表一句话：`aos-comp-headless、aos-agent-chat、…`
+    pub fn format_services(&self) -> Option<String> {
+        if self.services.is_empty() {
+            return None;
+        }
+        Some(self.services.join("、"))
+    }
+}
+
+/// 秒 → 中文时长（`3 天 4 小时` / `2 小时 5 分` / `5 分 3 秒`）
+pub fn human_duration(secs: u64) -> String {
+    let days = secs / 86_400;
+    let hours = (secs % 86_400) / 3_600;
+    let minutes = (secs % 3_600) / 60;
+    let seconds = secs % 60;
+    if days > 0 {
+        format!("{days} 天 {hours} 小时")
+    } else if hours > 0 {
+        format!("{hours} 小时 {minutes} 分")
+    } else if minutes > 0 {
+        format!("{minutes} 分 {seconds} 秒")
+    } else {
+        format!("{seconds} 秒")
+    }
+}
+
 /// 能力风险等级：对应 `auto_reply()` 的授权分级
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -136,6 +283,9 @@ pub struct MachineMind {
     /// 能力表
     #[serde(default)]
     pub capabilities: Vec<Capability>,
+    /// 运行态视图（真实系统数据；旧快照缺失时为默认值=未观测）
+    #[serde(default)]
+    pub system: SystemView,
     /// 观测时间 RFC3339 UTC
     pub observed_at: String,
     /// 对应意志账本 generation，防止读旧快照
@@ -149,6 +299,7 @@ impl Default for MachineMind {
             identity: AgentIdentity::default(),
             config: ConfigView::default(),
             capabilities: Vec::new(),
+            system: SystemView::default(),
             observed_at: String::new(),
             generation: 0,
         }
@@ -183,11 +334,19 @@ impl MachineMind {
     /// `WillStore` 的权威字段兜底，保证「停掉 LLM 引擎后已知任务仍能完成」
     /// （设计文档 §6.4.4:1093）。
     pub fn from_will(store: &crate::will::WillStore) -> Self {
+        Self::from_values(&store.state().theme_package, store.generation())
+    }
+
+    /// 由权威快照值（theme.package + generation）构造最小快照。
+    ///
+    /// 供 `aos-comp-headless` 从 `aos-core` 取到权威 generation 后投影使用，
+    /// 不依赖进程内 `WillStore` 是否与权威账本同源。
+    pub fn from_values(theme_package: &str, generation: u64) -> Self {
         Self {
             version: MIND_VERSION,
             identity: AgentIdentity::default(),
             config: ConfigView {
-                theme: store.state().theme_package.clone(),
+                theme: theme_package.to_string(),
                 ..ConfigView::default()
             },
             capabilities: vec![Capability {
@@ -196,8 +355,9 @@ impl MachineMind {
                 risk: RiskLevel::Low,
                 origin: "ipc".to_string(),
             }],
+            system: SystemView::default(),
             observed_at: String::new(),
-            generation: store.generation(),
+            generation,
         }
     }
 
@@ -246,8 +406,73 @@ impl MachineMind {
             "immutable_base" => Some(self.config.immutable_base.clone()),
             "generation" => Some(self.generation.to_string()),
             "identity" => Some(self.identity.name.clone()),
+            // ---- 运行态（真实系统数据；未观测字段返回 None，不返回空串）----
+            "hostname" => (!self.system.hostname.is_empty()).then(|| self.system.hostname.clone()),
+            "kernel" => (!self.system.kernel.is_empty()).then(|| self.system.kernel.clone()),
+            "uptime" | "uptime_s" => (self.system.observed() && self.system.uptime_s > 0)
+                .then(|| human_duration(self.system.uptime_s)),
+            "load" => self.system.format_load(),
+            "memory" | "mem" => self.system.format_memory(),
+            "disk" => self.system.format_disk(),
+            "model" => (!self.system.model.is_empty()).then(|| self.system.model.clone()),
+            "services" => self.system.format_services(),
+            "goals" => self.system.observed().then(|| self.system.goals.to_string()),
+            "plans" => self.system.observed().then(|| self.system.plans.to_string()),
+            "skills_active" => self
+                .system
+                .observed()
+                .then(|| self.system.skills_active.to_string()),
+            "skills_draft" => self
+                .system
+                .observed()
+                .then(|| self.system.skills_draft.to_string()),
+            "experiences" => self
+                .system
+                .observed()
+                .then(|| self.system.experiences.to_string()),
+            "caps" => self.system.observed().then(|| {
+                format!(
+                    "{} 项能力，{} 项可用",
+                    self.system.caps_total, self.system.caps_avail
+                )
+            }),
+            "system" => self.system.observed().then(|| self.system_summary()),
             _ => None,
         }
+    }
+
+    /// 运行态整段摘要（不含认知/配置字段），供 `field("system")` 与日志使用
+    pub fn system_summary(&self) -> String {
+        let s = &self.system;
+        let mut parts = Vec::new();
+        if !s.hostname.is_empty() {
+            parts.push(format!("主机 {}", s.hostname));
+        }
+        if !s.kernel.is_empty() {
+            parts.push(format!("内核 {}", s.kernel));
+        }
+        if let Some(up) = s.format_uptime() {
+            parts.push(format!("已运行 {up}"));
+        }
+        if let Some(load) = s.format_load() {
+            parts.push(load);
+        }
+        if let Some(mem) = s.format_memory() {
+            parts.push(format!("内存 {mem}"));
+        }
+        if let Some(disk) = s.format_disk() {
+            parts.push(format!("磁盘 {disk}"));
+        }
+        if s.procs > 0 {
+            parts.push(format!("进程 {} 个", s.procs));
+        }
+        if let Some(services) = s.format_services() {
+            parts.push(format!("在跑 {services}"));
+        }
+        if !s.model.is_empty() {
+            parts.push(format!("模型 {}", s.model));
+        }
+        parts.join("；")
     }
 }
 
@@ -833,11 +1058,52 @@ pub fn project_mind(
     will: &crate::will::WillStore,
     observed_at: &str,
 ) -> std::io::Result<MachineMind> {
+    project_mind_snapshot(
+        state_dir,
+        &will.state().theme_package,
+        will.generation(),
+        observed_at,
+        SystemView::default(),
+    )
+}
+
+/// 以调用方提供的权威值（theme.package + generation）与运行态投影心智快照。
+///
+/// 生产路径用：`aos-comp-headless` 经 `aos-core` 取权威 generation（唯一账本写方），
+/// 再附带从 `/proc`、`statvfs` 采集的 [`SystemView`]，写到 `<state_dir>/mind/current.json`。
+pub fn project_mind_snapshot(
+    state_dir: impl AsRef<Path>,
+    theme_package: &str,
+    generation: u64,
+    observed_at: &str,
+    system: SystemView,
+) -> std::io::Result<MachineMind> {
     let root = state_dir.as_ref();
-    let mut mind = MachineMind::from_will(will);
+    let mut mind = MachineMind::from_values(theme_package, generation);
     mind.observed_at = observed_at.to_string();
+    mind.system = system;
     write_mind_atomic(&root.join(MIND_FILE), &mind)?;
     Ok(mind)
+}
+
+/// 知识/心智目录的生产默认口径：`AOS_KNOWLEDGE_DIR` 覆盖；否则 `/var/lib/aos`
+///（与 `aos-distill` / `skills-drafts` / 意志账本同域）；开发/测试机没有
+/// `/var/lib/aos` 时退回 `$XDG_STATE_HOME/aos`。
+///
+/// `aos-comp-headless`（写 `mind/current.json`）与 `aos-agent-chat`（读
+/// `KnowledgeStore`）必须用同一个函数解析，否则投影与读取错位（旧实现写
+/// `$XDG_STATE_HOME/aos/mind`、读 `/var/lib/aos`，快照永远读不到）。
+pub fn knowledge_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("AOS_KNOWLEDGE_DIR") {
+        if !dir.is_empty() {
+            return PathBuf::from(dir);
+        }
+    }
+    let prod = PathBuf::from(crate::will::DEFAULT_STATE_DIR);
+    if prod.is_dir() {
+        return prod;
+    }
+    knowledge_state_dir()
 }
 
 /// 知识/心智状态目录的唯一解析口径：`$XDG_STATE_HOME/aos`，
@@ -980,6 +1246,7 @@ mod tests {
                 risk: RiskLevel::Low,
                 origin: "skill".into(),
             }],
+            system: SystemView::default(),
             observed_at: "2026-12-09T00:00:00Z".into(),
             generation: 7,
         }
@@ -1040,6 +1307,84 @@ mod tests {
 
         let empty = mind.query(&MindQuery::Field("nope".into()));
         assert!(empty.facts.is_empty());
+    }
+
+    #[test]
+    fn system_view_formats_real_metrics_and_fields() {
+        let mut mind = sample_mind();
+        mind.system = SystemView {
+            hostname: "aos-base".into(),
+            kernel: "6.18.67".into(),
+            uptime_s: 3725,
+            load1: "0.42".into(),
+            cpus: 12,
+            mem_total_mb: 7600,
+            mem_avail_mb: 5000,
+            disk_total_mb: 973,
+            disk_avail_mb: 150,
+            disk_used_pct: 85,
+            procs: 42,
+            model: "aos-strict/Qwen3-0.6B-Q4_K_M".into(),
+            services: vec!["aos-comp-headless".into(), "aos-agent-chat".into()],
+            goals: 3,
+            plans: 17,
+            skills_active: 6,
+            skills_draft: 1,
+            experiences: 60,
+            caps_total: 17,
+            caps_avail: 16,
+        };
+        assert!(mind.system.observed());
+        assert_eq!(mind.field("hostname").as_deref(), Some("aos-base"));
+        assert_eq!(mind.field("uptime").as_deref(), Some("1 小时 2 分"));
+        assert_eq!(
+            mind.field("memory").as_deref(),
+            Some("可用 5000 MB / 共 7600 MB（已用 35%）")
+        );
+        assert_eq!(
+            mind.field("disk").as_deref(),
+            Some("可用 150 MB / 共 973 MB（已用 85%）")
+        );
+        assert_eq!(mind.field("load").as_deref(), Some("12 核，1 分钟负载 0.42"));
+        assert_eq!(
+            mind.field("services").as_deref(),
+            Some("aos-comp-headless、aos-agent-chat")
+        );
+        assert_eq!(mind.field("goals").as_deref(), Some("3"));
+        assert_eq!(mind.field("caps").as_deref(), Some("17 项能力，16 项可用"));
+        assert!(mind.field("system").unwrap().contains("主机 aos-base"));
+
+        // 未观测的旧快照：运行态字段必须返回 None，不能返回空串
+        let legacy = sample_mind();
+        assert!(!legacy.system.observed());
+        for name in ["hostname", "memory", "disk", "model", "services", "system"] {
+            assert!(legacy.field(name).is_none(), "{name} 未观测应返回 None");
+        }
+    }
+
+    #[test]
+    fn legacy_mind_json_without_system_block_still_loads() {
+        let legacy = r#"{
+            "version": 1,
+            "identity": {"name": "atlas", "role": "AOS 系统 agent"},
+            "config": {"theme": "Nord", "dark": false, "locale": "", "display": "",
+                       "bar": "", "installed_skills": [], "enabled_plugins": [],
+                       "immutable_base": ""},
+            "capabilities": [],
+            "observed_at": "2026-12-18T07:12:07Z",
+            "generation": 3
+        }"#;
+        let mind: MachineMind = serde_json::from_str(legacy).expect("旧快照应可反序列化");
+        assert_eq!(mind.generation, 3);
+        assert!(!mind.system.observed(), "缺 system 块应为默认未观测");
+    }
+
+    #[test]
+    fn human_duration_covers_ranges() {
+        assert_eq!(human_duration(45), "45 秒");
+        assert_eq!(human_duration(125), "2 分 5 秒");
+        assert_eq!(human_duration(3_725), "1 小时 2 分");
+        assert_eq!(human_duration(3 * 86_400 + 4 * 3_600 + 59), "3 天 4 小时");
     }
 
     #[test]

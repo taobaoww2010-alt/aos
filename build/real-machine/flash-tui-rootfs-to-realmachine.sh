@@ -314,15 +314,21 @@ IN=${IN:-/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar}
 # BG→ACCENT_DIM→ACCENT→ACCENT_DIM→BG）；INPUT_HINT_* 冻结串、idle 双提示语、S6b 文字承载面边界不变。
 # 文件级增量换 2 件后重打：新 ELF 01632211…c7ea / 5,986,728 B；双清单 46/46 + 4/4 自校 OK；
 # 成员 1297 / 100,843,520 B 现场实测不变（v6 ELF 比 v5 大 744 B，仍在同一 ustar 阻塞因子内）；
-# tar sha 480911ba…7abab。
-TAR_SHA=480911ba22ae6fab8922b0438e0e84b5f8229954f1d85ae835fb25b64dd7abab
+# tar sha 480911ba…7abab（v6 历史轮次）。
+# 「智能体真融合」v7（本轮）：aos-comp-headless/aos-agent-chat/aos-strict-inference 三件换新
+# （权威账本接入 aos-core、心智投影含真实运行态与投影落点统一 /var/lib/aos、system 提示与
+# 历史分离、多轮会话历史、Qwen3-0.6B 中文模型、agent-runtime unit 接入 core socket）；
+# 双清单 46/46 + 4/4 自校 OK；成员 1297 / 101,171,200 B；tar sha 7dc87cbf…4c7d；
+# unit sha 2968709b…0034；strict-inference e29d7edd…ca30 / 8,741,360 B；
+# 模型 Qwen3-0.6B-Q3_K_M.gguf 347,127,488 B sha 30bb9f92…1f5d。
+TAR_SHA=7dc87cbf2bb270e11dc1c2b06dca6fc6ea93f46fb6b3adcc311ccb24e17b4c7d
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new
-# 模型入参（默认取当前 pin：SmolLM2-360M-Instruct-Q3_K_M，Apache-2.0）
-MODEL_FILE=${MODEL_FILE:-SmolLM2-360M-Instruct-Q3_K_M.gguf}
-MODEL_SHA=${MODEL_SHA:-39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63}
-MODEL_BYTES=${MODEL_BYTES:-234686880}
+# 模型入参（默认取当前 pin：Qwen3-0.6B-Q3_K_M，Apache-2.0；2027-01-02 起替代 SmolLM2-360M）
+MODEL_FILE=${MODEL_FILE:-Qwen3-0.6B-Q3_K_M.gguf}
+MODEL_SHA=${MODEL_SHA:-30bb9f9222cf58c076277879881a24e7127a10be32076d76d8c70f8defc01f5d}
+MODEL_BYTES=${MODEL_BYTES:-347127488}
 MODEL_SRC=${MODEL_SRC:-/var/home/aos/aos-incoming/strict-tui/$MODEL_FILE}
 SUDO_PW="${AOS_SUDO_PW:?set AOS_SUDO_PW}"
 su_run(){ echo "$SUDO_PW" | sudo -S -p "" "$@"; }

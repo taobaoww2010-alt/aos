@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "provider_id": "aos-strict",
-  "default_model": "SmolLM2-360M-Instruct-Q3_K_M",
+  "default_model": "Qwen3-0.6B-Q3_K_M",
   "fallback_model": "SmolLM2-135M-Instruct-Q8_0",
   "listen": {
     "addr": "127.0.0.1",
@@ -70,6 +70,24 @@
       "threads": 8,
       "chat_template": "smollm2-chatml",
       "install_path": "/aos/models/SmolLM2-360M-Instruct-Q3_K_M.gguf",
+      "aim_font_size": null,
+      "role": "previous-default",
+      "note": "2027-01-02 起让位 Qwen3-0.6B（原默认；质量门 6/8-7/8 PASS，留作英文对照/回退）"
+    },
+    {
+      "id": "Qwen3-0.6B-Q3_K_M",
+      "hf_repo": "unsloth/Qwen3-0.6B-GGUF",
+      "base_model": "Qwen/Qwen3-0.6B",
+      "hf_commit": "50968a4468ef4233ed78cd7c3de230dd1d61a56b",
+      "file": "Qwen3-0.6B-Q3_K_M.gguf",
+      "bytes": 347127488,
+      "sha256": "30bb9f9222cf58c076277879881a24e7127a10be32076d76d8c70f8defc01f5d",
+      "license": "apache-2.0",
+      "quant": "Q3_K_M",
+      "ctx_size": 2048,
+      "threads": 8,
+      "chat_template": "qwen3-chatml-nothink",
+      "install_path": "/aos/models/Qwen3-0.6B-Q3_K_M.gguf",
       "aim_font_size": null,
       "role": "default"
     }

@@ -20,11 +20,13 @@ const SUMMARY_LIMIT: usize = 300;
 /// 回答太短的（「好的」「收到」）不值得记
 const MIN_ANSWER: usize = 24;
 
-/// 知识/心智状态目录：由 `aos_ipc::mind::knowledge_state_dir()` 统一口径
-/// （`$XDG_STATE_HOME/aos`，回退 `$HOME/.local/state/aos`），与 `aos-agentd`、
-/// `aos-comp` 读同一个目录。意志账本在 `/var/lib/aos`，不在此处。
+/// 知识/心智状态目录：由 `aos_ipc::mind::knowledge_dir()` 统一口径——生产为
+/// `/var/lib/aos`（与 `mind/current.json` 投影、`agents/atlas/knowledge.jsonl`
+/// 沉淀、技能草稿同一目录；`AOS_KNOWLEDGE_DIR` 可覆盖），开发机无该目录时
+/// 退回 `$XDG_STATE_HOME/aos`。旧实现用 `knowledge_state_dir()` 会在
+/// agent-runtime unit 下落进 `$XDG_STATE_HOME/aos` 影子目录，与投影/读取错位。
 fn state_dir() -> PathBuf {
-    aos_ipc::mind::knowledge_state_dir()
+    aos_ipc::mind::knowledge_dir()
 }
 
 fn knowledge_path() -> PathBuf {

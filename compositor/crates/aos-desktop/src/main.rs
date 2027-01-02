@@ -780,6 +780,7 @@ fn run_desktop(font: &FontSet) -> i32 {
         // IPC 事件
         if let Some(client) = ipc.as_mut() {
             let events = client.poll();
+            let closed = client.is_closed();
             for ev in events {
                 match ev {
                     Event::AgentReply { text } => {
@@ -802,6 +803,17 @@ fn run_desktop(font: &FontSet) -> i32 {
                     }
                     _ => {}
                 }
+            }
+            // 对端（aos-comp-headless / agent-runtime）重启或退出：丢弃死连接并按
+            // 2s 节拍重连；否则面板会一直挂在一个再也不会来事件的 socket 上，
+            // 表现为「智能体突然不回话了」，直到桌面自身重启。
+            if closed {
+                ipc = None;
+                next_ipc_try = Instant::now();
+                ui.on_ipc_disconnected();
+                dirty = true;
+                status_dirty = true;
+                eprintln!("aos-desktop: IPC closed by peer, will reconnect");
             }
         } else if Instant::now() >= next_ipc_try {
             next_ipc_try = Instant::now() + Duration::from_secs(2);

@@ -487,14 +487,6 @@ fn save_session(id: &str) {
     }
 }
 
-/// 知识/心智状态目录：`$XDG_STATE_HOME/aos` 或 `$HOME/.local/state/aos`。
-///
-/// 口径由 `aos_ipc::mind::knowledge_state_dir()` 统一（与 `aos-agentd`、
-/// `aos-comp` 同一个目录）；意志账本在 `/var/lib/aos`，由 [`will_dir`] 单独解析。
-fn state_dir() -> std::path::PathBuf {
-    aos_ipc::mind::knowledge_state_dir()
-}
-
 /// 意志账本目录：生产 `/var/lib/aos`，`AOS_WILL_DIR` 可覆盖（容器/测试）
 fn will_dir() -> std::path::PathBuf {
     std::env::var_os("AOS_WILL_DIR")
@@ -507,9 +499,7 @@ fn will_dir() -> std::path::PathBuf {
 /// 下错位为 /var/lib/aos/agent/aos，导致 distill 沉淀的技能永不可直达消费）。
 /// AOS_KNOWLEDGE_DIR 可覆盖（测试）。
 fn knowledge_dir() -> std::path::PathBuf {
-    std::env::var_os("AOS_KNOWLEDGE_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from(aos_ipc::will::DEFAULT_STATE_DIR))
+    aos_ipc::mind::knowledge_dir()
 }
 
 /// 加载知识库；缺 `mind/current.json` 时用意志账本兜底，保证无 LLM 也能答纯查询
@@ -1041,10 +1031,10 @@ fn dispatch(
         }
     }
 
-    let prompt = augment_prompt(copilot.observe, copilot.context.as_ref(), text, extra_context);
+    let system = build_system_prompt(copilot.observe, copilot.context.as_ref(), text, extra_context);
     let reference = session.clone().unwrap_or_default();
     let pair = model.pair();
-    match engine.prompt(&reference, pair.as_ref(), &prompt) {
+    match engine.prompt(&reference, pair.as_ref(), Some(system.as_str()), text) {
         Ok(()) => {
             bridge.note_prompt(text);
             bridge.session = Some(reference);
@@ -1162,16 +1152,26 @@ fn apply_control(
     }
 }
 
-fn augment_prompt(
+/// 组装系统提示（独立于用户文本）：身份 + 这台机器的真实运行态 + 已沉淀知识 +
+/// 焦点窗口观察。用户原文单独作为 user 消息送给推理服务，不再和上下文拼在一起——
+/// 旧实现把上下文前置到 user 文本里，模型会把 `[这台机器] …` 原样复述。
+fn build_system_prompt(
     observe: bool,
     context: Option<&(String, String)>,
     text: &str,
     extra_context: &str,
 ) -> String {
-    let mut prompt = String::new();
-    // 控制循环给的相关切片（[这台机器]/[可用做法]/[我记得]），不放全量
-    if !extra_context.is_empty() {
+    let mut prompt = String::from(
+        "你是 AOS 操作系统的主体智能体，始终用简体中文简洁、直接地回答。\n\
+         下面方括号块给出这台机器的真实状态与已沉淀的知识；回答时优先采用，\
+         不要复述原始字段名，也不要编造不存在的状态。\n",
+    );
+    // 控制循环给的相关切片（[这台机器]/[系统状态]/[可用做法]/[我记得]），不放全量
+    if !extra_context.trim().is_empty() {
         prompt.push_str(extra_context);
+        if !extra_context.ends_with('\n') {
+            prompt.push('\n');
+        }
     }
     // 先放进知识库里最相关的条目：这是「学会的东西」在下一轮生效的地方
     if let Some(block) = learn::context_block(text) {
@@ -1183,7 +1183,6 @@ fn augment_prompt(
             prompt.push_str(&format!("[AOS 上下文] 应用：{app_id} 窗口：{title}\n"));
         }
     }
-    prompt.push_str(text);
     prompt
 }
 
@@ -1424,7 +1423,10 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::{Mutex, MutexGuard};
 
-    use super::{auto_reply, is_read_only, today, Copilot, Queue, Spend, USD_CNY, QUEUE_CAP};
+    use super::{
+        auto_reply, build_system_prompt, is_read_only, today, Copilot, Queue, Spend, USD_CNY,
+        QUEUE_CAP,
+    };
     use aos_ipc::Request;
 
     /// 账本依赖进程级环境变量，单测串行化并重定向到临时目录，避免污染真实 state
@@ -1788,5 +1790,23 @@ mod tests {
             reply.contains("离线"),
             "无知识可答时应说明离线局限: {reply}"
         );
+    }
+
+    #[test]
+    fn system_prompt_carries_context_but_not_user_text() {
+        let system = build_system_prompt(
+            true,
+            Some(&("aos-term".into(), "终端".into())),
+            "你好",
+            "[这台机器] theme=Nord\n[系统状态] 主机 aos-base\n",
+        );
+        assert!(system.contains("简体中文"), "system: {system}");
+        assert!(system.contains("[这台机器] theme=Nord"));
+        assert!(system.contains("[系统状态] 主机 aos-base"));
+        assert!(system.contains("[AOS 上下文] 应用：aos-term 窗口：终端"));
+        assert!(!system.contains("你好"), "用户原文不应进 system: {system}");
+        // observe=false 时不带焦点窗口
+        let hidden = build_system_prompt(false, Some(&("aos-term".into(), "终端".into())), "hi", "");
+        assert!(!hidden.contains("[AOS 上下文]"), "hidden: {hidden}");
     }
 }

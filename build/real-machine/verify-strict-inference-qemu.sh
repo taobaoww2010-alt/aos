@@ -109,8 +109,8 @@ SDBOOT=${AOS_SDBOOT:-/glibc-lab/work/p5-systemd-boot/build/src/boot/efi/systemd-
 BUNDLE=${AOS_BUNDLE:-/home/ubuntu/aos-kernel-bundle-fbcon}
 INITRD=${AOS_INITRD:-/tmp/aos-realmachine-initrd-v2.cpio}
 ROOTFS=${AOS_ROOTFS:-/tmp/aos-realmachine-l3-rootfs-infer}
-MODEL_FILE=${MODEL_FILE:-SmolLM2-360M-Instruct-Q3_K_M.gguf}
-MODEL_SHA=${MODEL_SHA:-39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63}
+MODEL_FILE=${MODEL_FILE:-Qwen3-0.6B-Q3_K_M.gguf}
+MODEL_SHA=${MODEL_SHA:-30bb9f9222cf58c076277879881a24e7127a10be32076d76d8c70f8defc01f5d}
 MODEL_SRC=${MODEL_SRC:-/glibc-lab/work/strict-inference/model-cache/$MODEL_FILE}
 RUN=${AOS_RUN:-/tmp/aos-strict-inference-qemu}
 # ===== 包 H2「连上真站」门禁输入与 pin =====
@@ -143,8 +143,8 @@ H2_TAR=${AOS_H2_TAR:-/tmp/aos-rootfs-tui-infer-pkgG5.tar}
 # 与 v5（大 296 B）均落在同一阻塞因子内，故成员数与字节数不变，仅 sha 现场重算（不是假定）。
 # :2990 QEMU_H2_PKG_TAR_OK 的 H2_TB 仍与 H2_TAR_BYTES 比对，此值已按新 tar 实测复核。
 H2_TAR_MEMBERS=${H2_TAR_MEMBERS:-1297}
-H2_TAR_BYTES=${H2_TAR_BYTES:-100843520}
-H2_TAR_SHA=${H2_TAR_SHA:-480911ba22ae6fab8922b0438e0e84b5f8229954f1d85ae835fb25b64dd7abab}
+H2_TAR_BYTES=${H2_TAR_BYTES:-101171200}
+H2_TAR_SHA=${H2_TAR_SHA:-7dc87cbf2bb270e11dc1c2b06dca6fc6ea93f46fb6b3adcc311ccb24e17b4c7d}
 # CA bundle pin（pkgH2 新增 etc/ssl/certs/ca-certificates.crt）
 H2_CA_BYTES=${H2_CA_BYTES:-167431}
 H2_CA_SHA=${H2_CA_SHA:-abdbee3fd02dfed3e85f784a4cab55791a6138f9af932ab87b4233e82aca3f44}
@@ -2249,8 +2249,8 @@ grep -q "QEMU_LISTEN_WILDCARD=0" "$SERIAL" || die "出现 0.0.0.0:4096 通配监
 grep -q "MODEL_SHA_OK" "$SERIAL" || die "QEMU 内 --status 无 MODEL_SHA_OK"
 grep -q "BINARY_SHA_OK" "$SERIAL" || die "QEMU 内 --status 无 BINARY_SHA_OK"
 grep -q "READY=1" "$SERIAL" || die "QEMU 内 --status 无 READY=1"
-grep -q "MODEL=aos-strict/SmolLM2-360M-Instruct-Q3_K_M" "$SERIAL" || die "MODEL= 非 aos-strict/SmolLM2-360M-Instruct-Q3_K_M"
-grep -q 'aos-strict/SmolLM2-360M-Instruct-Q3_K_M' "$SERIAL" || die "模型身份未出现在 /config 输出"
+grep -q "MODEL=aos-strict/Qwen3-0.6B-Q3_K_M" "$SERIAL" || die "MODEL= 非 aos-strict/Qwen3-0.6B-Q3_K_M"
+grep -q 'aos-strict/Qwen3-0.6B-Q3_K_M' "$SERIAL" || die "模型身份未出现在 /config 输出"
 grep -q "QEMU_CONFIG=.*\"model\"" "$SERIAL" || die "/config 未返回 model 字段"
 grep -q "QEMU_HEALTH=.*ok\|QEMU_HEALTH=.*healthy\|QEMU_HEALTH={" "$SERIAL" || die "/global/health 未响应"
 grep -q "QEMU_GOALD_STATE=active" "$SERIAL" || die "QEMU 内 aos-goald.service 非 active"
@@ -2310,7 +2310,7 @@ grep -qE 'QEMU_G5_LIST=.*PLAN_LIST count=[3-9]' "$SERIAL" || die "QEMU 内 plan 
 grep -q 'QEMU_G5_VERIFY=LEDGER_VERIFY_PASS' "$SERIAL" || die "QEMU 内 G5 计划执行后账本校验失败"
 # ===== 包 G5 加固 T02 host 侧断言（被测基线自证 + R1/R2 负向实测）=====
 grep -q 'QEMU_G5H_PLAN_SHA=9dca31f8a90e5ef028cdf8b981070b17b2be9066b6b322ef1cb74f424ac02f5b' "$SERIAL" || die "QEMU 内 aos-plan 非 C1–C4 累计最终版 9dca31f8…c02f5b（仍是 T02 加固版 918f3b19…2ee0）"
-grep -q 'QEMU_G5H_UNIT_SHA=8c966a60724430f6a05fa8462e5c4e428b2524abfb3f0534c4b600ea005fb342' "$SERIAL" || die "QEMU 内 aos-agent-runtime.service 非修复版 8c966a60…342"
+grep -q 'QEMU_G5H_UNIT_SHA=2968709b604faa8a4ea42bffd45c9ca1e7e6bced21258150bf71bb89ac000034' "$SERIAL" || die "QEMU 内 aos-agent-runtime.service 非权威账本接入版 2968709b…0034"
 grep -q 'QEMU_G5H_UNIT_MONITOR=1' "$SERIAL" || die "QEMU 内 unit ExecStart 缺 sh 主动 kill -0 监控（wait 双进程缺陷未修）"
 grep -q 'QEMU_G5H_UNIT_WAIT=0' "$SERIAL" || die "QEMU 内 unit ExecStart 仍含 wait \$CPID \$APID"
 grep -q 'QEMU_G5H_R1=forbidden key --apply-cmd' "$SERIAL" || die "QEMU 内 R1 危险参数键未被 cmd_new 拒绝"
@@ -2931,8 +2931,8 @@ grep -q '^Wants=aos-inference.service' "$ROOTFS/usr/lib/systemd/system/aos-agent
 grep -q 'Environment=AOS_OPENCODE_URL=http://127.0.0.1:4096' "$ROOTFS/usr/lib/systemd/system/aos-agent-runtime.service" || die "runtime unit URL 非 127.0.0.1:4096"
 grep -q 'Environment=AOS_OPENCODE_URL=http://127.0.0.1:4096' "$ROOTFS/etc/systemd/system/aos-agent-runtime.service.d/override.conf" 2>/dev/null || true
 grep -q 'http://127.0.0.1:4096/v1' "$ROOTFS/etc/aos/opencode-engine.json" || die "opencode-engine.json baseURL 非 127.0.0.1:4096"
-grep -q '"model": "aos-strict/SmolLM2-360M-Instruct-Q3_K_M"' "$ROOTFS/etc/aos/opencode-engine.json" || die "opencode-engine.json model 非 aos-strict/..."
-grep -q '"model_sha256": "39683fe57014873905cf7fa25a5beecf36d355b900a0270eb049fd560c85cf63"' "$ROOTFS/etc/aos/inference/model-manifest.json" || die "model-manifest model_sha256 不符"
+grep -q '"model": "aos-strict/Qwen3-0.6B-Q3_K_M"' "$ROOTFS/etc/aos/opencode-engine.json" || die "opencode-engine.json model 非 aos-strict/..."
+grep -q '"model_sha256": "30bb9f9222cf58c076277879881a24e7127a10be32076d76d8c70f8defc01f5d"' "$ROOTFS/etc/aos/inference/model-manifest.json" || die "model-manifest model_sha256 不符"
 # ===== 包 H2 host 侧断言（$ROOTFS 原件 / pkgH2 tar / fixture 二进制 / h2-certs pin）=====
 echo "[6b/7] 包 H2 host 侧断言（ROOTFS / tar / 二进制 / 证书 pin）"
 H2H=$RUN/h2-host-check.txt

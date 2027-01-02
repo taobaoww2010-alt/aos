@@ -46,9 +46,9 @@ using Json = nlohmann::json;
 inline constexpr const char *kProviderId = "aos-strict";
 inline constexpr const char *kListenAddr = "127.0.0.1";
 inline constexpr int kListenPort = 4096;
-inline constexpr const char *kDefaultModelId = "SmolLM2-360M-Instruct-Q3_K_M";
-inline constexpr const char *kDefaultModelFile = "SmolLM2-360M-Instruct-Q3_K_M.gguf";
-inline constexpr const char *kDefaultModelPath = "/aos/models/SmolLM2-360M-Instruct-Q3_K_M.gguf";
+inline constexpr const char *kDefaultModelId = "Qwen3-0.6B-Q3_K_M";
+inline constexpr const char *kDefaultModelFile = "Qwen3-0.6B-Q3_K_M.gguf";
+inline constexpr const char *kDefaultModelPath = "/aos/models/Qwen3-0.6B-Q3_K_M.gguf";
 inline constexpr const char *kDefaultManifestPath = "/etc/aos/inference/model-manifest.json";
 inline constexpr const char *kDefaultSessionPath = "/var/lib/aos/inference/sessions.json";
 inline constexpr int kSseHeartbeatSec = 15;
@@ -156,6 +156,24 @@ class Sha256Util {
 
 // ------------------------------ 会话数据 ----------------------------------
 
+/// 一轮对话消息（role 取 user / assistant；system 单独由请求携带不落历史）
+struct ChatMessage {
+  std::string role;
+  std::string content;
+
+  Json to_json() const { return Json{{"role", role}, {"content", content}}; }
+
+  static ChatMessage from_json(const Json &j) {
+    ChatMessage m;
+    if (!j.is_object()) {
+      return m;
+    }
+    m.role = j.value("role", "user");
+    m.content = j.value("content", std::string());
+    return m;
+  }
+};
+
 struct Session {
   std::string id;
   int64_t created_ms = 0;
@@ -165,8 +183,14 @@ struct Session {
   int64_t tokens_input = 0;
   int64_t tokens_output = 0;
   double cost = 0.0;
+  /// 多轮对话历史（user/assistant 交替；上限由 SessionStore 维护）
+  std::vector<ChatMessage> messages;
 
   Json to_json() const {
+    Json history = Json::array();
+    for (const auto &m : messages) {
+      history.push_back(m.to_json());
+    }
     return Json{
         {"id", id},
         {"created", created_ms},
@@ -174,6 +198,7 @@ struct Session {
         {"status", status},
         {"tokens", {{"input", tokens_input}, {"output", tokens_output}}},
         {"cost", cost},
+        {"messages", history},
     };
   }
 
@@ -189,6 +214,14 @@ struct Session {
     if (j.contains("tokens") && j["tokens"].is_object()) {
       s.tokens_input = j["tokens"].value("input", static_cast<int64_t>(0));
       s.tokens_output = j["tokens"].value("output", static_cast<int64_t>(0));
+    }
+    if (j.contains("messages") && j["messages"].is_array()) {
+      for (const auto &item : j["messages"]) {
+        ChatMessage m = ChatMessage::from_json(item);
+        if ((m.role == "user" || m.role == "assistant") && !m.content.empty()) {
+          s.messages.push_back(std::move(m));
+        }
+      }
     }
     s.cost = 0.0;  // 本机推理恒零费用
     return s;
