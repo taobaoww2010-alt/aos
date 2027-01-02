@@ -760,22 +760,31 @@ static int step_exec_once(const struct plan *pl, const struct step *s, char *det
         return 0;
     }
     if (strcmp(s->kind, "notify") == 0) {
-        char dir[384], pathn[512];
+        char dir[384], pathn[512], line[PLAN_LINE_LEN + 1], dlv[96];
         FILE *f;
         char emsg[PLAN_TARGET_LEN * 2 + 8];
-        static unsigned long nseq = 0;
-        nseq++;
-        /* 与 aos-goald notify.jsonl JSONL 格式对齐（TUI/桌面同消费者）；
-           delivery_id 前缀 dlv-plan（非 goald 持久化计数，幂等性弱于 goald，诚实边界） */
+        /* R6：delivery_id 由 <plan-id>/<step-n>/<created> 派生（确定性），
+         * 与 aos-goald/aos-notify-d 的 delivery_id 去重语义对齐；
+         * 旧实现用 pid+nseq，每次 retry/重跑都产生新 id → 重复通知。 */
+        snprintf(dlv, sizeof(dlv), "dlv-plan-%s-%d-%ld", pl->id, s->n, pl->created);
         goal_dir(dir, sizeof(dir));
         snprintf(pathn, sizeof(pathn), "%s/notify.jsonl", dir);
+        f = fopen(pathn, "r");
+        if (f != NULL) {
+            int seen = 0;
+            while (fgets(line, sizeof(line), f) != NULL)
+                if (strstr(line, dlv) != NULL) { seen = 1; break; }
+            fclose(f);
+            if (seen) return 0;             /* 幂等：已投递过，不重复追加 */
+        }
+        /* 与 aos-goald notify.jsonl JSONL 格式对齐（TUI/桌面同消费者） */
         json_escape(s->target, emsg, sizeof(emsg));
         f = fopen(pathn, "a");
         if (f == NULL) { snprintf(detail, dcap, "notify append: %s", strerror(errno)); return -1; }
         fprintf(f, "{\"ts\":%ld,\"id\":\"plan-%s-%d\",\"message\":\"%s\",\"sensor\":\"plan\","
                    "\"op\":\"=\",\"threshold\":0,\"action\":\"notify\",\"value\":0,"
-                   "\"channel\":\"local\",\"delivery_id\":\"dlv-plan-%ld-%lu\"}\n",
-                now_s(), pl->id, s->n, emsg, (long)getpid(), nseq);
+                   "\"channel\":\"local\",\"delivery_id\":\"%s\"}\n",
+                now_s(), pl->id, s->n, emsg, dlv);
         fclose(f);
         return 0;
     }
@@ -792,20 +801,28 @@ static int step_run(struct plan *pl, int idx)
 
     snprintf(spath, sizeof(spath), "plan.%s.step%d", pl->id, s->n);
 
+    /* R6：拆「执行阶段」与「验证阶段」。
+     * 旧实现每轮都先 step_exec_once 再 verify_run ⇒ verify 失败也重复
+     * notify 追加 / goald add / recipe apply / skill-direct WillPatch，
+     * 后者会放大 G4 服役归因（每行 reason=skill:<name> 都进 will 账本）。
+     * 现：仅执行失败才重试执行；执行成功但 verify 不过只轮询 verify（上限 retry<=5 次）。 */
+    int exec_rc = -1;
     for (int a = 0; a < attempts; a++) {
-        detail[0] = '\0';
-        if (step_exec_once(pl, s, detail, sizeof(detail)) == 0) {
-            if (verify_run(s->verify)) {
-                int blocked = 0;
-                step_set_state(pl, idx, "ok");
-                ledger_note(s->kind, spath, "ok", "plan-step", &blocked);
-                printf("PLAN_STEP n=%d state=ok attempts=%d\n", s->n, a + 1);
-                fflush(stdout);
-                return 0;
-            }
-            snprintf(detail, sizeof(detail), "verify-failed verify=%s", s->verify);
+        if (exec_rc != 0) {
+            detail[0] = '\0';
+            exec_rc = step_exec_once(pl, s, detail, sizeof(detail));
+            if (exec_rc != 0) continue;      /* 执行失败：下一轮再试执行 */
         }
-        /* retry：继续下一轮 */
+        if (verify_run(s->verify)) {
+            int blocked = 0;
+            step_set_state(pl, idx, "ok");
+            ledger_note(s->kind, spath, "ok", "plan-step", &blocked);
+            printf("PLAN_STEP n=%d state=ok attempts=%d\n", s->n, a + 1);
+            fflush(stdout);
+            return 0;
+        }
+        snprintf(detail, sizeof(detail), "verify-failed verify=%s", s->verify);
+        if (a + 1 < attempts) sleep(1);    /* 只轮询验证，不再产生副作用 */
     }
 
     step_set_state(pl, idx, "fail");

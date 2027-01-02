@@ -325,4 +325,66 @@ ok "C1/R1：执行前白名单复查走 step fail，onfail/PLAN_RUN 状态机不
 kill "$C1PID" 2>/dev/null || true
 export AOS_PLAN_CORE_SOCKET="$SOCK"   # 恢复到 :141 的 socket 口径（假 core 已 kill）
 
+# ===== C2 新增断言（R6 retry 幂等：执行/验证分离 + notify 确定性 delivery_id）=====
+C2SOCK=$W/core-c2.sock
+python3 - "$C2SOCK" > "$W/core-c2.out" 2>&1 <<'PY' &
+import socket, os, sys, threading, time
+p = sys.argv[1]
+try: os.unlink(p)
+except FileNotFoundError: pass
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.bind(p); s.listen(8)
+def h():
+    while True:
+        c, _ = s.accept()
+        data = c.recv(4096).decode(errors="replace")
+        print("CORE_REQ " + data.strip(), flush=True)
+        reqid = data.split("\t")[1] if "\t" in data else "x"
+        c.sendall(f"Event|WillApplied|{reqid}|1|42|\n".encode())
+        c.close()
+threading.Thread(target=h, daemon=True).start()
+time.sleep(120)
+PY
+C2PID=$!
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -S "$C2SOCK" ] && break; sleep 0.3; done
+[ -S "$C2SOCK" ] || fail "C2 假 core socket 未创建: $(cat "$W/core-c2.out" 2>/dev/null || true)"
+export AOS_PLAN_CORE_SOCKET="$C2SOCK"
+
+# S7) verify 失败 + retry 2 的 notify 只落 1 行（复用既有 test6 的 p3 "a1"）
+N_A1=$(grep -c '"message":"a1"' "$SD/goal/notify.jsonl" || true)
+[ "$N_A1" = 1 ] || fail "C2/R6: p3(retry=2) notify 重复副作用，a1 行数=$N_A1"
+
+# S8) skill-direct retry 失败只发 1 行 WillPatch（不放大 G4 服役归因）
+"$PLAN" --state-dir "$SD" new --id c2sd --title c2-sd \
+  --step-kind skill-direct --step-target net-skill \
+  --step-verify "file-exists:$SD/no-such-c2" --step-retry 2 \
+  --step-kind notify --step-target tail-c2 >/dev/null
+OUT_C2SD=$("$PLAN" --state-dir "$SD" run c2sd 2>&1 || true)
+echo "$OUT_C2SD" | grep -q 'PLAN_STEP n=1 state=fail detail=verify-failed' || fail "C2/R6: skill-direct verify 失败未按轮询收口: $OUT_C2SD"
+N_WP=$(grep -c 'CORE_REQ WillPatch.*net.fetch.site' "$W/core-c2.out" || true)
+[ "$N_WP" = 1 ] || fail "C2/R6: skill-direct retry 重复 WillPatch 行数=$N_WP"
+
+# S9) failed 重跑：done 记账每次 run 恰好 1 行，已 ok 步不重复记账，续跑步恰好 1 行
+"$PLAN" --state-dir "$SD" new --id c2rr --title c2-rr \
+  --step-kind notify --step-target c2-first \
+  --step-kind notify --step-target c2-second \
+  --step-verify "file-exists:$SD/c2-marker" --step-onfail continue >/dev/null
+"$PLAN" --state-dir "$SD" run c2rr >/dev/null 2>&1 || true
+touch "$SD/c2-marker"
+sleep 0.3
+BEFORE=$(wc -l < "$W/core-c2.out")
+OUT_C2RR=$("$PLAN" --state-dir "$SD" run c2rr 2>&1 || true)
+echo "$OUT_C2RR" | grep -q 'PLAN_RUN id=c2rr status=done' || fail "C2/R6: 续跑未 done: $OUT_C2RR"
+AFTER_LINES=$(tail -n +$((BEFORE + 1)) "$W/core-c2.out")
+N_DONE=$(echo "$AFTER_LINES" | grep -c 'plan.c2rr.done' || true)
+[ "$N_DONE" = 1 ] || fail "C2/R6: 重跑 plan.<id>.done 记账行数=$N_DONE"
+N_S1=$(echo "$AFTER_LINES" | grep -c 'plan.c2rr.step1' || true)
+[ "$N_S1" = 0 ] || fail "C2/R6: 已 ok 步在重跑中重复记账=$N_S1"
+N_S2=$(echo "$AFTER_LINES" | grep -c 'plan.c2rr.step2' || true)
+[ "$N_S2" = 1 ] || fail "C2/R6: 续跑 step2 记账行数=$N_S2"
+ok "C2/R6：retry 不重复副作用/WillPatch；done 与 step 级记账每轮恰好 1 行"
+
+kill "$C2PID" 2>/dev/null || true
+export AOS_PLAN_CORE_SOCKET="$SOCK"   # 恢复 :141 口径
+
 echo "PLAN_TEST_ALL_PASS"
