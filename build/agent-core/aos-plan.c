@@ -489,9 +489,17 @@ static int skill_direct_preflight(const char *name, char *will_path, size_t wcap
         snprintf(deny, dcap, "skill-not-active status=%s", status);
         return -1;
     }
-    if (will_path[0] != '/') {
-        snprintf(deny, dcap, "bad-will-path");
+    /* will_path 是账本命名空间路径（同 DirectSkill 契约）：无 '/'、字符集 [A-Za-z0-9._-] */
+    if (will_path[0] == '/' || strchr(will_path, '/') != NULL) {
+        snprintf(deny, dcap, "bad-will-path slash");
         return -1;
+    }
+    for (const char *q = will_path; *q; q++) {
+        if (!(((*q >= 'a' && *q <= 'z') || (*q >= 'A' && *q <= 'Z') ||
+               (*q >= '0' && *q <= '9') || *q == '-' || *q == '_' || *q == '.') && q - will_path < 48)) {
+            snprintf(deny, dcap, "bad-will-path charset");
+            return -1;
+        }
     }
     if (strstr(will_path, "net.fetch") != NULL) {
         if (!lease_present("net.fetch")) { snprintf(deny, dcap, "no-lease cap=net.fetch"); return -1; }
@@ -576,7 +584,7 @@ static int step_run(struct plan *pl, int idx)
     char spath[PLAN_ID_LEN + 96];
     int attempts = (s->retry > 0 && s->retry <= 5) ? s->retry + 1 : 1;
 
-    snprintf(spath, sizeof(spath), "/plan/%s/step%d", pl->id, s->n);
+    snprintf(spath, sizeof(spath), "plan.%s.step%d", pl->id, s->n);
 
     for (int a = 0; a < attempts; a++) {
         detail[0] = '\0';
@@ -616,7 +624,7 @@ static int cmd_new(int argc, char **argv)
     struct stat st;
 
     memset(&pl, 0, sizeof(pl));
-    if (strlen(id) >= PLAN_ID_LEN || strchr(id, '/')) die("--id: bad");
+    if (strlen(id) >= 24 || strchr(id, '/') || id[0] == '\0') die("--id: bad (1..23 chars, no '/')");
     snprintf(pl.id, sizeof(pl.id), "%s", id);
     field_check("title", title);
     snprintf(pl.title, sizeof(pl.title), "%.*s", PLAN_TITLE_LEN - 1, title);
@@ -671,7 +679,7 @@ static int cmd_new(int argc, char **argv)
     {
         int blocked = 0;
         char ppath[PLAN_ID_LEN + 16];
-        snprintf(ppath, sizeof(ppath), "/plan/%s", pl.id);
+        snprintf(ppath, sizeof(ppath), "plan.%s.create", pl.id);
         ledger_note("plan", ppath, "create", "plan-create", &blocked);
     }
     printf("PLAN_NEW id=%s steps=%d\n", pl.id, pl.nsteps);
@@ -712,7 +720,7 @@ static int cmd_run(int argc, char **argv)
 
     snprintf(pl.status, sizeof(pl.status), failed_any ? "failed" : "done");
     plan_write(&pl);
-    snprintf(ppath, sizeof(ppath), "/plan/%s", pl.id);
+    snprintf(ppath, sizeof(ppath), "plan.%s.done", pl.id);
     {
         int blocked = 0;
         ledger_note("plan", ppath, failed_any ? "failed" : "done", "plan-done", &blocked);
@@ -809,7 +817,7 @@ static int cmd_cancel(int argc, char **argv)
         die("plan %s status=%s not cancellable (armed/failed only)", pl.id, pl.status);
     snprintf(pl.status, sizeof(pl.status), "cancelled");
     plan_write(&pl);
-    snprintf(ppath, sizeof(ppath), "/plan/%s", pl.id);
+    snprintf(ppath, sizeof(ppath), "plan.%s.cancel", pl.id);
     {
         int blocked = 0;
         ledger_note("plan", ppath, "cancelled", "plan-cancel", &blocked);
@@ -860,7 +868,7 @@ static int cmd_rollback(int argc, char **argv)
     }
     snprintf(pl.status, sizeof(pl.status), "rolled-back");
     plan_write(&pl);
-    snprintf(ppath, sizeof(ppath), "/plan/%s", pl.id);
+    snprintf(ppath, sizeof(ppath), "plan.%s.rollback", pl.id);
     {
         int blocked = 0;
         char val[48];

@@ -89,9 +89,9 @@ ok "onfail=continue：失败步不阻塞后续"
 
 # 8) skill-direct：非 active 拒 / active+无账本拒（fail-closed）
 mkdir -p "$SD/skills-drafts/draft-skill"
-printf -- '---\nname: draft-skill\nstatus: draft\nwill_path: /goal/x\n---\n# body\n' > "$SD/skills-drafts/draft-skill/SKILL.md"
+printf -- '---\nname: draft-skill\nstatus: draft\nwill_path: goal.x\n---\n# body\n' > "$SD/skills-drafts/draft-skill/SKILL.md"
 mkdir -p "$SD/skills-drafts/live-skill"
-printf -- '---\nname: live-skill\nstatus: active\nwill_path: /goal/live-path\n---\n# body\n' > "$SD/skills-drafts/live-skill/SKILL.md"
+printf -- '---\nname: live-skill\nstatus: active\nwill_path: goal.live-path\n---\n# body\n' > "$SD/skills-drafts/live-skill/SKILL.md"
 "$PLAN" --state-dir "$SD" new --id p5 --title s \
   --step-kind skill-direct --step-target draft-skill \
   --step-kind notify --step-target tail >/dev/null
@@ -107,7 +107,7 @@ ok "skill-direct：非 active 拒；active+无账本拒（fail-closed）"
 
 # 9) skill-direct：net.fetch 无租约拒（p7a）；有租约+真账本模拟器 → 执行（p7b）
 mkdir -p "$SD/goal" "$SD/skills-drafts/net-skill"
-printf -- '---\nname: net-skill\nstatus: active\nwill_path: /net.fetch.site\n---\n# body\n' > "$SD/skills-drafts/net-skill/SKILL.md"
+printf -- '---\nname: net-skill\nstatus: active\nwill_path: net.fetch.site\n---\n# body\n' > "$SD/skills-drafts/net-skill/SKILL.md"
 "$PLAN" --state-dir "$SD" new --id p7a --title s3a \
   --step-kind skill-direct --step-target net-skill \
   --step-kind notify --step-target tail3 >/dev/null
@@ -146,7 +146,7 @@ for i in 1 2 3 4 5 6 7 8 9 10; do [ -S "$SOCK" ] && break; sleep 0.3; done
   --step-kind notify --step-target tail3 >/dev/null
 OUT7=$("$PLAN" --state-dir "$SD" run p7b 2>&1 || true)
 echo "$OUT7" | grep -q 'PLAN_RUN id=p7b status=done' || fail "p7b 未 done（租约+账本应过）: $OUT7"
-echo "$OUT7" | grep -q 'PLAN_WILL path=/net.fetch.site gen=42' || fail "WillPatch 未达账本: $OUT7"
+echo "$OUT7" | grep -q 'PLAN_WILL path=net.fetch.site gen=42' || fail "WillPatch 未达账本: $OUT7"
 "$PLAN" --state-dir "$SD" status p7b | grep -q 'PLAN_STEP n=1 kind=skill-direct state=ok' || fail "skill-direct 未执行"
 kill "$COREPID" 2>/dev/null || true
 ok "skill-direct：net.fetch 有租约+账本应答 → WillPatch 执行 ok"
