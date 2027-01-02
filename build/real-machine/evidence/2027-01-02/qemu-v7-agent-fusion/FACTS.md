@@ -2,7 +2,7 @@
 
 ## PROVENANCE
 
-- 基线 HEAD：`c3cab98`（本目录与本轮源码/脚本改动同一提交入库；`git show --stat HEAD` 应含本目录）
+- 基线 HEAD：`c3cab98`；本轮提交 `429ea06`（含本目录与本轮源码/脚本改动）
 - 执行机：构建机 `ubuntu@192.168.31.164:2222`（QEMU 7.2 TCG，`-cpu max,-adx`）
 - 门禁脚本：`build/real-machine/verify-strict-inference-qemu.sh`（本轮更新 pin 后）
 - 命令：
