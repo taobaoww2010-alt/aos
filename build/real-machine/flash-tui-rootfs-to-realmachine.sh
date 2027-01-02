@@ -300,8 +300,16 @@ IN=${IN:-/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar}
 # BG 的明暗关系不变，信号色 ACCENT/SUCCESS 契约层冻结。文件级增量换 2 件后重打：
 # 新 ELF c645a445…45ac / 5,985,688 B；双清单 46/46 + 4/4 自校 OK；成员 1297 / 100,843,520 B
 # 现场实测不变（v4 ELF 比 v3 小 288 B，仍在同一 ustar 10240 B 阻塞因子内）；
-# tar sha e1269668…aa36。上方 18ee56a8…523b / ca2ff324…be99 等均为历史轮次沿革，非当前 pin。
-TAR_SHA=e12696688cee3145ce0a7a1b5d15e7e4bdd2b817314d58e56f74428963ccaa36
+# tar sha e1269668…aa36（v4，历史轮次）。
+# 「天空之梦」v5（本轮）：按用户指定配色图「大自然的配色·天空之梦」中国传统色
+# （晨雾蓝 / 飞燕草蓝 / 藤紫色 / 兰花粉 / 铃铛花蓝 / 绀桔梗）重搭 v3 虹彩彩点与
+# theme.rs UI 中性令牌；BG 与暖灰白地图沿用 v4 裁定不动（不回退到黑、不引入偏蓝），
+# 信号色 ACCENT/SUCCESS 契约层冻结。文件级增量换 2 件后重打：
+# 新 ELF c5c45627…4c7a / 5,985,984 B；双清单 46/46 + 4/4 自校 OK；成员 1297 /
+# 100,843,520 B 现场实测不变（v5 ELF 比 v4 大 296 B，仍在同一 ustar 阻塞因子内）；
+# tar sha 56d17557…ead5f。上方 e1269668…aa36 / 18ee56a8…523b / ca2ff324…be99 等
+# 均为历史轮次沿革，非当前 pin。
+TAR_SHA=56d17557e8f7f97f0dd2b34244bf3ed8f78b9d40aad5055fe971c3f1506ead5f
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new

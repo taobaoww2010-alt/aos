@@ -3,6 +3,10 @@
 //! 设计稿：/Users/amyyu12/Documents/aos/aos-desktop-redesign.html
 //! （AOS 2.1.0 · 夜航知识星环，2560×1600 全屏重设计原型 v3）
 //!
+//! v5 配色：按用户指定「大自然的配色 · 天空之梦」中国传统色（晨雾蓝 / 飞燕草蓝 /
+//! 藤紫色 / 兰花粉 / 铃铛花蓝 / 绀桔梗）重搭虹彩与 UI 令牌，见 [`IRID_PRISM`]；
+//! 底色与暖灰白地图沿用 v4 裁定不变（不回退到黑、不引入偏蓝）。
+//!
 //! 本模块只负责**装饰层视觉**，不承载任何运行时状态数据、事件计数、消息来源或交互：
 //! - `draw_atlas`  静态层：经纬网 + Natural Earth 1:110m 真实陆地边界点阵（复用
 //!   [`world::coast_cells`]，暖灰白三档）+ 240 点离散虹彩星尘 Bézier 弧。
@@ -29,28 +33,45 @@ const TAU: f32 = std::f32::consts::TAU;
 /// `mobius::node_count` 的存量规模，保持「稳态隐喻 + 存量规模」语义。
 const BASE_K: usize = 12;
 
-/// 「五彩斑斓的白」：以近白为绝对主体，按确定性 hash 稀疏点缀高饱和虹彩色，
-/// 形成欧泊 / 珠光质感。彩点均远离 `theme::ACCENT` 的 ±24 容差，不污染 amber_px 口径。
-const IRID_WHITE: Rgb = [246, 247, 250];
-const IRID_SOFT: Rgb = [198, 204, 214];
+/// 「天空之梦」中国传统色搭配（用户指定配色图：大自然的配色·天空之梦）。
+///
+/// 六色原值（图内 RGB）：
+///   晨雾蓝 211 220 240 / 飞燕草蓝 223 212 232 / 藤紫色 164 155 202 /
+///   兰花粉 214 161 199 / 铃铛花蓝 134 127 186 / 绀桔梗 77 91 160。
+/// v5 起以「近白为绝对主体 + 稀疏传统色彩点」构成珠光质感，取代 v4 的高饱和霓虹虹彩；
+/// 彩点均远离 `theme::ACCENT` 的 ±24 容差，不污染 amber_px 口径。
+/// 主体白取晨雾蓝提亮，柔白取飞燕草蓝，8 色盘 = 六传统色 + 两处相邻过渡。
+const IRID_WHITE: Rgb = [224, 230, 247];
+const IRID_SOFT: Rgb = [223, 212, 232]; // 飞燕草蓝
 const IRID_PRISM: [Rgb; 8] = [
-    [255, 120, 190], // 玫红
-    [110, 245, 230], // 薄荷青
-    [255, 205, 100], // 蜜金
-    [180, 140, 255], // 紫罗兰
-    [150, 250, 150], // 嫩绿
-    [255, 140, 110], // 珊瑚
-    [110, 190, 255], // 天蓝
-    [255, 230, 120], // 亮黄
+    [211, 220, 240], // 晨雾蓝
+    [223, 212, 232], // 飞燕草蓝
+    [164, 155, 202], // 藤紫色
+    [214, 161, 199], // 兰花粉
+    [134, 127, 186], // 铃铛花蓝
+    [77, 91, 160],   // 绀桔梗
+    [217, 216, 236], // 晨雾蓝 → 飞燕草蓝 过渡
+    [174, 144, 192], // 兰花粉 → 铃铛花蓝 过渡
 ];
+
+/// 暗底可见度提亮系数：六传统色原值偏中低明度，直接铺在深石墨底上会融进背景。
+/// 按固定系数向白插值，**色相与通道比例不变**（只做明度归一），不引入任何外部熵；
+/// 原值仍完整保留在 [`IRID_PRISM`] 中可审计。
+const PRISM_LIFT: f32 = 0.34;
+
+#[inline]
+fn lift_prism(c: Rgb) -> Rgb {
+    let f = |v: u8| (v as f32 + (255.0 - v as f32) * PRISM_LIFT).round().clamp(0.0, 255.0) as u8;
+    [f(c[0]), f(c[1]), f(c[2])]
+}
 
 /// 虹彩着色：`h ∈ [0,1)` 决定白 / 柔白 / 彩点，`seed` 决定彩点色相（不引入外部熵）。
 #[inline]
 fn iridescent(h: f32, seed: u32) -> Rgb {
-    if h < 0.22 {
+    if h < 0.32 {
         let idx = (hash01(seed) * IRID_PRISM.len() as f32) as usize;
-        IRID_PRISM[idx.min(IRID_PRISM.len() - 1)]
-    } else if h < 0.34 {
+        lift_prism(IRID_PRISM[idx.min(IRID_PRISM.len() - 1)])
+    } else if h < 0.44 {
         IRID_SOFT
     } else {
         IRID_WHITE
@@ -60,7 +81,43 @@ fn iridescent(h: f32, seed: u32) -> Rgb {
 /// 彩点在白主体之外的稀疏占比（用于 alpha 提亮，视觉上「白里透彩」）。
 #[inline]
 fn is_prism(h: f32) -> bool {
-    h < 0.22
+    h < 0.32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 「天空之梦」配色图给定的六个原值，逐字节冻结（RGB 顺序与图中一致）。
+    const SKY_DREAM_ORIGINALS: [Rgb; 6] = [
+        [211, 220, 240], // 晨雾蓝
+        [223, 212, 232], // 飞燕草蓝
+        [164, 155, 202], // 藤紫色
+        [214, 161, 199], // 兰花粉
+        [134, 127, 186], // 铃铛花蓝
+        [77, 91, 160],   // 绀桔梗
+    ];
+
+    #[test]
+    fn sky_dream_palette_is_frozen_and_lift_keeps_hue_without_amber() {
+        for (i, &o) in SKY_DREAM_ORIGINALS.iter().enumerate() {
+            assert_eq!(IRID_PRISM[i], o, "第 {} 色应为天空之梦原值", i + 1);
+            let l = lift_prism(o);
+            // 向白提亮：只增不减、不溢出
+            for ch in 0..3 {
+                assert!(l[ch] >= o[ch], "提亮不应压暗任何通道: {o:?} -> {l:?}");
+            }
+            // 色相（最大通道序号）不变
+            let argmax = |c: Rgb| (0..3).max_by_key(|&k| c[k]).unwrap();
+            assert_eq!(argmax(l), argmax(o), "提亮不得改变色相: {o:?} -> {l:?}");
+            // 远离 ACCENT ±24，不污染 amber_px
+            let near = l
+                .iter()
+                .zip(theme::ACCENT.iter())
+                .all(|(&a, &b)| (a as i32 - b as i32).abs() <= theme::AMBER_TOLERANCE as i32);
+            assert!(!near, "传统色彩点不得落入 amber 容差: {l:?}");
+        }
+    }
 }
 
 /// 与 world.rs / streams.rs 同款确定性 hash。
@@ -276,8 +333,8 @@ pub fn draw_nebula(c: &mut Canvas, anim_t: f64, yaw: f32, nodes_n: usize) {
         let g = (h2 + h3 + h4 - 1.5) / 1.5;
         let v = g * ww * 1.15 + (h5 - 0.5) * ww * 0.18;
         let drift = if h6 < 0.20 { (h7 - 0.5) * 110.0 * s } else { 0.0 };
-        // 虹彩白主体：22% 稀疏彩点、12% 柔白、其余近白
-        let soft = h8 >= 0.22 && h8 < 0.34;
+        // 虹彩白主体：32% 稀疏传统色彩点、12% 柔白、其余近白
+        let soft = h8 >= 0.32 && h8 < 0.44;
         let spd = 0.006 + 0.012 * h9;
         let sz = if h10 < 0.10 {
             5
@@ -429,7 +486,7 @@ pub fn draw_ingest(c: &mut Canvas, anim_t: f64, yaw: f32, nodes_n: usize) {
     for (j, &(lon, lat)) in REGION_ANCHORS.iter().enumerate() {
         let ax = ((lon + 180.0) / 360.0 * w).round() as i32;
         let ay = ((84.0 - lat) / 142.0 * h).round() as i32;
-        c.fill_rect(ax - core / 2, ay - core / 2, core, core, IRID_PRISM[j % IRID_PRISM.len()]);
+        c.fill_rect(ax - core / 2, ay - core / 2, core, core, lift_prism(IRID_PRISM[j % 6]));
         let tick = (1.0 * s).round().max(1.0) as i32;
         c.fill_rect(ax - gap - arm, ay, arm, tick, IRID_SOFT);
         c.fill_rect(ax + gap, ay, arm, tick, IRID_SOFT);
