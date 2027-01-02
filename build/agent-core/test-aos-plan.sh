@@ -238,4 +238,91 @@ echo "$OUT_S3B" | grep -q 'detail=no-lease cap=net.fetch' && fail "S3: 真租约
 echo "$OUT_S3B" | grep -q 'PLAN_DENY kind=skill-direct path=net.fetch.site reason=ledger-unavailable' || fail "S3: 真租约应通过 preflight 进入记账门槛: $OUT_S3B"
 ok "R3：租约表路径/TSV 精确匹配生效（错目录伪租约不放行，真租约放行）"
 
+# ===== C1 新增负向断言（R4 伪应答 / R2 allowlist / R1 执行前白名单）=====
+# 口径：AOS_PLAN_LEDGER 已在 :142 unset（勿设 0，:990 会覆盖 CORE_SOCKET）；
+# 用独立 socket + 模式文件驱动假 core，用完 kill，末尾把 AOS_PLAN_CORE_SOCKET 恢复成 $SOCK。
+C1SOCK=$W/core-c1.sock
+C1MODE=$W/core-c1.mode
+printf 'forged' > "$C1MODE"
+python3 - "$C1SOCK" "$C1MODE" > "$W/core-c1.out" 2>&1 <<'PY' &
+import socket, os, sys, threading, time
+p, m = sys.argv[1], sys.argv[2]
+try: os.unlink(p)
+except FileNotFoundError: pass
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.bind(p); s.listen(8)
+def h():
+    while True:
+        c, _ = s.accept()
+        data = c.recv(4096).decode(errors="replace")
+        print("CORE_REQ " + data.strip(), flush=True)
+        reqid = data.split("\t")[1] if "\t" in data else "x"
+        try: mode = open(m).read().strip()
+        except OSError: mode = "forged"
+        if mode == "forged": rid, gen = "forged-reqid", "42"
+        elif mode == "gen0": rid, gen = reqid, "0"
+        elif mode == "genabc": rid, gen = reqid, "abc"
+        else: rid, gen = reqid, "42"
+        c.sendall(f"Event|WillApplied|{rid}|1|{gen}|\n".encode())
+        c.close()
+threading.Thread(target=h, daemon=True).start()
+time.sleep(120)
+PY
+C1PID=$!
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -S "$C1SOCK" ] && break; sleep 0.3; done
+[ -S "$C1SOCK" ] || fail "C1 假 core socket 未创建（core-c1.out: $(cat "$W/core-c1.out" 2>/dev/null || true)）"
+export AOS_PLAN_CORE_SOCKET="$C1SOCK"
+
+# S4) R4：伪 reqid / gen=0 / gen=abc 应答一律不得被当成记账成功
+for MODE in forged gen0 genabc; do
+  printf '%s' "$MODE" > "$C1MODE"
+  case "$MODE" in forged) ID=c1forged;; gen0) ID=c1gen0;; genabc) ID=c1genabc;; esac
+  "$PLAN" --state-dir "$SD" new --id "$ID" --title "c1-$MODE" \
+    --step-kind skill-direct --step-target net-skill \
+    --step-kind notify --step-target tail-c1 >/dev/null
+  OUT_C1=$("$PLAN" --state-dir "$SD" run "$ID" 2>&1 || true)
+  echo "$OUT_C1" | grep -q 'PLAN_DENY kind=skill-direct path=net.fetch.site reason=ledger-unavailable' || fail "C1 $MODE: 伪应答未被拒: $OUT_C1"
+  echo "$OUT_C1" | grep -q 'PLAN_STEP n=1 state=fail detail=ledger-unavailable' || fail "C1 $MODE: step 未落 fail: $OUT_C1"
+  echo "$OUT_C1" | grep -q "PLAN_RUN id=$ID status=failed" || fail "C1 $MODE: plan 未 failed: $OUT_C1"
+  echo "$OUT_C1" | grep -q 'PLAN_WILL path=net.fetch.site gen=' && fail "C1 $MODE: 伪应答被当成记账成功" || true
+done
+grep -q 'CORE_REQ WillPatch' "$W/core-c1.out" || fail "C1: 假 core 未收到 WillPatch（拒应答与无账本未区分）: $(cat "$W/core-c1.out" 2>/dev/null || true)"
+ok "C1/R4：伪 reqid / gen=0 / gen=abc 应答一律拒（且确已发出 WillPatch）"
+
+# S5) R2：net.foo / skillsvc.x 本地 allowlist 拒（不进记账）
+mkdir -p "$SD/skills-drafts/c1-netfoo" "$SD/skills-drafts/c1-skillsvc"
+printf -- '---\nname: c1-netfoo\nstatus: active\nwill_path: net.foo\n---\n' > "$SD/skills-drafts/c1-netfoo/SKILL.md"
+printf -- '---\nname: c1-skillsvc\nstatus: active\nwill_path: skillsvc.x\n---\n' > "$SD/skills-drafts/c1-skillsvc/SKILL.md"
+printf 'ok' > "$C1MODE"
+for SK in c1-netfoo c1-skillsvc; do
+  case "$SK" in c1-netfoo) WP=net.foo;; c1-skillsvc) WP=skillsvc.x;; esac
+  ID=c1r2-${SK#c1-}
+  "$PLAN" --state-dir "$SD" new --id "$ID" --title c1-r2 \
+    --step-kind skill-direct --step-target "$SK" \
+    --step-kind notify --step-target tail-c1 >/dev/null
+  OUT_S5=$("$PLAN" --state-dir "$SD" run "$ID" 2>&1 || true)
+  echo "$OUT_S5" | grep -q 'bad-will-path reserved-prefix' || fail "C1/R2: $SK 未被 allowlist 拒: $OUT_S5"
+  echo "$OUT_S5" | grep -q "PLAN_WILL path=$WP" && fail "C1/R2: $SK 的 will_path 仍写出账本: $OUT_S5" || true
+done
+ok "C1/R2：net.foo / skillsvc.x 被本地 allowlist 拒（保留 reserved-prefix 文案）"
+
+# S6) R1：plan 文件直改注入未知 -- 键，执行前白名单复查须 step fail 而非 die
+"$PLAN" --state-dir "$SD" new --id c1r1 --title c1-r1 \
+  --step-kind recipe-apply --step-target '--recipe demo' \
+  --step-kind notify --step-target done >/dev/null
+python3 - "$SD/plan/c1r1.plan" <<'PY'
+import sys
+p = sys.argv[1]
+b = open(p, 'rb').read().replace(b'target=--recipe demo', b'target=--unknown-key x')
+open(p, 'wb').write(b)
+PY
+OUT_S6=$("$PLAN" --state-dir "$SD" run c1r1 2>&1 || true)
+echo "$OUT_S6" | grep -q 'forbidden-key --unknown-key' || fail "C1/R1: 未知键未被执行前白名单拦: $OUT_S6"
+echo "$OUT_S6" | grep -q 'PLAN_STEP n=1 state=fail' || fail "C1/R1: 复查不是 step fail（可能 die 了）: $OUT_S6"
+echo "$OUT_S6" | grep -q 'PLAN_RUN id=c1r1 status=failed' || fail "C1/R1: PLAN_RUN 状态机被 die 打断: $OUT_S6"
+ok "C1/R1：执行前白名单复查走 step fail，onfail/PLAN_RUN 状态机不破"
+
+kill "$C1PID" 2>/dev/null || true
+export AOS_PLAN_CORE_SOCKET="$SOCK"   # 恢复到 :141 的 socket 口径（假 core 已 kill）
+
 echo "PLAN_TEST_ALL_PASS"

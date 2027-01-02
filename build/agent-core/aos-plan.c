@@ -45,6 +45,7 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <sys/un.h>
+#include <limits.h>
 
 #define PLAN_DEFAULT_DIR      "/var/lib/aos"
 #define PLAN_DEFAULT_CORE     "/run/aos/aos-core.sock"
@@ -116,6 +117,98 @@ static void field_check(const char *what, const char *s)
     }
 }
 
+/* field_check 的非 die 变体（plan_read 复核用）。字节级规则必须与 field_check 一致：
+ * 禁 <0x20 / 0x7f / '|' / >255 字节；允许 >=0x80（中文 title / 话术依赖）。 */
+static int field_check_rc(const char *s)
+{
+    if (s == NULL || s[0] == '\0') return -1;
+    if (strlen(s) > 255) return -1;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++)
+        if (*p < 0x20 || *p == 0x7f || *p == '|') return -1;
+    return 0;
+}
+
+/* plan id：与 cmd_new 同口径（1..23、无 '/'），并收紧到 [A-Za-z0-9._-]，
+ * 阻断 plan 文件内 id 被直改成 '../../...' 后的路径穿越。 */
+static int plan_id_check(const char *id)
+{
+    if (id == NULL || id[0] == '\0' || strlen(id) >= 24) return -1;
+    for (const unsigned char *p = (const unsigned char *)id; *p; p++) {
+        int ok = (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+                 (*p >= '0' && *p <= '9') || *p == '-' || *p == '_' || *p == '.';
+        if (!ok) return -1;
+    }
+    return 0;
+}
+
+/* 账本 path：与 aos_core.c aos_goal_path_ok() 同款白名单。
+ * will_note 的 path 未过 sanitize，必须在组装 TAB 协议行之前校验，
+ * 否则被直改的 pl->id 可注入多余 TAB 字段。 */
+static int ledger_path_check(const char *path)
+{
+    const char *rest = NULL;
+    if (path == NULL) return -1;
+    if (strcmp(path, "theme.package") == 0) return 0;
+    if (strncmp(path, "plan.", 5u) == 0)            rest = path + 5u;
+    else if (strncmp(path, "net.fetch.", 10u) == 0) rest = path + 10u;
+    else if (strncmp(path, "web.read.", 9u) == 0)   rest = path + 9u;
+    else return -1;
+    size_t n = 0;
+    for (; rest[n] != '\0'; n++) {
+        unsigned char c = (unsigned char)rest[n];
+        int ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                 (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.';
+        if (!ok || n >= 48u) return -1;
+    }
+    return n > 0u ? 0 : -1;
+}
+
+/* 严格 '|' 分词（保留空尾字段）；禁 '\r'/'\n' 与多余字段。 */
+static int split_pipe(char *s, char **f, int cap)
+{
+    int n = 0;
+    char *p = s;
+    if (strchr(s, '\r') != NULL || strchr(s, '\n') != NULL) return -1;
+    while (1) {
+        if (n >= cap) return -1;
+        f[n++] = p;
+        char *bar = strchr(p, '|');
+        if (bar == NULL) break;
+        *bar = '\0';
+        p = bar + 1;
+    }
+    return n;
+}
+
+static int parse_u64_strict(const char *s, long *out)
+{
+    if (s == NULL || s[0] == '\0') return -1;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++)
+        if (*p < '0' || *p > '9') return -1;
+    errno = 0;
+    unsigned long long v = strtoull(s, NULL, 10);
+    if (errno != 0 || v == 0 || v > (unsigned long long)LONG_MAX) return -1;
+    *out = (long)v;
+    return 0;
+}
+
+/* 严格 TAB 分词：连续 TAB / 空 token 一律拒（strtok_r 会吞掉空字段）。 */
+static int split_tabs(char *line, char **f, int cap)
+{
+    int n = 0;
+    char *p = line;
+    while (1) {
+        if (n >= cap) return -1;
+        f[n++] = p;
+        char *tab = strchr(p, '\t');
+        if (tab == NULL) break;
+        *tab = '\0';
+        p = tab + 1;
+    }
+    for (int i = 0; i < n; i++) if (f[i][0] == '\0') return -1;
+    return n;
+}
+
 static const char *optval(int argc, char **argv, const char *opt, const char *dflt)
 {
     for (int i = 1; i < argc - 1; i++)
@@ -172,10 +265,10 @@ static int will_note(const char *actor, const char *path, const char *value, con
     char reqid[64], resp[512];
     ssize_t got = 0;
     static unsigned long seq = 0;
-    const char *p, *bar;
 
     if (g_core_socket[0] == '\0') return -2; /* 显式关闭 */
     if (strlen(g_core_socket) >= sizeof(addr.sun_path)) return -1;
+    if (ledger_path_check(path) != 0) return -1;
     sanitize(value,  val,  sizeof(val),  PLAN_VALUE_MAX);
     sanitize(reason, rsn,  sizeof(rsn),  PLAN_REASON_MAX);
     sanitize(actor,  act,  sizeof(act),  PLAN_ACTOR_LEN);
@@ -205,13 +298,22 @@ static int will_note(const char *actor, const char *path, const char *value, con
     }
     close(fd);
     resp[got] = '\0';
-    if (strncmp(resp, "Event|WillApplied|", 18u) != 0) return -1;
-    p = resp + 18u;                      /* reqid|ok|generation|err */
-    bar = strchr(p, '|');
-    if (bar == NULL) return -1;
-    p = bar + 1;
-    if (p[0] != '1' || p[1] != '|') return -1;
-    g_generation = atoll(p + 2);
+    /* 仅剥掉协议行尾的单个 '\n'（含可选 '\r'）；split_pipe 仍拒任何残留的换行，
+     * 保证不会把多行/注入行拼进应答。 */
+    if (got > 0 && resp[got - 1] == '\n') {
+        resp[--got] = '\0';
+        if (got > 0 && resp[got - 1] == '\r') resp[--got] = '\0';
+    }
+    /* R4：严格 6 字段 Event|WillApplied|<reqid>|1|<gen>|<err=空>，并比对 reqid 回显。
+     * 旧实现只查前缀与 ok 标志、丢弃 reqid、用 atoll 接受任意 generation，
+     * 伪 core 可伪造「记账成功」绕过 skill-direct fail-closed 门槛。 */
+    char *f[8];
+    int nf = split_pipe(resp, f, 8);
+    if (nf != 6 || strcmp(f[0], "Event") != 0 || strcmp(f[1], "WillApplied") != 0 ||
+        strcmp(f[2], reqid) != 0 || strcmp(f[3], "1") != 0 || f[5][0] != '\0') return -1;
+    long gen = 0;
+    if (parse_u64_strict(f[4], &gen) != 0) return -1;
+    g_generation = gen;
     return 0;
 }
 
@@ -284,6 +386,7 @@ static int run_tool(const char *bin, const char *argline)
 
 /* R1 加固（定义在 cmd_new 前，step_exec_once 需要前向声明） */
 static const char *target_danger_key(const char *target);
+static int target_check_rc(const char *kind, const char *target, char *bad, size_t cap);
 
 /* ---------- 状态目录 ---------- */
 
@@ -326,58 +429,97 @@ static int parse_kv(const char *tok, const char *key, char *out, size_t cap)
     return 1;
 }
 
+static const char *STEP_KEYS[7] = {
+    "kind", "target", "verify", "retry", "onfail", "state", "ts"
+};
+
+static const char *kv_value(const char *tok)
+{
+    const char *eq = strchr(tok, '=');
+    return eq != NULL ? eq + 1 : NULL;
+}
+
+static int digits_only(const char *s)
+{
+    if (s == NULL || s[0] == '\0') return -1;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++)
+        if (*p < '0' || *p > '9') return -1;
+    return 0;
+}
+
+/* R9a：读侧严格复核。严格 TAB 分词 + 已知键集合 + 未知/重复键拒 + 长行拒 +
+ * 序号校验 + 每值 field_check_rc + 文件内 id 与请求 id 一致性（防路径穿越）。
+ * 保持与 plan_write 产物及历史 .plan 格式兼容；不做 target 键白名单（那是 R1 执行前复查）。 */
 static void plan_read(const char *id, struct plan *pl)
 {
     char path[512], line[PLAN_LINE_LEN + 1];
-    FILE *f;
+    char *f[16];
+    FILE *fp;
     int nsteps = 0;
 
     memset(pl, 0, sizeof(*pl));
-    if (strchr(id, '/') != NULL || id[0] == '\0') die("bad plan id");
+    if (plan_id_check(id) != 0) die("bad plan id");
     plan_file(path, sizeof(path), id);
-    f = fopen(path, "r");
-    if (f == NULL) die("plan %s not found", id);
-    while (fgets(line, sizeof(line), f) != NULL) {
+    fp = fopen(path, "r");
+    if (fp == NULL) die("plan %s not found", id);
+    while (fgets(line, sizeof(line), fp) != NULL) {
+        if (strchr(line, '\n') == NULL && !feof(fp)) die("plan %s: overlong line", id);
         char *nl = strpbrk(line, "\r\n");
         if (nl) *nl = '\0';
-        char *save = NULL;
-        char *t0 = strtok_r(line, "\t", &save);
-        if (t0 == NULL) continue;
-        if (strcmp(t0, "plan") == 0) {
-            char *t1 = strtok_r(NULL, "\t", &save);
-            char *t2 = strtok_r(NULL, "\t", &save);
-            char *t3 = strtok_r(NULL, "\t", &save);
-            char *t4 = strtok_r(NULL, "\t", &save);
-            if (t1 == NULL || t2 == NULL || t3 == NULL || t4 == NULL) die("bad plan header");
-            snprintf(pl->id, sizeof(pl->id), "%s", t1);
-            if (!parse_kv(t2, "title", pl->title, sizeof(pl->title))) die("bad title");
-            pl->created = atol(strchr(t3, '=') + 1);
-            if (!parse_kv(t4, "status", pl->status, sizeof(pl->status))) die("bad status");
-        } else if (strcmp(t0, "step") == 0) {
+        int nf = split_tabs(line, f, 16);
+        if (nf < 0) die("plan %s: bad tab fields", id);
+        if (strcmp(f[0], "plan") == 0) {
+            char tmp[PLAN_TARGET_LEN + 1];
+            if (nf != 5) die("bad plan header");
+            if (plan_id_check(f[1]) != 0 || strcmp(f[1], id) != 0) die("plan id mismatch");
+            snprintf(pl->id, sizeof(pl->id), "%s", f[1]);
+            if (!parse_kv(f[2], "title", pl->title, sizeof(pl->title))) die("bad title");
+            if (field_check_rc(kv_value(f[2])) != 0) die("bad title field");
+            if (!parse_kv(f[3], "created", tmp, sizeof(tmp))) die("bad created");
+            if (digits_only(kv_value(f[3])) != 0 || field_check_rc(kv_value(f[3])) != 0)
+                die("bad created field");
+            pl->created = atol(tmp);
+            if (!parse_kv(f[4], "status", pl->status, sizeof(pl->status))) die("bad status");
+            if (field_check_rc(kv_value(f[4])) != 0) die("bad status field");
+        } else if (strcmp(f[0], "step") == 0) {
+            if (nf < 3) die("bad step line");
+            if (nsteps >= PLAN_MAX_STEPS) die("too many steps");
             struct step *s = &pl->steps[nsteps];
-            char *t1 = strtok_r(NULL, "\t", &save);
-            char *tok;
-            if (t1 == NULL) die("bad step line");
+            char tmp[PLAN_TARGET_LEN + 1];
             memset(s, 0, sizeof(*s));
-            s->n = atoi(t1);
             snprintf(s->verify, sizeof(s->verify), "none");
             snprintf(s->onfail, sizeof(s->onfail), "abort");
             snprintf(s->state, sizeof(s->state), "pending");
-            while ((tok = strtok_r(NULL, "\t", &save)) != NULL) {
-                char tmp[PLAN_TARGET_LEN + 1];
-                if (parse_kv(tok, "kind", s->kind, sizeof(s->kind))) continue;
-                if (parse_kv(tok, "target", s->target, sizeof(s->target))) continue;
-                if (parse_kv(tok, "verify", s->verify, sizeof(s->verify))) continue;
-                if (parse_kv(tok, "retry", tmp, sizeof(tmp))) { s->retry = atoi(tmp); continue; }
-                if (parse_kv(tok, "onfail", s->onfail, sizeof(s->onfail))) continue;
-                if (parse_kv(tok, "state", s->state, sizeof(s->state))) continue;
-                if (parse_kv(tok, "ts", tmp, sizeof(tmp))) { s->ts = atol(tmp); continue; }
+            if (digits_only(f[1]) != 0) die("bad step number");
+            s->n = atoi(f[1]);
+            if (s->n != nsteps + 1 || s->n > PLAN_MAX_STEPS) die("bad step number");
+            int seen = 0;
+            for (int i = 2; i < nf; i++) {
+                int key = -1;
+                for (int k = 0; k < 7; k++) {
+                    size_t kl = strlen(STEP_KEYS[k]);
+                    if (strncmp(f[i], STEP_KEYS[k], kl) == 0 && f[i][kl] == '=') { key = k; break; }
+                }
+                if (key < 0) die("plan %s: unknown key", id);
+                if (seen & (1 << key)) die("plan %s: duplicate key", id);
+                seen |= 1 << key;
+                if (field_check_rc(kv_value(f[i])) != 0) die("bad step field");
+                if (!parse_kv(f[i], STEP_KEYS[key], tmp, sizeof(tmp))) die("bad kv");
+                switch (key) {
+                case 0: snprintf(s->kind,   sizeof(s->kind),   "%s", tmp); break;
+                case 1: snprintf(s->target, sizeof(s->target), "%s", tmp); break;
+                case 2: snprintf(s->verify, sizeof(s->verify), "%s", tmp); break;
+                case 3: if (digits_only(tmp) == 0) s->retry = atoi(tmp); break;
+                case 4: snprintf(s->onfail, sizeof(s->onfail), "%s", tmp); break;
+                case 5: snprintf(s->state,  sizeof(s->state),  "%s", tmp); break;
+                case 6: if (digits_only(tmp) == 0) s->ts = atol(tmp); break;
+                }
             }
+            if (!(seen & 0x2) || field_check_rc(s->target) != 0) die("bad step target");
             nsteps++;
-            if (nsteps > PLAN_MAX_STEPS) die("too many steps");
         }
     }
-    fclose(f);
+    fclose(fp);
     pl->nsteps = nsteps;
     if (pl->id[0] == '\0' || nsteps == 0) die("plan %s: empty or header missing", id);
 }
@@ -537,11 +679,23 @@ static int skill_direct_preflight(const char *name, char *will_path, size_t wcap
             return -1;
         }
     }
-    if (strstr(will_path, "net.fetch") != NULL) {
-        if (!lease_present("net.fetch")) { snprintf(deny, dcap, "no-lease cap=net.fetch"); return -1; }
-    } else if (strstr(will_path, "web.read") != NULL) {
-        if (!lease_present("web.read")) { snprintf(deny, dcap, "no-lease cap=web.read"); return -1; }
+    /* R2 收敛：R2 保留前缀 ∩ core 九种 path 白名单 ⇒ 合法 skill-direct will_path
+     * 恰为 net.fetch.* / web.read.*。用显式 allowlist 收口（不把 net./web. 加进 reserved，
+     * 否则合法集合变空、打断真机 net.fetch.rmhskill 与 QEMU net.fetch.g5svc）。
+     * reserved 循环保留在前，仅用于维持 bad-will-path reserved-prefix <prefix> 既有文案。 */
+    const char *cap = NULL;
+    if (strncmp(will_path, "net.fetch.", 10u) == 0 && strlen(will_path) > 10u)
+        cap = "net.fetch";
+    else if (strncmp(will_path, "web.read.", 9u) == 0 && strlen(will_path) > 9u)
+        cap = "web.read";
+    if (cap == NULL) {
+        const char *dot = strchr(will_path, '.');
+        int seglen = dot != NULL ? (int)(dot - will_path + 1) : (int)strlen(will_path);
+        snprintf(deny, dcap, "bad-will-path reserved-prefix %.*s", seglen, will_path);
+        return -1;
     }
+    /* R3：合法集合内无条件按精确前缀映射查真租约（不再用 strstr 子串匹配） */
+    if (!lease_present(cap)) { snprintf(deny, dcap, "no-lease cap=%s", cap); return -1; }
     return 0;
 }
 
@@ -558,14 +712,18 @@ static int step_exec_once(const struct plan *pl, const struct step *s, char *det
 {
     char will_path[PLAN_TARGET_LEN] = "";
     char deny[160];
+    char bad[PLAN_TARGET_LEN];
     int blocked = 0;
 
     (void)pl;
     if (strcmp(s->kind, "goal-rule") == 0) {
         char argline[PLAN_TARGET_LEN + 16];
-        /* R1 defense-in-depth：plan 文件可被本地改写，执行前再查一次危险键 */
-        const char *d = target_danger_key(s->target);
-        if (d != NULL) { snprintf(detail, dcap, "forbidden-key %s", d); return -1; }
+        /* R1 defense-in-depth：plan 文件可被本地改写，执行前用与 cmd_new 同一白名单复查；
+         * 走 step fail 而非 die，保住 onfail/PLAN_RUN 状态机与 S1b 文案。 */
+        if (target_check_rc(s->kind, s->target, bad, sizeof(bad)) != 0) {
+            snprintf(detail, dcap, "forbidden-key %s", bad);
+            return -1;
+        }
         if (strstr(s->target, "--id") == NULL) {
             snprintf(detail, dcap, "goal-rule target missing --id");
             return -1;
@@ -592,8 +750,10 @@ static int step_exec_once(const struct plan *pl, const struct step *s, char *det
     if (strcmp(s->kind, "recipe-apply") == 0) {
         char argline[PLAN_TARGET_LEN + 16];
         /* R1 defense-in-depth：--apply-cmd 会被 aos-recipe 送 /bin/sh -c，plan 文件直改同样要拦 */
-        const char *d = target_danger_key(s->target);
-        if (d != NULL) { snprintf(detail, dcap, "forbidden-key %s", d); return -1; }
+        if (target_check_rc(s->kind, s->target, bad, sizeof(bad)) != 0) {
+            snprintf(detail, dcap, "forbidden-key %s", bad);
+            return -1;
+        }
         snprintf(argline, sizeof(argline), "apply %s", s->target);
         int rc = run_tool(g_recipe_bin, argline);
         if (rc != 0) { snprintf(detail, dcap, "recipe rc=%d", rc); return -1; }
@@ -676,24 +836,34 @@ static const char *target_danger_key(const char *target)
     return NULL;
 }
 
-/* cmd_new 参数键白名单：凡以 -- 开头的 token 必须在允许集合内。 */
-static void step_target_check(const char *kind, const char *target)
+/* cmd_new 参数键白名单：凡以 -- 开头的 token 必须在允许集合内。
+ * 无副作用的返回码版供 step_exec_once 执行前复查复用（不 die，走 step fail 路径）。 */
+static int target_check_rc(const char *kind, const char *target, char *bad, size_t cap)
 {
     static const char *allowed[] = {
         "--sensor", "--op", "--threshold", "--action", "--id", "--for", "--cooldown",
         "--priority", "--arg", "--recipe", "--value", "--message"
     };
     char buf[PLAN_TARGET_LEN];
+    (void)kind;
     const char *d = target_danger_key(target);
-    if (d != NULL) die("step target: forbidden key %s (kind=%s)", d, kind);
+    if (d != NULL) { snprintf(bad, cap, "%s", d); return -1; }
     snprintf(buf, sizeof(buf), "%s", target);
     for (char *p = strtok(buf, " \t"); p != NULL; p = strtok(NULL, " \t")) {
         if (strncmp(p, "--", 2) != 0) continue;
         int ok = 0;
         for (size_t j = 0; j < sizeof(allowed) / sizeof(allowed[0]); j++)
             if (strcmp(p, allowed[j]) == 0) ok = 1;
-        if (!ok) die("step target: unknown key %s (kind=%s)", p, kind);
+        if (!ok) { snprintf(bad, cap, "%s", p); return -1; }
     }
+    return 0;
+}
+
+static void step_target_check(const char *kind, const char *target)
+{
+    char bad[PLAN_TARGET_LEN];
+    if (target_check_rc(kind, target, bad, sizeof(bad)) != 0)
+        die("step target: forbidden key %s (kind=%s)", bad, kind);
 }
 
 static int cmd_new(int argc, char **argv)
