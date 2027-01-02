@@ -211,6 +211,21 @@ static int split_tabs(char *line, char **f, int cap)
     return n;
 }
 
+/* R7：env 生效值的路径字符集校验。绝对路径 + 仅 [A-Za-z0-9._/-] + 长度 < cap，
+ * 拒 ';' '$' 反引号 空白 引号等 shell 元字符。必须对 raw getenv 值调用，
+ * 因 main 的 snprintf 会静默截断到 cap-1，查生效值会让长度分支成为死代码。 */
+static int path_charset_ok(const char *p, size_t cap)
+{
+    if (p == NULL || p[0] != '/' || strlen(p) >= cap) return -1;
+    for (const unsigned char *q = (const unsigned char *)p; *q; q++) {
+        int ok = (*q >= 'a' && *q <= 'z') || (*q >= 'A' && *q <= 'Z') ||
+                 (*q >= '0' && *q <= '9') ||
+                 *q == '/' || *q == '.' || *q == '_' || *q == '-';
+        if (!ok) return -1;
+    }
+    return 0;
+}
+
 static const char *optval(int argc, char **argv, const char *opt, const char *dflt)
 {
     for (int i = 1; i < argc - 1; i++)
@@ -623,16 +638,39 @@ static int verify_run(const char *verify)
     }
     if (strcmp(pred, "goal-present") == 0) return goal_rule_present(arg);
     if (strcmp(pred, "recipe-get") == 0) {
-        char out[1024], cmd[PLAN_TARGET_LEN + 64];
+        /* R9b：旧实现 snprintf("%s get 2>/dev/null", g_recipe_bin) + popen()
+         * 把 env 值送进 /bin/sh -c。改为与 run_tool 同构的 access + pipe +
+         * fork + dup2 + execv，全程不经 shell（字符集校验是另一层）。 */
+        char out[1024];
+        int fds[2], st = 0, found = 0;
         FILE *fp;
-        int found = 0;
-        snprintf(cmd, sizeof(cmd), "%s get 2>/dev/null", g_recipe_bin);
-        fp = popen(cmd, "r");
-        if (fp == NULL) return 0;
+        pid_t pid;
+        if (access(g_recipe_bin, X_OK) != 0) return 0;
+        if (pipe(fds) != 0) return 0;
+        pid = fork();
+        if (pid < 0) { close(fds[0]); close(fds[1]); return 0; }
+        if (pid == 0) {
+            char *av[3];
+            int devnull = open("/dev/null", O_WRONLY);
+            close(fds[0]);
+            dup2(fds[1], STDOUT_FILENO);
+            if (devnull >= 0) dup2(devnull, STDERR_FILENO);
+            close(fds[1]);
+            if (devnull >= 0) close(devnull);
+            av[0] = (char *)g_recipe_bin;
+            av[1] = (char *)"get";
+            av[2] = NULL;
+            execv(g_recipe_bin, av);
+            _exit(127);
+        }
+        close(fds[1]);
+        fp = fdopen(fds[0], "r");
+        if (fp == NULL) { close(fds[0]); waitpid(pid, &st, 0); return 0; }
         while (fgets(out, sizeof(out), fp) != NULL) {
             if (strstr(out, arg) != NULL) { found = 1; break; }
         }
-        pclose(fp);
+        fclose(fp);
+        waitpid(pid, &st, 0);
         return found;
     }
     return 0;
@@ -1193,7 +1231,8 @@ static void usage(void)
         "  aos-plan [--state-dir DIR] run|status|cancel|rollback <id> | list\n"
         "  kinds: goal-rule|skill-direct|recipe-apply|notify\n"
         "  verify: none|file-exists:P|goal-present:ID|recipe-get:SUB\n"
-        "  env: AOS_PLAN_CORE_SOCKET AOS_PLAN_LEDGER=0 AOS_GOALD_BIN AOS_RECIPE_BIN\n");
+        "  env: AOS_PLAN_CORE_SOCKET AOS_PLAN_LEDGER=0 AOS_GOALD_BIN AOS_RECIPE_BIN\n"
+        "  env 覆盖为 root 等价信任面；仅允许绝对路径 [A-Za-z0-9._/-]\n");
 }
 
 int main(int argc, char **argv)
@@ -1206,10 +1245,28 @@ int main(int argc, char **argv)
     const char *gb = getenv("AOS_GOALD_BIN");
     const char *rb = getenv("AOS_RECIPE_BIN");
 
+    /* R7：raw getenv 前置校验（必须在 snprintf 截断之前，长度分支才有效）。
+     * gb/rb 无条件查；cse 在 LEDGER=0 时被完全忽略（S7j 优先级语义），故不查。 */
+    int ledger_disabled = (ledger_off != NULL && strcmp(ledger_off, "0") == 0);
+    if (gb != NULL && gb[0] != '\0' && path_charset_ok(gb, sizeof(g_goald_bin)) != 0)
+        die("env override: bad path charset");
+    if (rb != NULL && rb[0] != '\0' && path_charset_ok(rb, sizeof(g_recipe_bin)) != 0)
+        die("env override: bad path charset");
+    if (!ledger_disabled && cse != NULL && cse[0] != '\0' &&
+        path_charset_ok(cse, sizeof(g_core_socket)) != 0)
+        die("env override: bad path charset");
+
     if (gb != NULL && gb[0] != '\0') snprintf(g_goald_bin, sizeof(g_goald_bin), "%s", gb);
     if (rb != NULL && rb[0] != '\0') snprintf(g_recipe_bin, sizeof(g_recipe_bin), "%s", rb);
     if (cse != NULL && cse[0] != '\0') snprintf(g_core_socket, sizeof(g_core_socket), "%s", cse);
-    if (ledger_off != NULL && strcmp(ledger_off, "0") == 0) g_core_socket[0] = '\0';
+    if (ledger_disabled) g_core_socket[0] = '\0';
+
+    /* defense-in-depth：生效值复核。g_core_socket 空串 = will_note():-2 的
+     * 显式关账本哨兵，豁免且不归一化成默认路径。 */
+    if (path_charset_ok(g_goald_bin, sizeof(g_goald_bin)) != 0 ||
+        path_charset_ok(g_recipe_bin, sizeof(g_recipe_bin)) != 0 ||
+        (g_core_socket[0] != '\0' && path_charset_ok(g_core_socket, sizeof(g_core_socket)) != 0))
+        die("env override: bad path charset");
 
     sd = optval(argc, argv, "--state-dir", PLAN_DEFAULT_DIR);
     snprintf(g_state_dir, sizeof(g_state_dir), "%s", sd);

@@ -418,4 +418,108 @@ LEFT=$(ls "$SD/plan" | grep -E '\.(tmp|lock)$' || true)
 rm -f "$SD/plan/c3bad.plan"
 ok "C3/R5：并发 run 恰 1 done + 1 locked；坏文件不被 list 采纳；无残留"
 
+# ===== C4 新增断言（R7 env 字符集 + R9b popen→fork/execv + 优先级语义）=====
+# 全部用行内 env 赋值（禁 export 残留）、需要处带 2>&1（die 走 stderr）。
+# S7e) usage 明列四 env 与 root 等价信任面
+O7E=$("$PLAN" 2>&1 || true)
+for V in AOS_PLAN_CORE_SOCKET AOS_PLAN_LEDGER AOS_GOALD_BIN AOS_RECIPE_BIN; do
+  echo "$O7E" | grep -q "$V" || fail "S7e: usage 未列 $V"
+done
+echo "$O7E" | grep -q 'root 等价信任面' || fail "S7e: usage 未标 root 等价信任面"
+
+# S7a') AOS_RECIPE_BIN 注入串 → die，且 /tmp/g5h-env-pwn 不存在
+"$PLAN" --state-dir "$SD" new --id s7a --title r7-a \
+  --step-kind notify --step-target s7a-msg --step-verify 'recipe-get:s7a-sub' \
+  --step-kind notify --step-target tail >/dev/null
+O7A=$(AOS_RECIPE_BIN='/usr/bin/aos-recipe; touch /tmp/g5h-env-pwn' "$PLAN" --state-dir "$SD" run s7a 2>&1 || true)
+echo "$O7A" | grep -q 'PLAN_ERR env override: bad path charset' || fail "S7a': 非法 AOS_RECIPE_BIN 未被拒: $O7A"
+[ -e /tmp/g5h-env-pwn ] && fail "S7a': 注入命令真的被执行（/tmp/g5h-env-pwn 存在）" || true
+
+# S7b') AOS_GOALD_BIN 注入串 → die，且 /tmp/pwn7b 不存在（合法 /tmp 路径按设计放行）
+"$PLAN" --state-dir "$SD" new --id s7b --title r7-b \
+  --step-kind notify --step-target s7b-msg \
+  --step-kind notify --step-target tail >/dev/null
+O7B=$(AOS_GOALD_BIN='/tmp/evil;touch /tmp/pwn7b' "$PLAN" --state-dir "$SD" run s7b 2>&1 || true)
+echo "$O7B" | grep -q 'PLAN_ERR env override: bad path charset' || fail "S7b': 非法 AOS_GOALD_BIN 未被拒: $O7B"
+[ -e /tmp/pwn7b ] && fail "S7b': 注入命令真的被执行（/tmp/pwn7b 存在）" || true
+
+# S7c) 字符集合法但不可达的 socket → fail-closed 成 ledger-unavailable
+"$PLAN" --state-dir "$SD" new --id s7c --title r7-c \
+  --step-kind skill-direct --step-target net-skill \
+  --step-kind notify --step-target tail >/dev/null
+O7C=$(AOS_PLAN_CORE_SOCKET=/tmp/evil.sock "$PLAN" --state-dir "$SD" run s7c 2>&1 || true)
+echo "$O7C" | grep -q 'PLAN_DENY kind=skill-direct .*reason=ledger-unavailable' || fail "S7c: 合法不可达 socket 未 fail-closed: $O7C"
+
+# C4 专用真账本模拟器（供 S7d 优先级锁用）
+C4SOCK=$W/core-c4.sock
+python3 - "$C4SOCK" > "$W/core-c4.out" 2>&1 <<'PY' &
+import socket, os, sys, threading, time
+p = sys.argv[1]
+try: os.unlink(p)
+except FileNotFoundError: pass
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.bind(p); s.listen(8)
+def h():
+    while True:
+        c, _ = s.accept()
+        data = c.recv(4096).decode(errors="replace")
+        print("CORE_REQ " + data.strip(), flush=True)
+        reqid = data.split("\t")[1] if "\t" in data else "x"
+        c.sendall(f"Event|WillApplied|{reqid}|1|42|\n".encode())
+        c.close()
+threading.Thread(target=h, daemon=True).start()
+time.sleep(120)
+PY
+C4PID=$!
+for i in 1 2 3 4 5 6 7 8 9 10; do [ -S "$C4SOCK" ] && break; sleep 0.3; done
+[ -S "$C4SOCK" ] || fail "C4 假 core socket 未创建: $(cat "$W/core-c4.out" 2>/dev/null || true)"
+
+# S7d) LEDGER=0 优先于 CORE_SOCKET（合法且可达的 socket 也要被忽略）
+"$PLAN" --state-dir "$SD" new --id s7d --title r7-d \
+  --step-kind skill-direct --step-target net-skill \
+  --step-kind notify --step-target tail >/dev/null
+O7D=$(AOS_PLAN_LEDGER=0 AOS_PLAN_CORE_SOCKET="$C4SOCK" "$PLAN" --state-dir "$SD" run s7d 2>&1 || true)
+echo "$O7D" | grep -q 'PLAN_DENY kind=skill-direct .*reason=no-ledger' || fail "S7d: LEDGER=0 优先级语义被破坏: $O7D"
+echo "$O7D" | grep -q 'PLAN_WILL path=net.fetch.site' && fail "S7d: LEDGER=0 下仍写出 WillPatch" || true
+
+# S7e2) usage 之外：合法 /tmp 路径放行（诚实边界，非拒绝项）
+O7E2=$(AOS_GOALD_BIN="$W/goald-c4-ok" "$PLAN" --state-dir "$SD" list 2>&1 || true)
+echo "$O7E2" | grep -q 'PLAN_LIST count=' || fail "S7e2: 合法字符集 /tmp 路径被误拒: $O7E2"
+
+# S7g) 空串哨兵豁免：LEDGER=0 不得被 post-990 校验误判
+O7G=$(AOS_PLAN_LEDGER=0 AOS_PLAN_CORE_SOCKET="$SOCK" "$PLAN" --state-dir "$SD" list 2>&1 || true)
+echo "$O7G" | grep -q 'PLAN_LIST count=' || fail "S7g: 账本关闭哨兵被 path_charset_ok 误拒: $O7G"
+echo "$O7G" | grep -q 'PLAN_ERR env override: bad path charset' && fail "S7g: 空串哨兵被当非法路径" || true
+
+# S7h) 反绕过：即使 LEDGER=0，gb/rb 仍无条件校验
+O7H=$(AOS_PLAN_LEDGER=0 AOS_RECIPE_BIN='/usr/bin/aos-recipe; touch /tmp/g5h-env-pwn2' "$PLAN" --state-dir "$SD" list 2>&1 || true)
+echo "$O7H" | grep -q 'PLAN_ERR env override: bad path charset' || fail "S7h: LEDGER=0 被用来绕过 rb 校验: $O7H"
+[ -e /tmp/g5h-env-pwn2 ] && fail "S7h: 注入命令真的被执行（/tmp/g5h-env-pwn2 存在）" || true
+
+# S7i) 超长 raw 值 → 长度分支生效证据（snprintf 截断前的校验）
+LONG7I=$(python3 -c "print('/tmp/' + 'a'*300)")
+O7I=$(AOS_GOALD_BIN="$LONG7I" "$PLAN" --state-dir "$SD" list 2>&1 || true)
+echo "$O7I" | grep -q 'PLAN_ERR env override: bad path charset' || fail "S7i: 超长值未被长度分支拦（校验可能落在 snprintf 之后）: $O7I"
+
+# S7j) LEDGER=0 + 非法 cse 仍必须完全忽略 cse（raw 校验守卫）
+"$PLAN" --state-dir "$SD" new --id s7j --title r7-prio \
+  --step-kind skill-direct --step-target net-skill \
+  --step-kind notify --step-target tail >/dev/null
+O7J=$(AOS_PLAN_LEDGER=0 AOS_PLAN_CORE_SOCKET='/tmp/evil;bad' "$PLAN" --state-dir "$SD" run s7j 2>&1 || true)
+echo "$O7J" | grep -q 'PLAN_DENY kind=skill-direct .*reason=no-ledger' || fail "S7j: LEDGER=0 优先级语义被 raw cse 校验改变: $O7J"
+echo "$O7J" | grep -q 'PLAN_ERR env override: bad path charset' && fail "S7j: 应完全忽略 cse，却因非法 cse 提前 die" || true
+
+# S7k) recipe-get 正常路径不被 fork/execv 改造误伤
+printf '#!/bin/sh\necho "C4_RECIPE_OK"\n' > "$W/recipe-c4.sh"
+chmod +x "$W/recipe-c4.sh"
+"$PLAN" --state-dir "$SD" new --id s7k --title r7-ok \
+  --step-kind notify --step-target s7k-msg --step-verify 'recipe-get:C4_RECIPE_OK' \
+  --step-kind notify --step-target tail >/dev/null
+O7K=$(AOS_RECIPE_BIN="$W/recipe-c4.sh" "$PLAN" --state-dir "$SD" run s7k 2>&1 || true)
+echo "$O7K" | grep -q 'PLAN_RUN id=s7k status=done' || fail "S7k: recipe-get 正常路径被误伤（fork/execv 改造回归）: $O7K"
+
+ok "C4/R7+R9b：env 字符集/长度/优先级/空串哨兵/反绕过全锁；recipe-get 正常路径不回归"
+kill "$C4PID" 2>/dev/null || true
+export AOS_PLAN_CORE_SOCKET="$SOCK"   # 恢复 :141 口径
+
 echo "PLAN_TEST_ALL_PASS"
