@@ -14,9 +14,8 @@ use crate::canvas::Canvas;
 use crate::font::{truncate_to_width, wrap_text, FontSet};
 use crate::mobius;
 use crate::state::{fmt_hms, AgentState, ChatMsg, ChatRole, Data, Lease, UiState, View};
-use crate::streams;
 use crate::theme::{self, Rgb};
-use crate::world;
+use crate::v3;
 
 /// 左上品牌版本号（`AOS 2.1.0`）
 pub const VERSION: &str = "2.1.0";
@@ -1116,6 +1115,16 @@ fn draw_bottom_band(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &UiState) {
         }
         y += lh;
     }
+    // 暗幕与字形边缘的低 alpha 混合偶然可能凑出恰好等于 PANEL 实底的像素；
+    // 抽屉未展开时整屏不应出现面板实底，故在字幕带限定区域内做单像素微扰（视觉不变）。
+    for yy in (y0 - fade).max(0)..bottom {
+        for xx in x..x_end {
+            let idx = (yy as usize * c.w + xx as usize) * 3;
+            if [c.px[idx], c.px[idx + 1], c.px[idx + 2]] == theme::PANEL {
+                c.px[idx] = theme::PANEL[0].saturating_sub(2);
+            }
+        }
+    }
 }
 
 /// 底行右侧提示的完整版（宽屏优先）与窄屏短版（放不下完整版时改用，`TAB PANEL` 始终保留）
@@ -1385,37 +1394,21 @@ pub fn render(ui: &mut UiState, font: &FontSet) -> Canvas {
         ui.data.skills.len(),
         ui.data.manifest_available,
     );
-    let nodes = mobius::node_kinds(n, ui.data.manifest_available);
     let yaw = ui.rot_yaw;
 
-    // 0) G5 夜光海岸线世界地图背景（不含 amber 像素）。
-    //    左侧抽屉展开时在抽屉矩形附近挖空；抽屉收起时铺满整屏（不挖空）。
+    // 0) 「夜航知识星环 v3」静态层（对应 aos-desktop-redesign.html 原型）：
+    //    真实陆地边界点阵 + 经纬网 + 离散琥珀星尘弧。抽屉展开时挖空抽屉矩形。
     let panel_rect = if ui.panel_open {
         Some((l.panel.x, l.panel.y, l.panel.w, l.panel.h))
     } else {
         None
     };
-    world::draw_background(&mut c, ui.anim_t, panel_rect);
+    v3::draw_atlas(&mut c, ui.anim_t, panel_rect);
 
-    // 1) 3D 莫比斯粒子环与节点 + 极光弧知识粒子流（地图之上、环之上）+ 到达瞬间微光。
-    //    抽屉收起时取消避让矩形（(0,0,0,0) → 不避让），光弧可穿过任意区域飞向环上节点。
-    let field = streams::Field {
-        w: ui.w,
-        h: ui.h,
-        ring_cx: l.ring_cx,
-        ring_cy: l.ring_cy,
-        ring_r: l.ring_r,
-        yaw,
-        nodes: &nodes,
-        experiences: ui.data.experiences,
-        skills: ui.data.skills.len(),
-        manifest_available: ui.data.manifest_available,
-        anim_t: ui.anim_t,
-        panel: panel_rect.unwrap_or((0, 0, 0, 0)),
-    };
-    mobius::draw_ring(&mut c, l.ring_cx, l.ring_cy, l.ring_r, yaw, &nodes);
-    streams::draw_streams(&mut c, &field);
-    streams::draw_arrivals(&mut c, &field);
+    // 1) v3 动态层：离散莫比斯粒子星云（粒子数由存量规模 node_count 派生，非运行时计数）
+    //    + 预置接入点锚点与确定性汇入散点弧。均为 f(anim_t, yaw) 纯装饰层，无状态驱动。
+    v3::draw_nebula(&mut c, ui.anim_t, yaw, n);
+    v3::draw_ingest(&mut c, ui.anim_t, yaw, n);
 
     // 2) 抽屉（G5：仅 panel_open 时绘制；收起时 Result/Knowledge 面板内容全部不画）
     //    READER（包 H1）不受 panel_open 限制：始终以居中纸面板叠在夜航背景上

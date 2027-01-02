@@ -31,6 +31,7 @@ mod reader;
 mod state;
 mod streams;
 mod theme;
+mod v3;
 mod views;
 mod world;
 mod world_data;

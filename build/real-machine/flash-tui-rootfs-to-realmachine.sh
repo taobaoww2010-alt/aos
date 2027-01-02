@@ -290,7 +290,13 @@ IN=${IN:-/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar}
 # aos-agent-runtime.service 保持 8c966a60…342 不变；双清单 46/46 + 4/4 自校 OK
 #（AOS_STRICT_INFERENCE_MANIFEST.txt 4 项不含 aos-plan，未变）；成员 1297 / 100,853,760 B
 # 现场实测不变（ELF +4,608 B 由 ustar 10240 B 阻塞因子尾部填充吸收）；tar sha ca2ff324…be99。
-TAR_SHA=c20de0a7b2e680f51fd40e871ec34408c02c4486074fc184b00630369507013d
+# 夜航知识星环 v3（本轮）：桌面重设计原型 aos-desktop-redesign.html 落地，新增 src/v3.rs
+# 装饰层（真实陆地边界点阵 + 经纬网 + 琥珀星尘弧 + 离散莫比斯粒子星云 + 汇入散点），
+# 契约层/chrome/单测口径不动。文件级增量换 2 件（usr/bin/aos-desktop + 清单）后重打：
+# 新 ELF aad02f06…7faf / 5,985,976 B；双清单 46/46 + 4/4 自校 OK；成员 1297 不变，
+# 字节数因新 ELF 更小跨过 10240 B 阻塞因子降为 100,843,520 B（现场实测，不作假定）；
+# tar sha 18ee56a8…523b。上方 ca2ff324…be99 / 928e3f1c… 等均为历史轮次沿革，非当前 pin。
+TAR_SHA=18ee56a8807568d94f0f31cb9d2d2e86578cb99b48eb965921678060fd25523b
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new

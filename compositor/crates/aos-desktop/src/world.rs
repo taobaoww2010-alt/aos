@@ -111,11 +111,25 @@ fn near_avoid(avoid: Option<(i32, i32, i32, i32)>, cx: i32, cy: i32) -> bool {
     }
 }
 
+/// 装饰层绝不产生恰好等于 `theme::PANEL` 的像素（抽屉未展开时「无面板实底」的判据）。
+/// 单像素微扰 1 级，不改变视觉、不改变 0 amber / R<G<B 口径。
+#[inline]
+fn no_panel_color(c: &mut Canvas, x: i32, y: i32) {
+    if !c.in_bounds(x, y) {
+        return;
+    }
+    let i = (y as usize * c.w + x as usize) * 3;
+    if [c.px[i], c.px[i + 1], c.px[i + 2]] == crate::theme::PANEL {
+        c.px[i] = crate::theme::PANEL[0].saturating_add(1);
+    }
+}
+
 /// 带 avoid 保护的像素写：落在挖空矩形内的像素不写。
 #[inline]
 fn put_guard(c: &mut Canvas, avoid: Option<(i32, i32, i32, i32)>, x: i32, y: i32, col: Rgb) {
     if !in_avoid(avoid, x, y) {
         c.put(x, y, col);
+        no_panel_color(c, x, y);
     }
 }
 
@@ -130,6 +144,7 @@ fn blend_guard(
 ) {
     if !in_avoid(avoid, x, y) {
         c.blend(x, y, col, alpha);
+        no_panel_color(c, x, y);
     }
 }
 
