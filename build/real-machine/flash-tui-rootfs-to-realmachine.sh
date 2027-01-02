@@ -309,7 +309,13 @@ IN=${IN:-/var/home/aos/aos-incoming/strict-tui/rootfs-tui.tar}
 # 100,843,520 B 现场实测不变（v5 ELF 比 v4 大 296 B，仍在同一 ustar 阻塞因子内）；
 # tar sha 56d17557…ead5f。上方 e1269668…aa36 / 18ee56a8…523b / ca2ff324…be99 等
 # 均为历史轮次沿革，非当前 pin。
-TAR_SHA=56d17557e8f7f97f0dd2b34244bf3ed8f78b9d40aad5055fe971c3f1506ead5f
+# 「中文控制台」v6（本轮）：views.rs 落地输入行中文 placeholder（原型 .ph 逐字，l.faces.body +
+# MUTED，光标紧随，不污染 reader_cjk 诊断）与 cmdbar 顶边渐变线（原型 .cmdbar::before
+# BG→ACCENT_DIM→ACCENT→ACCENT_DIM→BG）；INPUT_HINT_* 冻结串、idle 双提示语、S6b 文字承载面边界不变。
+# 文件级增量换 2 件后重打：新 ELF 01632211…c7ea / 5,986,728 B；双清单 46/46 + 4/4 自校 OK；
+# 成员 1297 / 100,843,520 B 现场实测不变（v6 ELF 比 v5 大 744 B，仍在同一 ustar 阻塞因子内）；
+# tar sha 480911ba…7abab。
+TAR_SHA=480911ba22ae6fab8922b0438e0e84b5f8229954f1d85ae835fb25b64dd7abab
 ROOT=/boot/aos-strict-rootfs
 BACKUP=/boot/aos-strict-rootfs.pre-tui-wifi
 STAGE=/boot/.aos-strict-rootfs.tui-new

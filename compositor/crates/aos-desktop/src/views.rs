@@ -1145,10 +1145,54 @@ fn input_hint(font: &FontSet, l: &Layout, r: Rect) -> &'static str {
     }
 }
 
+/// 输入行中文占位提示（对齐 `aos-desktop-redesign.html` 原型 `.ph`，逐字一致，含全角逗号）。
+/// 中文必须走 `l.faces.body`（18/26px 档含 CJK 4bpp 面），不得交给 14/40 档（无 CJK → tofu）。
+/// 仅作装饰层文案，不替换字幕带 idle 双提示语与 `INPUT_HINT_*` 冻结串。
+pub const INPUT_PLACEHOLDER: &str = "交给主体一个任务，或输入 :help 查看命令";
+
+/// cmdbar 顶边 1px 渐变线：原型 `.cmdbar::before`
+/// `linear-gradient(90deg, BG, ACCENT_DIM 18%, ACCENT 42%, ACCENT_DIM 66%, BG)`。
+/// 逐列 lerp 三段，纯装饰层；端点回到 BG，中段为琥珀信号色（收紧 amber 只来自 signal）。
+fn draw_cmdbar_rule(c: &mut Canvas, r: Rect) {
+    const STOPS: [(f32, Rgb); 5] = [
+        (0.00, theme::BG),
+        (0.18, theme::ACCENT_DIM),
+        (0.42, theme::ACCENT),
+        (0.66, theme::ACCENT_DIM),
+        (1.00, theme::BG),
+    ];
+    if r.w <= 0 || r.y < 0 || r.y >= c.h as i32 {
+        return;
+    }
+    let y = r.y as usize;
+    let denom = (r.w - 1).max(1) as f32;
+    for dx in 0..r.w {
+        let x = r.x + dx;
+        if x < 0 || x >= c.w as i32 {
+            continue;
+        }
+        let t = dx as f32 / denom;
+        let mut col = STOPS[STOPS.len() - 1].1;
+        for i in 1..STOPS.len() {
+            let (t0, c0) = STOPS[i - 1];
+            let (t1, c1) = STOPS[i];
+            if t <= t1 {
+                let u = ((t - t0) / (t1 - t0).max(1e-6)).clamp(0.0, 1.0);
+                col = lerp_rgb(c0, c1, u);
+                break;
+            }
+        }
+        let idx = (y * c.w + x as usize) * 3;
+        c.px[idx] = col[0];
+        c.px[idx + 1] = col[1];
+        c.px[idx + 2] = col[2];
+    }
+}
+
 fn draw_input(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &UiState) {
     let r = l.input;
     c.fill_rect(r.x, r.y, r.w, r.h, theme::PANEL);
-    c.fill_rect(r.x, r.y, r.w, 1, theme::BORDER);
+    draw_cmdbar_rule(c, r);
     let body = l.faces.body;
     let small = l.faces.small;
     let lh = l.faces.lh_body as i32;
@@ -1170,11 +1214,24 @@ fn draw_input(c: &mut Canvas, font: &FontSet, l: &Layout, ui: &UiState) {
     let x0 = end + gap_w;
     let input_right = (hint_x - l.pad).max(x0 + 4);
     let avail_w = (input_right - x0).max(0) as usize;
-    let shown = tail_fit(font, body, &ui.input, avail_w);
-    let end_x = c.text(font, body, x0, ty, &shown, theme::FG);
+    // 空输入且放得下时绘制中文占位提示（原型 `.ph`），光标紧随其后；否则按原逻辑画输入文本
+    let ph_w = font.measure(body, INPUT_PLACEHOLDER);
+    let show_ph = ui.input.is_empty() && ph_w <= avail_w;
+    let cursor_x = if show_ph {
+        // 占位提示属 chrome 装饰文案，不是 READER 正文：不污染 `reader_cjk` 诊断字段
+        //（该字段用于证明 READER 正文 CJK 字形真实栅格化，非 READER 视图须为 0）
+        let cjk_before = c.cjk_glyphs;
+        let ph_end = c.text(font, body, x0, ty, INPUT_PLACEHOLDER, theme::MUTED);
+        c.cjk_glyphs = cjk_before;
+        ph_end + 2
+    } else {
+        let shown = tail_fit(font, body, &ui.input, avail_w);
+        let end_x = c.text(font, body, x0, ty, &shown, theme::FG);
+        end_x + 1
+    };
     let cw = (font.measure(body, "M") / 2).max(4) as i32;
     let ch = (lh - 4).max(4);
-    let cls_x = end_x + 1;
+    let cls_x = cursor_x;
     let cls_y = ty + 2;
     if cls_x + cw <= input_right.max(0) + l.pad {
         c.fill_rect(cls_x, cls_y, cw, ch, theme::ACCENT);
@@ -2588,6 +2645,89 @@ mod tests {
         let l = compute_layout(1024, 768, font);
         let hr = help_rect(&l);
         assert!(hr.inside_canvas(1024, 768));
+    }
+
+    /// v6：输入行中文占位提示（原型 `.ph`）逐字冻结 + 18/26 两档字形全覆盖 + 仅空输入绘制。
+    #[test]
+    fn input_placeholder_is_verbatim_glyph_complete_and_only_when_empty() {
+        assert_eq!(INPUT_PLACEHOLDER, "交给主体一个任务，或输入 :help 查看命令");
+        assert_eq!(INPUT_PLACEHOLDER.chars().count(), 23);
+        let f = font();
+        for px in [18u32, 26u32] {
+            let face = f.face_index_of_px(px);
+            for ch in INPUT_PLACEHOLDER.chars() {
+                assert!(
+                    f.has_glyph(face, ch),
+                    "{px}px 档缺字形 {ch:?}（中文须走含 CJK 的 18/26 档）"
+                );
+            }
+        }
+        assert_eq!(f.measure(f.face_index_of_px(26), INPUT_PLACEHOLDER), 528);
+        assert_eq!(f.measure(f.face_index_of_px(18), INPUT_PLACEHOLDER), 365);
+        // 14/40 档无 CJK：证明中文不得交给这两档
+        assert!(!f.has_glyph(f.face_index_of_px(14), '交'));
+        assert!(!f.has_glyph(f.face_index_of_px(40), '交'));
+
+        for (w, h) in [(1280usize, 800usize), (1024, 768), (2560, 1600)] {
+            let l = compute_layout(w, h, f);
+            let mut ui = UiState::new(w, h, Data::default(), NOW);
+            let c_empty = render(&mut ui, f);
+            let body = l.faces.body;
+            let x0 =
+                l.margin + f.measure(body, "aos>") as i32 + (f.measure(body, " ").max(4)) as i32;
+            let ph_w = f.measure(body, INPUT_PLACEHOLDER) as i32;
+            let x_end = (x0 + ph_w).min(l.input.right() - l.margin);
+            let count_muted = |c: &Canvas| -> usize {
+                let mut n = 0;
+                for y in l.input.y..l.input.bottom() {
+                    for x in x0..x_end {
+                        let i = (y as usize * w + x as usize) * 3;
+                        if [c.px[i], c.px[i + 1], c.px[i + 2]] == theme::MUTED {
+                            n += 1;
+                        }
+                    }
+                }
+                n
+            };
+            let empty_ink = count_muted(&c_empty);
+            assert!(
+                empty_ink > 40,
+                "{w}x{h} 空输入应在输入行绘制中文占位提示（MUTED 像素 {empty_ink}）"
+            );
+            ui.input = "请总结".to_string();
+            let c_typed = render(&mut ui, f);
+            let typed_ink = count_muted(&c_typed);
+            assert_eq!(
+                typed_ink, 0,
+                "{w}x{h} 有输入时不应再画占位提示（MUTED 像素 {typed_ink}）"
+            );
+        }
+    }
+
+    /// v6：cmdbar 顶边为原型 `linear-gradient` 渐变线（BG→ACCENT_DIM→ACCENT→ACCENT_DIM→BG），不再整行 BORDER。
+    #[test]
+    fn cmdbar_top_rule_is_gradient_bg_to_accent_and_back() {
+        let f = font();
+        for (w, h) in [(1280usize, 800usize), (1024, 768), (2560, 1600)] {
+            let mut ui = UiState::new(w, h, Data::default(), NOW);
+            let c = render(&mut ui, f);
+            let l = compute_layout(w, h, f);
+            let y = l.input.y as usize;
+            let px = |x: usize| -> [u8; 3] {
+                let i = (y * w + x) * 3;
+                [c.px[i], c.px[i + 1], c.px[i + 2]]
+            };
+            assert_eq!(px(0), theme::BG, "{w}x{h} 渐变线左端应回到 BG");
+            assert_eq!(px(w - 1), theme::BG, "{w}x{h} 渐变线右端应回到 BG");
+            let mid = (0.42 * (w - 1) as f32).round() as usize;
+            let m = px(mid);
+            assert!(
+                m[0] > 180 && m[0] > m[2] + 100,
+                "{w}x{h} 渐变线中段应为暖琥珀色: {m:?}"
+            );
+            let border = (0..w).filter(|&x| px(x) == theme::BORDER).count();
+            assert_eq!(border, 0, "{w}x{h} 顶线不应再是 BORDER 实线（{border} px）");
+        }
     }
 
     /// 生成预览 PPM（默认 ignored）：

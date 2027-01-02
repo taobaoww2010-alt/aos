@@ -128,21 +128,23 @@ else
 fi
 # pkgG5 rootfs tar（host 侧 pin：成员数 / 字节数 / sha256）
 H2_TAR=${AOS_H2_TAR:-/tmp/aos-rootfs-tui-infer-pkgG5.tar}
-# host 侧 pin 现场实测（天空之梦 v5）：1297 成员 / 100,843,520 B / sha256 56d17557…ead5f。
+# host 侧 pin 现场实测（中文控制台 v6）：1297 成员 / 100,843,520 B / sha256 480911ba…7abab。
 # 历史沿革（均为过往轮次，非当前 pin）：pkgG5 加固 C1–C4 累计最终版 aos-plan 9dca31f8…c02f5b
 # （R4/R9a/R1/R2/R3 + R6 + R5 锁/读侧复核 + R7 env 字符集/R9b popen→fork/execv）+
 # unit 8c966a60…342（wait 双进程缺陷修复）；aos-core 72fe2dc3…、aos-agent-chat 3af4c57e…；
 # 夜航知识星环 v3 的 aos-desktop aad02f06…7faf → 虹彩夜航 v4 c645a445…45ac / 5,985,688 B
 # （底色提亮 / 地图暖灰白 / 五彩斑斓的白星环）→ 本轮天空之梦 v5 c5c45627…4c7a / 5,985,984 B
 # （按用户指定「大自然的配色·天空之梦」中国传统色重搭虹彩与 UI 令牌；BG 与暖灰白地图沿用
-# v4 裁定不动，信号色 ACCENT/SUCCESS 契约层冻结），双清单 46/46 + 4/4 自校 OK。
+# v4 裁定不动，信号色 ACCENT/SUCCESS 契约层冻结）→ 中文控制台 v6 01632211…c7ea / 5,986,728 B
+# （views.rs：输入行中文 placeholder + cmdbar 渐变顶线；契约层冻结串与 reader_cjk 诊断口径不动），
+# 双清单 46/46 + 4/4 自校 OK。
 # 勘误：早期 ELF 40,632→45,360 B（+4,728 B，512 块对齐后 +4,608 B）由 ustar 10240 B 阻塞
 # 因子的尾部填充吸收；v3 轮新 ELF 变小跨过阻塞因子，字节数降为 100,843,520，此后 v4（小 288 B）
 # 与 v5（大 296 B）均落在同一阻塞因子内，故成员数与字节数不变，仅 sha 现场重算（不是假定）。
 # :2990 QEMU_H2_PKG_TAR_OK 的 H2_TB 仍与 H2_TAR_BYTES 比对，此值已按新 tar 实测复核。
 H2_TAR_MEMBERS=${H2_TAR_MEMBERS:-1297}
 H2_TAR_BYTES=${H2_TAR_BYTES:-100843520}
-H2_TAR_SHA=${H2_TAR_SHA:-56d17557e8f7f97f0dd2b34244bf3ed8f78b9d40aad5055fe971c3f1506ead5f}
+H2_TAR_SHA=${H2_TAR_SHA:-480911ba22ae6fab8922b0438e0e84b5f8229954f1d85ae835fb25b64dd7abab}
 # CA bundle pin（pkgH2 新增 etc/ssl/certs/ca-certificates.crt）
 H2_CA_BYTES=${H2_CA_BYTES:-167431}
 H2_CA_SHA=${H2_CA_SHA:-abdbee3fd02dfed3e85f784a4cab55791a6138f9af932ab87b4233e82aca3f44}
