@@ -358,7 +358,9 @@ fi
 
 echo "=== 2/4 注入 systemd unit ==="
 # 常驻 agent runtime：headless 网关 + chat（离线 mock 后端，知识/身份仍在）。
-# 环境变量与 L3 guest 一致，保证 IPC socket 路径 /run/aos/ipc.sock 对 TUI 可见。
+# 环境变量与 L3 guest 一致，IPC socket 由 aos-ipc::default_socket_path() 算出
+# $XDG_RUNTIME_DIR/aos/ipc.sock = /run/aos/aos/ipc.sock（NDJSON；勿与
+# /run/aos/aos-core.sock 的 C 账本 TAB 协议混淆）。
 cat > "$ROOTFS/usr/lib/systemd/system/aos-agent-runtime.service" <<'UNIT'
 [Unit]
 Description=AOS Agent runtime (headless IPC gateway + chat backend)
@@ -376,8 +378,11 @@ Environment=AOS_OPENCODE_URL=http://127.0.0.1:4096
 # 日志写文件，不占 framebuffer console（真机屏幕要与 TUI 交互，不能被日志刷屏）
 Environment=RUST_LOG=warn
 ExecStartPre=/usr/bin/mkdir -p /run/aos /var/lib/aos/agent /var/lib/aos/will /var/log/aos
-# 先起 headless 网关，再起 chat；输出重定向到日志文件而非 /dev/console
-ExecStart=/bin/sh -c '/usr/bin/aos-comp-headless --backend headless >>/var/log/aos/comp.log 2>&1 & CPID=$!; /usr/bin/aos-agent-chat >>/var/log/aos/chat.log 2>&1 & APID=$!; wait $CPID $APID'
+# 先起 headless 网关，再起 chat；输出重定向到日志文件而非 /dev/console。
+# 缺陷修复（2027-01-02 上线前全检）：`wait $CPID $APID` 带多个 pid 时等全部、只返最后一个 rc，
+# Type=simple 只跟踪 MainPID=sh → 单个子进程死掉 unit 仍 active 且 Restart 不触发。
+# 改为 sh 主动监控，任一子进程退出即 exit 1，由 Restart=always 整对重启（KillMode 默认清残留）。
+ExecStart=/bin/sh -c '/usr/bin/aos-comp-headless --backend headless >>/var/log/aos/comp.log 2>&1 & CPID=$!; /usr/bin/aos-agent-chat >>/var/log/aos/chat.log 2>&1 & APID=$!; while kill -0 $CPID 2>/dev/null && kill -0 $APID 2>/dev/null; do sleep 1; done; exit 1'
 Restart=always
 RestartSec=2
 

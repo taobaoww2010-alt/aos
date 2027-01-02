@@ -184,7 +184,7 @@ ok "cancel/rollback 状态机正确"
 ok "list 正常"
 
 # ===== 安全负向断言（2027-01-02「上线前全检」R1/R2/R3 加固回归）=====
-# 全部在隔离 $SD 下跑；AOS_PLAN_LEDGER=0 保证不写真账本，AOS_GOALD_BIN 包装器固定隔离目录。
+# 全部在隔离 $SD 下跑；AOS_PLAN_LEDGER 已 unset（勿设 0：LEDGER=0 优先于 CORE_SOCKET 会变 reason=no-ledger），AOS_GOALD_BIN 包装器固定隔离目录。
 
 # S1a) R1：cmd_new 拒绝危险参数键（--apply-cmd 会被 aos-recipe 送 /bin/sh -c）
 S1="$SD/s1-new.log"
@@ -234,7 +234,7 @@ mkdir -p "$SD3/goal/caps"
 printf 'cap\tnet.fetch\trule\tr1\tactor\ttui\tgranted\t1798864000\n' > "$SD3/goal/caps/leases.jsonl"
 OUT_S3B=$("$PLAN" --state-dir "$SD3" run s3 2>&1 || true)
 echo "$OUT_S3B" | grep -q 'detail=no-lease cap=net.fetch' && fail "S3: 真租约仍被拒（R3 修复未生效）: $OUT_S3B" || true
-# 真租约 → preflight 放行 → 进入记账门槛（AOS_PLAN_LEDGER=0 时表现为 ledger-unavailable，非 no-lease）
+# 真租约 → preflight 放行 → 进入记账门槛（假 core 已 kill、CORE_SOCKET 指向不可达 socket ⇒ will_note -1 ⇒ reason=ledger-unavailable，非 no-lease）
 echo "$OUT_S3B" | grep -q 'PLAN_DENY kind=skill-direct path=net.fetch.site reason=ledger-unavailable' || fail "S3: 真租约应通过 preflight 进入记账门槛: $OUT_S3B"
 ok "R3：租约表路径/TSV 精确匹配生效（错目录伪租约不放行，真租约放行）"
 
