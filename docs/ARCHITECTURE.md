@@ -1,6 +1,6 @@
 # AOS 架构设计文档
 
-> 版本：v1.6（2027-01-01 同步包 G4 知识服役回流/泛化——技能激活后的服役归因与 hold:service 状态机）· 日期：2026-12-24 · 适用分支：`workbuddy/p8-strict-chain-bootstrap-da10b7a7`
+> 版本：v1.7（2027-01-02 同步包 G5 目标执行器——`aos-plan` 多步计划执行、`plan.*` 账本前缀、`PlanSummary` 契约与桌面 PLAN 行）· 日期：2026-12-24 · 适用分支：`workbuddy/p8-strict-chain-bootstrap-da10b7a7`
 > 本文把 2026-12-24 的产品定位澄清与「人」的模型，整理成一张完整的架构蓝图：**定位 → 设计公理 → 分层架构 → 数据与流程 → 授权与安全 → 当前实现对照 → 下一阶段**。
 > 工程进度与证据以 [`PROGRESS-REPORT.md`](../PROGRESS-REPORT.md) 为准；单包规格见 `deliverables/software-company/`；本文 §1 的定位表述为最新口径（`docs/VISION.md` 中旧表述待同步）。
 
@@ -54,7 +54,7 @@
 | 骨架与身体 | 操作系统本体：内核、驱动、文件系统、网络、显示、输入、电源 | 自编 Linux 6.18.67 + systemd 255 + glibc + 自建 rootfs |
 | 感官与表达 | 听说读写、看、获取信息：键盘/语音、显示/扬声、文件、网页、图片、视频、传感器 | 键盘（桌面 evdev US ASCII，无 IME）+ 文本/图形显示（包 H1 起桌面 READER 阅读第三视图；包 H1.5 起 CJK 字模 v3 覆盖 GB2312 全 7,445 字）+ HTTP/HTTPS 取数与网页正文提取（`net.fetch`/`web.read`，H1.5 起含 gzip/deflate 解压、GB2312/GBK 转码、`<a href>` 链接提取、确定性 NL→URL `resolve`；包 H2 起 `https://` 走严格链静态 OpenSSL 3.5.10 默认验真，CA 优先级 `--cacert` > `AOS_NET_CAFILE` > 系统 bundle，可授权/可释放/可审计）+ 温湿度遥测已建；默认搜索引擎/图片/视频/语音待建（§11） |
 | 记忆与存储 | 持久层：当前状态、账本、规则、授权、经验 | `/var/lib/aos` 持久目录，p7 跨重启保留 |
-| 知识与成长 | 经验 → 技能草稿 → 批准/失效 → 修正 → **服役回流/泛化**；长期目标自主执行 | `aos-distill` + `aos-goald` + `aos-recipe` |
+| 知识与成长 | 经验 → 技能草稿 → 批准/失效 → 修正 → **服役回流/泛化**；长期目标自主执行 → **多步计划执行/验证/回滚**（包 G5） | `aos-distill` + `aos-goald` + `aos-recipe` + **`aos-plan`** |
 | 大脑 | 可插拔的推理单元：推理引擎 + 模型 | `aos-strict-inference`（本机 4096，默认 SmolLM2-360M，可换可停） |
 | 底蕴 | 属于它自己的记忆 + 知识 + 经验 + 技能 + 能力 + 目标 | 账本 / 规则 / 经验 / 技能骨架已就位，内容与量待积累 |
 
@@ -180,7 +180,16 @@
 - `aos-body-sim`（x86 仿真板）→ `aos-body-bridge --out /run/aos/body` → `temp_c`、`hum_pct`、`body`；`EnvironmentFile=-/var/lib/aos/recipe/body.env` 读采样周期。
 - 同一 `aos_core.c` 源码在 ESP32/RV32IMC 最小身体上构建（`esp32_body.c` + `port_bare.c` + 板级 HAL，QEMU virt 门禁），同一协议、同一身体数据格式。
 
-### 5.5 L5 交互与呈现面
+#### 5.4.10 `aos-plan` · 目标执行器（G5，包 G5，2027-01-02）
+- **定位**：把 agent-chat 的「单技能直达 + 单步规则」升级为**多步有序执行 + 计划级验证/回滚/回流**，对应 VISION G-5「授权范围内持续感知、决策、执行与验证」。纯严格链 libc 工具（40,528 B `2c6ffc41…4977`，NEEDED 仅 libc.so.6），不引新状态库、不引 LLM 编排，复用 `aos-goald` / `aos-recipe` / `aos-core` 账本 / `aos-caps` 租约。
+- **状态文件** `/var/lib/aos/plan/<id>.plan`，**tab 严格格式**两类行：`plan <id> title=… created=<ts> status=armed|running|done|failed|cancelled|rolled-back` 与 `step <n> kind=… target=… verify=… retry=<k> onfail=abort|continue`。子命令 `new|run|status|list|cancel|rollback`。
+- **4 类步骤**：`goal-rule`（`aos-goald add`）、`skill-direct`（`aos-core` WillPatch，同 DirectSkill 契约）、`recipe-apply`（`aos-recipe apply`）、`notify`（`goal/notify.jsonl` 的 `"sensor":"plan"` JSONL，对齐 goald/桌面消费者）；**verify 谓词** `file-exists:<path>` / `goal-present:<rule-id>` / `recipe-status:<id>`。retry≤5、onfail abort/continue、**断点续跑**（ok 步跳过，failed 修复后可 `run` 重跑）、cancel、**逆序 rollback**（goald remove + recipe rollback；`notify` 与 `skill-direct` 不可真实回滚，显式打印 `action=none (notify not reversible)` / 只标记+审计）。
+- **fail-closed 纪律**：字段禁 tab/nl/`|`、未知 kind/谓词/歧义解析拒绝、id≤24 保账本 rest≤48；`skill-direct` 要求 SKILL.md `status: active` + 合法 `will_path` + 必要租约，且**账本记账成功才算执行**（`ledger_note` 返回 blocked 即不推进）。
+- **账本与回流**：`plan` 账本 path 统一 `plan.<id>.<event>`（无前导斜杠），`aos_core.c` 白名单扩 `plan.`（审计-only，同 `cap.registry` 模式）；`skill-direct` 写 `reason="skill:<真实技能名>"` 的 WillPatch → **G4 `aos-distill` 零改动**归因到 `skillsvc.<name>` 服役 subject（QEMU `skill:g5skill`、真机 `skill:rmg5skill` 均实证）。
+- **契约与呈现**（`aos-ipc/mind.rs`）：`PLAN_DIR`、`PlanSummary`、`parse_plan_file()`（坏行跳过、缺头行 fail-closed）、`load_plan_summaries()`、`view_line()` → `PLAN <id> <status> <ok>/<total>`、`is_terminal()`；`aos-desktop` `Data.plans` + `data_fingerprint()` 进度联动重绘，知识视图 `PLANS (n)` 分区按状态着色（done=SUCCESS、failed/rolled-back=WARNING）。agent-chat `extract_plan()` 确定性中文语序分段（先/然后/再/最后，**2..=4 步**、未知/歧义回退 LLM）→ `Route::PlanRun` → `execute_plan()` 调 `aos-plan new → run`，回执带 ASCII 结果行、失败不包装成功。
+- **诚实边界**：首批仅 4 类步骤/3 类谓词，无并发/循环/条件分支/LLM 动态编排；自然语言解析端到端由 Rust 单测覆盖（QEMU 内 SSE 引擎既有故障 + agent-runtime unit 双进程缺陷范围外），QEMU/真机均直接驱动 `aos-plan` CLI + 同契约账本；桌面 PLAN 行仅知识视图可见；notify/skill-direct 步不可真实回滚。设计评审 `deliverables/software-company/aos-pkg-g5-design-2027-01-01.md`；真机证据 `evidence/2027-01-02/real-machine-g5/`。
+
+## 5.5 L5 交互与呈现面
 
 - **`aos-desktop`**（严格链 tty1 默认；当前为 G5「NIGHT ATLAS 夜航星图」视觉 + 包 H1 READER + 包 H1.5 字集 v3 与 `:ask/:follow/:find`）：
   - 顶栏：`AOS 2.1.0` + 模型徽标 + 时钟；背景为青色夜光海岸线世界地图（Natural Earth 1:110m land 离线栅格化示意底图，无国界/无地名/不联网）+ 琥珀景深莫比斯环（5,472 粒）+ 极光弧珠链（37 城市光点）；
@@ -218,6 +227,7 @@
 | `skills-drafts/<name>/SKILL.md` | `aos-distill` | 技能草稿（frontmatter 兼容 `parse_skill_md`） | 人工批准前不可执行 |
 | `skills-drafts/<name>/APPROVED` · `INVALIDATED` | 人工 / `aos-distill` | 人审标记 / 失效标记 | 工具永不自我批准 |
 | `recipe/recipe.conf` · `recipe.prev` · `recipe.body.env` · `recipe.history.jsonl` | `aos-recipe` | 当前配方 / 上次备份 / `body.env` / 审计历史 | 原子写 + 失败自动回滚 |
+| `plan/<id>.plan` | `aos-plan` | 多步计划（tab 严格格式：`plan` 头行 + `step` 行；status=armed/running/done/failed/cancelled/rolled-back，步骤 ok/fail/skip 计数） | 跨重启可断点续跑；每步事件写 `plan.<id>.<event>` 账本行；桌面 `PlanSummary`/`PLAN` 行由 `aos-ipc` 只读解析 |
 | `agent/` · `inference/` · `will/`（Rust 网关侧） | `aos-agent-runtime` / `aos-inference` | 运行期状态与日志 | — |
 
 运行期（tmpfs/`/run/aos`）：
@@ -266,6 +276,9 @@
 ### F10 「连上真站」：`https` 取数流（包 H2）
 `aos> :read https://<host>/<path>` 或 `:ask <query>`（`search_endpoint=https://…`）→ 与 F8/F9 同一 job 槽，`aos-net` 对 `https://` 启用 TLS：先按 `--cacert` > `AOS_NET_CAFILE` > `/etc/ssl/certs/ca-certificates.crt` 选 CA → 建 TLS 1.2+ 会话（DNS 名 `SSL_set1_host`+SNI；IP 字面量 `set1_ip_asc`）→ 默认验真链/主机名/有效期（无 skip-verify、不降级）→ 或成功进入 HTTP/HTML→文本 流程，或失败 `NET_ERR reason=tls-verify-failed detail=verify=<20|10|62|64>` / `tls-handshake-failed` / `tls-downgrade` rc=4 → 桌面按 `failure_note_for` 出 `TLS CERT UNTRUSTED` / `TLS CERT EXPIRED` / `TLS HOSTNAME MISMATCH` / `TLS VERIFY FAILED` / `TLS HANDSHAKE FAILED` / `TLS DOWNGRADE BLOCKED`；`NET_READ/NET_FETCH/NET_ERR` 行尾与 will 账本值均带 `scheme=https`；30x 跟随最多 3 跳，https→http 拒绝（`tls-downgrade`）、http→https 允许。
 
+### F11 多步计划：解析 → 有序执行 → 验证 → 回滚/回流（包 G5）
+`aos> 先…然后…再…最后…` → `aos-agent-chat` `extract_plan()` 确定性中文语序分段（2..=4 步、4 类动词映射、未知/歧义 fail-closed 回退 LLM）→ `Route::PlanRun` → `execute_plan()` spawn `aos-plan new --id <id> --title … --step …`（写 `/var/lib/aos/plan/<id>.plan`，账本 `plan.<id>.create`）→ `aos-plan run <id>` 顺序执行：`step_exec_once()` 按 kind 调 `aos-goald add` / `aos-core` WillPatch / `aos-recipe apply` / 写 `goal/notify.jsonl` → 每步 `verify` 谓词（`file-exists`/`goal-present`/`recipe-status`）判定，失败按 `retry` 重试、`onfail` 决定 abort/continue → 每步写 `plan.<id>.step<n>` 账本行 → 全 ok 则 `status=done`（`plan.<id>.done`），否则 `failed` 且余步 skipped。**分支**：`cancel` → `status=cancelled` + `plan.<id>.cancel`；`rollback` 逆序回退（goald remove / recipe rollback；notify 打印 `action=none (notify not reversible)`、skill-direct 只标记+审计）→ `status=rolled-back`；`run` 重跑跳过 ok 步（断点续跑，failed 修复后可继续）。**回流**：`skill-direct` 步写 `reason="skill:<真实技能名>"` 的 WillPatch → 与 G4 F5 服役回流同契约，被 `aos-distill` 归因到 `skillsvc.<name>`；notify 步进 `goal/notify.jsonl` 由桌面字幕带消费（真机 `NOTIFY: svc done`）。**呈现**：`aos-ipc` `load_plan_summaries()` 读 `<state>/plan/*.plan` → `PlanSummary.view_line()` → 桌面知识视图 `PLANS (n)` / `PLAN <id> <status> <ok>/<total>` 行 + `data_fingerprint()` 进度联动重绘。能力租约仍按 F4（`aos-caps`）逐次核对，不自动授权。
+
 ---
 
 ## 8. 能力模型、授权与安全边界
@@ -293,13 +306,13 @@
 
 ## 10. 目标架构 × 当前实现对照（G1–G8）
 
-| 目标 | 架构要求 | 当前状态（2027-01-01） |
+| 目标 | 架构要求 | 当前状态（2027-01-02） |
 |---|---|---|
 | G1 自主可控 | 全链自举编译发布，Linux 源码可改可发布 | ✅ 自举到 systemd 255 + 6.18.67；严格链 ELF/tar 全自建；真机已启动 |
 | G2 独立存在 | 不依附固定应用/窗口/模型 | 🟡 服务常驻、停 UI/停模型/重启后目标照跑已实证；桌面已成型（G5 夜航星图 + H1 READER + H1.5 字模 v3 与 `:ask/:follow/:find` + H2 TLS 失败文案与 https `:read/:ask`），但仍是键盘驱动（US ASCII，无 IME）的单屏控制台式体验，并非常态化多模态融合 |
 | G3 持续记忆 | 身份、状态、目标、历史跨重启跨模型 | ✅ `/var/lib/aos` 持久 + 哈希链账本跨真机重启实证 |
 | G4 知识成长 | 从自身经历获得、验证、积累、修正 | 🟡 账本→经验→技能草稿→审批→失效链路已建（QEMU 门禁）；经历来源仍以系统自身事件为主（H1 的取数/阅读经历已入账本，尚未单独归纳成技能） |
-| G5 自主行动 | 授权内持续感知、决策、执行、验证 | 🟡 `aos-goald` 目标 + 传感器 + 动作 + 策略 + 通知出箱已建；**包 H1 起有可授权的 HTTP 取数/网页正文能力，包 H1.5 起补 gzip/deflate、GB2312/GBK、确定性 NL→URL（`resolve`）与链接提取「接着看」，包 H2 起 https 默认验真并能连真实站点**（`net.fetch`/`web.read`，QEMU 门禁 PASS，**H2 已真机 PASS（2027-01-01）**）；尚缺默认搜索引擎、IME、图片/视频/语音与 AI 自主决定「查什么」的编排 |
+| G5 自主行动 | 授权内持续感知、决策、执行、验证 | 🟡 `aos-goald` 目标 + 传感器 + 动作 + 策略 + 通知出箱已建；**包 H1 起有可授权的 HTTP 取数/网页正文能力，包 H1.5 起补 gzip/deflate、GB2312/GBK、确定性 NL→URL（`resolve`）与链接提取「接着看」，包 H2 起 https 默认验真并能连真实站点**（`net.fetch`/`web.read`，QEMU 门禁 PASS，**H2 已真机 PASS（2027-01-01）**）；**包 G5 起补多步有序执行与计划级验证/回滚（2027-01-02 真机 PASS）**：`aos-plan` tab 严格 plan 文件 + 6 子命令 + 4 类步骤 + 3 类 verify + retry/onfail/断点续跑/cancel/逆序 rollback，`plan.<id>.<event>` 账本前缀、`PlanSummary` 契约与桌面 `PLAN` 行；agent-chat `extract_plan()` 确定性中文多步解析（2..=4 步，未知/歧义回退 LLM），`skill-direct` 步接 G4 服役回流零改动复用；QEMU R3 PASS、真机全生命周期/账本/https/桌面回归 PASS（见 §5.4.10 / F11 / §4.22）。仍缺默认搜索引擎（功能冻结不做）、IME、图片/视频/语音、AI 自主决定「查什么」的编排，且自然语言多步解析真机端到端未单独实测 |
 | G6 能力可塑 | 按需获得、组合、替换、卸载能力 | 🟡 能力清单（**16 项**，含 `net.fetch`/`web.read`；H1.5/H2 未扩权）/租约/授权/释放已建，默认 actor 含 desktop/tui；仍缺文件、媒体、呈现等系统原语 |
 | G7 跨终端 | 同一主体适配不同身体 | 🟡 x86 全量身体 + RV32 最小身体门禁通过；真实 ESP32 未验 |
 | G8 受控演进 | 改善自身且可审计可恢复 | 🟡 `aos-recipe` 参数级配方事务 + 账本回滚已建；取数/阅读的每次动作已入哈希链账本（H1.5 的 `resolve` 不写账本，`read`/`fetch` 照常入账；H2 起审计值带 `scheme=`）；内核/组件级重编自演进为长期方向 |
@@ -323,7 +336,7 @@
 3. **主体能力路线（冻结后的主线，按序）**：
    - **G6 能力热插拔（地基）✅ 已交付（2027-01-01，真机 PASS，见 §5.4.4）**：能力注册表（manifest 运行时注册/注销）、「配方=产物=运行时」一致性的能力安装事务（衔接 `aos-recipe` 回滚）、能力与授权租约/账本联动、与 `aos-distill` 技能沉淀衔接——让系统能力不再只能整包重刷 rootfs 才能增删。
    - **G4 知识服役回流/泛化 ✅ 已交付（2027-01-01，真机 PASS，见 §5.4.6）**：技能服役归因（`skillsvc.<name>` 独立 subject）、frontmatter 服役/泛化计数、`hold:service` 降级与自愈状态机、agent-chat 知识域错位修正（`AOS_KNOWLEDGE_DIR`）。
-   - **G5 目标执行器（下一包）**（其后按序推进）。
+   - **G5 目标执行器 ✅ 已交付（2027-01-02，真机 PASS，见 §5.4.10 / F11）**：`aos-plan` 多步计划执行器（tab 严格 plan 文件、6 子命令、4 类步骤、3 类 verify 谓词、retry/onfail/断点续跑/cancel/逆序 rollback、skill-direct fail-closed）、`plan.<id>.<event>` 账本白名单、`aos-ipc` `PlanSummary` 契约与桌面 `PLAN <id> <status> <ok>/<total>` 行 + fingerprint 重绘、agent-chat `extract_plan()` 确定性中文多步解析与 `execute_plan()` 落地执行、**G4 `aos-distill` 零改动复用服役归因**（`skill:<真实技能名>`）；单测 9 组 + Rust 四 crate 294 PASS + QEMU R3 门禁 PASS（pkgG5 tar `5b90e426…9829` 100,853,760 B / 1297 成员 / 46+4 清单）+ 真机 4 件 ELF 文件级增量替换全生命周期实证（正例/负例/cancel/skill-direct/`plan.*` 16 行/账本 entries=38→42/桌面两帧自转字幕带 `NOTIFY: svc done`）。**冻结路线三包（G6→G4→G5）至此全闭环**；详见 [`PROGRESS-REPORT.md`](../PROGRESS-REPORT.md) §4.22。
 4. **同时补的债**：凭据轮换（`SECURITY-ROTATION.md`）、物理键盘真人按键二次拍屏、`docs/VISION.md` 旧定位表述同步（待用户确认）。
 
 ---
